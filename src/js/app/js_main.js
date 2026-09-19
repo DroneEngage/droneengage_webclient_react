@@ -357,6 +357,8 @@ function enableDragging() {
  * This function sets up a keydown event listener on the body element to handle
  * various keyboard shortcuts and prevent default behaviors for specific keys.
  * 
+ * - If the `F1` key is pressed, the keyboard-shortcuts help dialog is shown
+ *   (works even while typing in an input; the browser's own help is suppressed).
  * - If the `Alt` key is pressed, no specific action is taken.
  * - If the `Ctrl` key is pressed along with the `R` key, the default browser
  *   refresh behavior is prevented.
@@ -379,6 +381,13 @@ function fn_handleKeyBoard() {
 		if (key === null || key === undefined) return;
 
 		if (p_event.type === "keydown") {
+			if (key === 'F1') {
+				p_event.preventDefault();
+				p_event.stopPropagation();
+				js_help.fn_showHelpFor('shortcuts', { force: true });
+				return;
+			}
+
 			if (p_event.altKey === true) {
 				// no-op
 

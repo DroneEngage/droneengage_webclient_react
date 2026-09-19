@@ -14,6 +14,7 @@ class ClssHelpDialog extends ClssModalDialogBase {
             title: '',
             html: '',
             dont_show_again: false,
+            show_dont_show_again: true,
         };
         this.p_topicId = null;
         this.m_flag_mounted = false;
@@ -35,12 +36,13 @@ class ClssHelpDialog extends ClssModalDialogBase {
     fn_displayDialog(p_me, p_params) {
         if (!p_me.m_flag_mounted || !p_params) return;
 
-        const { p_topicId, p_title, p_html } = p_params;
+        const { p_topicId, p_title, p_html, p_showDontShowAgain } = p_params;
         p_me.p_topicId = p_topicId || null;
         p_me.setState({
             title: p_title || 'Help',
             html: p_html || '',
             dont_show_again: false,
+            show_dont_show_again: p_showDontShowAgain !== false,
             is_open: true,
             m_update: p_me.state.m_update + 1,
         });
@@ -75,6 +77,7 @@ class ClssHelpDialog extends ClssModalDialogBase {
                                 dangerouslySetInnerHTML={{ __html: this.state.html }}
                             />
                             <div className="modal-footer d-flex justify-content-between align-items-center">
+                                {this.state.show_dont_show_again === true && (
                                 <div className="form-check m-0">
                                     <input
                                         className="form-check-input"
@@ -87,10 +90,11 @@ class ClssHelpDialog extends ClssModalDialogBase {
                                         {tFunc('helpDialog:dontShowAgain', "Don't show again")}
                                     </label>
                                 </div>
+                                )}
                                 <button
                                     id="btnHelpOk"
                                     type="button"
-                                    className="btn btn-primary btn-sm"
+                                    className="btn btn-primary btn-sm ms-auto"
                                     onClick={() => this.fn_closeDialog()}
                                 >
                                     {tFunc('helpDialog:gotIt', 'Got it')}

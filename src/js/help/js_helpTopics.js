@@ -12,4 +12,5 @@
 
 export const HELP_TOPICS = {
     map3d: { md: 'map3d' },
+    shortcuts: { md: 'shortcuts', suppressible: false },
 };

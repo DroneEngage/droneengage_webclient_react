@@ -11,11 +11,12 @@
  *     (unless p_options.force is true)
  *   - on success opens 'helpDialog' through js_dialogs, which renders
  *     the topic's markdown as HTML with a "don't show again" checkbox
+ *     (unless the topic sets suppressible:false in HELP_TOPICS)
  */
 
 import { HELP_TOPICS } from './js_helpTopics.js';
 import { fn_loadHelpTopic } from './js_helpLoader.js';
-import { js_dialogs } from '../app/dialogService.js';
+import { js_dialogs, fn_getDialogState, fn_closeDialog } from '../app/dialogService.js';
 import { js_localStorage } from '../state/js_localStorage.js';
 
 export const js_help = {
@@ -32,6 +33,15 @@ export const js_help = {
         const v_topic = HELP_TOPICS[p_topicId];
         if (!v_topic) return;
 
+        // Re-invoking the same topic while its dialog is open closes it —
+        // keeps F1 a clean toggle instead of stacking duplicate dialogs.
+        const v_dialog = fn_getDialogState();
+        if (v_dialog.activeDialog === 'helpDialog' &&
+            v_dialog.props.p_topicId === p_topicId) {
+            fn_closeDialog();
+            return;
+        }
+
         if (p_options.force !== true &&
             js_localStorage.fn_getHelpSuppressed(p_topicId) === true) {
             return;
@@ -44,6 +54,7 @@ export const js_help = {
             p_topicId: p_topicId,
             p_title: v_page.title || p_topicId,
             p_html: v_page.html,
+            p_showDontShowAgain: v_topic.suppressible !== false,
         });
     },
 

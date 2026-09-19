@@ -8,6 +8,7 @@ import ClssCtrlLayout from './jsc_ctrl_layoutControl.jsx'
 import ThemeSwitcher from './jsc_theme_switcher.jsx'
 import { ClssLanguageSwitcher } from './gadgets/jsc_language_switcher.jsx'
 import { js_andruavAuth } from '../js/protocol/auth/js_andruav_auth.js'
+import { js_help } from '../js/help/js_helpService.js'
 
 import { withTranslation } from 'react-i18next';
 
@@ -71,6 +72,7 @@ class ClssHeaderControl extends React.Component {
                             <span className="ms-1">{t('header.menu')}</span>
                         </button>
                         <ul className="dropdown-menu dropdown-menu-start" style={{minWidth: '180px', maxWidth: '90vw'}}>
+                            <li key="Help"><button type="button" className="dropdown-item txt-theme-aware" onClick={() => js_help.fn_showHelpFor('shortcuts', { force: true })}>F1 - Help</button></li>
                             <li key="Home"><a className="dropdown-item txt-theme-aware" href={js_siteConfig.CONST_HOME_URL}>{t('header.home')}</a></li>
                             {!js_andruavAuth.fn_do_isViewMode() && <li key="Geo"><a className="dropdown-item txt-theme-aware" id='mapeditor' href="./mapeditor" target='_blank' rel="noopener noreferrer">{t('header.planner')}</a></li>}
                             <li key="Mobile"><a className="dropdown-item txt-theme-aware" id='mobile' href="./mobile" target='_blank' rel="noopener noreferrer">{t('header.mobile')}</a></li>
