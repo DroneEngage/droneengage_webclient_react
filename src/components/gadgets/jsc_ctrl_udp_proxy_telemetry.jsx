@@ -6,7 +6,11 @@ import { useEventSubscription } from '../../js/hooks/useEventSubscription.js';
 import { useUnitField } from '../../js/hooks/useUnitField.js';
 import { js_andruavAuth } from '../../js/protocol/auth/js_andruav_auth';
 
-const telemetry_level = ["OFF", "1", "2", "3"];
+const telemetry_level = ["OFF", "1", "2", "3", "AUTO"];
+// Speed-line: success = OFF (full rate), info/warning/danger = 1/2/3.
+// Dot march duration shrinks as the level gets lower (faster stream).
+const telemetry_level_color = ['var(--bs-success)', 'var(--bs-info)', 'var(--bs-warning)', 'var(--bs-danger)'];
+const telemetry_level_anim = ['0.4s', '0.9s', '1.8s', '3.5s'];
 
 function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
   const [, setTick] = useState(0);
@@ -19,6 +23,7 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
   useUnitField(_partyId, 'm_Telemetry.m_udpProxy_port');
   useUnitField(_partyId, 'm_Telemetry.m_udpProxy_paused');
   useUnitField(_partyId, 'm_Telemetry.m_telemetry_level');
+  useUnitField(_partyId, 'm_Telemetry.m_telemetry_auto_level');
 
   const fn_updateLanguage = useCallback(() => {
     setTick((tk) => tk + 1);
@@ -34,7 +39,7 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
     if (p_andruavUnit == null) return;
     let next_step = p_andruavUnit.m_Telemetry.m_telemetry_level + step;
     if (next_step < 0) next_step = 0;
-    if (next_step > 3) next_step = 3;
+    if (next_step > 4) next_step = 4;
     js_session.fn_getAndruavFacade().API_adjustTelemetryDataRate(p_andruavUnit, next_step);
     js_session.fn_getAndruavFacade().API_requestUdpProxyStatus(p_andruavUnit);
     p_andruavUnit.m_Telemetry.m_telemetry_level = next_step;
@@ -60,6 +65,28 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
   let v_udpproxy_text_port = '';
   let v_telemetry_lvl_class = 'text-warning';
   const v_andruavUnit = p_unit;
+  const v_telemetry_level = v_andruavUnit.m_Telemetry.m_telemetry_level;
+  const v_telemetry_auto_level = v_andruavUnit.m_Telemetry.m_telemetry_auto_level;
+  const v_level_text =
+    v_telemetry_level === 4 && v_telemetry_auto_level !== null && v_telemetry_auto_level !== undefined
+      ? 'AUTO·' + v_telemetry_auto_level
+      : telemetry_level[v_telemetry_level] || telemetry_level[0];
+  // Effective level drives the speed-line: AUTO resolves to the reported
+  // effective level; manual levels use the level itself.
+  const v_effective_level = Math.min(
+    Math.max(
+      v_telemetry_level === 4 && v_telemetry_auto_level !== null && v_telemetry_auto_level !== undefined
+        ? v_telemetry_auto_level
+        : v_telemetry_level,
+      0
+    ),
+    3
+  );
+  const v_streaming =
+    v_andruavUnit.m_Telemetry.m_udpProxy_active === true &&
+    v_andruavUnit.m_Telemetry.m_udpProxy_paused === false;
+  const v_speed_line_color = v_streaming ? telemetry_level_color[v_effective_level] : 'var(--bs-secondary)';
+  const v_speed_line_dur = telemetry_level_anim[v_effective_level];
   let v_udp_data = [];
   let v_udp_on_off = [];
 
@@ -173,7 +200,7 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
               <small>
                 <b>
                   &nbsp;
-                  {t('udpProxyTelemetry:levelLabel', { level: telemetry_level[v_andruavUnit.m_Telemetry.m_telemetry_level] })}
+                  {t('udpProxyTelemetry:levelLabel', { level: v_level_text })}
                   &nbsp;
                 </b>
               </small>
@@ -195,6 +222,31 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
             </span>
             {v_udp_on_off}
           </p>
+        </div>
+        <div className="col-12 margin_2px padding_zero" aria-hidden="true">
+          <svg width="100%" height="6">
+            <line
+              key={v_effective_level}
+              x1="0"
+              y1="2"
+              x2="60%"
+              y2="2"
+              stroke={v_speed_line_color}
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeDasharray="14 7"
+            >
+              {v_streaming === true && (
+                <animate
+                  attributeName="stroke-dashoffset"
+                  from="0"
+                  to="-21" // sum of (strokeDasharray)
+                  dur={v_speed_line_dur}
+                  repeatCount="indefinite"
+                />
+              )}
+            </line>
+          </svg>
         </div>
       </div>
       <div className="row al_l css_margin_zero css_user_select_text">{v_udp_data}</div>

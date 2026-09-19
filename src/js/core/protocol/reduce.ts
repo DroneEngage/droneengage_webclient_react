@@ -376,6 +376,7 @@ function reduceUdpProxyInfo(unit: CAndruavUnit, msg: Message): ReduceResult {
     patches.push({ path: 'm_Telemetry.m_udpProxy_ip', value: p.a });
     patches.push({ path: 'm_Telemetry.m_udpProxy_port', value: p.p });
     patches.push({ path: 'm_Telemetry.m_telemetry_level', value: p.o });
+    patches.push({ path: 'm_Telemetry.m_telemetry_auto_level', value: p.e ?? null });
     patches.push({ path: 'm_Telemetry.m_udpProxy_active', value: p.en });
     patches.push({ path: 'm_Telemetry.m_udpProxy_paused', value: p.z ?? false });
 

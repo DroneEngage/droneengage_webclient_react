@@ -84,6 +84,7 @@ export interface CTelemetry {
     m_udpProxy_ip: string;
     m_udpProxy_port: number;
     m_telemetry_level: number;
+    m_telemetry_auto_level: number | null;
     m_udpProxy_active: boolean;
     m_udpProxy_paused: boolean;
     fn_updateTelemetry(level: number): void;

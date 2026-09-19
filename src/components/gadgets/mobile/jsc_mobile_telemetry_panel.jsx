@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useUnitField } from '../../../js/hooks/useUnitField.js';
 import { js_andruavAuth } from '../../../js/protocol/auth/js_andruav_auth.js';
 
-const TELEMETRY_LEVEL_LABEL = ['OFF', '1', '2', '3'];
+const TELEMETRY_LEVEL_LABEL = ['OFF', '1', '2', '3', 'AUTO'];
 
 const ClssMobileTelemetryPanel = ({ p_unit, p_isOpen, p_onClose }) => {
   const { t } = useTranslation('udpProxyTelemetry');
@@ -19,6 +19,7 @@ const ClssMobileTelemetryPanel = ({ p_unit, p_isOpen, p_onClose }) => {
   useUnitField(_partyId, 'm_Telemetry.m_udpProxy_port');
   useUnitField(_partyId, 'm_Telemetry.m_udpProxy_paused');
   useUnitField(_partyId, 'm_Telemetry.m_telemetry_level');
+  useUnitField(_partyId, 'm_Telemetry.m_telemetry_auto_level');
 
   useEffect(() => {
     if (p_isOpen && p_unit && js_session.fn_getAndruavFacade()) {
@@ -65,7 +66,7 @@ const ClssMobileTelemetryPanel = ({ p_unit, p_isOpen, p_onClose }) => {
   const fn_changeLevel = (step) => {
     let next = telemetry.m_telemetry_level + step;
     if (next < 0) next = 0;
-    if (next > 3) next = 3;
+    if (next > 4) next = 4;
     js_session.fn_getAndruavFacade().API_adjustTelemetryDataRate(p_unit, next);
     telemetry.m_telemetry_level = next;
     fn_requestStatus();
@@ -124,7 +125,7 @@ const ClssMobileTelemetryPanel = ({ p_unit, p_isOpen, p_onClose }) => {
                 <button onClick={() => fn_changeLevel(-1)} title={t('decreaseTitle')}>
                   <i className="bi bi-dash-lg" />
                 </button>
-                <span>{t('levelLabel', { level: TELEMETRY_LEVEL_LABEL[telemetry.m_telemetry_level] })}</span>
+                <span>{t('levelLabel', { level: telemetry.m_telemetry_level === 4 && telemetry.m_telemetry_auto_level !== null && telemetry.m_telemetry_auto_level !== undefined ? 'AUTO·' + telemetry.m_telemetry_auto_level : TELEMETRY_LEVEL_LABEL[telemetry.m_telemetry_level] || TELEMETRY_LEVEL_LABEL[0] })}</span>
                 <button onClick={() => fn_changeLevel(1)} title={t('increaseTitle')}>
                   <i className="bi bi-plus-lg" />
                 </button>

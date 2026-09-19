@@ -74,7 +74,8 @@ export interface CommLineStatusPayload {
 export interface UdpProxyInfoPayload {
     a: string;                  // proxy ip
     p: number;                  // proxy port
-    o: number;                  // telemetry level
+    o: number;                  // telemetry level (4 = AUTO)
+    e?: number;                 // effective level while AUTO (optional)
     en: boolean;                // active
     z?: boolean;                // paused (optional, defaults false)
 }
