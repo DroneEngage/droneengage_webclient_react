@@ -630,7 +630,13 @@ function onWEBRTCSessionEnded(c_talk) {
 	let v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(c_talk.number);
 	if (v_andruavUnit === null || v_andruavUnit === undefined) return;
 
-	v_andruavUnit.m_Video.m_videoactiveTracks[c_talk.targetVideoTrack].VideoStreaming = js_andruavUnit.CONST_VIDEOSTREAMING_OFF;
+	// The session can end (e.g. a server-side Hangup) before it ever reached
+	// onWEBRTCSessionStarted - e.g. the camera failed to start capturing -
+	// in which case no entry was ever added here. Guard instead of crashing.
+	const v_activeTrack = v_andruavUnit.m_Video.m_videoactiveTracks[c_talk.targetVideoTrack];
+	if (v_activeTrack === null || v_activeTrack === undefined) return;
+
+	v_activeTrack.VideoStreaming = js_andruavUnit.CONST_VIDEOSTREAMING_OFF;
 	notifyUnitFieldChanged(v_andruavUnit.getPartyID(), 'm_Video.m_videoactiveTracks');
 	js_eventEmitter.fn_dispatch(js_event.EE_videoStreamStopped, { 'andruavUnit': v_andruavUnit, 'talk': c_talk });
 	js_eventEmitter.fn_dispatch(js_event.EE_unitUpdated, v_andruavUnit);
@@ -640,7 +646,11 @@ function onWEBRTCSessionEnded(c_talk) {
 function onWEBRTCSessionOrphanEnded(c_number) {
 	let v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(c_number);
 	if (v_andruavUnit === null || v_andruavUnit === undefined) return;
-	v_andruavUnit.m_Video.m_videoactiveTracks[c_number].VideoStreaming = js_andruavUnit.CONST_VIDEOSTREAMING_OFF;
+
+	const v_activeTrack = v_andruavUnit.m_Video.m_videoactiveTracks[c_number];
+	if (v_activeTrack === null || v_activeTrack === undefined) return;
+
+	v_activeTrack.VideoStreaming = js_andruavUnit.CONST_VIDEOSTREAMING_OFF;
 	notifyUnitFieldChanged(v_andruavUnit.getPartyID(), 'm_Video.m_videoactiveTracks');
 	js_eventEmitter.fn_dispatch(js_event.EE_unitUpdated, v_andruavUnit);
 }

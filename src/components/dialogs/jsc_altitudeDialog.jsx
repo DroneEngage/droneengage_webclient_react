@@ -41,9 +41,9 @@ class ClssAltitudeDialog extends ClssModalDialogBase {
         let initAltitude = '';
         
         if (p_andruavUnit && p_andruavUnit.m_Nav_Info && p_andruavUnit.m_Nav_Info.p_Location) {
-            if (p_andruavUnit.m_Nav_Info.p_Location.alt_relative !== undefined) {
+            if (p_andruavUnit.m_Nav_Info.p_Location.alt_relative != null) {
                 initAltitude = p_andruavUnit.m_Nav_Info.p_Location.alt_relative.toString();
-            } else if (p_andruavUnit.m_Nav_Info.p_Location.alt_abs !== undefined) {
+            } else if (p_andruavUnit.m_Nav_Info.p_Location.alt_abs != null) {
                 initAltitude = p_andruavUnit.m_Nav_Info.p_Location.alt_abs.toString();
             }
         }
