@@ -11,7 +11,7 @@ import * as js_common from '../../js/helpers/js_common.js'
 import {fn_VIDEO_login, fn_VIDEO_Record} from '../../js/app/js_main.js';
 import ClssDialogBase from './jsc_dialog_base.jsx';
 import { fn_closeDialog as fn_closeDialogService, js_dialogs } from '../../js/app/dialogService.js';
-import ClssStillImageGallery from './jsc_stillImageGallery.jsx';
+import ClssStillImageGallery from '../gadgets/jsc_stillImageGallery.jsx';
 
 class ClssCameraDevice extends React.Component {
 
@@ -121,10 +121,10 @@ class ClssCameraDevice extends React.Component {
                             <label>{v_track.ln}</label>
                             </div>
                             <div className={oneShotColClass + " si-09x css_margin_zero css_padding_2"}>
-                                <button type="button" className={"btn btn-sm w-100 text-nowrap " + v_cam_class}  onClick={ (e) => this.fn_oneShot()}>One Shot</button>
+                                <button type="button" className={"btn btn-sm w-100 text-nowrap " + v_cam_class} disabled={this.props.prop_disabled === true} onClick={ (e) => this.fn_oneShot()}>One Shot</button>
                             </div>
                             <div className={multiShotColClass + " si-09x css_margin_zero css_padding_2"}>
-                                <button type="button" className={"btn btn-sm w-100 text-nowrap " + v_record_class} onClick={ (e) => this.fn_shot()}>Multi Shot</button>
+                                <button type="button" className={"btn btn-sm w-100 text-nowrap " + v_record_class} disabled={this.props.prop_disabled === true} onClick={ (e) => this.fn_shot()}>Multi Shot</button>
                             </div>
                     </div>
 
@@ -272,6 +272,7 @@ export default class ClssCameraDialog extends ClssDialogBase
         let p_session;
         let v_streanms = [];
         let v_unitName = 'undefined';
+        const v_galleryOnly = this.props.dialogProps?.galleryOnly === true;
 
         if ((this.state.hasOwnProperty('p_session')) && (this.state.p_session !== null && this.state.p_session !== undefined))
         {
@@ -280,7 +281,7 @@ export default class ClssCameraDialog extends ClssDialogBase
             js_common.fn_console_log ("Debug:", p_session.m_unit.m_Video.m_videoTracks.length);
 
             for (let i = 0; i < p_session.m_unit.m_Video.m_videoTracks.length; ++i) {
-                v_streanms.push(<ClssCameraDevice key={p_session.m_unit.m_Video.m_videoTracks[i].id+'cd'} prop_session={p_session} prop_track_number={i} prop_parent={this} />);
+                v_streanms.push(<ClssCameraDevice key={p_session.m_unit.m_Video.m_videoTracks[i].id+'cd'} prop_session={p_session} prop_track_number={i} prop_parent={this} prop_disabled={v_galleryOnly} />);
             }
             v_unitName = p_session.m_unit.m_unitName
         }
@@ -312,13 +313,14 @@ export default class ClssCameraDialog extends ClssDialogBase
                         {!isNoCameras && (
                             <>
                                 {p_session.m_unit.m_Video.m_videoTracks.map((_, i) => (
-                                    <ClssCameraDevice key={p_session.m_unit.m_Video.m_videoTracks[i].id + 'cd'} prop_session={p_session} prop_track_number={i} prop_parent={this} p_compact={isCompact} />
+                                    <ClssCameraDevice key={p_session.m_unit.m_Video.m_videoTracks[i].id + 'cd'} prop_session={p_session} prop_track_number={i} prop_parent={this} p_compact={isCompact} prop_disabled={v_galleryOnly} />
                                 ))}
                                 <div className="row margin_5px">
                                     <div className="col-12 mb-2 d-flex align-items-center">
                                         <button type="button" id="small_gcs"
                                             title={this.state.m_gcsSmall ? 'GCS Image: Small' : 'GCS Image: Full'}
                                             className={'btn btn-sm ' + (this.state.m_gcsSmall ? 'btn-outline-danger' : 'btn-danger')}
+                                            disabled={v_galleryOnly}
                                             onClick={() => this.fn_toggleGcsSmall()}>
                                             <i className={this.state.m_gcsSmall ? 'bi bi-image' : 'bi bi-image-fill'} />
                                         </button>
@@ -329,7 +331,7 @@ export default class ClssCameraDialog extends ClssDialogBase
                                         <div className="form-group">
                                             <div>
                                                 <label htmlFor="txt_ShootingInterval" className="text-primary"><small>Each&nbsp;N&nbsp;sec</small></label>
-                                                <input id="txt_ShootingInterval" type="number" className="form-control input-xs input-sm" ref={this.txt_ShootingInterval} defaultValue={1} />
+                                                <input id="txt_ShootingInterval" type="number" className="form-control input-xs input-sm" ref={this.txt_ShootingInterval} defaultValue={1} disabled={v_galleryOnly} />
                                             </div>
                                         </div>
                                     </div>
@@ -337,12 +339,15 @@ export default class ClssCameraDialog extends ClssDialogBase
                                         <div className="form-group">
                                             <div>
                                                 <label htmlFor="txt_TotalImages" className="text-primary"><small>Total&nbsp;Img</small></label>
-                                                <input id="txt_TotalImages" type="number" className="form-control input-xs input-sm" ref={this.txt_TotalImages} defaultValue={1} />
+                                                <input id="txt_TotalImages" type="number" className="form-control input-xs input-sm" ref={this.txt_TotalImages} defaultValue={1} disabled={v_galleryOnly} />
                                             </div>
                                         </div>
                                     </div>
                                 </div>
                             </>
+                        )}
+                        {v_galleryOnly && partyId && (
+                            <ClssStillImageGallery partyId={partyId} isCompact={true} />
                         )}
                     </div>
                 </div>
@@ -372,6 +377,7 @@ export default class ClssCameraDialog extends ClssDialogBase
                                             title={this.state.m_gcsSmall ? 'GCS Image: Small' : 'GCS Image: Full'}
                                             className={'btn btn-sm d-block w-100 ' + (this.state.m_gcsSmall ? 'btn-outline-danger' : 'btn-danger')}
                                             style={{ height: 'calc(1.5em + 0.5rem + 2px)' }}
+                                            disabled={v_galleryOnly}
                                             onClick={() => this.fn_toggleGcsSmall()}>
                                             <i className={this.state.m_gcsSmall ? 'bi bi-image' : 'bi bi-image-fill'} />
                                         </button>
@@ -382,7 +388,7 @@ export default class ClssCameraDialog extends ClssDialogBase
                                     <div className="form-group">
                                     <div>
                                         <label htmlFor="txt_ShootingInterval" className="text-warning"><small>Every&nbsp;N&nbsp;seconds</small></label>
-                                        <input id="txt_ShootingInterval" type="number"  className="form-control input-xs input-sm"  ref={this.txt_ShootingInterval} defaultValue={1} />
+                                        <input id="txt_ShootingInterval" type="number"  className="form-control input-xs input-sm"  ref={this.txt_ShootingInterval} defaultValue={1} disabled={v_galleryOnly} />
                                     </div>
                                     </div>
                             </div>
@@ -390,7 +396,7 @@ export default class ClssCameraDialog extends ClssDialogBase
                                     <div className="form-group">
                                     <div>
                                         <label htmlFor="txt_TotalImages" className="text-warning"  ><small>Total&nbsp;No.&nbsp;of&nbsp;Images</small></label>
-                                        <input id="txt_TotalImages" type="number"  className="form-control input-xs input-sm" ref={this.txt_TotalImages} defaultValue={1} />
+                                        <input id="txt_TotalImages" type="number"  className="form-control input-xs input-sm" ref={this.txt_TotalImages} defaultValue={1} disabled={v_galleryOnly} />
                                         </div>
                                     </div>
                             </div>

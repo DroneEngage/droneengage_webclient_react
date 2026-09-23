@@ -121,6 +121,10 @@ class ClssCtrlUnitMainBar extends React.Component {
   }
 
   fn_toggleCamera(p_andruavUnit) {
+    if (this.state.m_storedImageCount > 0) {
+      js_dialogs.fn_showCamera({ status: 'connected', m_unit: p_andruavUnit }, true);
+      return;
+    }
     function fn_callback(p_session) {
       if (p_session?.status === 'connected') {
         js_dialogs.fn_showCamera(p_session);

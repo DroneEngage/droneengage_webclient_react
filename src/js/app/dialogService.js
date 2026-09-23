@@ -117,7 +117,7 @@ export const js_dialogs = {
     // --- Video / camera dialogs ---
     fn_showStream(session) { fn_openDialog('streamDialog', { session }); },
     fn_hideStream() { fn_closeDialogIfActive('streamDialog'); },
-    fn_showCamera(session) { fn_openDialog('cameraDialog', { session }); },
+    fn_showCamera(session, p_galleryOnly) { fn_openDialog('cameraDialog', { session, galleryOnly: p_galleryOnly === true }); },
     fn_hideCamera() { fn_closeDialogIfActive('cameraDialog'); },
     fn_showFpv(props) { fn_openDialog('fpvDialog', props); },
 
