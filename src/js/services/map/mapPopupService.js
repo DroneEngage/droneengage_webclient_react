@@ -43,6 +43,7 @@ export const EE_MAP_POPUP_CHANGED = js_event.EE_MapPopupChanged;
 
 let m_state = null;
 let m_infoWindow = null;  // the Leaflet/Mapbox popup object (for hide)
+let m_resizeObserver = null;  // re-anchors Leaflet popup once React fills it
 
 
 function fn_getAdapter() {
@@ -89,6 +90,10 @@ export function fn_openPopup(p_kind, p_props, p_lat, p_lng, p_opts) {
 	// When the popup is closed by the map itself (X button, click
 	// outside, etc.), clear the service state so the portal unmounts.
 	const onClose = function () {
+		if (m_resizeObserver != null) {
+			m_resizeObserver.disconnect();
+			m_resizeObserver = null;
+		}
 		if (m_infoWindow != null) {
 			m_infoWindow = null;
 			fn_setState(null);
@@ -109,12 +114,33 @@ export function fn_openPopup(p_kind, p_props, p_lat, p_lng, p_opts) {
 		containerEl: containerEl,
 		ignoreMouseOut: ignoreMouseOut,
 	});
+
+	// The popup was opened with empty content, so Leaflet measured and
+	// anchored it at that size.  When React portals the real component
+	// in, the popup grows rightward (its top-left transform is fixed)
+	// and the tip ends up off-point.  Re-run the popup layout whenever
+	// the content node resizes so the tip stays on the anchor and the
+	// auto-pan covers the final size.  Mapbox popups anchor
+	// independently of size and expose no update(), so the typeof
+	// guard skips them.
+	if (typeof ResizeObserver === 'function') {
+		m_resizeObserver = new ResizeObserver(function () {
+			if (m_infoWindow != null && typeof m_infoWindow.update === 'function') {
+				m_infoWindow.update();
+			}
+		});
+		m_resizeObserver.observe(containerEl);
+	}
 }
 
 /**
  * Closes the current popup (if any) and clears the service state.
  */
 export function fn_closePopup() {
+	if (m_resizeObserver != null) {
+		m_resizeObserver.disconnect();
+		m_resizeObserver = null;
+	}
 	if (m_infoWindow != null) {
 		const adapter = fn_getAdapter();
 		adapter.fn_hideInfoWindow(m_infoWindow);

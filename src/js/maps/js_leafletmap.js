@@ -1195,7 +1195,12 @@ class CLeafLetAndruavMap {
     {
         if (!p_infoWindow) return null;
 
-        p_infoWindow.bindPopup(p_content).openPopup();
+        if ((p_lat !== null && p_lat !== undefined) && (p_lng !== null && p_lng !== undefined)) {
+            p_infoWindow.setLatLng(new L.LatLng(p_lat, p_lng));
+        }
+        if (p_content !== null && p_content !== undefined) {
+            p_infoWindow.setContent(p_content);
+        }
 
         return p_infoWindow;
     }
