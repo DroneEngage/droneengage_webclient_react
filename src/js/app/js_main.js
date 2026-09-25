@@ -2952,6 +2952,7 @@ function EVT_msgFromUnit_IMG(me, data) { //,p_andruavUnit, bin, description, lat
 
 	const latlng = js_leafletmap.fn_getLocationObjectBy_latlng(data.lat, data.lng);
 	fn_showCameraIcon(latlng);
+	js_map3d.fn_addCameraMarker(data.lat, data.lng, data.v_unit);
 }
 
 function fn_showCameraIcon(latlng) {
