@@ -4,7 +4,10 @@ import * as js_session from '../../js/state/session.js';
 import { js_localStorage } from '../../js/state/js_localStorage.js'
 import { js_leafletmap } from '../../js/maps/js_leafletmap.js'
 import * as js_andruavUnit from '../../js/model/js_andruavUnit.js'
-import { fn_doFlyHere, fn_doSetHome } from '../../js/app/js_main.js'
+import * as js_preferences from '../../js/state/preferences.js'
+import * as js_helpers from '../../js/helpers/js_helpers.js'
+import { EventBridge } from '../../js/hooks/EventBridge.jsx'
+import { fn_doFlyHere, fn_doSetHome, fn_convertToMeter } from '../../js/app/js_main.js'
 
 const CONST_TARGET_ALT_STEP = 5;
 
@@ -15,6 +18,7 @@ export class ClssMainContextMenu extends React.Component {
         this.state = {
 
             initialized: false,
+            m_isMetric: js_preferences.fn_getUseMetricSystem(),
         };
         this.m_targetAltRef = React.createRef();
     }
@@ -45,34 +49,43 @@ export class ClssMainContextMenu extends React.Component {
         return document.body.classList.contains('mobile-mode');
     }
 
-    /** Target altitude for "Goto Here": the typed value when set,
+    /** Target altitude for "Goto Here": the typed value (shown in the
+     *  active unit system, converted back to meters) when set,
      *  otherwise the clicked unit's current relative altitude. */
     fn_getTargetAlt(p_andruavUnit) {
         const v_input = this.m_targetAltRef.current;
         if (v_input !== null && v_input !== undefined) {
             const v_alt = parseFloat(v_input.value);
             if (isNaN(v_alt) === false) {
-                return v_alt;
+                return fn_convertToMeter(v_alt);
             }
         }
         return p_andruavUnit.m_Nav_Info.p_Location.alt_relative;
     }
 
     /** Copies the unit's current relative altitude into the target-alt
-     *  input so it can be tweaked before "Goto Here". */
+     *  input (in the active unit system) so it can be tweaked before
+     *  "Goto Here". */
     fn_copyTargetAlt(p_andruavUnit) {
         const v_input = this.m_targetAltRef.current;
         const v_alt = p_andruavUnit.m_Nav_Info.p_Location.alt_relative;
         if ((v_input === null || v_input === undefined) || (v_alt === null || v_alt === undefined)) return;
-        v_input.value = parseFloat(v_alt.toFixed(1));
+        v_input.value = parseFloat((this.state.m_isMetric === true ? v_alt : v_alt * js_helpers.CONST_METER_TO_FEET).toFixed(1));
     }
 
-    fn_stepTargetAlt(p_delta) {
+    /** Converts the typed value between m/ft when the unit system
+     *  toggles and refreshes the label. */
+    fn_onUnitSystemChanged(p_data) {
+        const v_isMetric = (p_data !== null && p_data !== undefined && p_data.isMetric !== undefined)
+            ? p_data.isMetric : js_preferences.fn_getUseMetricSystem();
         const v_input = this.m_targetAltRef.current;
-        if (v_input === null || v_input === undefined) return;
-        let v_alt = parseFloat(v_input.value);
-        if (isNaN(v_alt) === true) v_alt = 0;
-        v_input.value = Math.max(0, v_alt + p_delta);
+        if (v_input !== null && v_input !== undefined && v_input.value !== '') {
+            const v_alt = parseFloat(v_input.value);
+            if (isNaN(v_alt) === false) {
+                v_input.value = parseFloat((v_isMetric === true ? v_alt * js_helpers.CONST_FEET_TO_METER : v_alt * js_helpers.CONST_METER_TO_FEET).toFixed(1));
+            }
+        }
+        this.setState({ m_isMetric: v_isMetric });
     }
 
     listUnits() {
@@ -154,12 +167,12 @@ export class ClssMainContextMenu extends React.Component {
         const coordClass = 'text-success margin_zero text-white ' + (isCompact ? 'mobile-context-menu-coord' : 'smaller2');
         const geoFenceClass = 'cursor_hand text-primary margin_zero al_c' + (isCompact ? ' mobile-context-menu-action' : ' smaller3');
         const altLabelClass = 'margin_zero ' + (isCompact ? 'mobile-context-menu-label' : 'smaller3');
-        const altBtnClass = 'btn btn-outline-secondary d-inline-flex align-items-center justify-content-center p-0';
-        const altBtnStyle = { width: isCompact ? '34px' : '20px', height: isCompact ? '34px' : '20px', fontSize: isCompact ? '1rem' : '0.65rem', lineHeight: 1 };
         const altInputClass = 'form-control text-center margin_zero ' + (isCompact ? '' : 'form-control-sm smaller3');
+        const altUnitTXT = this.state.m_isMetric === true ? 'm' : 'ft';
 
         return (
             <div className={rootClass}>
+                <EventBridge eventName={'EE_UnitSystemChanged'} onEvent={(p_data) => this.fn_onUnitSystemChanged(p_data)} />
                 <div className="row">
                 <p className="bg-success text-white mb-1 padding_zero">
                     <span className={coordClass} >
@@ -184,11 +197,8 @@ export class ClssMainContextMenu extends React.Component {
                 </div>
                 <div className="row">
                     <div className="col-12 d-flex align-items-center justify-content-center mb-1">
-                        <span className={altLabelClass}>Alt (m)&nbsp;</span>
-                        <button className={altBtnClass} style={altBtnStyle} title="Decrease target altitude" onClick={() => this.fn_stepTargetAlt(-CONST_TARGET_ALT_STEP)}>
-                            <i className="bi bi-dash-lg" />
-                        </button>
-                        <input
+                        <span className={altLabelClass}>{'Alt (' + altUnitTXT + ')'}&nbsp;</span>
+                         <input
                             ref={this.m_targetAltRef}
                             type="number"
                             min={0}
@@ -196,11 +206,8 @@ export class ClssMainContextMenu extends React.Component {
                             className={altInputClass}
                             style={{ width: isCompact ? '70px' : '55px' }}
                             placeholder="drone"
-                            title="Target altitude in meters - empty uses the drone's current altitude"
+                            title={'Target altitude in ' + (this.state.m_isMetric === true ? 'meters' : 'feet') + ' - empty uses the drone\'s current altitude'}
                         />
-                        <button className={altBtnClass} style={altBtnStyle} title="Increase target altitude" onClick={() => this.fn_stepTargetAlt(CONST_TARGET_ALT_STEP)}>
-                            <i className="bi bi-plus-lg" />
-                        </button>
                     </div>
                 </div>
                 {listUnitsElement}
