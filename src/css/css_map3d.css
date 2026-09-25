@@ -290,3 +290,24 @@
   filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.7));
   transform-origin: center center;
 }
+
+/* Camera photo marker (3D map).
+ * Small ground-level camera icon placed at each captured photo's lat/lng.
+ * Mirrors the leaflet camera marker in fn_showCameraIcon
+ * (EVT_msgFromUnit_IMG). */
+.css_map3d_camera_marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+}
+
+.css_map3d_camera_marker_icon {
+  width: 24px;
+  height: 24px;
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.7));
+  transform-origin: center center;
+}

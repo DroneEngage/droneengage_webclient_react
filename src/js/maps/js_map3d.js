@@ -625,6 +625,15 @@ class CAndruavMap3D {
         this.m_homeSources = new Map();         // unitId -> sourceId
         this.m_homeLayers = new Map();          // unitId -> layerId
 
+        // ---- 3D camera photo markers (mirrors leaflet's fn_showCameraIcon) ----
+        // One small camera icon per captured image, placed at the photo's
+        // lat/lng on the ground.  Photos aren't keyed by unit (a unit can
+        // take many), so a sequence id keys the maps instead.
+        // m_cameraData is preserved across hide/show so fn_show can replay.
+        this.m_cameraMarkers = new Map();       // seqId -> mapboxgl.Marker
+        this.m_cameraData = new Map();          // seqId -> { lat, lng, title }
+        this.m_cameraMarkerSeq = 0;
+
         this.m_terrainExaggeration = 1.3;        // current terrain exaggeration factor (adjustable via x1/x2/x5 buttons)
         this.m_modelSizeMultiplierUnits = 1;     // user-selected size multiplier for drone units (x1/x2/x5, top-left)
         this.m_modelSizeMultiplierAdsb = 1;      // user-selected size multiplier for ADSB aircraft (x1/x2/x5, top-left)
@@ -951,6 +960,9 @@ class CAndruavMap3D {
             this.fn_replayDestinationPoints();
             // Draw any home markers that arrived while the map was still loading.
             this.fn_replayHomePoints();
+            // Draw any camera photo markers that arrived while the map was
+            // still loading.
+            this.fn_replayCameraMarkers();
         });
 
         // Toggle DOM markers vs. 3D glTF models, and rescale the models to
@@ -1597,6 +1609,12 @@ class CAndruavMap3D {
                     if (lngLat) marker.setLngLat(lngLat);
                 });
 
+                // Same re-projection fix for camera photo markers.
+                this.m_cameraMarkers.forEach(marker => {
+                    const lngLat = marker.getLngLat?.();
+                    if (lngLat) marker.setLngLat(lngLat);
+                });
+
                 // Re-draw any missions that were stored while the 3D tab was
                 // hidden — markers created against a zero-size container don't
                 // project correctly, so we replay them now that it's visible.
@@ -1609,6 +1627,10 @@ class CAndruavMap3D {
                 // Re-draw any home markers that were stored while the 3D tab
                 // was hidden (same reason as missions/destinations).
                 this.fn_replayHomePoints();
+
+                // Re-draw any camera photo markers that were stored while
+                // the 3D tab was hidden (same reason as home markers).
+                this.fn_replayCameraMarkers();
 
                 // fn_flushAdsbTethers() was skipped while hidden (see its
                 // m_isVisible guard) - if an aircraft is/was selected, its
@@ -4125,6 +4147,70 @@ class CAndruavMap3D {
             if (unit) {
                 this.fn_syncHomePoint(unit, lat, lng);
             }
+        });
+    }
+
+    // ---- Camera photo markers (mirrors leaflet's fn_showCameraIcon) ----
+
+    /**
+     * Adds a camera icon at the photo's capture location — mirrors the 2D
+     * map's fn_showCameraIcon (EVT_msgFromUnit_IMG).  The position is stored
+     * even while the 3D view is hidden so fn_show / the 'load' handler can
+     * replay it.  Kept on the ground (no altitude) like the 2D icon.
+     * @param {number} lat
+     * @param {number} lng
+     * @param {*} [unit] - unit that captured the photo (used for the tooltip)
+     */
+    fn_addCameraMarker(lat, lng, unit) {
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+        const seqId = ++this.m_cameraMarkerSeq;
+        const title = `Photo by: ${unit?.m_unitName || unit?.getPartyID?.() || 'unknown'}`;
+
+        this.m_cameraData.set(seqId, { lat, lng, title });
+
+        this.fn_createCameraMarker(seqId, lat, lng, title);
+    }
+
+    /**
+     * Creates the DOM-icon marker for a stored photo entry.  No-op while the
+     * map isn't ready/visible (fn_show replays) or when the marker already
+     * exists (replay dedup).
+     */
+    fn_createCameraMarker(seqId, lat, lng, title) {
+        if (!this.m_map || !this.m_isReady || !this.m_isVisible) return;
+        if (this.m_cameraMarkers.has(seqId)) return;
+
+        const el = document.createElement('div');
+        el.className = 'css_map3d_camera_marker';
+        el.title = title;
+
+        const iconEl = document.createElement('div');
+        iconEl.className = 'css_map3d_camera_marker_icon';
+        iconEl.style.backgroundImage = `url('/images/camera_24x24.png')`;
+        el.appendChild(iconEl);
+
+        const marker = js_mapboxVendor.fn_createMarker({
+            element: el,
+            anchor: 'center',
+            pitchAlignment: 'viewport',
+            rotationAlignment: 'viewport'
+        })
+        .setLngLat([lng, lat])
+        .addTo(this.m_map);
+
+        this.m_cameraMarkers.set(seqId, marker);
+    }
+
+    /**
+     * Replays all stored photo markers onto the map.  Called after the map
+     * finishes loading and whenever the 3D tab is shown (fn_show), so photos
+     * that arrived while the map wasn't ready or was hidden get drawn.
+     */
+    fn_replayCameraMarkers() {
+        if (!this.m_map || !this.m_isReady) return;
+        this.m_cameraData.forEach(({ lat, lng, title }, seqId) => {
+            this.fn_createCameraMarker(seqId, lat, lng, title);
         });
     }
 
