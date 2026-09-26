@@ -10,7 +10,7 @@
  * (see OPERATION_V2.md appendix "Canonical JSON and hashing").
  */
 import { fn_utf8Bytes, fn_sha256Hex } from './sha256';
-import { fn_packageHash } from './packageHash';
+import { fn_packageHash, fn_packageWire } from './packageHash';
 import { fn_canonicalJson } from './canonicalJson';
 import type { Package } from './types';
 
@@ -146,5 +146,12 @@ describe('fn_packageHash', () => {
         delete rest.hash;
         const wire = fn_canonicalJson(rest);
         expect('sha256:' + fn_sha256Hex(wire)).toBe(fn_packageHash(GOLDEN_PKG));
+    });
+
+    it('fn_packageWire: hash is computed over exactly the sent string', () => {
+        const w = fn_packageWire({ ...GOLDEN_PKG, hash: 'sha256:stale' });
+        expect(w.hash).toBe('sha256:' + fn_sha256Hex(w.pkg));
+        expect(w.hash).toBe(fn_packageHash(GOLDEN_PKG));
+        expect(w.pkg.includes('"hash"')).toBe(false);
     });
 });

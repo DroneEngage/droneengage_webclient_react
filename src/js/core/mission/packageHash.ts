@@ -15,9 +15,25 @@ import { fn_canonicalJson } from './canonicalJson';
 import { fn_sha256Hex } from './sha256';
 import type { Package } from './types';
 
-export function fn_packageHash(p_pkg: Package): string {
+/** Canonical string of the package without its `hash` field — the bytes that are hashed AND sent. */
+function fn_packageCanonical(p_pkg: Package): string {
     // shallow copy minus hash — same pattern as fn_planHash
     const rest = Object.assign({}, p_pkg);
     delete rest.hash;
-    return 'sha256:' + fn_sha256Hex(fn_canonicalJson(rest));
+    return fn_canonicalJson(rest);
+}
+
+export function fn_packageHash(p_pkg: Package): string {
+    return 'sha256:' + fn_sha256Hex(fn_packageCanonical(p_pkg));
+}
+
+/**
+ * The upload payload per the transport rule: `pkg` is the canonical string
+ * (opaque to every relay) and `hash` is computed over exactly those bytes.
+ * Uploaders must use this — never JSON.stringify the package themselves,
+ * or the vehicle's byte hash will not match.
+ */
+export function fn_packageWire(p_pkg: Package): { pkg: string; hash: string } {
+    const pkg = fn_packageCanonical(p_pkg);
+    return { pkg, hash: 'sha256:' + fn_sha256Hex(pkg) };
 }

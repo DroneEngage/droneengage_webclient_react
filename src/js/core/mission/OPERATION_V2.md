@@ -512,6 +512,23 @@ visible to the FC:
   next segment — e.g. Plane completes an `RTL` item on arrival and would
   otherwise continue.
 
+**Where `last_pos` is, and in which frame.** The hold keeps the altitude
+frame of the step it came from: an `abs` (MSL) waypoint gives an `abs`
+hold, never a relative one. lat/lng `0` means "current position" on the FC
+(TASK-04 SITL check 5b):
+
+| last nav step | `last_pos` |
+|---|---|
+| `takeoff` / `wp` / `loiter` / `guided` | its own pos + frame (takeoff without pos → `0,0` at `alt`) |
+| `land` | its pos (or `0,0`) at alt 0, relative (on the ground) |
+| `rtl` | `0,0` (home, where RTL ended) at the **previous known altitude and frame** — never the last waypoint (a plane would fly back out) |
+| `rtl` with no altitude known yet | plane → **compile error** (it would loiter at 0 m); copter/rover → `0,0,0` + warning |
+
+Loiter `radius` goes to p3 of `LOITER_TIME` / `LOITER_TURNS` /
+`LOITER_UNLIM` (plane uses it; copter ignores it). An `emit` after `rtl` or
+an unlimited loiter anchors with `on:"start"`, because those items are never
+reliably reached.
+
 The mission's declared `end` (`hold|rtl|land`) is **supervisor metadata
 only** — it lands in `MissionSegment.end_state` and is never a literal
 FC item. Hold encodings live in `fcHolds.ts` (copter/plane =
@@ -534,3 +551,6 @@ TASK-04 verifies the per-vehicle table in SITL.
   (`"requires TASK-04/06/05"`) — a half-compiled plan never flies.
 - `package.events` carries only the declared events the role's missions
   actually reference; `requires`/`handlers` pass through verbatim.
+- **Uploading:** always send `fn_packageWire(pkg)` → `{pkg, hash}`, where
+  `pkg` is the canonical string. Never `JSON.stringify` the package
+  yourself, or the vehicle's byte hash will not match (transport rule).

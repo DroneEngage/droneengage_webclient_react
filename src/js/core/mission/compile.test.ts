@@ -98,10 +98,12 @@ describe('reference seq table', () => {
             { c: M.MAV_CMD_NAV_TAKEOFF, ft: 3, mv: [0, 0, 0, 0, 30, 31, 10] },
             { c: M.MAV_CMD_NAV_WAYPOINT, ft: 3, mv: [0, 5, 0, 0, 30.1, 31.2, 60] },
             { c: M.MAV_CMD_NAV_RETURN_TO_LAUNCH, ft: 2, mv: [0, 0, 0, 0, 0, 0, 0] },
-            // end block: hold(backstop) + contingency + unbounded guard
-            { c: M.MAV_CMD_NAV_LOITER_TIME, ft: 3, mv: [300, 0, 0, 0, 30.1, 31.2, 60] },
+            // end block: hold(backstop) + contingency + unbounded guard.
+            // After rtl the vehicle is at home: hold at the current position
+            // (lat/lng 0) at the last known alt — never back at the last wp.
+            { c: M.MAV_CMD_NAV_LOITER_TIME, ft: 3, mv: [300, 0, 0, 0, 0, 0, 60] },
             { c: M.MAV_CMD_NAV_RETURN_TO_LAUNCH, ft: 2, mv: [0, 0, 0, 0, 0, 0, 0] },
-            { c: M.MAV_CMD_NAV_LOITER_UNLIM, ft: 3, mv: [0, 0, 0, 0, 30.1, 31.2, 60] },
+            { c: M.MAV_CMD_NAV_LOITER_UNLIM, ft: 3, mv: [0, 0, 0, 0, 0, 0, 60] },
         ]);
     });
 
@@ -163,7 +165,7 @@ describe('nav kinds', () => {
         expect(res.package?.manifest.slice(0, 2).map((r) => r.kind)).toEqual(['nav.guided', 'nav.guided_flag']);
     });
 
-    it('maps frame rel/abs/terrain to 3/0/11', () => {
+    it('maps frame rel/abs/terrain to 3/0/10', () => {
         const res = compile(opWith([
             { id: 'a', nav: 'wp', pos: [30, 31, 50], frame: 'abs' },
             { id: 'b', nav: 'wp', pos: [30, 31, 50], frame: 'terrain' },
@@ -401,3 +403,78 @@ describe('vs fn_encodeDEMissionV1', () => {
         // reference seq-table test above.
     });
 });
+
+/* ------------------------------------------------------------------ *
+ *  Review fixes (2026-09-27): frames, rtl/land holds, radius, emit on  *
+ * ------------------------------------------------------------------ */
+
+describe('end-hold position and frame', () => {
+    const endItems = (res: CompileResult) => (res.package?.fc_items ?? []).slice(-3);
+
+    it('keeps the abs (MSL) frame — never re-labels an MSL alt as relative', () => {
+        const res = compile(opWith([
+            { id: 't', nav: 'takeoff', alt: 20 },
+            { id: 'w', nav: 'wp', pos: [30, 31, 550], frame: 'abs' },
+        ]));
+        const [hold, , guard] = endItems(res);
+        expect(hold.ft).toBe(0);
+        expect(guard.ft).toBe(0);
+        expect(hold.mv[6]).toBe(550);
+    });
+
+    it('after rtl holds at the current position (0,0) with the last known alt, not the last wp', () => {
+        const res = compile(opWith([
+            { id: 't', nav: 'takeoff', alt: 20 },
+            { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+            { id: 'r', nav: 'rtl' },
+        ]), 'plane');
+        const [hold] = endItems(res);
+        expect(res.ok).toBe(true);
+        expect([hold.mv[4], hold.mv[5], hold.mv[6]]).toEqual([0, 0, 50]);
+    });
+
+    it('plane: rtl with no known altitude is a compile error (would loiter at 0 m)', () => {
+        const res = compile(opWith([{ id: 'r', nav: 'rtl' }]), 'plane');
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.r.m1')).toBe(true);
+    });
+
+    it('copter: rtl-only mission compiles with a warning', () => {
+        const res = compile(opWith([{ id: 'r', nav: 'rtl' }]));
+        expect(res.ok).toBe(true);
+        expect(res.warnings.some((w) => w.path === 'missions.r.m1')).toBe(true);
+    });
+
+    it('after a positionless land holds at the current position on the ground', () => {
+        const res = compile(opWith([
+            { id: 't', nav: 'takeoff', alt: 20 },
+            { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+            { id: 'l', nav: 'land' },
+        ]));
+        const [hold] = endItems(res);
+        expect([hold.mv[4], hold.mv[5], hold.mv[6]]).toEqual([0, 0, 0]);
+    });
+});
+
+describe('loiter radius and emit anchoring on never-reached items', () => {
+    it('passes radius to p3 of loiter time / turns / unlim', () => {
+        for (const v of [{ time: 20 }, { turns: 2 }, { unlim: true }]) {
+            const res = compile(opWith([{ id: 'l', nav: 'loiter', pos: [30, 31, 50], radius: 80, ...v }]), 'plane');
+            expect(res.package?.fc_items[0].mv[2]).toBe(80);
+        }
+    });
+
+    it('an emit after rtl or loiter-unlim anchors with on:"start"', () => {
+        for (const last of [{ id: 'r', nav: 'rtl' }, { id: 'u', nav: 'loiter', pos: [30, 31, 50], unlim: true }]) {
+            const res = compile(opWith([
+                { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+                last,
+                { id: 'e', emit: 'ev.one' },
+            ]));
+            const row = res.package?.manifest.find((r) => r.kind === 'emit');
+            expect(row?.on).toBe('start');
+            expect(row?.at_seq).toBe(2);
+        }
+    });
+});
+

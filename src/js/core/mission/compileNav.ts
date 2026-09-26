@@ -44,7 +44,8 @@ const FRAME: Record<string, number> = {
 
 const DEFAULT_ACCEPT_RADIUS = 5;
 
-function fn_frame(step: NavStep): number {
+/** MAV_FRAME of a nav step's altitude (rel default). Exported so holds reuse it. */
+export function fn_frame(step: NavStep): number {
     return FRAME[step.frame ?? 'rel'] ?? MAV_FRAME_GLOBAL_RELATIVE_ALT;
 }
 
@@ -58,6 +59,8 @@ export function fn_compileNavStep(p_step: NavStep, p_vehicle: VehicleClass, p_pa
     const lat = pos ? pos[0] : 0;
     const lng = pos ? pos[1] : 0;
     const alt = pos && pos.length === 3 ? pos[2] : 0;
+    // loiter radius (p3): used by plane, ignored by copter; 0 = vehicle default
+    const radius = p_step.radius ?? 0;
 
     switch (p_step.nav) {
         case 'takeoff': {
@@ -75,12 +78,12 @@ export function fn_compileNavStep(p_step: NavStep, p_vehicle: VehicleClass, p_pa
             return [{ item: { c: MAV_CMD_NAV_WAYPOINT, ft, mv: [0, p_step.accept_radius ?? DEFAULT_ACCEPT_RADIUS, 0, 0, lat, lng, alt] }, kind: 'nav.wp' }];
         case 'loiter': {
             if (p_step.time !== undefined) {
-                return [{ item: { c: MAV_CMD_NAV_LOITER_TIME, ft, mv: [p_step.time, 0, 0, 0, lat, lng, alt] }, kind: 'nav.loiter' }];
+                return [{ item: { c: MAV_CMD_NAV_LOITER_TIME, ft, mv: [p_step.time, 0, radius, 0, lat, lng, alt] }, kind: 'nav.loiter' }];
             }
             if (p_step.turns !== undefined) {
-                return [{ item: { c: MAV_CMD_NAV_LOITER_TURNS, ft, mv: [p_step.turns, 0, p_step.radius ?? 0, 0, lat, lng, alt] }, kind: 'nav.loiter' }];
+                return [{ item: { c: MAV_CMD_NAV_LOITER_TURNS, ft, mv: [p_step.turns, 0, radius, 0, lat, lng, alt] }, kind: 'nav.loiter' }];
             }
-            return [{ item: { c: MAV_CMD_NAV_LOITER_UNLIM, ft, mv: [0, 0, 0, 0, lat, lng, alt] }, kind: 'nav.loiter' }];
+            return [{ item: { c: MAV_CMD_NAV_LOITER_UNLIM, ft, mv: [0, 0, radius, 0, lat, lng, alt] }, kind: 'nav.loiter' }];
         }
         case 'land':
             return [{ item: { c: MAV_CMD_NAV_LAND, ft, mv: [0, 0, 0, 0, lat, lng, 0] }, kind: 'nav.land' }];

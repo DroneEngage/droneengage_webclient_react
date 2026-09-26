@@ -16,9 +16,9 @@
 import { validateOperation, ValidationError } from './validate';
 import { fn_packageHash } from './packageHash';
 import { fn_makeDiag, Diag } from './errors';
-import { fn_compileNavStep, fn_compileSetStep, Emitted } from './compileNav';
+import { fn_compileNavStep, fn_compileSetStep, fn_frame, Emitted } from './compileNav';
 import { fn_holdItem, fn_contingencyItem } from './fcHolds';
-import { MAV_CMD_NAV_LAST } from './mavConst';
+import { MAV_CMD_NAV_LAST, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
 import {
     RESERVED_STEP_ID,
     MANUAL_TRIGGER,
@@ -57,6 +57,12 @@ function fn_normalizeTrigger(trigger: Mission['trigger']): Trigger {
     return { type: 'event', event: name };
 }
 
+/** Where the vehicle is after a nav step: position + the MAV_FRAME of its alt. */
+interface HoldPos {
+    pos: [number, number, number];
+    ft: number;
+}
+
 interface WalkCtx {
     vehicle: VehicleClass;
     missionId: string;
@@ -64,8 +70,14 @@ interface WalkCtx {
     manifest: Package['manifest'];
     /** seq (index+1) of the first item of the most recent nav step. */
     lastAnchorSeq: number | null;
-    /** [lat,lng,alt] of the most recent positioned nav step (takeoff counts). */
-    lastPos: [number, number, number] | null;
+    /**
+     * `on` for an emit anchored to lastAnchorSeq: 'reached' after items that
+     * complete on arrival; 'start' after rtl / loiter-unlim, which are never
+     * reliably reached (TASK-05 emit-anchor table).
+     */
+    lastAnchorOn: 'start' | 'reached';
+    /** where the vehicle is after the most recent nav step (null = unknown). */
+    lastPos: HoldPos | null;
     /** set steps buffered until the next positioned nav item. */
     pendingSets: { step: Step; path: string }[];
     /** declared event names referenced by this role. */
@@ -81,17 +93,28 @@ function fn_emit(ctx: WalkCtx, emitted: Emitted[], stepId: string): void {
 }
 
 /**
- * The position a nav step leaves the vehicle at, for the next gate/end
- * hold. Returns null only for rtl and for a positionless land.
+ * Where a nav step leaves the vehicle, for the next gate/end hold. The
+ * altitude keeps the step's frame (abs stays MSL). lat/lng 0 = "current
+ * position" on the FC (TASK-04 SITL check 5b):
+ *   land → current position on the ground.
+ *   rtl  → current position (home) at the previous known altitude/frame —
+ *          never the last waypoint (a plane would fly back out) and never
+ *          alt 0 in the air (a plane would descend into the ground).
+ *          null when no altitude is known yet.
  */
-function fn_navPos(step: NavStep): [number, number, number] | null {
+function fn_navPos(step: NavStep, prev: HoldPos | null): HoldPos | null {
     const p = step.pos;
-    if (step.nav === 'takeoff') {
-        return [p ? p[0] : 0, p ? p[1] : 0, step.alt ?? 0];
+    const ft = fn_frame(step);
+    switch (step.nav) {
+        case 'takeoff':
+            return { pos: [p ? p[0] : 0, p ? p[1] : 0, step.alt ?? 0], ft };
+        case 'land':
+            return { pos: p ? [p[0], p[1], 0] : [0, 0, 0], ft: MAV_FRAME_GLOBAL_RELATIVE_ALT };
+        case 'rtl':
+            return prev === null ? null : { pos: [0, 0, prev.pos[2]], ft: prev.ft };
+        default:
+            return p === undefined ? null : { pos: [p[0], p[1], p.length === 3 ? p[2] : 0], ft };
     }
-    if (step.nav === 'rtl') return null;
-    if (p === undefined) return null;
-    return [p[0], p[1], p.length === 3 ? p[2] : 0];
 }
 
 function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: Diag, warn: Diag): void {
@@ -103,8 +126,8 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
             const emitted = fn_compileNavStep(step, ctx.vehicle, spath, err, warn);
             fn_emit(ctx, emitted, step.id);
             ctx.lastAnchorSeq = firstSeq;
-            const pos = fn_navPos(step);
-            if (pos !== null) ctx.lastPos = pos;
+            ctx.lastAnchorOn = (step.nav === 'rtl' || (step.nav === 'loiter' && step.unlim === true)) ? 'start' : 'reached';
+            ctx.lastPos = fn_navPos(step, ctx.lastPos);
             // DO items apply to the leg towards the NEXT nav item — emit the
             // buffer after every positioned nav step (any nav kind but rtl).
             if (step.nav !== 'rtl') {
@@ -123,7 +146,7 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
                 err(`${spath}.emit`, `emit '${step.id}' has no preceding nav step to anchor to`);
             } else {
                 const row: ManifestRow = {
-                    at_seq: ctx.lastAnchorSeq, on: 'reached',
+                    at_seq: ctx.lastAnchorSeq, on: ctx.lastAnchorOn,
                     mission: ctx.missionId, step: step.id, kind: 'emit',
                     event: step.emit,
                 };
@@ -177,7 +200,7 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
         op: op.op,
         role: p_binding.role,
         vehicle: { type: p_binding.vehicle },
-        requires: role.requires ?? [],
+        requires: [...(role.requires ?? [])],
         fc_items: [],
         missions: {},
         manifest: [],
@@ -197,6 +220,7 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
             fc_items: pkg.fc_items,
             manifest: pkg.manifest,
             lastAnchorSeq: null,
+            lastAnchorOn: 'reached',
             lastPos: null,
             pendingSets: [],
             usedEvents,
@@ -207,14 +231,20 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
 
         // end block: timed hold -> FC contingency -> unbounded guard.
         const bs = fn_endBackstop(mission);
-        const pos = ctx.lastPos;
-        if (pos === null) {
-            warn(mpath, `mission '${mid}' has no positioned nav step — end hold placed at [0,0,0]`);
+        let hold = ctx.lastPos;
+        if (hold === null) {
+            if (p_binding.vehicle === 'plane') {
+                // a plane loitering at alt 0 flies into the ground
+                err(mpath, `mission '${mid}': no known altitude for the end hold — add a positioned nav step (e.g. a wp) before rtl`);
+            } else {
+                warn(mpath, `mission '${mid}' has no known position — end hold at the current position, alt 0`);
+            }
+            hold = { pos: [0, 0, 0], ft: MAV_FRAME_GLOBAL_RELATIVE_ALT };
         }
-        const holdPos: Pos = pos ?? [0, 0, 0];
-        fn_emit(ctx, [{ item: fn_holdItem(p_binding.vehicle, bs.timeout, holdPos), kind: 'end.hold' }], RESERVED_STEP_ID);
+        const holdPos: Pos = hold.pos;
+        fn_emit(ctx, [{ item: fn_holdItem(p_binding.vehicle, bs.timeout, holdPos, 0, hold.ft), kind: 'end.hold' }], RESERVED_STEP_ID);
         fn_emit(ctx, [{ item: fn_contingencyItem(bs.then, holdPos), kind: 'end.contingency' }], RESERVED_STEP_ID);
-        fn_emit(ctx, [{ item: fn_holdItem(p_binding.vehicle, null, holdPos), kind: 'end.guard' }], RESERVED_STEP_ID);
+        fn_emit(ctx, [{ item: fn_holdItem(p_binding.vehicle, null, holdPos, 0, hold.ft), kind: 'end.guard' }], RESERVED_STEP_ID);
 
         // collect the declared trigger event
         const trigName = typeof mission.trigger === 'string' ? mission.trigger : mission.trigger.event;
