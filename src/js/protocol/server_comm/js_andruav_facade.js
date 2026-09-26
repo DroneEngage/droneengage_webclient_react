@@ -18,6 +18,8 @@
 import * as js_session from '../../state/session.js';
 import * as js_preferences from '../../state/preferences.js';
 import { CONST_EXPERIMENTAL_FEATURES_ENABLED } from '../../config/constants.js';
+import { fn_planHash } from '../../plan/js_plan_hash.js';
+import { fn_expectPlan } from '../../plan/js_plan_upload_tracker.js';
 import { GP_EPSILON_CHANGE, GP_SUDDEN_CHANGE, GP_MIN_GAP_FAST_MS, GP_HEARTBEAT_MS } from '../../config/gamepadMap.js';
 import { EVENTS as js_event } from '../../events/js_eventList.js'
 import * as js_helpers from '../../helpers/js_helpers.js';
@@ -674,6 +676,13 @@ class CAndruavClientFacade {
 
     API_uploadDEMission(p_andruavUnit, p_eraseFirst, p_jsonMission) { // eraseFirst NOT IMPLEMENTED YET
         if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+
+        // stamp plan_hash so de_mavlink / de_comm can echo what they applied;
+        // old exported files without the field get one here (hash excludes it).
+        if (typeof p_jsonMission.plan_hash !== 'string') {
+            p_jsonMission.plan_hash = fn_planHash(p_jsonMission);
+        }
+        fn_expectPlan(p_andruavUnit, p_jsonMission.plan_hash);
 
         const v_msg = {
             j: p_jsonMission,

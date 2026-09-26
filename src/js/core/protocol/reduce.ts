@@ -755,12 +755,20 @@ function reduceTelnetStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
 // ---------------------------------------------------------------------------
 function reduceError(unit: CAndruavUnit, msg: Message): ReduceResult {
     const p = msg.payload as ErrorPayload;
+    const events: Dispatch[] = [{
+        name: js_event.EE_andruavUnitError,
+        payload: { unit, err: { errorNo: p.EN, infoType: p.IT, notification_Type: p.NT, Description: p.DS } },
+    }];
+    if (typeof p.ph === 'string') {
+        // plan-hash echo from de_mavlink ("fcb") or de_comm ("comm")
+        events.push({
+            name: js_event.EE_unitDEPlanApplied,
+            payload: { unit, hash: p.ph, source: p.pm },
+        });
+    }
     return {
         patches: [],
-        events: [{
-            name: js_event.EE_andruavUnitError,
-            payload: { unit, err: { errorNo: p.EN, infoType: p.IT, notification_Type: p.NT, Description: p.DS } },
-        }],
+        events,
     };
 }
 

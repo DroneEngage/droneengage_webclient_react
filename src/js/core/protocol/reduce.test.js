@@ -20,6 +20,7 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_CommSignalsStatus,
          CONST_TYPE_AndruavMessage_Communication_Line_Status,
          CONST_TYPE_AndruavMessage_Chat,
+         CONST_TYPE_AndruavMessage_Error,
          CONST_TYPE_AndruavMessage_UdpProxy_Info,
          CONST_TYPE_AndruavMessage_TargetTracking_STATUS,
          CONST_TYPE_AndruavMessage_AI_Recognition_STATUS,
@@ -773,5 +774,35 @@ describe('TASK-02 fn_setByPath / fn_getByPath', () => {
         const obj = { a: { b: 1 } };
         fn_setByPath(obj, 'a.b', 2);
         expect(fn_getByPath(obj, 'a.b')).toBe(2);
+    });
+
+    // --- TASK-16: plan-hash echo on Error payloads ---
+
+    test('Error: ph/pm fields emit EE_unitDEPlanApplied', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 0, IT: 0, NT: 1, DS: 'mission saved successfully',
+            ph: 'e2554fc1', pm: 'fcb',
+        });
+        const msg = fn_decode(raw, 1);
+        const unit = makeUnit();
+        const result = fn_reduce(unit, msg);
+
+        expect(result.events).toHaveLength(2);
+        expect(result.events[0].name).toBe(js_event.EE_andruavUnitError);
+        expect(result.events[1].name).toBe(js_event.EE_unitDEPlanApplied);
+        expect(result.events[1].payload.hash).toBe('e2554fc1');
+        expect(result.events[1].payload.source).toBe('fcb');
+        expect(result.events[1].payload.unit).toBe(unit);
+    });
+
+    test('Error: without ph only EE_andruavUnitError is emitted', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 0, IT: 0, NT: 1, DS: 'some notice',
+        });
+        const msg = fn_decode(raw, 1);
+        const result = fn_reduce(makeUnit(), msg);
+
+        expect(result.events).toHaveLength(1);
+        expect(result.events[0].name).toBe(js_event.EE_andruavUnitError);
     });
 });

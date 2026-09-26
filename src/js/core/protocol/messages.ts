@@ -109,6 +109,8 @@ export interface ErrorPayload {
     IT: number;                 // info type
     NT: number;                 // notification type
     DS: string;                 // description
+    ph?: string;                // plan_hash echo (DE plan applied report)
+    pm?: string;                // plan-hash source: "fcb" | "comm"
 }
 
 /** CONST_TYPE_AndruavMessage_GEOFenceHit — fence breach. */

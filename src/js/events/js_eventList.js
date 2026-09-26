@@ -142,7 +142,8 @@ const EVENT_LIST = Object.freeze({
 		"EE_MapPopupChanged",
 
 		"EE_stillImagesChanged",
-		"EE_unitRemoteExecuteResult"
+		"EE_unitRemoteExecuteResult",
+		"EE_unitDEPlanApplied"
 		].reduce((acc, name, index) => {
 			acc[name] = `EVT_${index + 1}`;
 			return acc;

@@ -12,6 +12,7 @@ import * as js_andruavMessages from "../protocol/messages/js_andruavMessages.js"
 import { js_andruavAuth } from "../protocol/auth/js_andruav_auth.js";
 import { ClssAndruavFencePlan } from "./js_plan_fence.js";
 import { fn_encodeDEMissionV1, fn_decodeDEMissionV1 } from "./js_plan_de_v1_codec.js";
+import { fn_planHash } from "./js_plan_hash.js";
 import { mavlink20 } from "../js_mavlink_v2.js";
 
 /**
@@ -467,6 +468,9 @@ export class ClssAndruavMissionPlan {
     output_plan.de_mission['mav_waypoints'] = de_mission.mav_waypoints;
     output_plan.de_mission.modules = de_mission.modules;
     if (de_mission.event_scope !== undefined) output_plan.de_mission['event_scope'] = de_mission.event_scope;
+
+    // consistency stamp: drone modules echo it back after applying the plan
+    output_plan.plan_hash = fn_planHash(output_plan);
 
     return JSON.stringify(output_plan);
   }
