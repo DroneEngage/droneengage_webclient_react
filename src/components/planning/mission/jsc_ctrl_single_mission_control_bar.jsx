@@ -165,6 +165,9 @@ export class ClssSingleMissionControlBar extends React.Component {
 
     /**
      * Clear/delete all waypoints from the selected unit.
+     * fn_clearWayPoints in js_main already shows its own confirmation dialog;
+     * wrapping it in another confirmation creates a dialog-stack loop where
+     * the first dialog is restored and the delete never executes.
      */
     fn_clearWayPoints()
     {
@@ -173,11 +176,7 @@ export class ClssSingleMissionControlBar extends React.Component {
             fn_do_modal_alert("Clear Mission", "Please select a drone unit first.");
             return ;
         }
-        fn_do_modal_confirmation("Clear Mission for " + v_andruavUnit.m_unitName,
-            "Are you sure you want to delete all waypoints from this unit?", function (p_approved) {
-                if (p_approved === false) return;
-                fn_clearWayPoints(v_andruavUnit);
-            }, "YES", "bg-danger txt-theme-aware");
+        fn_clearWayPoints(v_andruavUnit);
     }
 
     /**
