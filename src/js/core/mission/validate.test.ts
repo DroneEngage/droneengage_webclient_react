@@ -1,0 +1,716 @@
+/**
+ * TASK-01 — validate.test.ts
+ *
+ * One valid kitchen-sink operation, one failure case per validator rule
+ * (each asserted on its exact `path`), and a schema-enum-sourcing test
+ * proving the validator's closed enums are the ones in
+ * operation.v2.schema.json $defs (R8).
+ */
+import { validateOperation, ValidationResult } from './validate';
+import schema from './operation.v2.schema.json';
+import {
+    RESERVED_MISSION_TARGET, MANUAL_TRIGGER, RESERVED_STEP_ID,
+    NavKind, SetKind, FrameKind, ActionOn, GateOnTimeout, BranchOnTimeout,
+    MissionEnd, BackstopThen, VehicleType, HandlerKey, HandlerAction, PayloadType,
+} from './types';
+
+// jest injects describe/it/expect at runtime. No @types/jest is installed and
+// importing @jest/globals would drag in the hoisted @types/node (incompatible
+// with typescript@4.9 — see "types": [] in tsconfig), so the globals this file
+// uses are declared here.
+/* eslint-disable no-unused-vars -- declaration signatures only */
+declare function describe(name: string, fn: () => void): void;
+declare function it(name: string, fn: () => void): void;
+declare const expect: (actual: unknown) => {
+    toBe(expected: unknown): void;
+    toEqual(expected: unknown): void;
+    toBeDefined(): void;
+    toBeGreaterThan(expected: number): void;
+};
+/* eslint-enable no-unused-vars */
+
+/* ------------------------------------------------------------------ *
+ *  Fixtures                                                            *
+ * ------------------------------------------------------------------ */
+
+const KITCHEN_SINK = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'sar_forest',
+    comment: 'kitchen sink — every step kind, every rule satisfied',
+    params: { alt_scan: 60 },
+    roles: {
+        cam_scout: { count: { min: 1, max: 2 }, vehicle: 'copter', requires: ['camera'] },
+        sdr_scout: { count: 1 },
+    },
+    events: {
+        'person.candidate': { payload: { pos: 'geo', conf: 'number' } },
+        'x.ready': {},
+        'search.done': { payload: { conf: 'number' } },
+    },
+    missions: {
+        cam_scout: {
+            wide_search: {
+                trigger: 'op.start',
+                priority: 10,
+                params: { alt: 60 },
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 40 },
+                    { id: 's1', set: 'speed', speed: 8 },
+                    { id: 'y1', set: 'yaw', deg: 90, rate: 0 },
+                    {
+                        id: 'w1', nav: 'wp', pos: [30.1, 31.2, 60], frame: 'rel', accept_radius: 5,
+                        actions: [{ on: 'reached', do: 'camera.capture', with: { mode: 'still' } }],
+                    },
+                    { id: 'l1', nav: 'loiter', pos: [30.1, 31.3, 60], time: 30 },
+                    { id: 'g1', gate: { event: 'x.ready' }, timeout: 120, on_timeout: 'rtl', pos: [30.1, 31.4, 60] },
+                    { id: 'e1', emit: 'search.done', payload: { conf: 0.9 } },
+                    {
+                        id: 'b1',
+                        branch: { if_event: 'person.candidate', then: 'orbit_track', else: 'standby' },
+                        timeout: 60, on_timeout: 'else',
+                    },
+                ],
+                end: 'hold',
+                end_backstop: { timeout: 300, then: 'rtl' },
+            },
+            orbit_track: {
+                trigger: { event: 'person.candidate' },
+                steps: [
+                    { id: 'g', nav: 'guided', pos: [30.1, 31.2, 60] },
+                    { id: 'l', nav: 'loiter', pos: [30.1, 31.2, 60], unlim: true },
+                ],
+                end: 'hold',
+            },
+        },
+        sdr_scout: {
+            wide_search_rf: {
+                trigger: 'manual',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'w1', nav: 'wp', pos: [30.2, 31.3, 50] },
+                    { id: 'e1', emit: 'v1.42' },
+                ],
+                end: 'land',
+            },
+        },
+    },
+    phases: [{ id: 'search', missions: ['wide_search', 'wide_search_rf'] }],
+    handlers: { comm_lost: 'continue', battery_low: 'rtl', geofence: 'land' },
+};
+
+/** Minimal op used by the per-rule failure cases. */
+const TINY = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 't',
+    roles: { r: { count: 1 } },
+    events: { 'ev.one': {} },
+    missions: {
+        r: {
+            m1: {
+                trigger: 'op.start',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 10 },
+                    { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+                ],
+                end: 'hold',
+            },
+            m2: {
+                trigger: 'manual',
+                steps: [{ id: 'r', nav: 'rtl' }],
+                end: 'rtl',
+            },
+        },
+    },
+};
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function clone(v: unknown): any {
+    return JSON.parse(JSON.stringify(v));
+}
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function m1(op: any): any {
+    return op.missions.r.m1;
+}
+
+function expectErrAt(res: ValidationResult, path: string): void {
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.path === path)).toBe(true);
+}
+
+function expectWarnAt(res: ValidationResult, path: string): void {
+    expect(res.warnings.some((w) => w.path === path)).toBe(true);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Valid documents                                                     *
+ * ------------------------------------------------------------------ */
+
+/** Mirrors the schema sketch in PHASE-1-schema-and-compiler.md verbatim. */
+const PHASE1_SKETCH = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'sar_forest',
+    roles: { cam_scout: { count: 1, requires: ['camera'] } },
+    events: {
+        'person.candidate': { payload: { pos: 'geo', conf: 'number' } },
+        'x.ready': {},
+        'search.done': {},
+    },
+    missions: {
+        cam_scout: {
+            wide_search: {
+                trigger: 'op.start',
+                priority: 10,
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 40 },
+                    { id: 'w1', nav: 'wp', pos: [30.1, 31.2, 60], actions: [{ on: 'reached', do: 'camera.capture' }] },
+                    { id: 'g1', gate: { event: 'x.ready' }, timeout: 120, on_timeout: 'rtl' },
+                    { id: 'e1', emit: 'search.done' },
+                ],
+                end: 'hold',
+            },
+        },
+    },
+    handlers: { comm_lost: 'continue', battery_low: 'rtl' },
+};
+
+describe('valid documents', () => {
+    it('accepts the PHASE-1 schema sketch', () => {
+        const res = validateOperation(clone(PHASE1_SKETCH));
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('accepts the kitchen-sink operation', () => {
+        const res = validateOperation(clone(KITCHEN_SINK));
+        expect(res.errors).toEqual([]);
+        expect(res.warnings).toEqual([]);
+        expect(res.ok).toBe(true);
+        expect(res.operation).toBeDefined();
+    });
+
+    it('accepts an empty operation (roles and missions omitted together)', () => {
+        const res = validateOperation({ fileType: 'de_operation', schema: 'de.operation/2', op: 'empty' });
+        expect(res.ok).toBe(true);
+    });
+
+    it('accepts roles without missions', () => {
+        const res = validateOperation({
+            fileType: 'de_operation', schema: 'de.operation/2', op: 'r',
+            roles: { solo: { count: 2, vehicle: 'plane' } },
+        });
+        expect(res.ok).toBe(true);
+    });
+
+    it('accepts manual / op.start / declared / v1.<int> triggers', () => {
+        for (const trig of ['manual', 'op.start', 'ev.one', 'v1.7', { event: 'ev.one' }]) {
+            const op = clone(TINY);
+            m1(op).trigger = trig;
+            const res = validateOperation(op);
+            expect(res.errors).toEqual([]);
+        }
+    });
+
+    it('accepts a self-branch as a warning, not an error', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'b', branch: { if_event: 'ev.one', then: 'm1', else: 'standby' }, timeout: 10, on_timeout: 'else' });
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expectWarnAt(res, 'missions.r.m1.steps[2].branch.then');
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Envelope / document level                                           *
+ * ------------------------------------------------------------------ */
+
+describe('envelope', () => {
+    it('rejects a non-object document', () => {
+        const res = validateOperation('nope');
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === '')).toBe(true);
+    });
+
+    it('rejects a wrong fileType', () => {
+        const op = clone(TINY);
+        op.fileType = 'de_plan';
+        expectErrAt(validateOperation(op), 'fileType');
+    });
+
+    it('rejects a wrong schema literal', () => {
+        const op = clone(TINY);
+        op.schema = 'de.operation/1';
+        expectErrAt(validateOperation(op), 'schema');
+    });
+
+    it('rejects a missing/bad op id', () => {
+        const op = clone(TINY);
+        op.op = 'Bad Name';
+        expectErrAt(validateOperation(op), 'op');
+    });
+
+    // eslint-disable-next-line no-template-curly-in-string -- the literal is the point of the test
+    it('rejects ${...} expressions anywhere (rule 10)', () => {
+        const op = clone(TINY);
+        // eslint-disable-next-line no-template-curly-in-string -- the literal is the point of the test
+        m1(op).params = { alt: '${alt_scan}' };
+        expectErrAt(validateOperation(op), 'missions.r.m1.params.alt');
+    });
+
+    it('warns, not errors, on unknown keys (rule 12)', () => {
+        const op = clone(TINY);
+        op.future_field = true;
+        m1(op).another_future = 1;
+        const res = validateOperation(op);
+        expect(res.ok).toBe(true);
+        expectWarnAt(res, 'future_field');
+        expectWarnAt(res, 'missions.r.m1.another_future');
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Roles / events / handlers / phases                                  *
+ * ------------------------------------------------------------------ */
+
+describe('roles, events, handlers, phases', () => {
+    it('rejects count {min,max} with min > max (rule 11)', () => {
+        const op = clone(TINY);
+        op.roles.r.count = { min: 3, max: 1 };
+        expectErrAt(validateOperation(op), 'roles.r.count');
+    });
+
+    it('rejects missions for an undeclared role (rule 13)', () => {
+        const op = clone(TINY);
+        op.missions.ghost = clone(op.missions.r);
+        expectErrAt(validateOperation(op), 'missions.ghost');
+    });
+
+    it('rejects an event name that does not match the dotted pattern', () => {
+        const op = clone(TINY);
+        op.events['BadName'] = {};
+        expectErrAt(validateOperation(op), 'events.BadName');
+    });
+
+    it('rejects an unknown payload type in an event declaration', () => {
+        const op = clone(TINY);
+        op.events['ev.one'] = { payload: { conf: 'float' } };
+        expectErrAt(validateOperation(op), 'events.ev.one.payload.conf');
+    });
+
+    it('rejects an unknown handler key (rule 9)', () => {
+        const op = clone(TINY);
+        op.handlers = { comm_lst: 'rtl' };
+        expectErrAt(validateOperation(op), 'handlers.comm_lst');
+    });
+
+    it('rejects an unknown handler action (rule 9)', () => {
+        const op = clone(TINY);
+        op.handlers = { comm_lost: 'hover' };
+        expectErrAt(validateOperation(op), 'handlers.comm_lost');
+    });
+
+    it('warns when a phase references an unknown mission id', () => {
+        const op = clone(TINY);
+        op.phases = [{ id: 'p1', missions: ['m1', 'nowhere'] }];
+        const res = validateOperation(op);
+        expect(res.ok).toBe(true);
+        expectWarnAt(res, 'phases[0].missions');
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Missions                                                            *
+ * ------------------------------------------------------------------ */
+
+describe('missions', () => {
+    it('rejects an undeclared trigger event (rule 5)', () => {
+        const op = clone(TINY);
+        m1(op).trigger = 'ghost.event';
+        expectErrAt(validateOperation(op), 'missions.r.m1.trigger');
+    });
+
+    it('rejects a missing end', () => {
+        const op = clone(TINY);
+        delete m1(op).end;
+        expectErrAt(validateOperation(op), 'missions.r.m1.end');
+    });
+
+    it('rejects end_backstop.then outside rtl|land (rule 14)', () => {
+        const op = clone(TINY);
+        m1(op).end_backstop = { timeout: 60, then: 'hold' };
+        expectErrAt(validateOperation(op), 'missions.r.m1.end_backstop.then');
+    });
+
+    it('rejects end_backstop.timeout <= 0 (rule 14)', () => {
+        const op = clone(TINY);
+        m1(op).end_backstop = { timeout: 0, then: 'rtl' };
+        expectErrAt(validateOperation(op), 'missions.r.m1.end_backstop.timeout');
+    });
+
+    it('rejects an empty steps array', () => {
+        const op = clone(TINY);
+        m1(op).steps = [];
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps');
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Steps                                                               *
+ * ------------------------------------------------------------------ */
+
+describe('steps', () => {
+    it('rejects a duplicate step id (rule 1)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'w', nav: 'wp', pos: [30, 32, 50] });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].id');
+    });
+
+    it('rejects a step id that does not match the id pattern (rule 1)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'W2', nav: 'wp', pos: [30, 32, 50] });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].id');
+    });
+
+    it('rejects a step with two discriminator keys (rule 6)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'x', nav: 'rtl', emit: 'ev.one' });
+        const res = validateOperation(op);
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[2]')).toBe(true);
+    });
+
+    it('rejects an unknown nav kind (rule 6)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'x', nav: 'orbit', pos: [30, 32, 50] });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].nav');
+    });
+
+    it('rejects an unknown set kind (rule 6)', () => {
+        const op = clone(TINY);
+        m1(op).steps.splice(1, 0, { id: 'x', set: 'throttle', speed: 5 });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[1].set');
+    });
+
+    it('rejects a set step with no following positioned nav step (rule 6)', () => {
+        const op = clone(TINY);
+        m1(op).steps = [
+            { id: 't', nav: 'takeoff', alt: 10 },
+            { id: 's', set: 'speed', speed: 8 },
+            { id: 'r', nav: 'rtl' },
+        ];
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[1].set');
+    });
+
+    it('rejects takeoff without alt', () => {
+        const op = clone(TINY);
+        m1(op).steps = [{ id: 't', nav: 'takeoff' }];
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[0].alt');
+    });
+
+    it('rejects wp without pos', () => {
+        const op = clone(TINY);
+        m1(op).steps = [{ id: 'w', nav: 'wp' }];
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[0].pos');
+    });
+
+    it('rejects loiter without exactly one of time|turns|unlim', () => {
+        const op = clone(TINY);
+        m1(op).steps = [{ id: 'l', nav: 'loiter', pos: [30, 31] }];
+        const res = validateOperation(op);
+        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[0]')).toBe(true);
+    });
+
+    it('rejects out-of-range pos (rule 7)', () => {
+        const op = clone(TINY);
+        m1(op).steps[1].pos = [95, 31, 50];
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[1].pos[0]');
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Gates / emits / branches / actions                                  *
+ * ------------------------------------------------------------------ */
+
+describe('gate, emit, branch, actions', () => {
+    it('rejects a gate without timeout (rule 2)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'g', gate: { event: 'ev.one' }, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].timeout');
+    });
+
+    it('rejects a gate without on_timeout (rule 2)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'g', gate: { event: 'ev.one' }, timeout: 30 });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].on_timeout');
+    });
+
+    it('rejects a gate on an undeclared, unreserved event (rule 2)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'g', gate: { event: 'ghost.event' }, timeout: 30, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.event');
+    });
+
+    it('rejects emit of an undeclared event (rule 3)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'e', emit: 'ghost.event' });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].emit');
+    });
+
+    it('rejects a branch target outside the role library (rule 4)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'b', branch: { if_event: 'ev.one', then: 'nowhere' }, timeout: 10, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].branch.then');
+    });
+
+    it('rejects on_timeout "else" without an else target (rule 4)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'b', branch: { if_event: 'ev.one', then: 'm2' }, timeout: 10, on_timeout: 'else' });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].on_timeout');
+    });
+
+    it('rejects a branch that is not the last step (rule 4)', () => {
+        const op = clone(TINY);
+        m1(op).steps = [
+            { id: 'b', branch: { if_event: 'ev.one', then: 'm2' }, timeout: 10, on_timeout: 'rtl' },
+            { id: 'w', nav: 'wp', pos: [30, 32, 50] },
+        ];
+        const res = validateOperation(op);
+        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[0]')).toBe(true);
+    });
+
+    it('rejects an undeclared branch.if_event (rule 4)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'b', branch: { if_event: 'ghost.event', then: 'm2' }, timeout: 10, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].branch.if_event');
+    });
+
+    it('rejects actions on non-nav steps (rule 15)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'e', emit: 'ev.one', actions: [{ on: 'start', do: 'a.b' }] });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].actions');
+    });
+
+    it('rejects an unknown actions[].on value (rule 8)', () => {
+        const op = clone(TINY);
+        m1(op).steps[1].actions = [{ on: 'end', do: 'a.b' }];
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[1].actions[0].on');
+    });
+
+    it('rejects a malformed actions[].do id (rule 8)', () => {
+        const op = clone(TINY);
+        m1(op).steps[1].actions = [{ on: 'reached', do: 'camera' }];
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[1].actions[0].do');
+    });
+
+    it('rejects on:"reached" on rtl (rule 15)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'r', nav: 'rtl', actions: [{ on: 'reached', do: 'a.b' }] });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].actions[0].on');
+    });
+
+    it('rejects on:"reached" on an unlim loiter (rule 15)', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'l', nav: 'loiter', pos: [30, 32], unlim: true, actions: [{ on: 'reached', do: 'a.b' }] });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].actions[0].on');
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Schema-enum sourcing (R8)                                           *
+ * ------------------------------------------------------------------ */
+
+describe('schema enum sourcing', () => {
+    const defs = (schema as { $defs: Record<string, { enum?: string[]; pattern?: string }> }).$defs;
+
+    it('every $defs enum the validator uses is non-empty', () => {
+        const needed = [
+            'navKind', 'setKind', 'frameKind', 'actionOn', 'gateOnTimeout',
+            'branchOnTimeout', 'missionEnd', 'backstopThen', 'vehicleType',
+            'handlerKey', 'handlerAction', 'payloadType',
+        ];
+        for (const name of needed) {
+            expect(Array.isArray(defs[name].enum)).toBe(true);
+            expect((defs[name].enum as string[]).length).toBeGreaterThan(0);
+        }
+        for (const name of ['stepId', 'eventName', 'v1EventName', 'reservedEventName']) {
+            expect(typeof defs[name].pattern).toBe('string');
+        }
+    });
+
+    it('the validator accepts every navKind enum value and rejects a non-enum', () => {
+        for (const kind of defs.navKind.enum as string[]) {
+            const op = clone(TINY);
+            m1(op).steps = [{ id: 'x', nav: kind, pos: [30, 31, 50], alt: 10, time: 5 }];
+            const res = validateOperation(op);
+            expect(res.errors.filter((e) => e.path.endsWith('.nav'))).toEqual([]);
+        }
+        const op = clone(TINY);
+        m1(op).steps = [{ id: 'x', nav: 'not_a_kind' }];
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[0].nav');
+    });
+
+    it('the validator accepts every gateOnTimeout / branchOnTimeout / missionEnd enum value', () => {
+        for (const v of defs.gateOnTimeout.enum as string[]) {
+            const op = clone(TINY);
+            m1(op).steps = [{ id: 'g', gate: { event: 'ev.one' }, timeout: 5, on_timeout: v }];
+            const res = validateOperation(op);
+            expect(res.errors.filter((e) => e.path.endsWith('.on_timeout'))).toEqual([]);
+        }
+        for (const v of defs.branchOnTimeout.enum as string[]) {
+            const op = clone(TINY);
+            const branch: Record<string, unknown> = { if_event: 'ev.one', then: 'm2' };
+            if (v === 'else') branch.else = 'm2';
+            m1(op).steps = [{ id: 'b', branch, timeout: 5, on_timeout: v }];
+            const res = validateOperation(op);
+            expect(res.errors.filter((e) => e.path.endsWith('.on_timeout'))).toEqual([]);
+        }
+        for (const v of defs.missionEnd.enum as string[]) {
+            const op = clone(TINY);
+            m1(op).end = v;
+            const res = validateOperation(op);
+            expect(res.errors.filter((e) => e.path.endsWith('.end'))).toEqual([]);
+        }
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Review fixes (2026-09-27)                                           *
+ * ------------------------------------------------------------------ */
+
+describe('reserved names and namespaces', () => {
+    it('accepts declaring v1.<int> events (the TASK-07 importer does)', () => {
+        const op = clone(TINY);
+        op.events['v1.5'] = {};
+        m1(op).steps.push({ id: 'e', emit: 'v1.5' });
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expect(res.warnings).toEqual([]);
+    });
+
+    it('rejects declaring op.* / sys.* / non-integer v1.* events', () => {
+        for (const name of ['op.start', 'op.complete', 'sys.reboot', 'v1.abc']) {
+            const op = clone(TINY);
+            op.events[name] = {};
+            expectErrAt(validateOperation(op), `events.${name}`);
+        }
+    });
+
+    it('rejects emitting op.start even when a plan tries to declare it', () => {
+        const op = clone(TINY);
+        op.events['op.start'] = {};
+        m1(op).steps.push({ id: 'e', emit: 'op.start' });
+        const res = validateOperation(op);
+        expectErrAt(res, 'events.op.start');
+        expectErrAt(res, 'missions.r.m1.steps[2].emit');
+    });
+
+    it('rejects a mission named standby (reserved branch target)', () => {
+        const op = clone(TINY);
+        op.missions.r.standby = clone(m1(op));
+        expectErrAt(validateOperation(op), 'missions.r.standby');
+    });
+
+    it('rejects step id "end" (reserved for end-block manifest rows)', () => {
+        const op = clone(TINY);
+        m1(op).steps[1].id = 'end';
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[1].id');
+    });
+});
+
+describe('positions, radius and params', () => {
+    it('rejects wp / loiter / guided pos without alt', () => {
+        for (const extra of [{ nav: 'wp' }, { nav: 'loiter', time: 5 }, { nav: 'guided' }]) {
+            const op = clone(TINY);
+            m1(op).steps[1] = { id: 'x', pos: [30, 31], ...extra };
+            expectErrAt(validateOperation(op), 'missions.r.m1.steps[1].pos');
+        }
+    });
+
+    it('accepts land and takeoff pos without alt', () => {
+        const op = clone(TINY);
+        m1(op).steps = [
+            { id: 't', nav: 'takeoff', alt: 10, pos: [30, 31] },
+            { id: 'l', nav: 'land', pos: [30, 31] },
+        ];
+        expect(validateOperation(op).errors).toEqual([]);
+    });
+
+    it('accepts radius on loiter / gate / branch and rejects radius <= 0', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'l', nav: 'loiter', pos: [30, 32, 50], turns: 2, radius: 30 });
+        m1(op).steps.push({ id: 'g', gate: { event: 'ev.one' }, timeout: 5, on_timeout: 'rtl', radius: 40 });
+        const ok = validateOperation(op);
+        expect(ok.errors).toEqual([]);
+        expect(ok.warnings).toEqual([]);
+        m1(op).steps[2].radius = 0;
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].radius');
+    });
+
+    it('rejects a gate or branch with no position (first step, or right after rtl)', () => {
+        const first = clone(TINY);
+        m1(first).steps = [{ id: 'g', gate: { event: 'ev.one' }, timeout: 5, on_timeout: 'rtl' }];
+        expectErrAt(validateOperation(first), 'missions.r.m1.steps[0].pos');
+
+        const afterRtl = clone(TINY);
+        m1(afterRtl).steps.push({ id: 'r', nav: 'rtl' });
+        m1(afterRtl).steps.push({ id: 'b', branch: { if_event: 'ev.one', then: 'm2' }, timeout: 5, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(afterRtl), 'missions.r.m1.steps[3].pos');
+    });
+
+    it('accepts a positionless gate after a positioned nav or a gate with its own pos', () => {
+        const op = clone(TINY);
+        m1(op).steps = [
+            { id: 'g1', gate: { event: 'ev.one' }, timeout: 5, on_timeout: 'rtl', pos: [30, 31, 20] },
+            { id: 'g2', gate: { event: 'ev.one' }, timeout: 5, on_timeout: 'continue' },
+            { id: 't', nav: 'takeoff', alt: 10 },
+            { id: 'g3', gate: { event: 'ev.one' }, timeout: 5, on_timeout: 'rtl' },
+        ];
+        expect(validateOperation(op).errors).toEqual([]);
+    });
+
+    it('rejects non-literal params values', () => {
+        const op = clone(TINY);
+        op.params = { a: { nested: 1 } };
+        m1(op).params = { b: [1, 2] };
+        const res = validateOperation(op);
+        expectErrAt(res, 'params.a');
+        expectErrAt(res, 'missions.r.m1.params.b');
+    });
+});
+
+describe('types.ts stays in sync with the schema', () => {
+    // Each list is typed with the types.ts union: a value missing from the
+    // union fails `npm run typecheck`; a value missing from the list fails
+    // the equality below. Together they pin types.ts to the schema enums.
+    const defs = (schema as { $defs: Record<string, { enum?: string[]; const?: string }> }).$defs;
+    const same = (list: string[], def: string) =>
+        expect([...list].sort()).toEqual([...(defs[def].enum as string[])].sort());
+
+    it('unions match $defs enums', () => {
+        const nav: NavKind[] = ['takeoff', 'wp', 'loiter', 'land', 'rtl', 'guided'];
+        const set: SetKind[] = ['speed', 'yaw'];
+        const frame: FrameKind[] = ['rel', 'abs', 'terrain'];
+        const on: ActionOn[] = ['start', 'reached'];
+        const gate: GateOnTimeout[] = ['rtl', 'land', 'continue', 'hold'];
+        const branch: BranchOnTimeout[] = ['else', 'rtl', 'land'];
+        const end: MissionEnd[] = ['hold', 'rtl', 'land'];
+        const backstop: BackstopThen[] = ['rtl', 'land'];
+        const vehicle: VehicleType[] = ['copter', 'plane', 'rover', 'any'];
+        const hkey: HandlerKey[] = ['comm_lost', 'battery_low', 'geofence'];
+        const hact: HandlerAction[] = ['continue', 'rtl', 'land'];
+        const payload: PayloadType[] = ['geo', 'number', 'string', 'boolean'];
+        same(nav, 'navKind'); same(set, 'setKind'); same(frame, 'frameKind');
+        same(on, 'actionOn'); same(gate, 'gateOnTimeout'); same(branch, 'branchOnTimeout');
+        same(end, 'missionEnd'); same(backstop, 'backstopThen'); same(vehicle, 'vehicleType');
+        same(hkey, 'handlerKey'); same(hact, 'handlerAction'); same(payload, 'payloadType');
+    });
+
+    it('reserved constants match $defs consts', () => {
+        expect(RESERVED_MISSION_TARGET).toBe(defs.reservedMissionTarget.const);
+        expect(MANUAL_TRIGGER).toBe(defs.manualTrigger.const);
+        expect(RESERVED_STEP_ID).toBe(defs.reservedStepId.const);
+    });
+});

@@ -1,0 +1,296 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "de.operation/2",
+    "title": "DroneEngage Operation v2",
+    "description": "Normative schema for a de.operation/2 document: named roles, a declared event vocabulary, a per-role mission library of typed steps (nav / set / gate / emit / branch), contingency handlers and optional phases. additionalProperties is true everywhere for forward compatibility — the validator (validate.ts) emits unknown-key warnings, not JSON Schema. The '${...}' expression syntax is reserved for Phase 4B; Phase 1 accepts literals only.",
+    "type": "object",
+    "additionalProperties": true,
+    "required": ["fileType", "schema", "op"],
+    "properties": {
+        "fileType": { "const": "de_operation" },
+        "schema":   { "const": "de.operation/2" },
+        "op":       { "$ref": "#/$defs/stepId" },
+        "comment":  { "type": "string" },
+        "params":   { "$ref": "#/$defs/params" },
+        "roles": {
+            "type": "object",
+            "propertyNames": { "$ref": "#/$defs/stepId" },
+            "additionalProperties": { "$ref": "#/$defs/role" }
+        },
+        "events": {
+            "type": "object",
+            "propertyNames": { "anyOf": [ { "$ref": "#/$defs/eventName" }, { "$ref": "#/$defs/v1EventName" } ] },
+            "additionalProperties": { "$ref": "#/$defs/eventDecl" }
+        },
+        "missions": {
+            "type": "object",
+            "propertyNames": { "$ref": "#/$defs/stepId" },
+            "additionalProperties": {
+                "type": "object",
+                "propertyNames": { "$ref": "#/$defs/stepId" },
+                "additionalProperties": { "$ref": "#/$defs/mission" }
+            }
+        },
+        "phases": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/phase" }
+        },
+        "handlers": {
+            "type": "object",
+            "propertyNames": { "$ref": "#/$defs/handlerKey" },
+            "additionalProperties": { "$ref": "#/$defs/handlerAction" }
+        }
+    },
+    "$defs": {
+        "stepId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Identifier shape used for the op name, role names, mission names, step ids and phase ids."
+        },
+        "eventName": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+            "description": "Declared event names are dotted namespaces, e.g. person.candidate. Also the shape of capability action ids used in actions[].do."
+        },
+        "v1EventName": {
+            "type": "string",
+            "pattern": "^v1\\.[0-9]+$",
+            "description": "Legacy integer channel events imported from de_plan v1, e.g. v1.42."
+        },
+        "reservedEventName": {
+            "type": "string",
+            "pattern": "^(op|sys)\\.[a-z][a-z0-9_]*$",
+            "description": "Reserved namespaces emitted by the operation/supervisor itself, e.g. op.start, op.complete."
+        },
+        "reservedNamespace": {
+            "type": "string",
+            "pattern": "^(op|sys|v1)\\.",
+            "description": "Namespaces owned by the system. Only v1.<int> may be declared in events (the v1 importer does); op.* / sys.* / other v1.* names must not be declared or emitted by plans."
+        },
+        "reservedStepId": {
+            "const": "end",
+            "description": "Reserved step id: the compiler names the end-block manifest rows step 'end'."
+        },
+        "manualTrigger": {
+            "const": "manual",
+            "description": "Reserved trigger keyword: the mission is activated by the operator."
+        },
+        "reservedMissionTarget": {
+            "const": "standby",
+            "description": "Reserved branch target: park at this mission's end hold. Not a mission id."
+        },
+        "pos": {
+            "type": "array",
+            "description": "[lat, lng] or [lat, lng, alt]. lat in [-90,90], lng in [-180,180], alt in metres.",
+            "prefixItems": [
+                { "type": "number", "minimum": -90, "maximum": 90 },
+                { "type": "number", "minimum": -180, "maximum": 180 },
+                { "type": "number" }
+            ],
+            "minItems": 2,
+            "maxItems": 3,
+            "items": false
+        },
+        "params": {
+            "type": "object",
+            "description": "Literal constants only. The ${...} expression syntax is reserved for Phase 4B; any '${' in a string value is a validation error in Phase 1.",
+            "additionalProperties": { "type": ["number", "string", "boolean"] }
+        },
+        "navKind": {
+            "enum": ["takeoff", "wp", "loiter", "land", "rtl", "guided"]
+        },
+        "setKind": {
+            "enum": ["speed", "yaw"],
+            "description": "DO items, not navigation. Applies from the next nav leg; MISSION_CURRENT never reports them."
+        },
+        "frameKind": {
+            "enum": ["rel", "abs", "terrain"]
+        },
+        "actionOn": {
+            "enum": ["start", "reached"]
+        },
+        "gateOnTimeout": {
+            "enum": ["rtl", "land", "continue", "hold"]
+        },
+        "branchOnTimeout": {
+            "enum": ["else", "rtl", "land"]
+        },
+        "missionEnd": {
+            "enum": ["hold", "rtl", "land"],
+            "description": "What the SUPERVISOR does when the mission completes."
+        },
+        "backstopThen": {
+            "enum": ["rtl", "land"],
+            "description": "What the FC does on its own if the companion never acts after completion."
+        },
+        "vehicleType": {
+            "enum": ["copter", "plane", "rover", "any"]
+        },
+        "handlerKey": {
+            "enum": ["comm_lost", "battery_low", "geofence"]
+        },
+        "handlerAction": {
+            "enum": ["continue", "rtl", "land"]
+        },
+        "payloadType": {
+            "enum": ["geo", "number", "string", "boolean"]
+        },
+        "eventRef": {
+            "type": "string",
+            "description": "A declared event name, a reserved name (op.*, sys.*), or a legacy v1.<int> name. 'manual' is additionally legal only as a trigger.",
+            "anyOf": [
+                { "$ref": "#/$defs/eventName" },
+                { "$ref": "#/$defs/v1EventName" },
+                { "$ref": "#/$defs/reservedEventName" }
+            ]
+        },
+        "triggerObj": {
+            "type": "object",
+            "required": ["event"],
+            "additionalProperties": true,
+            "properties": { "event": { "$ref": "#/$defs/eventRef" } }
+        },
+        "triggerRef": {
+            "description": "Mission trigger: 'manual', or an event reference (declared, reserved, or v1.<int>).",
+            "anyOf": [
+                { "$ref": "#/$defs/manualTrigger" },
+                { "$ref": "#/$defs/eventRef" },
+                { "$ref": "#/$defs/triggerObj" }
+            ]
+        },
+        "countRange": {
+            "type": "object",
+            "required": ["min", "max"],
+            "additionalProperties": true,
+            "properties": {
+                "min": { "type": "integer", "minimum": 1 },
+                "max": { "type": "integer", "minimum": 1 }
+            },
+            "description": "The validator additionally requires min <= max."
+        },
+        "role": {
+            "type": "object",
+            "required": ["count"],
+            "additionalProperties": true,
+            "properties": {
+                "count": {
+                    "anyOf": [
+                        { "type": "integer", "minimum": 1 },
+                        { "$ref": "#/$defs/countRange" }
+                    ]
+                },
+                "vehicle": { "$ref": "#/$defs/vehicleType", "default": "any" },
+                "requires": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Capability namespace ids the bound vehicles must advertise (checked at bind time, TASK-05/Phase 3)."
+                }
+            }
+        },
+        "eventDecl": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+                "payload": {
+                    "type": "object",
+                    "additionalProperties": { "$ref": "#/$defs/payloadType" }
+                }
+            }
+        },
+        "stepAction": {
+            "type": "object",
+            "required": ["on", "do"],
+            "additionalProperties": true,
+            "properties": {
+                "on":   { "$ref": "#/$defs/actionOn" },
+                "do":   { "$ref": "#/$defs/eventName", "description": "Capability action id (dotted namespace). Checked against the capability stub list in TASK-05; in Phase 1 any well-formed name passes." },
+                "with": { "type": "object" }
+            }
+        },
+        "gateSpec": {
+            "type": "object",
+            "required": ["event"],
+            "additionalProperties": true,
+            "properties": {
+                "event": { "$ref": "#/$defs/eventRef" }
+            }
+        },
+        "branchSpec": {
+            "type": "object",
+            "required": ["if_event", "then"],
+            "additionalProperties": true,
+            "properties": {
+                "if_event": { "$ref": "#/$defs/eventRef" },
+                "then": {
+                    "type": "string",
+                    "description": "Mission id in the same role library, or the reserved target 'standby'."
+                },
+                "else": {
+                    "type": "string",
+                    "description": "Optional second exit: mission id in the same role library, or 'standby'."
+                }
+            }
+        },
+        "endBackstop": {
+            "type": "object",
+            "required": ["timeout", "then"],
+            "additionalProperties": true,
+            "default": { "timeout": 300, "then": "rtl" },
+            "properties": {
+                "timeout": { "type": "number", "exclusiveMinimum": 0 },
+                "then":    { "$ref": "#/$defs/backstopThen" }
+            }
+        },
+        "step": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": true,
+            "description": "Exactly one of nav | set | gate | emit | branch discriminates the step kind (enforced by the validator).",
+            "properties": {
+                "id":            { "$ref": "#/$defs/stepId" },
+                "nav":           { "$ref": "#/$defs/navKind" },
+                "set":           { "$ref": "#/$defs/setKind" },
+                "gate":          { "$ref": "#/$defs/gateSpec" },
+                "emit":          { "type": "string" },
+                "branch":        { "$ref": "#/$defs/branchSpec" },
+                "pos":           { "$ref": "#/$defs/pos" },
+                "alt":           { "type": "number", "exclusiveMinimum": 0 },
+                "frame":         { "$ref": "#/$defs/frameKind", "default": "rel" },
+                "accept_radius": { "type": "number", "exclusiveMinimum": 0 },
+                "radius":        { "type": "number", "exclusiveMinimum": 0, "description": "Loiter radius in metres (loiter turns/time, gate/branch hold on plane). Omitted = vehicle default (e.g. WP_LOITER_RAD)." },
+                "actions":       { "type": "array", "items": { "$ref": "#/$defs/stepAction" } },
+                "time":          { "type": "number", "exclusiveMinimum": 0 },
+                "turns":         { "type": "integer", "minimum": 1 },
+                "unlim":         { "const": true },
+                "speed":         { "type": "number", "exclusiveMinimum": 0 },
+                "deg":           { "type": "number" },
+                "rate":          { "type": "number" },
+                "timeout":       { "type": "number", "exclusiveMinimum": 0 },
+                "on_timeout":    { "anyOf": [ { "$ref": "#/$defs/gateOnTimeout" }, { "$ref": "#/$defs/branchOnTimeout" } ] },
+                "payload":       { "type": "object" }
+            }
+        },
+        "mission": {
+            "type": "object",
+            "required": ["trigger", "steps", "end"],
+            "additionalProperties": true,
+            "properties": {
+                "trigger":  { "$ref": "#/$defs/triggerRef" },
+                "priority": { "type": "integer", "default": 0 },
+                "params":   { "$ref": "#/$defs/params" },
+                "steps":    { "type": "array", "items": { "$ref": "#/$defs/step" }, "minItems": 1 },
+                "end":      { "$ref": "#/$defs/missionEnd" },
+                "end_backstop": { "$ref": "#/$defs/endBackstop" }
+            }
+        },
+        "phase": {
+            "type": "object",
+            "required": ["id", "missions"],
+            "additionalProperties": true,
+            "properties": {
+                "id":       { "$ref": "#/$defs/stepId" },
+                "missions": { "type": "array", "items": { "type": "string" } }
+            }
+        }
+    }
+}

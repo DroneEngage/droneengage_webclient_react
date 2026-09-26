@@ -1,0 +1,339 @@
+# Operation v2 — `de.operation/2`
+
+Reference for the operation file format introduced in TASK-01. The normative
+machine-readable contract is `operation.v2.schema.json`; `validate.ts`
+(`validateOperation`) is the normative gate — it produces `errors` (blocking)
+and `warnings` (non-blocking, forward-compat).
+
+An operation describes a whole multi-role mission: named vehicle **roles**,
+a declared **event** vocabulary, a per-role **mission library** of typed
+steps, contingency **handlers**, and optional **phases**. The GCS compiles an
+operation into a per-vehicle package (TASK-03+); vehicles never reinterpret
+the file.
+
+---
+
+## 1. Document envelope
+
+| field | type | req | meaning |
+|---|---|---|---|
+| `fileType` | `"de_operation"` | yes | literal file-type marker |
+| `schema` | `"de.operation/2"` | yes | literal schema id |
+| `op` | id | yes | operation id, `^[a-z][a-z0-9_]*$` |
+| `comment` | string | — | free text |
+| `params` | object | — | operation constants (literals only) |
+| `roles` | object | * | named vehicle slots — required iff `missions` is present |
+| `events` | object | — | declared event vocabulary |
+| `missions` | object | * | per-role mission library |
+| `phases` | array | — | grouping, carried to the package; no execution semantics in P1 |
+| `handlers` | object | — | contingency actions |
+
+`*` `roles` may be omitted only when `missions` is omitted too (an empty op
+is legal). If `missions.<role>` exists, `roles.<role>` must be declared.
+
+Unknown keys at every level produce a **warning**, not an error — except a
+missing/wrong `fileType`/`schema` at the root, which is an error.
+
+### Reserved `${…}` syntax
+
+String values (and object keys) may not contain `${` in Phase 1 —
+the expression syntax is reserved for Phase 4B and is a **validation error**
+("expressions are reserved for Phase 4B").
+
+### Reserved namespaces
+
+| namespace | meaning |
+|---|---|
+| `op.*` | operation lifecycle events emitted by the supervisor, e.g. `op.start`, `op.complete` |
+| `sys.*` | system events |
+| `v1.<int>` | legacy integer channel events imported from `de_plan` v1, e.g. `v1.42` |
+| `manual` | reserved trigger keyword — operator activation |
+| `standby` | reserved branch target — "park at this mission's end hold"; **cannot be used as a mission id** |
+| `end` | reserved step id — the compiler names the mission end-block manifest rows `end` |
+
+Only `v1.<int>` may be declared under `events` (the v1 importer does this).
+Declaring any other `op.*`, `sys.*` or `v1.*` name is an **error**. The
+reason is safety: a plan that declares and emits `op.start` would
+re-activate every `op.start` mission.
+
+---
+
+## 2. Roles
+
+```jsonc
+"roles": {
+  "cam_scout": { "count": 1, "vehicle": "copter", "requires": ["camera"] }
+}
+```
+
+| field | type | req | meaning |
+|---|---|---|---|
+| `count` | int ≥ 1, or `{"min": int≥1, "max": int≥1}` | yes | vehicles bound at deploy time; object form needs `min ≤ max` |
+| `vehicle` | `copter` \| `plane` \| `rover` \| `any` | — | default `"any"` |
+| `requires` | string[] | — | capability namespace ids (bind-time check, TASK-05 / Phase 3) |
+
+Role names match `^[a-z][a-z0-9_]*$`.
+
+---
+
+## 3. Events
+
+Declared event names match `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$` (dotted,
+at least one dot — `person.candidate`), or are legacy `v1.<int>` names.
+Declaring any other name in a reserved namespace (`op.*`, `sys.*`, `v1.*`)
+is an **error** (see Reserved namespaces).
+
+```jsonc
+"events": {
+  "person.candidate": { "payload": { "pos": "geo", "conf": "number" } }
+}
+```
+
+`payload` maps field names to types: `geo` \| `number` \| `string` \| `boolean`.
+
+Where an event name is expected (`gate.event`, `branch.if_event`,
+`emit`, `trigger`), the accepted sets differ:
+
+| context | accepts |
+|---|---|
+| `gate.event`, `branch.if_event` | declared event, reserved name (`op.*`, `sys.*`), or `v1.<int>` |
+| `emit` | declared event or `v1.<int>` (op/sys events are emitted by the system) |
+| `trigger` | `manual`, declared event, reserved name, or `v1.<int>` |
+
+---
+
+## 4. Mission library
+
+```jsonc
+"missions": {
+  "cam_scout": {
+    "wide_search": {
+      "trigger": "op.start",
+      "priority": 10,
+      "params": {},
+      "steps": [ ... ],
+      "end": "hold",
+      "end_backstop": { "timeout": 300, "then": "rtl" }
+    }
+  }
+}
+```
+
+| field | type | req | meaning |
+|---|---|---|---|
+| `trigger` | string \| `{"event": name}` | yes | activation: `manual`, `op.start`, declared/reserved/v1 event |
+| `priority` | int | — | default 0; used by the supervisor for preemption |
+| `params` | object | — | per-mission literal constants |
+| `steps` | array | yes | ≥ 1 step |
+| `end` | `hold` \| `rtl` \| `land` | yes | what the **supervisor** does on completion |
+| `end_backstop` | `{timeout: s>0, then: rtl\|land}` | — | what the **FC** does if the companion never acts; default `{timeout:300, then:"rtl"}` |
+
+## 5. Steps
+
+Every step has an `id` unique within its mission (`^[a-z][a-z0-9_]*$`) and
+**exactly one** discriminator key: `nav` \| `set` \| `gate` \| `emit` \| `branch`.
+
+### `nav` — navigation item (closed enum)
+
+`pos` is `[lat,lng]` or `[lat,lng,alt]`; lat ∈ [-90,90], lng ∈ [-180,180],
+alt in metres.
+
+| `nav` | required | optional | notes |
+|---|---|---|---|
+| `takeoff` | `alt` (m > 0) | — | |
+| `wp` | `pos` **with alt** | `frame`, `accept_radius`, `actions` | `frame`: `rel`(default)\|`abs`\|`terrain` |
+| `loiter` | `pos` **with alt** + exactly one of `time`(s>0) \| `turns`(int≥1) \| `unlim:true` | `frame`, `accept_radius`, `radius` (m>0), `actions` | `radius` omitted = vehicle default |
+| `land` | — | `pos` | lands at pos, or current position |
+| `rtl` | — | — | never reliably "reached" |
+| `guided` | `pos` **with alt** | `frame`, `accept_radius`, `actions` | goto (GUIDED_ENABLE marker) |
+
+`takeoff` and `land` accept a 2-element `pos`. `wp`, `loiter` and `guided`
+need the altitude, so a 2-element `pos` is an error there.
+
+`actions` (nav steps only): `[{ "on": "start"|"reached", "do": "<action id>", "with": {} }]`.
+`do` is a capability action id in dotted form (e.g. `camera.capture`) —
+checked against the capability stub list in TASK-05; in Phase 1 any
+well-formed name passes. `on:"reached"` is **illegal** on `rtl` and on
+`loiter` with `unlim:true` (never reliably reached).
+
+### `set` — DO items, not navigation
+
+`set` steps compile to MAVLink DO/CONDITION items, which run while the
+*next* nav item is active and which `MISSION_CURRENT` never reports.
+Semantics: **"applies from the next nav leg."** A `set` step must therefore
+be followed (later in the same mission) by at least one positioned `nav`
+step — any nav kind except `rtl` counts.
+
+| `set` | required | optional |
+|---|---|---|
+| `speed` | `speed` (m/s > 0) | — |
+| `yaw` | `deg` | `rate` (deg/s; 0 = firmware default) |
+
+### `gate` — hold until an event
+
+```jsonc
+{"id":"g1", "gate":{"event":"x.ready"}, "timeout":120, "on_timeout":"rtl",
+ "pos":[30.1,31.2,60]}
+```
+
+| field | req | meaning |
+|---|---|---|
+| `gate.event` | yes | event that releases the gate |
+| `timeout` | yes | seconds > 0 |
+| `on_timeout` | yes | `rtl` \| `land` \| `continue` \| `hold` |
+| `pos` | — | hold position; default = previous positioned nav pos |
+| `radius` | — | hold loiter radius, m > 0 (plane); omitted = vehicle default |
+
+**Position rule (gate and branch).** Without its own `pos`, a gate or
+branch holds where the previous positioned nav step ended (`takeoff`
+counts). It is an **error** when there is no such position: the step is
+the first in its mission, or the preceding nav step is `rtl`. A gate that
+has its own `pos` also provides the position for a following positionless
+gate or branch.
+
+### `emit` — fire an event
+
+```jsonc
+{"id":"e1", "emit":"search.done", "payload":{"conf":0.9}}
+```
+
+`emit` names a declared event (or `v1.<int>`); `payload` is a free-form
+object.
+
+### `branch` — a gate with two exits
+
+```jsonc
+{"id":"b1", "branch":{"if_event":"person.candidate",
+                     "then":"orbit_track",
+                     "else":"standby"},
+ "timeout":60, "on_timeout":"else"}
+```
+
+Holds until `if_event` fires (→ `then`) or `timeout` expires (→
+`on_timeout`). `then`/`else` are mission ids in the **same role library**,
+or the reserved target `standby` (park at this mission's end hold).
+Branching to the mission itself is allowed (a loop) and produces a
+**warning**. `on_timeout` ∈ `else` \| `rtl` \| `land`; `"else"` requires
+`else` to be present. A `branch` must be the **last step** of its mission —
+anything after it is unreachable. `pos` and `radius` work as for `gate`,
+including the position rule.
+
+---
+
+## 6. Handlers
+
+```jsonc
+"handlers": { "comm_lost": "continue", "battery_low": "rtl" }
+```
+
+Keys: `comm_lost` \| `battery_low` \| `geofence`. Actions: `continue` \|
+`rtl` \| `land`. Unknown handler keys are **errors** — a typo would silently
+drop a safety rule.
+
+## 7. Phases
+
+```jsonc
+"phases": [ {"id": "search", "missions": ["wide_search"]} ]
+```
+
+Grouping carried to the package; no execution semantics in Phase 1.
+Referencing an unknown mission id is a warning.
+
+---
+
+## 8. Worked example — schema sketch
+
+```jsonc
+{
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "sar_forest",
+  "roles":   { "cam_scout": {"count": 1, "requires": ["camera"]} },
+  "events":  { "person.candidate": {"payload": {"pos": "geo", "conf": "number"}},
+               "x.ready": {}, "search.done": {} },
+  "missions": {
+    "cam_scout": {
+      "wide_search": {
+        "trigger": "op.start", "priority": 10,
+        "steps": [
+          {"id":"t","nav":"takeoff","alt":40},
+          {"id":"w1","nav":"wp","pos":[30.1,31.2,60],
+           "actions":[{"on":"reached","do":"camera.capture"}]},
+          {"id":"g1","gate":{"event":"x.ready"},"timeout":120,"on_timeout":"rtl"},
+          {"id":"e1","emit":"search.done"}
+        ],
+        "end": "hold"
+      }
+    }
+  },
+  "handlers": { "comm_lost": "continue", "battery_low": "rtl" }
+}
+```
+
+## 9. Worked example — Phase-0 reference scenario (`op_reference_sar`)
+
+The cam_scout slice of the README SAR scenario: `wide_search` sweeps a
+lawnmower pattern; on `person.candidate` it branches to `orbit_track`;
+otherwise it stands by. Becomes golden fixture `op_reference_sar` in
+TASK-08.
+
+```jsonc
+{
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "op_reference_sar",
+  "roles": {
+    "cam_scout": { "count": 1, "vehicle": "copter",
+                   "requires": ["camera", "visual_tracker"] }
+  },
+  "events": {
+    "person.candidate": { "payload": { "pos": "geo", "conf": "number" } },
+    "search.done": {}
+  },
+  "missions": {
+    "cam_scout": {
+      "wide_search": {
+        "trigger": "op.start", "priority": 10,
+        "steps": [
+          { "id": "t",  "nav": "takeoff", "alt": 40 },
+          { "id": "s",  "set": "speed", "speed": 8 },
+          { "id": "w1", "nav": "wp", "pos": [30.016, 31.216, 60],
+            "actions": [ { "on": "reached", "do": "visual_tracker.start" } ] },
+          { "id": "w2", "nav": "wp", "pos": [30.020, 31.216, 60] },
+          { "id": "w3", "nav": "wp", "pos": [30.020, 31.224, 60],
+            "actions": [ { "on": "reached", "do": "visual_tracker.stop" } ] },
+          { "id": "e",  "emit": "search.done" },
+          { "id": "b",  "branch": { "if_event": "person.candidate",
+                                    "then": "orbit_track",
+                                    "else": "standby" },
+            "timeout": 120, "on_timeout": "else" }
+        ],
+        "end": "hold",
+        "end_backstop": { "timeout": 300, "then": "rtl" }
+      },
+      "orbit_track": {
+        "trigger": { "event": "person.candidate" },
+        "steps": [
+          { "id": "g", "nav": "guided", "pos": [30.018, 31.220, 50] },
+          { "id": "l", "nav": "loiter", "pos": [30.018, 31.220, 50], "unlim": true }
+        ],
+        "end": "hold",
+        "end_backstop": { "timeout": 300, "then": "rtl" }
+      }
+    }
+  },
+  "handlers": { "comm_lost": "continue", "battery_low": "rtl" }
+}
+```
+
+## 10. Validator API
+
+```ts
+import { validateOperation } from './validate';
+
+const res = validateOperation(doc);
+// res.ok        — no blocking errors
+// res.errors[]  — { path, message }, e.g. missions.cam_scout.wide_search.steps[2]
+// res.warnings[]— unknown keys, self-branch loops, …
+// res.operation — the document, typed, when ok
+```
