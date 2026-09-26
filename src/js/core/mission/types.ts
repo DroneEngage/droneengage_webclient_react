@@ -199,3 +199,87 @@ export interface Operation {
     phases?: Phase[];
     handlers?: Partial<Record<HandlerKey, HandlerAction>>;
 }
+
+/* ------------------------------------------------------------------ *
+ *  Package (TASK-02) — the compiler output the vehicle receives        *
+ * ------------------------------------------------------------------ */
+
+export type VehicleClass = 'copter' | 'plane' | 'rover';
+
+/** One ArduPilot mission item; its seq on the FC is (index + 1). */
+export interface FcItem {
+    /** MAV_CMD */
+    c: number;
+    /** MAV_FRAME */
+    ft: number;
+    /** 7 mission params */
+    mv: number[];
+}
+
+export interface ManifestRow {
+    /**
+     * Exactly one of `seq` / `at_seq` is present:
+     *   seq    — the row describes a real FC item (its seq, >= 1)
+     *   at_seq — the row is a supervisor directive (emit/action) anchored
+     *            to the FC item that triggers it (start vs reached by `on`)
+     */
+    seq?: number;
+    at_seq?: number;
+    /** only on at_seq rows */
+    on?: 'start' | 'reached';
+    mission: string;
+    /** step id, or "end" for the terminator */
+    step: string;
+    kind: ManifestKind;
+    /** kind-specific extras (event, release, …) */
+    [k: string]: unknown;
+}
+
+/** Normalized trigger (TASK-05 fills it; one shape everywhere). */
+export type Trigger =
+    | { type: 'op.start' }
+    | { type: 'manual' }
+    | { type: 'event'; event: string };
+
+/** One library mission laid out on the FC. */
+export interface MissionSegment {
+    trigger: Trigger;
+    priority: number;
+    /** inclusive seq range; start is always a NAV item */
+    segment: { start: number; end: number };
+    /** supervisor policy on completion */
+    end_state: 'hold' | 'rtl' | 'land';
+    /** FC policy if the companion never acts (TASK-06) */
+    end_backstop: { timeout: number; then: 'rtl' | 'land' };
+}
+
+/**
+ * Closed vocabulary of ManifestRow.kind — every task uses exactly these:
+ *   seq rows:    'nav.takeoff' 'nav.wp' 'nav.loiter' 'nav.land' 'nav.rtl'
+ *                'nav.guided' 'nav.guided_flag' 'set.speed' 'set.yaw'
+ *                'gate.approach' 'gate.hold' 'gate.contingency'
+ *                'branch.approach' 'branch.hold' 'branch.contingency'
+ *                'end.hold' 'end.contingency' 'end.guard'
+ *   at_seq rows: 'emit' 'action'
+ */
+export type ManifestKind = string;
+
+/** The compiled per-vehicle package, hashed with fn_packageHash. */
+export interface Package {
+    schema: 'de.package/2';
+    op: string;
+    role: string;
+    vehicle: { type: VehicleClass };
+    /** capabilities this vehicle must advertise */
+    requires: string[];
+    /** concatenated segments, seq = index + 1 */
+    fc_items: FcItem[];
+    missions: Record<string, MissionSegment>;
+    /** one row per fc_items entry + anchored rows */
+    manifest: ManifestRow[];
+    /** declared events this role uses */
+    events: Record<string, unknown>;
+    handlers: Record<string, string>;
+    /** filled by fn_packageHash at the end */
+    hash?: string;
+}

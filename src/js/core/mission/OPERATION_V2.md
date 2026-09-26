@@ -337,3 +337,94 @@ const res = validateOperation(doc);
 // res.warnings[]— unknown keys, self-branch loops, …
 // res.operation — the document, typed, when ok
 ```
+
+---
+
+## Appendix A — Canonical JSON and hashing (TASK-02)
+
+The compiled per-vehicle `Package` is hashed so the vehicle can prove it
+received exactly what the GCS intended. Two pieces make that possible
+across languages: a canonical JSON (one byte-exact serialization per
+value) and SHA-256 over its UTF-8 bytes.
+
+### Transport rule (normative)
+
+The package travels as its **canonical string**, not as a nested JSON
+object. The upload message carries:
+
+```jsonc
+{ "pkg": "<fn_canonicalJson(pkg without hash)>", "hash": "sha256:<64hex>" }
+```
+
+The vehicle computes `EVP_sha256` over the **exact bytes of the received
+`pkg` string**, compares with `hash`, and only then parses it. It **never
+re-serializes** the package — so C++ never has to reproduce JavaScript
+number formatting (nlohmann `dump()` differs, e.g. `1e-7` vs `1e-07`, and
+its default object type re-orders keys). A relay may re-encode the outer
+message freely; `pkg` is an opaque string to it.
+
+### Canonical form
+
+`fn_canonicalJson(v)` (`canonicalJson.ts`) emits:
+
+1. **Objects** — keys sorted by UTF-16 code unit order (JS default
+   `sort()`), as `"key":value` joined by `,` inside `{…}`.
+2. **Arrays** — elements joined by `,` inside `[…]`.
+3. **Strings** — `JSON.stringify` escaping exactly (`"`, `\`, and control
+   chars < 0x20 via `\b \f \n \r \t` or `\u00xx`); non-ASCII stays raw.
+4. **Numbers** — `Number.prototype.toString()` (shortest round-trip).
+   `-0` emits `0`. `NaN`/`±Infinity` are illegal — the serializer throws.
+5. **Literals** — `null` / `true` / `false`. No whitespace anywhere.
+6. **Encoding** — UTF-8 for hashing (`fn_utf8Bytes`, hand-written; a lone
+   surrogate encodes as U+FFFD like `TextEncoder`).
+
+### Worked example
+
+Canonical string of the golden package (`packageHash.test.ts`):
+
+```
+{"events":{"search.done":{}},"fc_items":[{"c":22,"ft":3,"mv":[0,0,0,0,30.1,31.2,40]},{"c":16,"ft":3,"mv":[0,0,0,0,30.11,31.21,60]},{"c":20,"ft":3,"mv":[0,0,0,0,30.12,31.22,0]}],"handlers":{"comm_lost":"continue"},"manifest":[{"kind":"nav.takeoff","mission":"wide_search","seq":1,"step":"t"},{"kind":"nav.wp","mission":"wide_search","seq":2,"step":"w1"},{"at_seq":2,"event":"search.done","kind":"emit","mission":"wide_search","on":"reached","step":"e1"},{"kind":"nav.rtl","mission":"wide_search","seq":3,"step":"r"}],"missions":{"wide_search":{"end_backstop":{"then":"rtl","timeout":300},"end_state":"hold","priority":10,"segment":{"end":3,"start":1},"trigger":{"type":"op.start"}}},"op":"sar_forest","requires":["camera"],"role":"cam_scout","schema":"de.package/2","vehicle":{"type":"copter"}}
+```
+
+Hash, reproducible on any machine:
+
+```sh
+printf '%s' '<pkg string above>' | openssl dgst -sha256
+# c3dd6aea80a3f21057e8488d6725e83246a9f82a783098a5db4b7641fe063ff6
+```
+
+so `fn_packageHash(pkg)` → `sha256:c3dd6aea…ff6`.
+
+### Number golden vectors
+
+Golden strings both sides must emit (JS `String(n)` on the left):
+
+| input | canonical |
+|---|---|
+| `30.1` | `30.1` |
+| `40` | `40` |
+| `0`, `-0` | `0` |
+| `0.000001` | `0.000001` |
+| `1e-7` | `1e-7` |
+| `-4.5e-7` | `-4.5e-7` |
+| `1e21` | `1e+21` |
+| `5e-324` | `5e-324` |
+| `1.7976931348623157e308` | `1.7976931348623157e+308` |
+
+### Optional C++ recipe (Phase 2 does NOT depend on this)
+
+Only needed by a future component that must build a canonical form
+itself. Under the transport rule the vehicle hashes received bytes, so
+Phase 2 does not need it.
+
+- **Keys:** sort by byte order after UTF-8 encoding — equivalent to
+  UTF-16 code-unit order for our key alphabet `[a-z0-9_.]`; restrict keys
+  to that alphabet (package keys are compiler-owned, always ASCII).
+- **Numbers:** `std::to_chars` with `chars_format::general` (shortest
+  round-trip), then normalize to JS rules — JS uses fixed notation when
+  `-6 <= exp10 < 21` and `e`-notation with a signed exponent
+  (`e+21`/`e-7`, no leading zeros) otherwise; `to_chars` picks the
+  shorter form and can emit `-0`, which normalizes to `0`.
+- **Strings:** same escape set; non-ASCII emitted as raw UTF-8.
+- **Hash:** `EVP_sha256` over the UTF-8 bytes → lowercase hex,
+  prefixed `sha256:`.
