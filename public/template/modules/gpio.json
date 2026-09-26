@@ -1,32 +1,38 @@
 {
     "name": "gpio",
     "template": {
-            "Enable SDR": {
-            "type": "checkbox",
-            "defaultvalue": null,
-            "fieldName": "sdr_cmd",
-            "desc": "Enable SDR communication",
-            "optional": true
-            },
-            "Fire Event": {
+            "GPIO Name": {
                 "type": "text",
                 "defaultvalue": null,
-                "fieldName": "sdr_fire_event",
-                "desc": "Event to be fired.",
+                "fieldName": "gpio_name",
+                "desc": "GPIO pin name from the drone's de_rpi_gpio config (e.g. power_led). Takes priority over pin number.",
                 "optional": true
             },
-            "Start Frequency": {
+            "GPIO Pin": {
                 "type": "number",
                 "defaultvalue": null,
-                "fieldName": "sdr_freq_start",
-                "desc": "Freq Start Range in Hz",
+                "fieldName": "gpio_pin",
+                "desc": "GPIO pin number. Used only when no name is given.",
+                "min": 0,
+                "step": 1,
                 "optional": true
             },
-            "End Frequency": {
+            "Value": {
                 "type": "number",
                 "defaultvalue": null,
-                "fieldName": "sdr_freq_end",
-                "desc": "Freq End Range in Hz",
+                "fieldName": "gpio_value",
+                "desc": "0/1 for OUTPUT pins; frequency for PWM pins.",
+                "step": 1,
+                "optional": true
+            },
+            "PWM Width": {
+                "type": "number",
+                "defaultvalue": null,
+                "fieldName": "gpio_pwm_width",
+                "desc": "PWM duty cycle width (PWM_OUTPUT pins only).",
+                "min": 0,
+                "max": 1024,
+                "step": 1,
                 "optional": true
             }
     }

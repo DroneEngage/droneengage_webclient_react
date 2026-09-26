@@ -173,6 +173,39 @@ export class CCommandAPI {
     }
 
 
+    /**
+     * GPIO write command for mission plans: never sets "i" (module key) so
+     * every GPIO module accepts it - a plan is made before the module key is
+     * known. Name ("n") takes priority over pin number ("p"), same as the
+     * drone module's parser.
+     */
+    static API_writeGPIO_Mission(p_pin_name, p_pin_number, p_value, p_pwm_width) {
+        let p_msg = {
+            a: js_andruavMessages.CONST_GPIO_ACTION_PORT_WRITE,
+            v: parseInt(p_value),
+        };
+
+        if (p_pin_name !== null && p_pin_name !== undefined && p_pin_name !== '') {
+            p_msg.n = p_pin_name;
+        }
+        else if (p_pin_number !== null && p_pin_number !== undefined) {
+            p_msg.p = parseInt(p_pin_number);
+        }
+
+        if (p_pwm_width !== null && p_pwm_width !== undefined) {
+            p_msg.d = parseInt(p_pwm_width); // duty cycle from 0 to 1024
+        }
+
+        const msg =
+        {
+            'mt': js_andruavMessages.CONST_TYPE_AndruavMessage_GPIO_ACTION,
+            'ms': p_msg
+        };
+
+        return msg;
+    }
+
+
     static API_writeGPIO_PWM(p_andruavUnit, p_module_key, p_pin_number, p_pin_value_new, p_pin_pwm_width_new) {
         if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
 

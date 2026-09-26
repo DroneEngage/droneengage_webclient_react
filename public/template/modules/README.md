@@ -74,13 +74,11 @@ no-ops for untouched fields.
 
 | file        | description                                                              |
 | ----------- | ------------------------------------------------------------------------ |
-| `gpio.json` | GPIO/SDR commands: enable SDR, fire event, frequency range               |
+| `gpio.json` | GPIO write commands: pin name or number, value, PWM width            |
 | `p2p.json`  | P2P/swarm commands: enable P2P, telemetry, server comm, follow, leader, formation |
 | `sdr.json`  | SDR commands: enable SDR, fire event, frequency range                    |
 
-> **Note:** `gpio.json` and `sdr.json` currently share the same SDR field
-> definitions. If GPIO-specific commands are added later, `gpio.json` should
-> diverge from `sdr.json`.
+> **Note:** `sdr.json` / SDR planning still produce no commands (TODO).
 
 ## Adding a new planning module
 
