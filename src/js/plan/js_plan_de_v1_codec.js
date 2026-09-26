@@ -33,13 +33,18 @@ export function fn_encodeDEMissionV1(p_items, p_event_scope) {
     };
 
     // Add Module mission item
-    const fn_addModuleItem = function (cmd, linked_step, eventFire, eventWait) {
+    const fn_addModuleItem = function (cmd, linked_step, eventFire, eventWait, trigger) {
         let step = {
             'c': cmd
         };
 
         if (linked_step !== null && linked_step !== undefined) {
             step.ls = linked_step.toString();
+
+            // 'tr' is only meaningful on items linked to an FC seq ("ls")
+            if (trigger === 'reached') {
+                step.tr = 'reached';
+            }
         }
         if (eventFire !== null && eventFire !== undefined) {
             step.ef = eventFire.toString();
@@ -311,12 +316,14 @@ export function fn_encodeDEMissionV1(p_items, p_event_scope) {
         if (item.missionType === js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP_DE) {
             fn_addModuleItem(item.moduleCmds, null,
                 eventFireRequired === true ? eventFire : null,
-                eventWaitRequired === true ? eventWait : null
+                eventWaitRequired === true ? eventWait : null,
+                item.moduleTrigger
             );
         } else {
             fn_addModuleItem(item.moduleCmds, primary_seq,
                 eventFireRequired === true ? eventFire : null,
-                eventWaitRequired === true ? eventWait : null
+                eventWaitRequired === true ? eventWait : null,
+                item.moduleTrigger
             );
         }
     }
@@ -497,6 +504,8 @@ export function fn_decodeDEMissionV1(p_de_mission) {
         target.moduleCmds = (target.moduleCmds === null || target.moduleCmds === undefined)
             ? mod.c
             : target.moduleCmds.concat(mod.c);
+
+        target.moduleTrigger = (mod.tr === 'reached') ? 'reached' : 'start';
 
         // ew/ef on module steps are redundant when the FC items already set them
         if (target.eventWaitRequired !== true && mod.ew !== null && mod.ew !== undefined) {

@@ -19,6 +19,7 @@ export class CWayPointAction extends React.Component {
         };
 
         this.m_missionTypeRef = React.createRef(); // Add this line
+        this.m_moduleTriggerRef = React.createRef();
     }
  
 
@@ -64,6 +65,11 @@ export class CWayPointAction extends React.Component {
             }
             this.props.p_shape.m_missionItem.eventWaitRequired = (ret_val !== null && ret_val !== undefined);
             
+        }
+
+        if (this.m_moduleTriggerRef.current)
+        {
+            this.props.p_shape.m_missionItem.moduleTrigger = this.m_moduleTriggerRef.current.value;
         }
         
     }
@@ -114,12 +120,25 @@ export class CWayPointAction extends React.Component {
         //CODEBLOCK_END
 
         const c_id = "msnaction"+ v_itemID;
+
+        // module commands linked to this waypoint run when its nav leg starts
+        // (v1); "on arrival" marks them "tr": "reached" so they fire on
+        // MISSION_ITEM_REACHED instead. DE logical waypoints have no nav seq,
+        // so the trigger does not apply to them.
+        const c_isDeWaypoint = this.state.missionType === js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP_DE;
+        const v_moduleTrigger = this.props.p_shape.m_missionItem.moduleTrigger ?? 'start';
         
         return (
 
         <div id={c_id} key={c_id} className={this.props.className + ' form-group text-left '}>
-        <p className="form-control-label txt-theme-aware mb-0">To Do When Arrive </p>
+        <p className="form-control-label txt-theme-aware mb-0">Actions </p>
         {v_event_firing}
+        {(c_isDeWaypoint === false) &&
+            <select key={'mtr' + v_itemID + v_moduleTrigger} ref={this.m_moduleTriggerRef} className="form-control css_margin_top_small" defaultValue={v_moduleTrigger} title="When module commands attached to this waypoint run">
+                <option value='start'>Module commands run: on leg start</option>
+                <option value='reached'>Module commands run: on arrival</option>
+            </select>
+        }
         <CFieldChecked  key={'f1' + v_itemID} required={this.props.p_shape.m_missionItem.m_speedRequired === true} txtLabel='speed'  txtValue={this.props.p_shape.m_missionItem.speed}  ref={instance => {this.speed = instance}} />
         <CFieldChecked  key={'f2' + v_itemID} required={this.props.p_shape.m_missionItem.m_yawRequired === true}  txtLabel='yaw'  txtValue={this.props.p_shape.m_missionItem.yaw}  ref={instance => {this.yaw = instance}} />
         <select id="msnsel"  ref={this.m_missionTypeRef} className="form-control css_margin_top_small" value={this.state.missionType} onChange={this.handleMissionTypeChange}>

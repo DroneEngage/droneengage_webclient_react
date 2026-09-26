@@ -85,6 +85,21 @@ describe('fn_encodeDEMissionV1', () => {
             { c: [{ ac: 'p2p', a: 'resume_telemetry' }], ls: '7', ef: '6' },
         ]);
     });
+
+    test('moduleTrigger: default emits no tr, reached emits tr only with ls', () => {
+        const items = [
+            fn_item({ moduleCmds: [{ ac: 'p2p', a: 'pause_telemetry' }] }),
+            fn_item({ moduleCmds: [{ ac: 'p2p', a: 'resume_telemetry' }], moduleTrigger: 'reached' }),
+            fn_item({ missionType: WP_DE, moduleCmds: [{ ac: 'p2p', a: 'make_swarm' }], moduleTrigger: 'reached' }),
+        ];
+
+        const de_mission = fn_encodeDEMissionV1(items);
+
+        // WP1 default -> no tr; WP2 reached -> tr:"reached"; DE marker -> tr dropped (no ls)
+        expect(de_mission.modules[0]).toEqual({ c: [{ ac: 'p2p', a: 'pause_telemetry' }], ls: '1' });
+        expect(de_mission.modules[1]).toEqual({ c: [{ ac: 'p2p', a: 'resume_telemetry' }], ls: '2', tr: 'reached' });
+        expect(de_mission.modules[2]).toEqual({ c: [{ ac: 'p2p', a: 'make_swarm' }] });
+    });
 });
 
 describe('fn_decodeDEMissionV1', () => {
@@ -140,6 +155,19 @@ describe('fn_decodeDEMissionV1', () => {
         expect(items[2].lng).toBe(31.7);
     });
 
+    test('decode sets moduleTrigger from tr', () => {
+        const items = [
+            fn_item({ moduleCmds: [{ ac: 'p2p', a: 'pause_telemetry' }] }),
+            fn_item({ moduleCmds: [{ ac: 'p2p', a: 'resume_telemetry' }], moduleTrigger: 'reached' }),
+        ];
+
+        const { items: decoded, warnings } = fn_decodeDEMissionV1(fn_encodeDEMissionV1(items));
+
+        expect(warnings).toEqual([]);
+        expect(decoded[0].moduleTrigger).toBe('start');
+        expect(decoded[1].moduleTrigger).toBe('reached');
+    });
+
     test('legacy file with drifted ls does not throw and warns once', () => {
         const de_mission = fn_encodeDEMissionV1(itemsB);
         // legacy exporter linked WP1's module step to seq 2 instead of 3
@@ -169,6 +197,15 @@ describe('round trip', () => {
 
     test('encode(decode(encode(items))) === encode(items) for fixture C', () => {
         const once = fn_encodeDEMissionV1(itemsC);
+        const twice = fn_encodeDEMissionV1(fn_decodeDEMissionV1(once).items);
+        expect(twice).toEqual(once);
+    });
+
+    test('tr survives a round trip', () => {
+        const items = [
+            fn_item({ moduleCmds: [{ ac: 'p2p', a: 'pause_telemetry' }], moduleTrigger: 'reached' }),
+        ];
+        const once = fn_encodeDEMissionV1(items);
         const twice = fn_encodeDEMissionV1(fn_decodeDEMissionV1(once).items);
         expect(twice).toEqual(once);
     });
