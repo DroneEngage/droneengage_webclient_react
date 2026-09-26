@@ -428,3 +428,109 @@ Phase 2 does not need it.
 - **Strings:** same escape set; non-ASCII emitted as raw UTF-8.
 - **Hash:** `EVP_sha256` over the UTF-8 bytes → lowercase hex,
   prefixed `sha256:`.
+
+## Appendix B — Nav compiler and manifest (TASK-03)
+
+`compileOperation(op, binding)` (`compile.ts`) compiles one operation for
+one role binding into a `Package` skeleton: the shared `fc_items` array,
+one manifest row per item, anchored rows for `emit` steps, the per-mission
+`MissionSegment` table, pass-through `requires`/`events`/`handlers`, and
+the `sha256:` hash.
+
+### Differences from the v1 encoder (`fn_encodeDEMissionV1`)
+
+- **`takeoff`** — v1 emitted `TAKEOFF` **plus a duplicate `WAYPOINT`** at
+  the same position (the FC needed it to know where to climb). v2 emits
+  `TAKEOFF` alone; the end block's timed hold provides the loiter point.
+- **`rtl` / `guided`** — v1 wrapped the command in a `WAYPOINT` + command
+  pair because it had no other place to carry a position. v2 keeps the
+  `guided` pair (`WAYPOINT` + `GUIDED_ENABLE`) but emits `RTL` alone — it
+  carries no position anyway.
+- **Servo event hacks** — v1 encoded event wait/fire as `DO_SET_SERVO`
+  channel 15/16 items mixed into `fc_items`. v2 puts events in the
+  manifest (`emit` rows) and gates will use explicit hold items
+  (TASK-04); the FC never sees a servo command that means "wait".
+
+### Nav encoding
+
+| step | FC items (in order) | manifest `kind` |
+|---|---|---|
+| `takeoff` | `TAKEOFF [0,0,0,0, lat,lng,alt]` | `nav.takeoff` |
+| `wp` | `WAYPOINT [0, accept_radius‖5, 0,0, lat,lng,alt]` | `nav.wp` |
+| `loiter` `time` | `LOITER_TIME [time,0,0,0, lat,lng,alt]` | `nav.loiter` |
+| `loiter` `turns` | `LOITER_TURNS [turns,0,radius‖0,0, lat,lng,alt]` | `nav.loiter` |
+| `loiter` `unlim` | `LOITER_UNLIM [0,0,0,0, lat,lng,alt]` | `nav.loiter` |
+| `land` | `LAND [0,0,0,0, lat,lng,0]` | `nav.land` |
+| `rtl` | `RETURN_TO_LAUNCH [0,0,0,0, 0,0,0]` | `nav.rtl` |
+| `guided` | `WAYPOINT [0,5,0,0,lat,lng,alt]` then `GUIDED_ENABLE [1,0,0,0,0,0,0]` | `nav.guided` + `nav.guided_flag` |
+
+`frame` maps `rel`→`MAV_FRAME_GLOBAL_RELATIVE_ALT` (3, default),
+`abs`→`MAV_FRAME_GLOBAL` (0), `terrain`→`MAV_FRAME_GLOBAL_TERRAIN_ALT`
+(10 in the bundled ardupilotmega dialect — position-only items like
+`RTL`/`GUIDED_ENABLE` use `MAV_FRAME_MISSION` (2)). `pos` is required on
+all positioned navs except `takeoff` (lat/lng `0` + warning = take off at
+FC home). `takeoff` on `rover` is a compile error.
+
+### `set` placement
+
+`set speed` → `DO_CHANGE_SPEED [1,speed,-1,0, 0,0,0]`; `set yaw` →
+`CONDITION_YAW [deg, rate‖0, 0,0, 0,0,0]`. ArduPilot runs DO items while
+the **preceding** NAV item is active, so a `set` written before step N is
+buffered and emitted immediately **after** the next nav item — it applies
+from that leg on, exactly as authored. Consequences:
+
+- a mission can never *start* with a DO item (the validator requires a
+  later nav step), so `segment.start` is always NAV;
+- a DO item's seq can never be an anchor, a gate `release`, a branch
+  target, or a `segment.start` — `MISSION_ITEM_REACHED` fires only for
+  NAV items (commands < `MAV_CMD_NAV_LAST` = 95).
+
+### `emit` anchoring
+
+TASK-03 implements only the simple case: an `emit` after a nav step emits
+no `fc_item`; it becomes a manifest row
+`{at_seq: <that nav item's seq>, on:"reached", kind:"emit", event, payload}`.
+An `emit` with no preceding nav step is a compile error. TASK-05 owns the
+full anchor rules (`on:"start"`, emit inside gates/branches).
+
+### End block
+
+After each mission's last step the compiler appends — in `fc_items`,
+visible to the FC:
+
+| seq | item | kind |
+|---|---|---|
+| E | `fn_holdItem(vehicle, end_backstop.timeout, last_pos)` | `end.hold` |
+| E+1 | `fn_contingencyItem(end_backstop.then, last_pos)` | `end.contingency` |
+| E+2 | `fn_holdItem(vehicle, null, last_pos)` (unbounded) | `end.guard` |
+
+- **`end.hold`** gives the supervisor `timeout` seconds to act — activate
+  the next mission or apply the mission's `end` policy.
+- **`end.contingency`** (`RTL`/`LAND`) is the FC's own backstop if the
+  companion is dead when the hold expires.
+- **`end.guard`** (unbounded hold) stops the FC falling through into the
+  next segment — e.g. Plane completes an `RTL` item on arrival and would
+  otherwise continue.
+
+The mission's declared `end` (`hold|rtl|land`) is **supervisor metadata
+only** — it lands in `MissionSegment.end_state` and is never a literal
+FC item. Hold encodings live in `fcHolds.ts` (copter/plane =
+`LOITER_TIME`/`LOITER_UNLIM`, rover = `NAV_DELAY` / `NAV_DELAY 86400`);
+TASK-04 verifies the per-vehicle table in SITL.
+
+### Segments and invariants
+
+- All of `missions[role]` compiles into one `fc_items`, missions laid out
+  in object order. Each mission gets `segment:{start,end}` where `end` is
+  the `end.guard` seq. **Consumers must use segment ranges, not object
+  key order** — canonical JSON sorts keys.
+- `manifest` has exactly one `seq` row per `fc_items` entry, plus `at_seq`
+  rows; the compiler asserts both invariants before hashing.
+- `binding.role` absent from `op.roles`, a declared role `vehicle` that
+  disagrees with `binding.vehicle`, or an out-of-vocabulary
+  `binding.vehicle` → `ok:false` with path-addressed errors. A role's
+  `vehicle:"any"` accepts any concrete binding.
+- `gate`, `branch`, and step `actions` fail loudly
+  (`"requires TASK-04/06/05"`) — a half-compiled plan never flies.
+- `package.events` carries only the declared events the role's missions
+  actually reference; `requires`/`handlers` pass through verbatim.

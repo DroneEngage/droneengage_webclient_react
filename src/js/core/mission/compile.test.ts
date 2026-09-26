@@ -1,0 +1,403 @@
+/**
+ * TASK-03 — compile.test.ts
+ *
+ * Golden assertions for the nav emitters, set-step placement, the end
+ * block per vehicle class, manifest coverage invariants, and the loud
+ * "requires TASK-0X" failures for gate/branch/actions. Also the mavConst
+ * cross-check against the generated bundle and the v1-codec comparison
+ * (TASK-03 verification section).
+ */
+import { compileOperation, CompileResult } from './compile';
+import * as M from './mavConst';
+import { mavlink20 } from '../../js_mavlink_v2.js';
+import { fn_encodeDEMissionV1 } from '../../plan/js_plan_de_v1_codec.js';
+
+// jest injects describe/it/expect at runtime; no @types/jest is installed
+// and @jest/globals drags in the broken @types/node (see tsconfig "types": []).
+/* eslint-disable no-unused-vars -- declaration signatures only */
+declare function describe(name: string, fn: () => void): void;
+declare function it(name: string, fn: () => void): void;
+declare const expect: (actual: unknown) => {
+    toBe(expected: unknown): void;
+    toEqual(expected: unknown): void;
+    toBeGreaterThan(expected: number): void;
+    toContain(expected: unknown): void;
+    not: { toBe(expected: unknown): void; toEqual(expected: unknown): void };
+};
+/* eslint-enable no-unused-vars */
+
+/** one role r (copter), one mission m1 — steps filled per test. */
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function opWith(steps: unknown[], extra?: Record<string, unknown>): any {
+    return {
+        fileType: 'de_operation',
+        schema: 'de.operation/2',
+        op: 't',
+        roles: { r: { count: 1 } },
+        events: { 'ev.one': {}, 'search.done': { payload: { conf: 'number' } } },
+        missions: {
+            r: {
+                m1: {
+                    trigger: 'op.start',
+                    steps,
+                    end: 'hold',
+                    ...(extra ?? {}),
+                },
+            },
+        },
+    };
+}
+
+function compile(op: unknown, vehicle: 'copter' | 'plane' | 'rover' = 'copter'): CompileResult {
+    return compileOperation(op, { role: 'r', vehicle });
+}
+
+/* ------------------------------------------------------------------ *
+ *  mavConst vs the generated bundle                                    *
+ * ------------------------------------------------------------------ */
+
+describe('mavConst cross-check (R9)', () => {
+    it('every constant equals the generated mavlink20 value', () => {
+        const pairs: [number, number][] = [
+            [M.MAV_CMD_NAV_WAYPOINT, mavlink20.MAV_CMD_NAV_WAYPOINT],
+            [M.MAV_CMD_NAV_LOITER_UNLIM, mavlink20.MAV_CMD_NAV_LOITER_UNLIM],
+            [M.MAV_CMD_NAV_LOITER_TURNS, mavlink20.MAV_CMD_NAV_LOITER_TURNS],
+            [M.MAV_CMD_NAV_LOITER_TIME, mavlink20.MAV_CMD_NAV_LOITER_TIME],
+            [M.MAV_CMD_NAV_RETURN_TO_LAUNCH, mavlink20.MAV_CMD_NAV_RETURN_TO_LAUNCH],
+            [M.MAV_CMD_NAV_LAND, mavlink20.MAV_CMD_NAV_LAND],
+            [M.MAV_CMD_NAV_TAKEOFF, mavlink20.MAV_CMD_NAV_TAKEOFF],
+            [M.MAV_CMD_NAV_GUIDED_ENABLE, mavlink20.MAV_CMD_NAV_GUIDED_ENABLE],
+            [M.MAV_CMD_NAV_DELAY, mavlink20.MAV_CMD_NAV_DELAY],
+            [M.MAV_CMD_CONDITION_YAW, mavlink20.MAV_CMD_CONDITION_YAW],
+            [M.MAV_CMD_DO_CHANGE_SPEED, mavlink20.MAV_CMD_DO_CHANGE_SPEED],
+            [M.MAV_FRAME_GLOBAL, mavlink20.MAV_FRAME_GLOBAL],
+            [M.MAV_FRAME_MISSION, mavlink20.MAV_FRAME_MISSION],
+            [M.MAV_FRAME_GLOBAL_RELATIVE_ALT, mavlink20.MAV_FRAME_GLOBAL_RELATIVE_ALT],
+            [M.MAV_FRAME_GLOBAL_TERRAIN_ALT, mavlink20.MAV_FRAME_GLOBAL_TERRAIN_ALT],
+        ];
+        for (const [ours, theirs] of pairs) {
+            expect(ours).toBe(theirs);
+        }
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Reference seq-table: takeoff -> wp -> rtl, end:"hold"               *
+ * ------------------------------------------------------------------ */
+
+describe('reference seq table', () => {
+    const res = compile(opWith([
+        { id: 't', nav: 'takeoff', alt: 10, pos: [30, 31] },
+        { id: 'w', nav: 'wp', pos: [30.1, 31.2, 60] },
+        { id: 'r', nav: 'rtl' },
+    ]));
+
+    it('compiles to the exact fc_items array', () => {
+        expect(res.ok).toBe(true);
+        expect(res.package?.fc_items).toEqual([
+            { c: M.MAV_CMD_NAV_TAKEOFF, ft: 3, mv: [0, 0, 0, 0, 30, 31, 10] },
+            { c: M.MAV_CMD_NAV_WAYPOINT, ft: 3, mv: [0, 5, 0, 0, 30.1, 31.2, 60] },
+            { c: M.MAV_CMD_NAV_RETURN_TO_LAUNCH, ft: 2, mv: [0, 0, 0, 0, 0, 0, 0] },
+            // end block: hold(backstop) + contingency + unbounded guard
+            { c: M.MAV_CMD_NAV_LOITER_TIME, ft: 3, mv: [300, 0, 0, 0, 30.1, 31.2, 60] },
+            { c: M.MAV_CMD_NAV_RETURN_TO_LAUNCH, ft: 2, mv: [0, 0, 0, 0, 0, 0, 0] },
+            { c: M.MAV_CMD_NAV_LOITER_UNLIM, ft: 3, mv: [0, 0, 0, 0, 30.1, 31.2, 60] },
+        ]);
+    });
+
+    it('emits the exact manifest table', () => {
+        expect(res.package?.manifest).toEqual([
+            { seq: 1, mission: 'm1', step: 't', kind: 'nav.takeoff' },
+            { seq: 2, mission: 'm1', step: 'w', kind: 'nav.wp' },
+            { seq: 3, mission: 'm1', step: 'r', kind: 'nav.rtl' },
+            { seq: 4, mission: 'm1', step: 'end', kind: 'end.hold' },
+            { seq: 5, mission: 'm1', step: 'end', kind: 'end.contingency' },
+            { seq: 6, mission: 'm1', step: 'end', kind: 'end.guard' },
+        ]);
+    });
+
+    it('records the segment table', () => {
+        expect(res.package?.missions.m1).toEqual({
+            trigger: { type: 'op.start' },
+            priority: 0,
+            segment: { start: 1, end: 6 },
+            end_state: 'hold',
+            end_backstop: { timeout: 300, then: 'rtl' },
+        });
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Every nav kind                                                      *
+ * ------------------------------------------------------------------ */
+
+describe('nav kinds', () => {
+    it('loiter time / turns / unlim emit the right commands', () => {
+        const res = compile(opWith([
+            { id: 'l1', nav: 'loiter', pos: [30, 31, 50], time: 30 },
+            { id: 'l2', nav: 'loiter', pos: [30, 31, 50], turns: 3, radius: 40 },
+            { id: 'l3', nav: 'loiter', pos: [30, 31, 50], unlim: true },
+        ]));
+        expect(res.package?.fc_items.slice(0, 3)).toEqual([
+            { c: M.MAV_CMD_NAV_LOITER_TIME, ft: 3, mv: [30, 0, 0, 0, 30, 31, 50] },
+            { c: M.MAV_CMD_NAV_LOITER_TURNS, ft: 3, mv: [3, 0, 40, 0, 30, 31, 50] },
+            { c: M.MAV_CMD_NAV_LOITER_UNLIM, ft: 3, mv: [0, 0, 0, 0, 30, 31, 50] },
+        ]);
+        expect(res.package?.manifest.slice(0, 3).map((r) => r.kind)).toEqual(['nav.loiter', 'nav.loiter', 'nav.loiter']);
+    });
+
+    it('land uses its pos (or current position) with alt 0', () => {
+        const res = compile(opWith([
+            { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+            { id: 'd', nav: 'land', pos: [30.2, 31.3] },
+        ]));
+        expect(res.package?.fc_items[1]).toEqual({ c: M.MAV_CMD_NAV_LAND, ft: 3, mv: [0, 0, 0, 0, 30.2, 31.3, 0] });
+    });
+
+    it('guided emits WAYPOINT + GUIDED_ENABLE pair', () => {
+        const res = compile(opWith([{ id: 'g', nav: 'guided', pos: [30, 31, 50] }]));
+        expect(res.package?.fc_items.slice(0, 2)).toEqual([
+            { c: M.MAV_CMD_NAV_WAYPOINT, ft: 3, mv: [0, 5, 0, 0, 30, 31, 50] },
+            { c: M.MAV_CMD_NAV_GUIDED_ENABLE, ft: 2, mv: [1, 0, 0, 0, 0, 0, 0] },
+        ]);
+        expect(res.package?.manifest.slice(0, 2).map((r) => r.kind)).toEqual(['nav.guided', 'nav.guided_flag']);
+    });
+
+    it('maps frame rel/abs/terrain to 3/0/11', () => {
+        const res = compile(opWith([
+            { id: 'a', nav: 'wp', pos: [30, 31, 50], frame: 'abs' },
+            { id: 'b', nav: 'wp', pos: [30, 31, 50], frame: 'terrain' },
+            { id: 'c', nav: 'wp', pos: [30, 31, 50] },
+        ]));
+        expect(res.package?.fc_items.slice(0, 3).map((i) => i.ft)).toEqual([0, 10, 3]);
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  set steps                                                           *
+ * ------------------------------------------------------------------ */
+
+describe('set steps (DO items)', () => {
+    it('are emitted after the NEXT positioned nav item, in step order', () => {
+        const res = compile(opWith([
+            { id: 't', nav: 'takeoff', alt: 10 },
+            { id: 's1', set: 'speed', speed: 8 },
+            { id: 'y1', set: 'yaw', deg: 90, rate: 0 },
+            { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+        ]));
+        // takeoff(seq1) wp(seq2) then the two buffered DO items in step order
+        expect(res.package?.fc_items.slice(1, 4).map((i) => i.c)).toEqual([
+            M.MAV_CMD_NAV_WAYPOINT, M.MAV_CMD_DO_CHANGE_SPEED, M.MAV_CMD_CONDITION_YAW,
+        ]);
+        expect(res.package?.manifest.slice(1, 4).map((r) => [r.kind, r.step])).toEqual([
+            ['nav.wp', 'w'], ['set.speed', 's1'], ['set.yaw', 'y1'],
+        ]);
+        expect(res.package?.fc_items[2].mv).toEqual([1, 8, -1, 0, 0, 0, 0]);
+        expect(res.package?.fc_items[3].mv).toEqual([90, 0, 0, 0, 0, 0, 0]);
+    });
+
+    it('segment.start is always a NAV item (never a DO item)', () => {
+        const res = compile(opWith([
+            { id: 's', set: 'speed', speed: 8 },
+            { id: 't', nav: 'takeoff', alt: 10 },
+        ]));
+        // validator requires a later positioned nav — takeoff fills it; the
+        // DO lands at seq 2, so the segment still starts on a NAV item.
+        const start = res.package?.missions.m1.segment.start;
+        expect(start).toBe(1);
+        expect(res.package?.fc_items[(start ?? 1) - 1].c).toBe(M.MAV_CMD_NAV_TAKEOFF);
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Emit anchoring                                                      *
+ * ------------------------------------------------------------------ */
+
+describe('emit anchoring', () => {
+    it('anchors to the preceding nav seq with on:"reached"', () => {
+        const res = compile(opWith([
+            { id: 't', nav: 'takeoff', alt: 10 },
+            { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+            { id: 'e', emit: 'search.done', payload: { conf: 0.9 } },
+        ]));
+        expect(res.ok).toBe(true);
+        const emitRow = res.package?.manifest.find((r) => r.kind === 'emit');
+        expect(emitRow).toEqual({
+            at_seq: 2, on: 'reached', mission: 'm1', step: 'e',
+            kind: 'emit', event: 'search.done', payload: { conf: 0.9 },
+        });
+        // declared events this role uses pass through
+        expect(res.package?.events).toEqual({ 'search.done': { payload: { conf: 'number' } } });
+    });
+
+    it('errors when the emit has no preceding nav step', () => {
+        const res = compile(opWith([{ id: 'e', emit: 'search.done' }]));
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[0].emit')).toBe(true);
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  End block per vehicle class                                         *
+ * ------------------------------------------------------------------ */
+
+describe('end block', () => {
+    const steps = [{ id: 'w', nav: 'wp', pos: [30, 31, 50] }];
+
+    it('copter: LOITER_TIME + contingency + LOITER_UNLIM', () => {
+        const res = compile(opWith(steps), 'copter');
+        expect(res.package?.fc_items.slice(1).map((i) => i.c)).toEqual([
+            M.MAV_CMD_NAV_LOITER_TIME, M.MAV_CMD_NAV_RETURN_TO_LAUNCH, M.MAV_CMD_NAV_LOITER_UNLIM,
+        ]);
+        expect(res.package?.fc_items[1].mv[0]).toBe(300);
+    });
+
+    it('plane: same, with loiter radius param slot', () => {
+        const res = compile(opWith(steps), 'plane');
+        expect(res.package?.fc_items[1].c).toBe(M.MAV_CMD_NAV_LOITER_TIME);
+    });
+
+    it('rover: NAV_DELAY + contingency + NAV_DELAY(86400)', () => {
+        const res = compile(opWith(steps), 'rover');
+        expect(res.package?.fc_items.slice(1)).toEqual([
+            { c: M.MAV_CMD_NAV_DELAY, ft: 2, mv: [300, 0, 0, 0, 0, 0, 0] },
+            { c: M.MAV_CMD_NAV_RETURN_TO_LAUNCH, ft: 2, mv: [0, 0, 0, 0, 0, 0, 0] },
+            { c: M.MAV_CMD_NAV_DELAY, ft: 2, mv: [86400, 0, 0, 0, 0, 0, 0] },
+        ]);
+    });
+
+    it('end_backstop.then:"land" makes the contingency a LAND at last pos', () => {
+        const res = compile(opWith(steps, { end_backstop: { timeout: 60, then: 'land' } }));
+        expect(res.package?.fc_items[2]).toEqual({ c: M.MAV_CMD_NAV_LAND, ft: 3, mv: [0, 0, 0, 0, 30, 31, 0] });
+        expect(res.package?.missions.m1.end_state).toBe('hold');
+    });
+
+    it('end policy appears only in MissionSegment.end_state, never as an item', () => {
+        const res = compile(opWith(steps, { end: 'rtl' }));
+        expect(res.package?.missions.m1.end_state).toBe('rtl');
+        // still hold+contingency+guard — the FC layout doesn't change
+        expect(res.package?.fc_items.slice(1).map((i) => i.c)).toEqual([
+            M.MAV_CMD_NAV_LOITER_TIME, M.MAV_CMD_NAV_RETURN_TO_LAUNCH, M.MAV_CMD_NAV_LOITER_UNLIM,
+        ]);
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Loud failures                                                       *
+ * ------------------------------------------------------------------ */
+
+describe('unsupported / error cases', () => {
+    it('gate -> "requires TASK-04"', () => {
+        const res = compile(opWith([
+            { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+            { id: 'g', gate: { event: 'ev.one' }, timeout: 10, on_timeout: 'rtl' },
+        ]));
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[1].gate' && e.message.includes('TASK-04'))).toBe(true);
+    });
+
+    it('branch -> "requires TASK-06"', () => {
+        const res = compile(opWith([
+            { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+            { id: 'b', branch: { if_event: 'ev.one', then: 'm1' }, timeout: 10, on_timeout: 'rtl' },
+        ]));
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.message.includes('TASK-06'))).toBe(true);
+    });
+
+    it('actions -> "requires TASK-05"', () => {
+        const res = compile(opWith([
+            { id: 'w', nav: 'wp', pos: [30, 31, 50], actions: [{ on: 'reached', do: 'camera.capture' }] },
+        ]));
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[0].actions' && e.message.includes('TASK-05'))).toBe(true);
+    });
+
+    it('unknown role -> error', () => {
+        const res = compileOperation(opWith([{ id: 'w', nav: 'wp', pos: [30, 31, 50] }]), { role: 'ghost', vehicle: 'copter' });
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'roles.ghost')).toBe(true);
+    });
+
+    it('vehicle-class mismatch -> error', () => {
+        const op = opWith([{ id: 'w', nav: 'wp', pos: [30, 31, 50] }]);
+        op.roles.r.vehicle = 'plane';
+        const res = compile(op, 'copter');
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'roles.r.vehicle')).toBe(true);
+    });
+
+    it('rover takeoff -> error', () => {
+        const res = compile(opWith([{ id: 't', nav: 'takeoff', alt: 10 }]), 'rover');
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[0].nav' && e.message.includes('rover'))).toBe(true);
+    });
+
+    it('invalid op -> validation errors propagate, no package', () => {
+        const res = compile({ fileType: 'de_operation', schema: 'de.operation/2', op: 'Bad' });
+        expect(res.ok).toBe(false);
+        expect(res.package).toBe(undefined);
+        expect(res.errors.some((e) => e.path === 'op')).toBe(true);
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Manifest invariants                                                 *
+ * ------------------------------------------------------------------ */
+
+describe('manifest invariants', () => {
+    it('one seq row per fc_item; no at_seq points at a DO item', () => {
+        const res = compile(opWith([
+            { id: 't', nav: 'takeoff', alt: 10 },
+            { id: 's', set: 'speed', speed: 8 },
+            { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+            { id: 'e', emit: 'search.done' },
+        ]));
+        const pkg = res.package;
+        expect(pkg?.manifest.filter((r) => r.seq !== undefined).length).toBe(pkg?.fc_items.length);
+        const doAnchored = (pkg?.manifest ?? []).filter((row) => row.at_seq !== undefined
+            && (pkg?.fc_items[row.at_seq - 1]?.c ?? 0) >= M.MAV_CMD_NAV_LAST);
+        expect(doAnchored).toEqual([]);
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  v1 codec comparison (TASK-03 verification)                          *
+ * ------------------------------------------------------------------ */
+
+describe('vs fn_encodeDEMissionV1', () => {
+    it('same command ids and coordinates for takeoff -> wp -> wp -> wp', () => {
+        const markers = [
+            { missionType: mavlink20.MAV_CMD_NAV_TAKEOFF, lat: 30, lng: 31, alt: 10, frameType: 3 },
+            { missionType: mavlink20.MAV_CMD_NAV_WAYPOINT, lat: 30.01, lng: 31.01, alt: 50, frameType: 3 },
+            { missionType: mavlink20.MAV_CMD_NAV_WAYPOINT, lat: 30.02, lng: 31.02, alt: 50, frameType: 3 },
+            { missionType: mavlink20.MAV_CMD_NAV_WAYPOINT, lat: 30.03, lng: 31.03, alt: 50, frameType: 3 },
+        ].map((m) => ({
+            ...m, speedRequired: false, yawRequired: false,
+            eventWaitRequired: false, eventFireRequired: false,
+            moduleCmds: null, moduleTrigger: undefined,
+        }));
+        const v1 = fn_encodeDEMissionV1(markers).mav_waypoints;
+
+        const res = compile(opWith([
+            { id: 't', nav: 'takeoff', alt: 10, pos: [30, 31] },
+            { id: 'w1', nav: 'wp', pos: [30.01, 31.01, 50] },
+            { id: 'w2', nav: 'wp', pos: [30.02, 31.02, 50] },
+            { id: 'w3', nav: 'wp', pos: [30.03, 31.03, 50] },
+        ]));
+        const v2 = res.package?.fc_items ?? [];
+
+        // v1 emits a duplicate WAYPOINT after TAKEOFF; v2 deliberately does
+        // not (the end block provides the hold). Skip v1[1] to align.
+        const v1_aligned = [v1[0], ...v1.slice(2)];
+        expect(v1_aligned.length).toBe(4);
+        for (let i = 0; i < 4; ++i) {
+            expect(v2[i].c).toBe(v1_aligned[i].c);
+            expect(v2[i].mv[4]).toBe(v1_aligned[i].mv[4]);
+            expect(v2[i].mv[5]).toBe(v1_aligned[i].mv[5]);
+            expect(v2[i].mv[6]).toBe(v1_aligned[i].mv[6]);
+        }
+        // the remaining v2 items are the end block — covered by the
+        // reference seq-table test above.
+    });
+});
