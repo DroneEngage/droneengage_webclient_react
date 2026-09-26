@@ -33,6 +33,9 @@ export class ClssAndruavMissionPlan {
 
     this.m_missionCounter = 1;
     this.m_active_mission_item_id = 0; // this is mission index
+
+    // optional operator-chosen event scope exported as de_mission.event_scope
+    this.m_eventScope = undefined;
   }
 
   fn_highlight(v_high) {
@@ -338,8 +341,9 @@ export class ClssAndruavMissionPlan {
   fn_importAsDE_V1(p_andruavUnit, p_plan_text) {
     if (p_plan_text['fileType'] !== 'de_plan') return;
 
-    const { items, warnings } = fn_decodeDEMissionV1(p_plan_text['de_mission']);
+    const { items, warnings, eventScope } = fn_decodeDEMissionV1(p_plan_text['de_mission']);
     warnings.forEach(warning => console.warn('de_plan import: ' + warning));
+    if (eventScope !== undefined) this.m_eventScope = eventScope;
 
     const len = items.length;
     for (let i = 0; i < len; ++i) {
@@ -459,9 +463,10 @@ export class ClssAndruavMissionPlan {
       });
     }
 
-    const de_mission = fn_encodeDEMissionV1(items);
+    const de_mission = fn_encodeDEMissionV1(items, this.m_eventScope);
     output_plan.de_mission['mav_waypoints'] = de_mission.mav_waypoints;
     output_plan.de_mission.modules = de_mission.modules;
+    if (de_mission.event_scope !== undefined) output_plan.de_mission['event_scope'] = de_mission.event_scope;
 
     return JSON.stringify(output_plan);
   }

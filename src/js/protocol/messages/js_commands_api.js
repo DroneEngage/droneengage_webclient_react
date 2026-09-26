@@ -12,6 +12,14 @@ import * as js_andruavMessages from './js_andruavMessages.js';
 import * as js_common from '../../helpers/js_common.js'
 import { mavlink20 } from '../../js_mavlink_v2.js'
 
+// nonce for Sync_EventFire fires: "<ms-since-epoch>-<counter>" lets receivers
+// drop duplicate deliveries of the same fire (see TASK-14).
+let c_eventNonceCounter = 0;
+const fn_nextEventNonce = function () {
+    c_eventNonceCounter += 1;
+    return Date.now().toString() + '-' + c_eventNonceCounter.toString();
+};
+
 export class CCommandAPI {
 
     constructor() {
@@ -476,7 +484,8 @@ export class CCommandAPI {
         {
             'mt': js_andruavMessages.CONST_TYPE_AndruavMessage_Sync_EventFire,
             'ms': {
-                d: p_event_id.toString()
+                d: p_event_id.toString(),
+                n: fn_nextEventNonce()
             }
         };
 

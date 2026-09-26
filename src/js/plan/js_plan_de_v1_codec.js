@@ -11,11 +11,15 @@
 
     mav_waypoints entry seq on the FC is (index + 1); seq 0 is home.
     A marker's module step 'ls' links to the seq of its primary nav item.
+
+    p_event_scope: optional operator-chosen scope string; when non-empty it is
+    emitted as de_mission.event_scope so units can filter Sync_EventFire by
+    scope ("sc"). Omitted entirely when undefined/empty.
 *****************************************************/
 import { mavlink20 } from "../js_mavlink_v2.js";
 import * as js_andruavMessages from "../protocol/messages/js_andruavMessages.js";
 
-export function fn_encodeDEMissionV1(p_items) {
+export function fn_encodeDEMissionV1(p_items, p_event_scope) {
     let mission_steps = [];
     let module_steps = [];
 
@@ -317,18 +321,29 @@ export function fn_encodeDEMissionV1(p_items) {
         }
     }
 
-    return {
+    const de_mission = {
         'mav_waypoints': mission_steps,
         'modules': module_steps,
     };
+
+    if (typeof p_event_scope === 'string' && p_event_scope !== '') {
+        de_mission['event_scope'] = p_event_scope;
+    }
+
+    return de_mission;
 }
 
 export function fn_decodeDEMissionV1(p_de_mission) {
     const items = [];
     const warnings = [];
+    let eventScope = undefined;
 
     if (p_de_mission === null || p_de_mission === undefined) {
-        return { items, warnings };
+        return { items, warnings, eventScope };
+    }
+
+    if (typeof p_de_mission['event_scope'] === 'string' && p_de_mission['event_scope'] !== '') {
+        eventScope = p_de_mission['event_scope'];
     }
 
     const mav_waypoints = p_de_mission['mav_waypoints'] || [];
@@ -500,5 +515,5 @@ export function fn_decodeDEMissionV1(p_de_mission) {
 
     items.forEach(item => { delete item.m_primarySeq; });
 
-    return { items, warnings };
+    return { items, warnings, eventScope };
 }
