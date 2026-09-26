@@ -365,6 +365,7 @@ export class ClssAndruavMissionPlan {
         eventFire: item.eventFire,
         modules: item.moduleCmds ? { imported: { cmd_msgs: item.moduleCmds } } : {},
       };
+      if (item.moduleTrigger !== undefined) p_mission_item.moduleTrigger = item.moduleTrigger;
 
       this.fn_loadMarker(new_marker, p_mission_item);
 
@@ -461,6 +462,7 @@ export class ClssAndruavMissionPlan {
         eventFireRequired: missionItem.eventFireRequired,
         eventFire: missionItem.eventFire,
         moduleCmds: moduleCmds,
+        moduleTrigger: missionItem.moduleTrigger,
       });
     }
 
