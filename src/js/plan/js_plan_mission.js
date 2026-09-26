@@ -11,6 +11,7 @@ import { js_leafletmap } from "../maps/js_leafletmap.js";
 import * as js_andruavMessages from "../protocol/messages/js_andruavMessages.js";
 import { js_andruavAuth } from "../protocol/auth/js_andruav_auth.js";
 import { ClssAndruavFencePlan } from "./js_plan_fence.js";
+import { fn_encodeDEMissionV1, fn_decodeDEMissionV1 } from "./js_plan_de_v1_codec.js";
 import { mavlink20 } from "../js_mavlink_v2.js";
 
 /**
@@ -334,73 +335,37 @@ export class ClssAndruavMissionPlan {
     }
   }
 
-  fn_getModuleTaskByLinkedMavlink(p_linked_mavlinked, p_module) {
-    // Find the module that matches the given linked mavlink
-    const module = p_module.find(mod => mod.ls === p_linked_mavlinked);
-    // If the module is found, return its tasks; otherwise, return null or an empty array
-    return module ? (module.c.length > 0 ? module.c : null) : null;
-  }
-
   fn_importAsDE_V1(p_andruavUnit, p_plan_text) {
     if (p_plan_text['fileType'] !== 'de_plan') return;
 
-    const me_mission = p_plan_text['de_mission'];
-    const mav_waypoints = me_mission['mav_waypoints'];
-    const modules = me_mission['modules'];
+    const { items, warnings } = fn_decodeDEMissionV1(p_plan_text['de_mission']);
+    warnings.forEach(warning => console.warn('de_plan import: ' + warning));
 
-    let temp_missionItem = {};
-
-    const len = mav_waypoints.length;
+    const len = items.length;
     for (let i = 0; i < len; ++i) {
-      const maypoint = mav_waypoints[i];
+      const item = items[i];
 
-      const cmd = maypoint['c'];
-      const mavlink = maypoint['mv'];
+      const new_marker = js_leafletmap.fn_addMarkerManually([item.lat, item.lng], js_leafletmap);
+      const p_mission_item = {
+        alt: item.alt,
+        m_missionType: item.missionType,
+        m_frameType: item.frameType,
+        m_speedRequired: item.speedRequired === true,
+        speed: item.speed,
+        m_yawRequired: item.yawRequired === true,
+        yaw: item.yaw,
+        eventWaitRequired: item.eventWaitRequired === true,
+        eventWait: item.eventWait,
+        eventFireRequired: item.eventFireRequired === true,
+        eventFire: item.eventFire,
+        modules: item.moduleCmds ? { imported: { cmd_msgs: item.moduleCmds } } : {},
+      };
 
-      switch (cmd) {
+      this.fn_loadMarker(new_marker, p_mission_item);
 
-        case mavlink20.MAV_CMD_DO_SET_SERVO:
-          {
-            if (mavlink[0] === 16) { // FIRE EVENT
-              temp_missionItem.eventFireRequired = true;
-              temp_missionItem.eventFire = mavlink[1];
-            }
-            if (mavlink[0] === 15) { // WAIT FOR EVENT
-              temp_missionItem.eventWaitRequired = true;
-              temp_missionItem.eventWait = mavlink[1];
-            }
-          }
-          break;
-
-        case js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP:
-          const cmds = this.fn_getModuleTaskByLinkedMavlink((i + 1).toString(), modules);
-          const new_marker = js_leafletmap.fn_addMarkerManually([mavlink[4], mavlink[5]], js_leafletmap);
-          const p_mission_item = {
-            alt: 30,
-            m_missionType: js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP,
-            m_frameType: mavlink20.MAV_FRAME_GLOBAL_RELATIVE_ALT,
-            m_speedRequired: false,
-            speed: 5, // m/s
-            m_yawRequired: false,
-            yaw: 0,
-            modules: {
-              compiled_cmds: cmds
-            },
-          };
-
-          this.fn_loadMarker(new_marker, p_mission_item);
-          break;
-
-        case mavlink20.MAV_CMD_DO_CHANGE_SPEED:
-          temp_missionItem.m_speedRequired = true;
-          temp_missionItem.speed = mavlink[0];
-          break;
-
-        case mavlink20.MAV_CMD_CONDITION_YAW:
-          temp_missionItem.m_yawRequired = true;
-          temp_missionItem.yaw = mavlink[0];
-          break;
-      }
+      const icon_img = js_andruavMessages.fn_getWaypointIconClass(item.missionType);
+      new_marker.m_shape_icon = icon_img;
+      js_leafletmap.fn_createBootStrapIcon(new_marker, icon_img, this.m_pathColor, [32, 32]);
     }
   }
 
@@ -454,377 +419,49 @@ export class ClssAndruavMissionPlan {
     output_plan["de_geoFence"] = this.fn_exportFencesToDE_V1();
 
     const len = this.m_all_mission_items_shaps.length;
-    let mission_steps = [];
-    let module_steps = [];
-
-    const fn_addMissionItem = function (marker, cmd, m_paramsArray) {
-      let step = {
-        'c': cmd,
-        'ft': marker.m_missionItem.m_frameType,
-        'mv': m_paramsArray,
-      };
-      mission_steps.push(step);
-    };
-
-    // Add Module mission item
-    const fn_addModuleItem = function (cmd, linked_step, eventFire, eventWait) {
-      let step = {
-        'c': cmd
-      };
-
-      if (linked_step !== null && linked_step !== undefined) {
-        step.ls = linked_step.toString();
-      }
-      if (eventFire !== null && eventFire !== undefined) {
-        step.ef = eventFire.toString();
-      }
-
-      if (eventWait !== null && eventWait !== undefined) {
-        step.ew = eventWait.toString();
-      }
-
-      module_steps.push(step);
-    };
-
-    let skip = false;
-    let mission_drift = 0;
-    let mission_item_latest = 0;
+    const items = [];
     for (let i = 0; i < len; ++i) {
-      skip = false;
-      let marker = this.m_all_mission_items_shaps[i];
+      const marker = this.m_all_mission_items_shaps[i];
+      const missionItem = marker.m_missionItem;
 
-      const eventFireRequired = marker.m_missionItem.eventFireRequired;
-      const eventWaitRequired = marker.m_missionItem.eventWaitRequired;
-      const eventFire = marker.m_missionItem.eventFire;
-      const eventWait = marker.m_missionItem.eventWait;
-
-      if (marker.m_missionItem.m_missionType !== js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP_DE) {
-        mission_drift += 1; // mission starts from 1 because 0 is home.
-        if (eventWaitRequired === true) {
-          // WAITING EVENT SHOULD BE THE FIRST THING
-
-          // wait event will use servo (15) as default or other suitable servo channel.
-          /*
-              MAV_CMD_DO_SET_SERVO	mavlink20.MAV_CMD_DO_SET_SERVO Set a servo to a desired PWM value.
-              Mission Param #1	Servo instance number.
-              Mission Param #2	Pulse Width Modulation.
-              Mission Param #3	Empty
-              Mission Param #4	Empty
-              Mission Param #5	Empty
-              Mission Param #6	Empty
-              Mission Param #7	Empty
-            */
-
-          fn_addMissionItem(marker, mavlink20.MAV_CMD_DO_SET_SERVO, [
-            15,
-            parseInt(eventWait), // param1
-            0, // param2
-            0,
-            0,
-            0,
-            0,
-          ]);
-
-          // then insert MAV_CMD_NAV_DELAY
-          /*
-              MAV_CMD_NAV_DELAY	mavlink20.MAV_CMD_NAV_DELAY Delay the next navigation command a number of seconds or until a specified time
-              1: Delay	Delay (-1 to enable time-of-day fields)	min: -1 increment:1	s
-              2: Hour	hour (24h format, UTC, -1 to ignore)	min: -1 max:23 increment:1	
-              3: Minute	minute (24h format, UTC, -1 to ignore)	min: -1 max:59 increment:1	
-              4: Second	second (24h format, UTC, -1 to ignore)	min: -1 max:59 increment:1	
-              5	Empty		
-              6	Empty		
-              7	Empty
-            */
-
-          fn_addMissionItem(marker, mavlink20.MAV_CMD_NAV_DELAY, [
-            3600, // Delay 1 hour
-            0, 
-            0, 
-            0,
-            0,
-            0,
-            0,
-          ]);
-
-          mission_drift += 2;
-        }
-
-        switch (parseInt(marker.m_missionItem.m_missionType)) {
-          case js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP:
-            fn_addMissionItem(marker, js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP, [
-              0,
-              5,
-              0,
-              0.0,
-              marker.getLatLng().lat,
-              marker.getLatLng().lng,
-              parseFloat(marker.m_missionItem.alt),
-            ]);
-            break;
-
-          case mavlink20.MAV_CMD_NAV_TAKEOFF:
-            fn_addMissionItem(marker, mavlink20.MAV_CMD_NAV_TAKEOFF, [
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              marker.getLatLng().lat,
-              marker.getLatLng().lng,
-              parseFloat(marker.m_missionItem.alt),
-            ]);
-            fn_addMissionItem(marker, js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP, [
-              0,
-              5,
-              0,
-              0.0,
-              marker.getLatLng().lat,
-              marker.getLatLng().lng,
-              parseFloat(marker.m_missionItem.alt),
-            ]);
-
-            /*step.id = missionCounter;
-            step.cmd = 22;
-            step.frameType =e.g. mavlink20.MAV_FRAME_GLOBAL_RELATIVE_ALT;
-            step.param1 = 0.0;
-            step.param2 = 0.0;
-            step.param3 = 0.0;
-            step.param4 = 0.0;
-            step.param5 = marker.getLatLng().lat;
-            step.param6 = marker.getLatLng().lng;
-            step.param7 = marker.m_missionItem.alt;
-          */
-            break;
-
-          case mavlink20.MAV_CMD_NAV_LAND:
-            fn_addMissionItem(marker, mavlink20.MAV_CMD_NAV_LAND, [
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              marker.getLatLng().lat,
-              marker.getLatLng().lng,
-              parseFloat(marker.m_missionItem.alt),
-            ]);
-
-            /*step.id = missionCounter;
-            step.cmd = 21;
-            step.frameType =e.g. mavlink20.MAV_FRAME_GLOBAL_RELATIVE_ALT;
-            step.param1 = 0.0;
-            step.param2 = 0.0;
-            step.param3 = 0.0;
-            step.param4 = 0.0;
-            step.param5 = marker.getLatLng().lat;
-            step.param6 = marker.getLatLng().lng;
-            step.param7 = marker.m_missionItem.alt;
-          */
-            break;
-
-          case mavlink20.MAV_CMD_NAV_GUIDED_ENABLE:
-            fn_addMissionItem(marker, js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP, [
-              0,
-              5,
-              0,
-              0.0,
-              marker.getLatLng().lat,
-              marker.getLatLng().lng,
-              parseFloat(marker.m_missionItem.alt),
-            ]);
-            fn_addMissionItem(marker, mavlink20.MAV_CMD_NAV_GUIDED_ENABLE, [
-              1,
-              0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0
-            ]);
-            break;
-
-          case mavlink20.MAV_CMD_NAV_RETURN_TO_LAUNCH:
-            fn_addMissionItem(marker, js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP, [
-              0,
-              5,
-              0,
-              0.0,
-              marker.getLatLng().lat,
-              marker.getLatLng().lng,
-              parseFloat(marker.m_missionItem.alt),
-            ]);
-            fn_addMissionItem(marker, mavlink20.MAV_CMD_NAV_RETURN_TO_LAUNCH, [
-              0,
-              0,
-              0.0,
-              0.0,
-              0.0,
-              0.0,
-              0.0
-            ]);
-
-            /*step.id = missionCounter;
-            step.cmd = 16;
-            step.frameType =e.g. mavlink20.MAV_FRAME_GLOBAL_RELATIVE_ALT;
-            step.param1 = 0; // Hold time in decimal seconds. (ignored by fixed wing, time to stay at waypoint for rotary wing)
-            step.param2 = 5; // Acceptance radius in meters (if the sphere with this radius is hit, the waypoint counts as reached)
-            step.param3 = 0; // 0 to pass through the WP, if > 0 radius in meters to pass by WP. Positive value for clockwise orbit, negative value for counter-clockwise orbit. Allows trajectory control.
-            step.param4 = 0.0; 
-            step.param5 = marker.getLatLng().lat;
-            step.param6 = marker.getLatLng().lng;
-            step.param7 = marker.m_missionItem.alt;
-
-            nextstep.id = missionCounter;
-            nextstep.cmd = 20; << MAV_CMD_NAV_RETURN_TO_LAUNCH
-            nextstep.param1 = 0.0;
-            nextstep.param2 = 0.0;
-            nextstep.param3 = 0.0;
-            nextstep.param4 = 0.0;
-            nextstep.param5 = 0.0;
-            nextstep.param6 = 0.0;
-            nextstep.param7 = 0.0; 							
-          */
-            break;
-
-          case js_andruavMessages.CONST_WayPoint_TYPE_SPLINE:
-            fn_addMissionItem(marker, js_andruavMessages.CONST_WayPoint_TYPE_SPLINE, [
-              0,
-              5,
-              0,
-              0.0,
-              marker.getLatLng().lat,
-              marker.getLatLng().lng,
-              parseFloat(marker.m_missionItem.alt),
-            ]);
-            break;
-
-          case js_andruavMessages.CONST_WayPoint_TYPE_CIRCLE:
-            fn_addMissionItem(marker, js_andruavMessages.CONST_WayPoint_TYPE_CIRCLE, [
-              0,
-              5,
-              0,
-              0.0,
-              marker.getLatLng().lat,
-              marker.getLatLng().lng,
-              parseFloat(marker.m_missionItem.alt),
-            ]);
-            break;
-        }
-
-        mission_item_latest = mission_drift;
-        if (skip === true) continue;
-
-        if (marker.m_missionItem.m_speedRequired === true) {
-          // add speed command
-          /*
-              MAV_CMD_DO_CHANGE_SPEED	Change speed and/or throttle set points.
-              Mission Param #1	Speed type (0=Airspeed, 1=Ground Speed)
-              Mission Param #2	Speed (m/s, -1 indicates no change)
-              Mission Param #3	Throttle ( Percent, -1 indicates no change)
-              Mission Param #4	absolute or relative [0,1]
-              Mission Param #5	Empty
-              Mission Param #6	Empty
-              Mission Param #7	Empty
-            */
-
-          fn_addMissionItem(marker, mavlink20.MAV_CMD_DO_CHANGE_SPEED, [
-            1,
-            marker.m_missionItem.speed,
-            1,
-            0.0,
-            0,
-            0,
-            0,
-            0,
-          ]);
-
-          ++mission_drift;
-        }
-
-        if (marker.m_missionItem.m_yawRequired === true) {
-          // add speed command
-          /*
-              MAV_CMD_CONDITION_YAW	Reach a certain target angle.
-              Mission Param #1	target angle: [0-360], 0 is north
-              Mission Param #2	speed during yaw change:[deg per second]
-              Mission Param #3	direction: negative: counter clockwise, positive: clockwise [-1,1]
-              Mission Param #4	relative offset or absolute angle: [ 1,0]
-              Mission Param #5	Empty
-              Mission Param #6	Empty
-              Mission Param #7	Empty
-            */
-
-          fn_addMissionItem(marker, mavlink20.MAV_CMD_CONDITION_YAW, [
-            marker.m_missionItem.yaw, // param1
-            0, // defalt speed [AUTO_YAW_SLEW_RATE]
-            0, // direction is not effectve in absolute degree
-            0, // absolute heading
-            0,
-            0,
-            0,
-          ]);
-
-          ++mission_drift;
-        }
-
-        if (eventFireRequired === true) {
-          // fire event will use servo (16) as default or other suitable servo channel.
-          /*
-              MAV_CMD_DO_SET_SERVO	Set a servo to a desired PWM value.
-              Mission Param #1	Servo instance number.
-              Mission Param #2	Pulse Width Modulation.
-              Mission Param #3	Empty
-              Mission Param #4	Empty
-              Mission Param #5	Empty
-              Mission Param #6	Empty
-              Mission Param #7	Empty
-            */
-
-          fn_addMissionItem(marker, mavlink20.MAV_CMD_DO_SET_SERVO, [
-            16,
-            parseInt(eventFire), // param1
-            0, // param2
-            0,
-            0,
-            0,
-            0,
-          ]);
-
-          ++mission_drift;
-        }
-      }
-
-      if (marker.m_missionItem.modules === null || marker.m_missionItem.modules === undefined) continue;
-      const keys = Object.keys(marker.m_missionItem.modules);
-      const cmds = [];
-      for (let key in marker.m_missionItem.modules) {
-        const m = marker.m_missionItem.modules[key];
-        if (m == null) continue;
-        if (m.cmd_msgs !== null && m.cmd_msgs !== undefined) {
-          const cmd_msg = m.cmd_msgs;
-          for (let key2 in cmd_msg) {
-            const single_cmd = cmd_msg[key2];
-            if (single_cmd === null || single_cmd === undefined) continue;
-            cmds.push(single_cmd);
+      let moduleCmds = null;
+      if (missionItem.modules !== null && missionItem.modules !== undefined) {
+        moduleCmds = [];
+        for (let key in missionItem.modules) {
+          const m = missionItem.modules[key];
+          if (m == null) continue;
+          if (m.cmd_msgs !== null && m.cmd_msgs !== undefined) {
+            const cmd_msg = m.cmd_msgs;
+            for (let key2 in cmd_msg) {
+              const single_cmd = cmd_msg[key2];
+              if (single_cmd === null || single_cmd === undefined) continue;
+              moduleCmds.push(single_cmd);
+            }
           }
         }
       }
 
-      if (cmds === null || cmds === undefined) continue;
-
-      if (marker.m_missionItem.m_missionType === js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP_DE) {
-        fn_addModuleItem(cmds, null,
-          eventFireRequired === true ? eventFire : null,
-          eventWaitRequired === true ? eventWait : null
-        );
-      } else {
-        fn_addModuleItem(cmds, mission_item_latest,
-          eventFireRequired === true ? eventFire : null,
-          eventWaitRequired === true ? eventWait : null
-        );
-      }
+      items.push({
+        missionType: missionItem.m_missionType,
+        lat: marker.getLatLng().lat,
+        lng: marker.getLatLng().lng,
+        alt: missionItem.alt,
+        frameType: missionItem.m_frameType,
+        speedRequired: missionItem.m_speedRequired,
+        speed: missionItem.speed,
+        yawRequired: missionItem.m_yawRequired,
+        yaw: missionItem.yaw,
+        eventWaitRequired: missionItem.eventWaitRequired,
+        eventWait: missionItem.eventWait,
+        eventFireRequired: missionItem.eventFireRequired,
+        eventFire: missionItem.eventFire,
+        moduleCmds: moduleCmds,
+      });
     }
 
-    output_plan.de_mission['mav_waypoints'] = mission_steps;
-    output_plan.de_mission.modules = module_steps;
+    const de_mission = fn_encodeDEMissionV1(items);
+    output_plan.de_mission['mav_waypoints'] = de_mission.mav_waypoints;
+    output_plan.de_mission.modules = de_mission.modules;
 
     return JSON.stringify(output_plan);
   }

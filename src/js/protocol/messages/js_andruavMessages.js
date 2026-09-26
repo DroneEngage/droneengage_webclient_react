@@ -610,6 +610,39 @@ export const CONST_WayPoint_TYPE_WAIT_EVENT = 10;
 export const CONST_WayPoint_TYPE_CAMERA_CONTROL = 203; // same as mavlink
 export const CONST_WayPoint_TYPE_CAMERA_TRIGGER = 206; // same as mavlink
 
+/**
+ * Bootstrap icon class for a mission marker by waypoint type.
+ * @param {*} p_missionType CONST_WayPoint_TYPE_*
+ * @returns {string} icon class for js_leafletmap.fn_createBootStrapIcon
+ */
+export function fn_getWaypointIconClass(p_missionType) {
+    switch (p_missionType) {
+        case CONST_WayPoint_TYPE_WAYPOINTSTEP:
+            return 'bi bi-geo-alt-fill';
+
+        case CONST_WayPoint_TYPE_SPLINE:
+            return 'bi bi-dice-6';
+
+        case CONST_WayPoint_TYPE_TAKEOFF:
+            return 'bi-arrow-bar-up';
+
+        case CONST_WayPoint_TYPE_LANDING:
+            return 'bi-download';
+
+        case CONST_WayPoint_TYPE_GUIDED:
+            return 'bi-signpost-split-fill';
+
+        case CONST_WayPoint_TYPE_RTL:
+            return 'bi-skip-backward-circle';
+
+        case CONST_WayPoint_TYPE_CIRCLE:
+            return 'bi-c-circle';
+
+        default:
+            return 'bi bi-geo-alt-fill';
+    }
+}
+
 export const CONST_TelemetryProtocol_CONST_No_Telemetry = 0;
 export const CONST_TelemetryProtocol_CONST_Andruav_Telemetry = 1;
 export const CONST_TelemetryProtocol_CONST_Mavlink_Telemetry = 2;

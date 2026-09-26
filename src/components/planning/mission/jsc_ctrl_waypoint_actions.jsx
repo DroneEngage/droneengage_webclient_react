@@ -28,40 +28,7 @@ export class CWayPointAction extends React.Component {
         let waypointType = parseInt(this.m_missionTypeRef.current.value, 10);
         this.props.p_shape.m_missionItem.m_missionType = waypointType;
         
-        let icon_img = 'bi bi-geo-alt-fill';
-                
-        switch (waypointType)
-		{
-            case js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP:
-                icon_img = 'bi bi-geo-alt-fill';
-                break;
-            
-            case js_andruavMessages.CONST_WayPoint_TYPE_SPLINE:
-			    icon_img = 'bi bi-dice-6';
-                break;
-            
-            case js_andruavMessages.CONST_WayPoint_TYPE_TAKEOFF:
-			    icon_img = 'bi-arrow-bar-up';
-                break;
-            
-            case js_andruavMessages.CONST_WayPoint_TYPE_LANDING:
-			    icon_img = 'bi-download';
-                break;
-            
-            case js_andruavMessages.CONST_WayPoint_TYPE_GUIDED:
-                icon_img = 'bi-signpost-split-fill';
-                break;
-            
-            case js_andruavMessages.CONST_WayPoint_TYPE_RTL:
-			    icon_img = 'bi-skip-backward-circle';
-                break;
-            
-            case js_andruavMessages.CONST_WayPoint_TYPE_CIRCLE:
-                icon_img = 'bi-c-circle';
-                break;
-
-            
-        }
+        let icon_img = js_andruavMessages.fn_getWaypointIconClass(waypointType);
         
         this.props.p_shape.m_shape_icon = icon_img;
         
