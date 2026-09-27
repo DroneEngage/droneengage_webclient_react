@@ -739,3 +739,60 @@ may be missions compiled later:
   branch is always the last step), ending in the end backstop.
 - A gate's `release` never leaves its segment; jumping into another
   segment is always a `branch`.
+
+## Appendix F — v1 import/export bridge (TASK-07)
+
+`importV1.ts` / `exportV1.ts` bridge `de_plan` v1 files and
+`de.operation/2` through the existing pure codec — the importer consumes
+`fn_decodeDEMissionV1` output, the exporter feeds `fn_encodeDEMissionV1`.
+Neither walks `mav_waypoints` by hand.
+
+### Import (`fn_importPlanV1` → `{operation, warnings}`)
+
+Every decoded marker becomes one nav step, preceded by its directives in
+the order `gate → emit → set speed → set yaw → nav`:
+
+- `eventWaitRequired` → `{gate:{event:"v1.<n>"}, timeout:3600,
+  on_timeout:"continue"}` — the exact servo-15 + NAV_DELAY semantics. A
+  wait with no preceding positioned nav step (first marker, or after rtl)
+  is dropped with a warning; there is no safe hold position to invent.
+- `eventFireRequired` → `{emit:"v1.<n>"}` before the nav step. A v1 fire
+  triggers at the *start* of the leg towards marker N — which is the same
+  instant the emit anchors to (reached N-1, or the gate's release). The
+  imported op's `comment` records this.
+- `speedRequired`/`yawRequired` → `set:"speed"`/`set:"yaw"` before the nav
+  step (the DO items trail the marker and apply to the leg towards it).
+- `moduleCmds` → `actions:[{on:moduleTrigger||'start', do:"<ac>.<a>",
+  with:<rest>}]` on the nav step. Cmds whose `do` is not a Phase-1
+  capability action (or lack `ac`/`a`) are dropped with a warning — the
+  importer never emits an operation that fails validation.
+- Marker map: WP→`wp`, TAKEOFF→`takeoff`, LAND→`land`, RTL→`rtl`,
+  GUIDED→`guided`, CIRCLE→`loiter{turns:1}`, SPLINE→`wp` + warning.
+  Frames `3|6→rel`, `0|5→abs`, `10|11→terrain`, else `rel` + warning.
+- `unit.vehichleType` (MAV_TYPE int or name) → `roles.solo.vehicle`;
+  unknown/missing → `copter` + warning. `unit.home` flattens into
+  `params.home_lat/home_lng/home_alt` (params are scalar-only).
+  `de_mission.event_scope` → `params.event_scope`. `de_geoFence` is not
+  imported (warning when non-empty).
+- Every `v1.<n>` used is auto-declared under `events` — legal per the
+  TASK-01 rule. `end` = `rtl`/`land` from the final marker else `hold`.
+
+### Export (`fn_exportPlanV1(operation, binding)` → `{plan, warnings, errors}`)
+
+- Mission selection: the bound role's `trigger:"op.start"` mission, else
+  the single mission; every other mission warns `mission '<id>' dropped`.
+- `set`/`gate`/`emit` steps buffer onto the **next** nav item (sets skip
+  `rtl` — they apply to the next positioned leg). Adjacent duplicates are
+  first-wins + warning; trailing ones with no following nav drop + warn.
+- Only `v1.<int>` gates/emits are expressible — anything else warns and
+  drops; `v1.<int>` outside the servo range 0..255 is an export **error**
+  (no plan returned). Gate `timeout != 3600`, `on_timeout != "continue"`,
+  `pos`/`radius`, emit payloads, loiter `time`/`unlim`/`turns>1`,
+  `accept_radius`, `end_backstop`, `phases`, `handlers`, extra roles and
+  mixed `start|reached` actions on one marker all warn.
+- `actions` → `moduleCmds` (`ac` = part before the first dot, `a` = the
+  rest, `with` merged in); `on:'reached'` → `moduleTrigger:'reached'`.
+  `actions:[]` survives as an empty `{c:[], ls}` row, which is how the
+  wire bytes round-trip a legacy plan's empty module rows.
+- Output: `{fileType:'de_plan', version:1, unit, de_geoFence:{},
+  de_mission, plan_hash}` with `plan_hash` from `fn_planHash`.

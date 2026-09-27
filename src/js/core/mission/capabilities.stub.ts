@@ -21,6 +21,10 @@ export const PHASE1_ACTIONS: Record<string, { params?: string[] }> = {
     'gpio.write':            { params: ['pin', 'value'] },
     'payload.release':       {},
     'sound.say':             { params: ['text'] },
+    // v1 module commands carried by legacy de_plan files (TASK-07 importer)
+    'p2p.pause_telemetry':   {},
+    'p2p.resume_telemetry':  {},
+    'p2p.make_swarm':        { params: ['a', 'b', 'h', 'v'] },
 };
 
 /** Capability namespaces derivable from the stub (part before the first dot). */
