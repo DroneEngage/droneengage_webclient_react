@@ -1,5 +1,6 @@
 /**
  * TASK-04 — gate step -> FC items: approach + timed hold + contingency.
+ * TASK-06 — branch step -> the same encoding with two exits (bottom).
  *
  * A gate compiles to:
  *
@@ -31,7 +32,7 @@ import { fn_compileSetStep } from './compileNav';
 import { fn_holdItem, fn_contingencyItem } from './fcHolds';
 import { MAV_CMD_NAV_WAYPOINT, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
 import type { Diag } from './errors';
-import type { GateStep, ManifestRow, SetStep } from './types';
+import type { BranchStep, GateStep, ManifestRow, Pos, SetStep } from './types';
 
 /** gate.approach acceptance radius — gates carry no accept_radius field. */
 const GATE_APPROACH_RADIUS = 5;
@@ -51,6 +52,31 @@ function fn_flushSets(ctx: WalkCtx, err: Diag): void {
     ctx.pendingSets = [];
 }
 
+/**
+ * Gate/branch hold position: explicit pos wins (rel frame, alt defaults to
+ * the previous known altitude); otherwise where the last nav step left the
+ * vehicle, keeping its altitude frame. With neither it is a compile error
+ * (the validator rejects it first).
+ */
+function fn_stepHoldPos(p_pos: Pos | undefined, p_id: string, p_kind: string, p_path: string,
+    ctx: WalkCtx, err: Diag, warn: Diag): { pos: [number, number, number]; ft: number } | null {
+    if (p_pos !== undefined) {
+        const prevAlt = ctx.lastPos?.pos[2];
+        if (p_pos.length !== 3 && prevAlt === undefined) {
+            warn(`${p_path}.pos`, `${p_kind} '${p_id}' pos has no alt and no previous altitude to inherit — holding at alt 0`);
+        }
+        return {
+            pos: [p_pos[0], p_pos[1], p_pos.length === 3 ? p_pos[2] : prevAlt ?? 0],
+            ft: MAV_FRAME_GLOBAL_RELATIVE_ALT,
+        };
+    }
+    if (ctx.lastPos !== null) {
+        return { pos: ctx.lastPos.pos, ft: ctx.lastPos.ft };
+    }
+    err(`${p_path}.pos`, `${p_kind} '${p_id}' has no position — give it pos, or put a positioned nav step before it`);
+    return null;
+}
+
 export function fn_compileGateStep(p_step: GateStep, p_path: string, ctx: WalkCtx, err: Diag, warn: Diag): void {
     // re-assert the event reference (validator already enforced it)
     const event = p_step.gate.event;
@@ -61,22 +87,10 @@ export function fn_compileGateStep(p_step: GateStep, p_path: string, ctx: WalkCt
     if (ctx.declaredEvents.has(event)) ctx.usedEvents.add(event);
 
     // ---- resolve the gate position and the approach decision -----------
-    let gatePos: [number, number, number];
-    let gateFt: number;
-    if (p_step.pos !== undefined) {
-        const prevAlt = ctx.lastPos?.pos[2];
-        if (p_step.pos.length !== 3 && prevAlt === undefined) {
-            warn(`${p_path}.pos`, `gate '${p_step.id}' pos has no alt and no previous altitude to inherit — holding at alt 0`);
-        }
-        gatePos = [p_step.pos[0], p_step.pos[1], p_step.pos.length === 3 ? p_step.pos[2] : prevAlt ?? 0];
-        gateFt = MAV_FRAME_GLOBAL_RELATIVE_ALT;
-    } else if (ctx.lastPos !== null) {
-        gatePos = ctx.lastPos.pos;
-        gateFt = ctx.lastPos.ft;
-    } else {
-        err(`${p_path}.pos`, `gate '${p_step.id}' has no position — give it pos, or put a positioned nav step before it`);
-        return;
-    }
+    const hp = fn_stepHoldPos(p_step.pos, p_step.id, 'gate', p_path, ctx, err, warn);
+    if (hp === null) return;
+    const gatePos = hp.pos;
+    const gateFt = hp.ft;
     const approach = p_step.pos !== undefined
         && (ctx.lastPos === null || !fn_samePos(ctx.lastPos.pos, gatePos));
 
@@ -129,4 +143,88 @@ export function fn_compileGateStep(p_step: GateStep, p_path: string, ctx: WalkCt
     ctx.lastPos = { pos: gatePos, ft: gateFt };
     ctx.lastAnchorSeq = null;
     ctx.anchorPending = true;
+}
+
+/**
+ * TASK-06 — branch step: a gate with two exits.
+ *
+ * Same encoding as a gate (approach rule, timed hold) but no `release`:
+ * the supervisor jumps to `then_seq` when `if_event` is latched while
+ * CURRENT == S, and to `else_seq` on timeout when on_timeout is 'else'.
+ * For rtl|land the timeout outcome is an FC-side contingency item — the
+ * branch is always the last step, so for 'else' the item after the hold
+ * IS the mission's end.hold block (dead companion ends in the end
+ * backstop; no special layout).
+ *
+ * `then`/`else` resolve to NAV seqs in compile.ts's second pass: a
+ * mission id -> its segment.start (forward reference), 'standby' -> this
+ * mission's end.hold (park with the normal end backstop).
+ */
+export function fn_compileBranchStep(p_step: BranchStep, p_path: string, ctx: WalkCtx, err: Diag, warn: Diag): void {
+    const branch = p_step.branch;
+    // re-assert the event reference (validator already enforced it)
+    const event = branch.if_event;
+    if (!ctx.declaredEvents.has(event) && !RE_V1_EVENT.test(event) && !RE_RESERVED_EVENT.test(event)) {
+        err(`${p_path}.branch.if_event`, `branch event '${event}' is not declared (validator should have caught this)`);
+        return;
+    }
+    if (ctx.declaredEvents.has(event)) ctx.usedEvents.add(event);
+    if (p_step.on_timeout === 'else' && branch.else === undefined) {
+        err(`${p_path}.on_timeout`, `on_timeout 'else' requires branch.else to be present (validator should have caught this)`);
+        return;
+    }
+
+    const hp = fn_stepHoldPos(p_step.pos, p_step.id, 'branch', p_path, ctx, err, warn);
+    if (hp === null) return;
+    const branchPos = hp.pos;
+    const branchFt = hp.ft;
+    const approach = p_step.pos !== undefined
+        && (ctx.lastPos === null || !fn_samePos(ctx.lastPos.pos, branchPos));
+
+    // this step's first NAV item resolves prior gate releases / emit anchors
+    const firstSeq = ctx.fc_items.length + 1;
+    fn_resolveAnchor(ctx, firstSeq);
+
+    const radius = p_step.radius ?? 0;
+    if (approach) {
+        fn_emit(ctx, [{
+            item: {
+                c: MAV_CMD_NAV_WAYPOINT, ft: branchFt,
+                mv: [0, GATE_APPROACH_RADIUS, 0, 0, branchPos[0], branchPos[1], branchPos[2]],
+            },
+            kind: 'branch.approach',
+        }], p_step.id);
+    }
+
+    const holdSeq = ctx.fc_items.length + 1;
+    const holdRow: ManifestRow = {
+        seq: holdSeq, mission: ctx.missionId, step: p_step.id, kind: 'branch.hold',
+        if_event: event, timeout: p_step.timeout, on_timeout: p_step.on_timeout,
+        then: branch.then,
+    };
+    if (branch.else !== undefined) holdRow.else = branch.else;
+    ctx.fc_items.push(fn_holdItem(ctx.vehicle, p_step.timeout, branchPos, radius, branchFt));
+    ctx.manifest.push(holdRow);
+    // exits resolve in pass 2 — targets may be missions compiled later
+    ctx.pendingTargets.push(
+        { row: holdRow, key: 'then_seq', target: branch.then, missionId: ctx.missionId, path: `${p_path}.branch.then` });
+    if (branch.else !== undefined) {
+        ctx.pendingTargets.push(
+            { row: holdRow, key: 'else_seq', target: branch.else, missionId: ctx.missionId, path: `${p_path}.branch.else` });
+    }
+
+    // sets buffered before the branch apply to the approach/hold leg
+    fn_flushSets(ctx, err);
+
+    // 'else' parks on the supervisor's else_seq jump; the FC fall-through
+    // is the end block. rtl|land get a real FC contingency item.
+    if (p_step.on_timeout !== 'else') {
+        fn_emit(ctx, [{ item: fn_contingencyItem(p_step.on_timeout, branchPos), kind: 'branch.contingency' }], p_step.id);
+    }
+
+    ctx.lastPos = { pos: branchPos, ft: branchFt };
+    ctx.lastAnchorSeq = null;
+    // steps after a branch are unreachable (validator forces it last); the
+    // flag keeps the emit guard honest if that ever changes
+    ctx.afterBranch = true;
 }

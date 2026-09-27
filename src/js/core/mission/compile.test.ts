@@ -297,13 +297,13 @@ describe('unsupported / error cases', () => {
         expect(res.ok).toBe(true);
     });
 
-    it('branch -> "requires TASK-06"', () => {
+    it('branch steps compile since TASK-06 (covered by compileSegments.test.ts)', () => {
         const res = compile(opWith([
             { id: 'w', nav: 'wp', pos: [30, 31, 50] },
             { id: 'b', branch: { if_event: 'ev.one', then: 'm1' }, timeout: 10, on_timeout: 'rtl' },
         ]));
-        expect(res.ok).toBe(false);
-        expect(res.errors.some((e) => e.message.includes('TASK-06'))).toBe(true);
+        expect(res.ok).toBe(true);
+        expect(res.package?.manifest.some((r) => r.kind === 'branch.hold')).toBe(true);
     });
 
     it('actions compile since TASK-05 (covered by compileActions.test.ts)', () => {

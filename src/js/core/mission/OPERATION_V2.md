@@ -680,3 +680,62 @@ package verbatim.
 Not new syntax — restated: a gate's release is the `event` it waits on;
 the companion needs no manifest row beyond `kind:"gate.hold"` +
 `release`.
+
+## Appendix E — Segmented layout and branches (TASK-06)
+
+### Segments
+
+All missions of the bound role share one `fc_items` upload, concatenated
+in declaration order; each mission is terminated by its TASK-03 end block
+(`end.hold` → `end.contingency` → `end.guard`), so the FC can never run
+off one segment into the next. `MissionSegment.segment = {start, end}`
+records the inclusive seq range; the supervisor switches missions
+instantly with `MISSION_SET_CURRENT(segment.start)` — no re-upload.
+
+- The terminator is a **timed hold + backstop + guard**, not a bare
+  `LOITER_UNLIM`: an unbounded terminator would leave a vehicle whose
+  companion died circling until the battery failsafe — violating "every
+  wait has an FC-side backstop". The timed hold gives the supervisor
+  `end_backstop.timeout` seconds to activate the next mission or apply
+  `end_state`; after that the FC flies `end_backstop.then` on its own.
+- `end` (`hold|rtl|land`) is **supervisor metadata, not a literal item** —
+  encoding `end:"rtl"` as an RTL item would send the vehicle home on mere
+  completion, even when the supervisor wants to activate another mission.
+- Package size: `fc_items.length > 600` compiles with a warning
+  (`package approaches FC mission storage limits (N items)`); the
+  upload-on-activate fallback is Phase 2 design space.
+
+### `branch` — a gate with two exits
+
+```jsonc
+{"id":"b1","branch":{"if_event":"person.candidate","then":"orbit_track","else":"standby"},
+ "timeout":60,"on_timeout":"else"}
+```
+
+compiles like a gate (same approach rule, `fn_holdItem` timed hold):
+
+```
+seq A:   WAYPOINT(pos)                     branch.approach   (same rule as gate.approach)
+seq S:   fn_holdItem(vehicle, timeout)     branch.hold
+seq S+1: fn_contingencyItem(on_timeout)    branch.contingency (rtl|land only)
+```
+
+The hold row carries the exits — resolved in a second pass, since targets
+may be missions compiled later:
+
+```jsonc
+{seq:S, kind:"branch.hold", if_event, timeout, on_timeout,
+ then:"orbit_track", then_seq:<segment.start of orbit_track>,
+ else:"standby",     else_seq:<this mission's end.hold>}
+```
+
+- `then`/`else` = mission id → that mission's `segment.start`;
+  `'standby'` → the owning mission's `end.hold` (park with the normal end
+  backstop). Both are always NAV items.
+- Supervisor semantics: jump to `then_seq` when `if_event` is latched
+  while `MISSION_CURRENT == S`; on timeout with `on_timeout:"else"`, jump
+  to `else_seq`. With a dead companion the FC falls through S+1 — for
+  `rtl|land` the contingency item; for `else` the end.hold block (the
+  branch is always the last step), ending in the end backstop.
+- A gate's `release` never leaves its segment; jumping into another
+  segment is always a `branch`.

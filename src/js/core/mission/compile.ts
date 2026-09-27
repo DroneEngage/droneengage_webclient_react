@@ -2,13 +2,12 @@
  * TASK-03 — compileOperation: operation + role binding -> Package skeleton.
  *
  * Pipeline: validateOperation -> resolve role -> per-mission step walk ->
- * fc_items + manifest rows -> end block + segment table ->
- * requires/events/handlers pass-through -> fn_packageHash.
+ * fc_items + manifest rows -> end block + segment table -> pass 2 branch
+ * exit resolution -> requires/events/handlers pass-through -> fn_packageHash.
  *
- * Emits correct output for missions made of nav/emit/set steps only; gate,
- * branch and step actions fail loudly ("requires TASK-0X") — nobody flies a
- * half-compiled plan. Never throws on bad input (errors are collected);
- * exceptions are compiler bugs.
+ * All step kinds compile (nav/set TASK-03, gate TASK-04, emit/action/
+ * trigger TASK-05, branch TASK-06). Never throws on bad input (errors are
+ * collected); exceptions are compiler bugs.
  *
  * Pure module — no DOM/session imports, no generated MAVLink bundle.
  */
@@ -17,13 +16,14 @@ import { validateOperation, ValidationError } from './validate';
 import { fn_packageHash } from './packageHash';
 import { fn_makeDiag, Diag } from './errors';
 import { fn_compileNavStep, fn_compileSetStep, fn_frame, Emitted } from './compileNav';
-import { fn_compileGateStep } from './compileGates';
+import { fn_compileBranchStep, fn_compileGateStep } from './compileGates';
 import {
     fn_checkOpStart, fn_compileEmitStep, fn_compileStepActions, fn_normalizeTrigger,
 } from './compileActions';
 import { fn_holdItem, fn_contingencyItem } from './fcHolds';
 import { MAV_CMD_NAV_LAST, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
 import {
+    RESERVED_MISSION_TARGET,
     RESERVED_STEP_ID,
     type ManifestRow, type Mission, type NavStep, type Package, type Pos, type SetStep,
     type Step, type VehicleClass,
@@ -47,6 +47,12 @@ export interface CompileResult {
 }
 
 const VEHICLE_CLASSES: readonly string[] = ['copter', 'plane', 'rover'];
+
+/**
+ * ArduPilot boards hold on the order of ~700 mission items — a package
+ * above this warns (upload-on-activate is Phase 2 design space).
+ */
+const FC_ITEM_WARN_LIMIT = 600;
 
 /** step -> its declared/defaulted end_backstop. */
 function fn_endBackstop(mission: Mission): { timeout: number; then: 'rtl' | 'land' } {
@@ -91,9 +97,29 @@ export interface WalkCtx {
     pendingAnchor: ManifestRow[];
     /** a branch step was seen — anything after it is unreachable. */
     afterBranch: boolean;
+    /**
+     * branch.hold rows awaiting then_seq/else_seq — resolved in pass 2
+     * (targets may be missions compiled later). Shared across missions.
+     */
+    pendingTargets: PendingTarget[];
     /** declared event names referenced by this role. */
     usedEvents: Set<string>;
     declaredEvents: ReadonlySet<string>;
+}
+
+/**
+ * One branch exit awaiting its target seq: 'then_seq'/'else_seq' on a
+ * branch.hold row. 'standby' resolves to the owning mission's end.hold;
+ * a mission id resolves to that mission's segment.start (TASK-06).
+ */
+export interface PendingTarget {
+    row: ManifestRow;
+    key: 'then_seq' | 'else_seq';
+    target: string;
+    /** owning mission id — 'standby' resolves to its end.hold. */
+    missionId: string;
+    /** step path for error reporting, e.g. missions.r.m1.steps[3].branch.then */
+    path: string;
 }
 
 export function fn_emit(ctx: WalkCtx, emitted: Emitted[], stepId: string): void {
@@ -171,8 +197,7 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
         } else if ('gate' in step) {
             fn_compileGateStep(step, spath, ctx, err, warn);
         } else if ('branch' in step) {
-            ctx.afterBranch = true;
-            err(`${spath}.branch`, 'branch steps require TASK-06');
+            fn_compileBranchStep(step, spath, ctx, err, warn);
         }
     }
     // a set with no later positioned nav is a validator error; belt anyway
@@ -228,6 +253,10 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
     const lib = op.missions?.[p_binding.role] ?? {};
     // exactly one mission per role may auto-start with the operation
     fn_checkOpStart(lib, `missions.${p_binding.role}`, err);
+    // branch exits resolve after every segment is known (forward refs);
+    // 'standby' parks at the owning mission's end.hold — recorded per mission
+    const pendingTargets: PendingTarget[] = [];
+    const endHoldSeqOf = new Map<string, number>();
     for (const mid of Object.keys(lib)) {
         const mission = lib[mid];
         const mpath = `missions.${p_binding.role}.${mid}`;
@@ -244,6 +273,7 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
             anchorPending: false,
             pendingAnchor: [],
             afterBranch: false,
+            pendingTargets,
             usedEvents,
             declaredEvents,
         };
@@ -273,6 +303,7 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
         // a pending emit after it anchors there too (on:'start')
         const endHoldSeq = pkg.fc_items.length + 1;
         fn_resolveAnchor(ctx, endHoldSeq);
+        endHoldSeqOf.set(mid, endHoldSeq);
         fn_emit(ctx, [{ item: fn_holdItem(p_binding.vehicle, bs.timeout, holdPos, 0, hold.ft), kind: 'end.hold' }], RESERVED_STEP_ID);
         fn_emit(ctx, [{ item: fn_contingencyItem(bs.then, holdPos), kind: 'end.contingency' }], RESERVED_STEP_ID);
         fn_emit(ctx, [{ item: fn_holdItem(p_binding.vehicle, null, holdPos, 0, hold.ft), kind: 'end.guard' }], RESERVED_STEP_ID);
@@ -288,6 +319,25 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
             end_state: mission.end,
             end_backstop: bs,
         };
+    }
+
+    // ---- pass 2: resolve branch exits -----------------------------------
+    // then_seq/else_seq are always NAV items: a mission id resolves to its
+    // segment.start, 'standby' to the owning mission's end.hold.
+    for (const t of pendingTargets) {
+        const seq = t.target === RESERVED_MISSION_TARGET
+            ? endHoldSeqOf.get(t.missionId)
+            : pkg.missions[t.target]?.segment.start;
+        if (seq === undefined) {
+            err(t.path, `branch target '${t.target}' did not resolve to a mission segment (compiler bug — the validator should have caught this)`);
+        } else {
+            t.row[t.key] = seq;
+        }
+    }
+
+    // FC storage is finite (~700 items); the fallback is Phase 2 design
+    if (pkg.fc_items.length > FC_ITEM_WARN_LIMIT) {
+        warn('fc_items', `package approaches FC mission storage limits (${pkg.fc_items.length} items)`);
     }
 
     // events this role uses (declared names only — v1.<int> needs none)
