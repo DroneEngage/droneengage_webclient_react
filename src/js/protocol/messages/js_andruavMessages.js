@@ -179,6 +179,13 @@ export const CONST_TYPE_AndruavMessage_Chat = 1082;
 // telemetry is not currently consumed/displayed by the webclient.
 export const CONST_TYPE_AndruavMessage_Viewlink_Telemetry = 1083;
 
+// Phase-2 mission planner (de.operation/2 Supervisor) — TASK-P2-01.
+// Wire formats are normative in Tasks/mission_planner/Phase-2-Tasks/PROTOCOL.md.
+export const CONST_TYPE_AndruavMessage_DE_Package_Upload = 1085;      // GCS -> de_comm: v2 package upload
+export const CONST_TYPE_AndruavMessage_DE_Supervisor_Action = 1086;   // GCS -> de_comm: start/stop/pause/resume/activate/fire/clear/status/journal
+export const CONST_TYPE_AndruavMessage_DE_Supervisor_Status = 1087;   // de_comm -> GCS: supervisor state report
+export const CONST_TYPE_AndruavMessage_DE_Supervisor_Journal = 1088;  // de_comm -> GCS: journal lines page
+
 // Binary Messages
 export const CONST_TYPE_AndruavMessage_LightTelemetry = 2022;
 
@@ -323,6 +330,11 @@ export const CONST_PRECLAND_CALIB_STATUS_NAMES = {
     [CONST_PRECLAND_CALIB_STATUS_DONE]:       'done',
     [CONST_PRECLAND_CALIB_STATUS_FAILED]:     'failed',
 };
+
+// Phase-2 nav adapter (de_comm <-> de_mavlink intermodule only, never on the
+// GCS wire) — TASK-P2-01. 6539 is CAMERA_OVERLAY_ACTION in de_common.
+export const CONST_TYPE_AndruavMessage_NAV_ADAPTER_ACTION = 6540;
+export const CONST_TYPE_AndruavMessage_NAV_ADAPTER_STATUS = 6541;
 
 
 // System Messages
@@ -789,6 +801,10 @@ export const message_names = {
   1076: "P2P AI_Action - 1076",
   1077: "AI-Status - 1077",
   1082: "Chat Message - 1082",
+  1085: "DE Package Upload - 1085",
+  1086: "DE Supervisor Action - 1086",
+  1087: "DE Supervisor Status - 1087",
+  1088: "DE Supervisor Journal - 1088",
 
 
   6001: "ServoChannel - 6001",
@@ -814,6 +830,8 @@ export const message_names = {
   6536: "Precision Landing Action - 6536",
   6537: "Precision Landing Target - 6537",
   6538: "Precision Landing Status - 6538",
+  6540: "Nav Adapter Action - 6540",
+  6541: "Nav Adapter Status - 6541",
 };
 
 export const swarm_formation_names = {
