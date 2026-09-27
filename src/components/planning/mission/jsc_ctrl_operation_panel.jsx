@@ -9,6 +9,8 @@ import {
 } from '../../../js/app/js_main.js'
 import { js_operation } from '../../../js/plan/js_operation.js'
 import { fn_classFromAndruav } from '../../../js/core/mission/vehicleClass'
+import { fn_packageWire } from '../../../js/core/mission/packageHash'
+import { AndruavClientFacade } from '../../../js/protocol/server_comm/js_andruav_facade.js'
 
 /**
  * TASK-09 — minimal de.operation/2 panel for the planning page.
@@ -133,6 +135,27 @@ export class ClssOperationPanel extends React.Component {
         this.fn_bump();
     }
 
+    /**
+     * TASK-P2-03 developer entry — compile the selected role and send the
+     * package to the unit's supervisor as DE_Package_Upload (1085).
+     * Replaced by the deploy flow in P4A-09/P6.
+     */
+    fn_onUploadPackage() {
+        this.fn_onCompile();   // resolves unit + role + vehicle class
+        const c_result = js_operation.m_compileResult;
+        if (c_result === null || c_result.ok !== true) return;  // errors already shown
+        const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
+        const c_wire = fn_packageWire(c_result.package);
+        const c_op = c_result.package.op;
+        const c_role = c_result.package.role;
+        fn_do_modal_confirmation('Upload Package',
+            `Send package '${c_op}' (role ${c_role}) to this unit? Its FC mission will be overwritten.`,
+            function (p_approved) {
+                if (p_approved !== true) return;
+                AndruavClientFacade.API_uploadDEPackage(v_andruavUnit, c_wire, true);
+            }, 'YES', 'bg-danger txt-theme-aware');
+    }
+
     render() {
         const c_op = js_operation.m_operation;
         const c_roles = js_operation.fn_roles();
@@ -194,6 +217,9 @@ export class ClssOperationPanel extends React.Component {
                     <button id='op_btn_compile' key={'op5' + c_key} className="btn btn-success btn-sm ctrlbtn"
                         title="Compile the operation against the selected unit"
                         type="button" onClick={() => this.fn_onCompile()} >Op:Compile</button>
+                    <button id='op_btn_upload_pkg' key={'op6' + c_key} className="btn btn-danger btn-sm ctrlbtn"
+                        title="DEV: compile and upload the package to the unit supervisor (1085)"
+                        type="button" onClick={() => this.fn_onUploadPackage()} >Op:Upload</button>
                 </div>
                 <div className="css_margin_top_small"
                     style={{ maxHeight: '120px', overflowY: 'auto', fontSize: '12px' }}>

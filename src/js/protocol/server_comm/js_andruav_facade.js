@@ -692,6 +692,24 @@ class CAndruavClientFacade {
         js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_Upload_DE_Mission, v_msg);
     };
 
+    /**
+     * TASK-P2-03 — upload a compiled de.package/2 to the unit's de_comm
+     * supervisor. p_wire is the fn_packageWire() result
+     * (src/js/core/mission/packageHash.ts): {pkg: canonical string,
+     * hash: "sha256:<hex>"}. The vehicle hashes `pkg` bytes verbatim.
+     */
+    API_uploadDEPackage(p_andruavUnit, p_wire, p_eraseFirst) {
+        if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+
+        const v_msg = {
+            pkg: p_wire.pkg,
+            hash: p_wire.hash,
+            e: p_eraseFirst === true
+        };
+
+        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Package_Upload, v_msg);
+    };
+
     API_saveWayPointTasks(p_accountID, m_groupName, p_partyID, p_receiver, isPermanent, p_missionV110) {
         if ((p_partyID === null || p_partyID === undefined) || (p_partyID === ""))
             p_partyID = '_any_';
