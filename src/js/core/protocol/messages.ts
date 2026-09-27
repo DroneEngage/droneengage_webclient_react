@@ -284,6 +284,7 @@ export interface WayPointWireStep {
     q?: boolean;                // header required (circle)
     x?: number;                 // xtrack location (circle)
     n?: number;                 // turns (circle)
+    ft?: number;                // altitude frame type (MAV_FRAME_*)
 }
 
 /** CONST_TYPE_AndruavMessage_WayPoints — chunked waypoint download. */

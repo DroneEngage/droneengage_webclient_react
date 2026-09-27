@@ -138,6 +138,7 @@ export interface WayPointStep {
     m_Xtrack_Location?: number;
     m_Radius?: number;
     m_Turns?: number;
+    m_frameType?: number;
     [key: string]: unknown;
 }
 

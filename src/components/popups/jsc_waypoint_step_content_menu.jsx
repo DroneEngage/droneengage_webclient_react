@@ -1,7 +1,25 @@
 import React from 'react';
 
+import { mavlink20 } from '../../js/js_mavlink_v2.js'
 import * as js_andruavMessages from '../../js/protocol/messages/js_andruavMessages.js';
 import { fn_doStartMissionFrom} from '../../js/app/js_main.js'
+
+
+const fn_getAltitudeFrameLabel = (p_frameType) => {
+    switch (p_frameType) {
+        case mavlink20.MAV_FRAME_GLOBAL:
+        case mavlink20.MAV_FRAME_GLOBAL_INT:
+            return 'abs';
+        case mavlink20.MAV_FRAME_GLOBAL_RELATIVE_ALT:
+        case mavlink20.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT:
+            return 'rel';
+        case mavlink20.MAV_FRAME_GLOBAL_TERRAIN_ALT:
+        case mavlink20.MAV_FRAME_GLOBAL_TERRAIN_ALT_INT:
+            return 'ter';
+        default:
+            return 'na';
+    }
+}
 
 
 
@@ -48,6 +66,9 @@ export class ClssWaypointStepContextMenu extends React.Component {
             //const lng = this.props.p_waypoint.Longitude===undefined?0:this.props.p_waypoint.Longitude.toFixed(6);
             const lat = this.props.p_lat;
             const lng = this.props.p_lng;
+            const v_alt = this.props.p_waypoint.Altitude;
+            const v_altLabel = this.props.p_waypoint.m_frameType === undefined || this.props.p_waypoint.m_frameType === null
+                ? '' : ' ' + fn_getAltitudeFrameLabel(this.props.p_waypoint.m_frameType);
 
 			switch (this.props.p_waypoint.waypointType) {
 				case js_andruavMessages.CONST_WayPoint_TYPE_CIRCLE:
@@ -55,6 +76,11 @@ export class ClssWaypointStepContextMenu extends React.Component {
 
                     v_contentString.push(<span key={this.key + 'c2'}  className='help-block'>{this.props.p_waypoint.Latitude + "," + this.props.p_waypoint.Longitude}</span>);
 					v_contentString.push(<p key={this.key + 'c3'} className='text-primary'>{'radius:' + parseInt(this.props.p_waypoint.m_Radius).toFixed(1) + " m x" + parseInt(this.props.p_waypoint.m_Turns).toFixed(0)}</p>);
+					if (v_alt !== undefined && v_alt !== null) {
+						v_contentString.push(<p key={this.key + 'c4'} className="text-primary margin_zero  " >
+							alt:<span className='si-09x text-success'>{parseFloat(v_alt).toFixed(1) + ' m' + v_altLabel}</span>
+						</p>);
+					}
 					v_contentString.push(v_footerMenu);
 
 					break;
@@ -66,6 +92,11 @@ export class ClssWaypointStepContextMenu extends React.Component {
                     v_contentString.push(<p key={this.key + 'd3'} className="text-primary margin_zero  " >
                         lng:<span className='si-09x text-success'>{lng}</span>
                     </p>);
+                    if (v_alt !== undefined && v_alt !== null) {
+                        v_contentString.push(<p key={this.key + 'd4'} className="text-primary margin_zero  " >
+                            alt:<span className='si-09x text-success'>{parseFloat(v_alt).toFixed(1) + ' m' + v_altLabel}</span>
+                        </p>);
+                    }
                     v_contentString.push(v_footerMenu);
 					break;
 			}

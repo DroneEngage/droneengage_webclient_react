@@ -1058,6 +1058,7 @@ function reduceGeoFenceAttachStatus(unit: CAndruavUnit, msg: Message): ReduceRes
 function fn_decodeWaypointStep(item: any): WayPointStep {
     const wayPointStep = {} as WayPointStep;
     wayPointStep.waypointType = item.t;
+    wayPointStep.m_frameType = item.ft;
     switch (wayPointStep.waypointType) {
         case CONST_WayPoint_TYPE_WAYPOINTSTEP:
             wayPointStep.m_Sequence = item.s;
