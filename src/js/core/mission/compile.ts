@@ -17,6 +17,7 @@ import { validateOperation, ValidationError } from './validate';
 import { fn_packageHash } from './packageHash';
 import { fn_makeDiag, Diag } from './errors';
 import { fn_compileNavStep, fn_compileSetStep, fn_frame, Emitted } from './compileNav';
+import { fn_compileGateStep } from './compileGates';
 import { fn_holdItem, fn_contingencyItem } from './fcHolds';
 import { MAV_CMD_NAV_LAST, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
 import {
@@ -57,13 +58,13 @@ function fn_normalizeTrigger(trigger: Mission['trigger']): Trigger {
     return { type: 'event', event: name };
 }
 
-/** Where the vehicle is after a nav step: position + the MAV_FRAME of its alt. */
-interface HoldPos {
+/** Where the vehicle is after a nav/gate step: position + the MAV_FRAME of its alt. */
+export interface HoldPos {
     pos: [number, number, number];
     ft: number;
 }
 
-interface WalkCtx {
+export interface WalkCtx {
     vehicle: VehicleClass;
     missionId: string;
     fc_items: Package['fc_items'];
@@ -80,12 +81,14 @@ interface WalkCtx {
     lastPos: HoldPos | null;
     /** set steps buffered until the next positioned nav item. */
     pendingSets: { step: Step; path: string }[];
+    /** gate.hold manifest rows awaiting their `release` seq (next NAV item). */
+    pendingRelease: ManifestRow[];
     /** declared event names referenced by this role. */
     usedEvents: Set<string>;
     declaredEvents: ReadonlySet<string>;
 }
 
-function fn_emit(ctx: WalkCtx, emitted: Emitted[], stepId: string): void {
+export function fn_emit(ctx: WalkCtx, emitted: Emitted[], stepId: string): void {
     for (const e of emitted) {
         ctx.fc_items.push(e.item);
         ctx.manifest.push({ seq: ctx.fc_items.length, mission: ctx.missionId, step: stepId, kind: e.kind });
@@ -125,6 +128,9 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
             const firstSeq = ctx.fc_items.length + 1;
             const emitted = fn_compileNavStep(step, ctx.vehicle, spath, err, warn);
             fn_emit(ctx, emitted, step.id);
+            // the first item of a nav step is the pending gates' release seq
+            for (const r of ctx.pendingRelease) r.release = firstSeq;
+            ctx.pendingRelease.length = 0;
             ctx.lastAnchorSeq = firstSeq;
             ctx.lastAnchorOn = (step.nav === 'rtl' || (step.nav === 'loiter' && step.unlim === true)) ? 'start' : 'reached';
             ctx.lastPos = fn_navPos(step, ctx.lastPos);
@@ -155,7 +161,7 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
             }
             if (ctx.declaredEvents.has(step.emit)) ctx.usedEvents.add(step.emit);
         } else if ('gate' in step) {
-            err(`${spath}.gate`, 'gate steps require TASK-04');
+            fn_compileGateStep(step, spath, ctx, err, warn);
         } else if ('branch' in step) {
             err(`${spath}.branch`, 'branch steps require TASK-06');
         }
@@ -223,6 +229,7 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
             lastAnchorOn: 'reached',
             lastPos: null,
             pendingSets: [],
+            pendingRelease: [],
             usedEvents,
             declaredEvents,
         };
@@ -242,6 +249,10 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
             hold = { pos: [0, 0, 0], ft: MAV_FRAME_GLOBAL_RELATIVE_ALT };
         }
         const holdPos: Pos = hold.pos;
+        // a gate as the last step releases into the mission's end.hold
+        const endHoldSeq = pkg.fc_items.length + 1;
+        for (const r of ctx.pendingRelease) r.release = endHoldSeq;
+        ctx.pendingRelease.length = 0;
         fn_emit(ctx, [{ item: fn_holdItem(p_binding.vehicle, bs.timeout, holdPos, 0, hold.ft), kind: 'end.hold' }], RESERVED_STEP_ID);
         fn_emit(ctx, [{ item: fn_contingencyItem(bs.then, holdPos), kind: 'end.contingency' }], RESERVED_STEP_ID);
         fn_emit(ctx, [{ item: fn_holdItem(p_binding.vehicle, null, holdPos, 0, hold.ft), kind: 'end.guard' }], RESERVED_STEP_ID);

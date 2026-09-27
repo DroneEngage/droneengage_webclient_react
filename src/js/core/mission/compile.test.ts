@@ -289,13 +289,12 @@ describe('end block', () => {
  * ------------------------------------------------------------------ */
 
 describe('unsupported / error cases', () => {
-    it('gate -> "requires TASK-04"', () => {
+    it('gate steps compile since TASK-04 (covered by compileGates.test.ts)', () => {
         const res = compile(opWith([
             { id: 'w', nav: 'wp', pos: [30, 31, 50] },
             { id: 'g', gate: { event: 'ev.one' }, timeout: 10, on_timeout: 'rtl' },
         ]));
-        expect(res.ok).toBe(false);
-        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[1].gate' && e.message.includes('TASK-04'))).toBe(true);
+        expect(res.ok).toBe(true);
     });
 
     it('branch -> "requires TASK-06"', () => {

@@ -554,3 +554,63 @@ TASK-04 verifies the per-vehicle table in SITL.
 - **Uploading:** always send `fn_packageWire(pkg)` → `{pkg, hash}`, where
   `pkg` is the canonical string. Never `JSON.stringify` the package
   yourself, or the vehicle's byte hash will not match (transport rule).
+
+## Appendix C — Gate compilation (TASK-04)
+
+A `gate` compiles to an FC-side timed hold plus a compiled-in contingency —
+unlike v1 (`DO_SET_SERVO` + `NAV_DELAY 3600`), the FC flies the timeout
+outcome by itself; the companion only accelerates the happy path:
+
+```
+seq A:   WAYPOINT(pos)                       gate.approach     (only when needed)
+seq S:   hold item (fn_holdItem, timeout)    gate.hold
+seq S+…: contingency item                    gate.contingency  (absent: "continue")
+seq R:   first NAV item of the next step     release
+```
+
+### Corner-cut rule
+
+`MISSION_CURRENT == S` is true as soon as the FC *starts flying towards*
+item S, not on arrival. So "holding" ⇔ `MISSION_CURRENT == S` is only
+safe if S starts *at* the gate position — hence the approach rule:
+
+- `pos` omitted → the previous positioned nav item *is* the approach (it
+  completes only on arrival); no item emitted. Gate without any
+  preceding positioned nav → compile error.
+- `pos` given and different → a `gate.approach` WAYPOINT at `pos`
+  (accept 5 m) is emitted before the hold. A `[lat,lng]` pos inherits
+  the previous altitude.
+
+SITL-verified (ArduPilot SITL, copter + plane): `MISSION_CURRENT` became
+the hold seq only when the vehicle was at the gate position; a
+`MISSION_SET_CURRENT(release)` sent mid-hold resumed the next leg.
+
+### Hold timer
+
+The LOITER/NAV_DELAY timer starts when S becomes current — with the
+approach rule that is on arrival, so `timeout` means "seconds of waiting
+at the gate" (SITL: LOITER_TIME 25 → `MISSION_ITEM_REACHED` exactly 25 s
+after CURRENT transition; NAV_DELAY 20 on rover paused ~20 s then
+proceeded).
+
+### `on_timeout` encodings (the item after the hold)
+
+| on_timeout | FC item | Notes |
+|---|---|---|
+| `rtl` | `RETURN_TO_LAUNCH` | not terminal — after RTL completes the mission continues to the next item (observed on rover: RTL → reached → resumed next wp) |
+| `land` | `LAND` at gate pos | |
+| `continue` | *(none)* | hold expiry just proceeds |
+| `hold` | unbounded hold at gate pos (copter/plane `LOITER_UNLIM`) | **compile error on rover** — SITL: ArduRover accepts `LOITER_UNLIM` but reports it reached instantly; it does not hold |
+
+### `release`
+
+The `gate.hold` manifest row carries `{event, timeout, on_timeout,
+release}` where `release` is the seq of the first NAV item of the next
+step — or the mission's `end.hold` when the gate is last. The companion
+releases only while `MISSION_CURRENT == S`, via `MISSION_SET_CURRENT(R)`.
+An already-latched event releases immediately — safe because the vehicle
+is already on position.
+
+SITL-verified: `MISSION_SET_CURRENT` to a seq preceded by DO items skips
+the DOs (jumped to seq 8 past DO seq 7 — no re-execution), which is why
+release targets must be NAV items.
