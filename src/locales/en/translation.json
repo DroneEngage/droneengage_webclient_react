@@ -2,6 +2,7 @@
   "title": "DroneEngage",
   "header.home": "Home",
   "header.planner": "Planner",
+  "header.gcs": "GCS",
   "header.mobile": "Mobile",
   "header.wiki": "Wiki",
   "header.faq": "FAQ",
