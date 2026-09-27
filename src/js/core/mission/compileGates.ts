@@ -26,7 +26,7 @@
  * With neither it is a compile error (the validator rejects it first).
  */
 
-import { fn_emit, type WalkCtx } from './compile';
+import { fn_emit, fn_resolveAnchor, type WalkCtx } from './compile';
 import { fn_compileSetStep } from './compileNav';
 import { fn_holdItem, fn_contingencyItem } from './fcHolds';
 import { MAV_CMD_NAV_WAYPOINT, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
@@ -80,10 +80,10 @@ export function fn_compileGateStep(p_step: GateStep, p_path: string, ctx: WalkCt
     const approach = p_step.pos !== undefined
         && (ctx.lastPos === null || !fn_samePos(ctx.lastPos.pos, gatePos));
 
-    // this step's first NAV item is the previous gate's release seq
+    // this step's first NAV item is the previous gate's release seq — and
+    // the forward anchor of any emit rows waiting on it
     const firstSeq = ctx.fc_items.length + 1;
-    for (const r of ctx.pendingRelease) r.release = firstSeq;
-    ctx.pendingRelease.length = 0;
+    fn_resolveAnchor(ctx, firstSeq);
 
     const radius = p_step.radius ?? 0;
     if (approach) {
@@ -122,10 +122,11 @@ export function fn_compileGateStep(p_step: GateStep, p_path: string, ctx: WalkCt
             fn_emit(ctx, [{ item: fn_contingencyItem(p_step.on_timeout, gatePos), kind: 'gate.contingency' }], p_step.id);
     }
 
-    // the vehicle holds at the gate position; an emit right after anchors
-    // to the hold — 'reached' fires when the timer expires (release path
-    // is TASK-05's anchor table).
+    // the vehicle holds at the gate position. An emit after a gate anchors
+    // to the gate's `release` seq with on:'start' — unknown until the next
+    // NAV item compiles — so mark the anchor pending (TASK-05 table); it
+    // must never point at the contingency item (rtl/land timeout).
     ctx.lastPos = { pos: gatePos, ft: gateFt };
-    ctx.lastAnchorSeq = holdSeq;
-    ctx.lastAnchorOn = 'reached';
+    ctx.lastAnchorSeq = null;
+    ctx.anchorPending = true;
 }

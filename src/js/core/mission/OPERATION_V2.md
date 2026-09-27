@@ -487,11 +487,25 @@ from that leg on, exactly as authored. Consequences:
 
 ### `emit` anchoring
 
-TASK-03 implements only the simple case: an `emit` after a nav step emits
-no `fc_item`; it becomes a manifest row
-`{at_seq: <that nav item's seq>, on:"reached", kind:"emit", event, payload}`.
-An `emit` with no preceding nav step is a compile error. TASK-05 owns the
-full anchor rules (`on:"start"`, emit inside gates/branches).
+An `emit` emits no `fc_item`; it becomes a manifest row
+`{at_seq, on, kind:"emit", event, payload}` whose anchor is always a NAV
+item — never "the most recently emitted FC item" (after a gate that item
+is the contingency `RTL`, so the emit would fire only on timeout). The
+full rule (TASK-05, `compileActions.ts`):
+
+| preceding step | `at_seq` | `on` | fires when |
+|---|---|---|---|
+| positioned nav (`wp`, `takeoff`, `loiter` time/turns, `land`, `guided`) | that nav item's primary seq | `reached` | on arrival / completion |
+| `loiter unlim`, `rtl` | that nav item's seq | `start` | when it begins (never reliably reached) |
+| `gate` | the gate's `release` seq | `start` | on gate release or `continue` timeout — **never** on `rtl`/`land` timeout |
+| `branch` | — | — | compile error: emit after branch is unreachable |
+| `set` | the nav step before the `set` | as above | — |
+| none (emit is first step) | the mission's first NAV item | `start` | on mission activation |
+
+Forward anchors (post-gate release, mission start) resolve to the same
+thing — the next NAV item emitted after the emit step — and are backfilled
+wherever gate `release` resolves. A mission with no NAV step at all is a
+compile error (`mission '<id>' has no navigable steps`) in Phase 1.
 
 ### End block
 
@@ -614,3 +628,55 @@ is already on position.
 SITL-verified: `MISSION_SET_CURRENT` to a seq preceded by DO items skips
 the DOs (jumped to seq 8 past DO seq 7 — no re-execution), which is why
 release targets must be NAV items.
+
+## Appendix D — Actions, emits and triggers (TASK-05)
+
+### `actions` on nav steps
+
+A nav step's `actions[]` become `at_seq` manifest rows — module commands
+the supervisor dispatches, not FC items:
+
+```jsonc
+{"at_seq": 3, "mission":"wide_search", "step":"w1", "kind":"action",
+ "on":"reached", "do":"camera.capture", "with":{…}}
+```
+
+`on:"start"` fires when `at_seq` becomes `MISSION_CURRENT` (v1 leg-start
+semantics); `on:"reached"` on `MISSION_ITEM_REACHED at_seq`. The anchor is
+the step's own primary seq — for multi-item nav steps (`guided` =
+WAYPOINT + GUIDED_ENABLE) it is the **first** item, matching the v1 `ls`
+rule. `actions` are allowed on nav steps only, and `on:"reached"` on a
+`loiter unlim` or `rtl` is an error (never reliably reached).
+
+### Capability stub
+
+Phase 1 validates `actions[].do` and `role.requires` against the static
+stub `capabilities.stub.ts` (`PHASE1_ACTIONS`): unknown action → error
+`"unknown action '<do>' (Phase 1 stub)"`; a `requires` entry outside the
+stub namespaces (`camera`, `visual_tracker`, `sdr`, `gpio`, `payload`,
+`sound`) → error; an action whose namespace the role does not `require` →
+warning. Phase 3 swaps the stub for the advertised-capability registry —
+names follow that plan so the swap is a data change.
+
+### Mission triggers
+
+`package.missions.<id>` carries the normalized `Trigger`:
+
+```jsonc
+"op.start"            → {"type":"op.start"}
+"manual"              → {"type":"manual"}
+"person.candidate"    → {"type":"event","event":"person.candidate"}
+{"event":"v1.5"}      → {"type":"event","event":"v1.5"}
+```
+
+Exactly one mission per role may use `trigger:"op.start"` → compile error
+otherwise (`only one op.start mission per role`); `manual`-only libraries
+are legal. Event-name triggers must be declared in `op.events` or match
+`v1.<int>` (validator); the compiler copies the normalized object into the
+package verbatim.
+
+### Gate release triggers
+
+Not new syntax — restated: a gate's release is the `event` it waits on;
+the companion needs no manifest row beyond `kind:"gate.hold"` +
+`release`.

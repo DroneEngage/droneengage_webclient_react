@@ -232,10 +232,10 @@ describe('emit anchoring', () => {
         expect(res.package?.events).toEqual({ 'search.done': { payload: { conf: 'number' } } });
     });
 
-    it('errors when the emit has no preceding nav step', () => {
+    it('emit-only mission -> "has no navigable steps" (TASK-05)', () => {
         const res = compile(opWith([{ id: 'e', emit: 'search.done' }]));
         expect(res.ok).toBe(false);
-        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[0].emit')).toBe(true);
+        expect(res.errors.some((e) => e.path === 'missions.r.m1' && e.message.includes('no navigable steps'))).toBe(true);
     });
 });
 
@@ -306,12 +306,11 @@ describe('unsupported / error cases', () => {
         expect(res.errors.some((e) => e.message.includes('TASK-06'))).toBe(true);
     });
 
-    it('actions -> "requires TASK-05"', () => {
+    it('actions compile since TASK-05 (covered by compileActions.test.ts)', () => {
         const res = compile(opWith([
             { id: 'w', nav: 'wp', pos: [30, 31, 50], actions: [{ on: 'reached', do: 'camera.capture' }] },
         ]));
-        expect(res.ok).toBe(false);
-        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[0].actions' && e.message.includes('TASK-05'))).toBe(true);
+        expect(res.ok).toBe(true);
     });
 
     it('unknown role -> error', () => {

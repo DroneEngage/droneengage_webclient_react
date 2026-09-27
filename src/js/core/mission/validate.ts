@@ -15,6 +15,7 @@
  */
 
 import schema from './operation.v2.schema.json';
+import { PHASE1_ACTIONS, PHASE1_NAMESPACES } from './capabilities.stub';
 import type { Operation } from './types';
 
 export interface ValidationError {
@@ -233,6 +234,11 @@ function fn_validatePos(pos: unknown, path: string, err: Sink): void {
 
 interface EventCtx {
     declared: ReadonlySet<string>;
+    /**
+     * Capability namespaces listed in the enclosing role's `requires`
+     * (TASK-05); undefined when the role itself is not declared.
+     */
+    roleRequires?: ReadonlySet<string>;
 }
 
 /** gate.event / branch.if_event: declared, reserved (op.*, sys.*), or v1.<int>. */
@@ -274,7 +280,7 @@ interface StepCtx extends EventCtx {
     hasPos: boolean;
 }
 
-function fn_validateActions(step: Record<string, unknown>, nav: string | null, path: string, err: Sink, warn: Sink): void {
+function fn_validateActions(step: Record<string, unknown>, nav: string | null, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
     const actions = step.actions;
     if (actions === undefined) return;
     if (nav === null) {
@@ -301,6 +307,10 @@ function fn_validateActions(step: Record<string, unknown>, nav: string | null, p
         }
         if (typeof a.do !== 'string' || !RE_EVENT.test(a.do)) {
             err(`${apath}.do`, `action id '${JSON.stringify(a.do)}' must match ${RE_EVENT.source} (capability namespace, e.g. camera.capture)`);
+        } else if (PHASE1_ACTIONS[a.do] === undefined) {
+            err(`${apath}.do`, `unknown action '${a.do}' (Phase 1 stub)`);
+        } else if (ctx.roleRequires !== undefined && !ctx.roleRequires.has(a.do.split('.')[0])) {
+            warn(`${apath}.do`, `action '${a.do}' uses capability '${a.do.split('.')[0]}' — the role does not list it in requires`);
         }
         if (a.with !== undefined && !fn_isObject(a.with)) {
             err(`${apath}.with`, "'with' must be an object");
@@ -361,7 +371,7 @@ function fn_validateNavStep(step: Record<string, unknown>, path: string, ctx: St
     if (step.accept_radius !== undefined && (!fn_isNum(step.accept_radius) || step.accept_radius <= 0)) {
         err(`${path}.accept_radius`, 'accept_radius must be a number > 0 (metres)');
     }
-    fn_validateActions(step, navName, path, err, warn);
+    fn_validateActions(step, navName, path, ctx, err, warn);
 }
 
 function fn_validateSetStep(step: Record<string, unknown>, path: string, steps: unknown[], ctx: StepCtx, err: Sink): void {
@@ -637,6 +647,14 @@ function fn_validateRole(role: unknown, path: string, err: Sink, warn: Sink): vo
     if (role.requires !== undefined) {
         if (!Array.isArray(role.requires) || role.requires.some((r) => typeof r !== 'string')) {
             err(`${path}.requires`, 'requires must be an array of capability namespace strings');
+        } else {
+            // TASK-05: each entry must be a namespace the Phase-1 stub knows
+            for (let i = 0; i < role.requires.length; ++i) {
+                const ns = role.requires[i] as string;
+                if (!PHASE1_NAMESPACES.has(ns)) {
+                    err(`${path}.requires[${i}]`, `unknown capability namespace '${ns}' (Phase 1 stub)`);
+                }
+            }
         }
     }
 }
@@ -719,8 +737,6 @@ export function validateOperation(p_doc: unknown): ValidationResult {
             }
         }
     }
-    const ctx: EventCtx = { declared };
-
     // Roles.
     const roles = fn_isObject(doc.roles) ? doc.roles : undefined;
     if (doc.roles !== undefined && !fn_isObject(doc.roles)) {
@@ -756,6 +772,16 @@ export function validateOperation(p_doc: unknown): ValidationResult {
                     err(libPath, 'mission library must be an object {mission_id: mission}');
                     continue;
                 }
+                // TASK-05: the role's capability namespaces, for the
+                // actions[].do requires warning (undefined = undeclared role)
+                const roleObj = roles === undefined ? undefined : roles[roleName];
+                const libCtx: EventCtx = {
+                    declared,
+                    roleRequires: fn_isObject(roleObj)
+                        ? new Set<string>((Array.isArray(roleObj.requires) ? roleObj.requires : [])
+                            .filter((r): r is string => typeof r === 'string'))
+                        : undefined,
+                };
                 for (const mid of Object.keys(lib)) {
                     const mpath = `${libPath}.${mid}`;
                     if (!RE_ID.test(mid)) {
@@ -764,7 +790,7 @@ export function validateOperation(p_doc: unknown): ValidationResult {
                         err(mpath, `mission id '${STANDBY}' is reserved (branch target "park at this mission's end hold")`);
                     }
                     allMissionIds.add(mid);
-                    fn_validateMission(lib[mid], mpath, mid, lib, ctx, err, warn);
+                    fn_validateMission(lib[mid], mpath, mid, lib, libCtx, err, warn);
                 }
             }
         }

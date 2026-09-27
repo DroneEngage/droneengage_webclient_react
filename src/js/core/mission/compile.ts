@@ -18,13 +18,15 @@ import { fn_packageHash } from './packageHash';
 import { fn_makeDiag, Diag } from './errors';
 import { fn_compileNavStep, fn_compileSetStep, fn_frame, Emitted } from './compileNav';
 import { fn_compileGateStep } from './compileGates';
+import {
+    fn_checkOpStart, fn_compileEmitStep, fn_compileStepActions, fn_normalizeTrigger,
+} from './compileActions';
 import { fn_holdItem, fn_contingencyItem } from './fcHolds';
 import { MAV_CMD_NAV_LAST, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
 import {
     RESERVED_STEP_ID,
-    MANUAL_TRIGGER,
     type ManifestRow, type Mission, type NavStep, type Package, type Pos, type SetStep,
-    type Step, type Trigger, type VehicleClass,
+    type Step, type VehicleClass,
 } from './types';
 
 export interface RoleBinding {
@@ -49,13 +51,6 @@ const VEHICLE_CLASSES: readonly string[] = ['copter', 'plane', 'rover'];
 /** step -> its declared/defaulted end_backstop. */
 function fn_endBackstop(mission: Mission): { timeout: number; then: 'rtl' | 'land' } {
     return mission.end_backstop ?? { timeout: 300, then: 'rtl' };
-}
-
-function fn_normalizeTrigger(trigger: Mission['trigger']): Trigger {
-    const name = typeof trigger === 'string' ? trigger : trigger.event;
-    if (name === MANUAL_TRIGGER) return { type: 'manual' };
-    if (name === 'op.start') return { type: 'op.start' };
-    return { type: 'event', event: name };
 }
 
 /** Where the vehicle is after a nav/gate step: position + the MAV_FRAME of its alt. */
@@ -83,6 +78,19 @@ export interface WalkCtx {
     pendingSets: { step: Step; path: string }[];
     /** gate.hold manifest rows awaiting their `release` seq (next NAV item). */
     pendingRelease: ManifestRow[];
+    /**
+     * True after a gate step: the next emit anchors to the gate's `release`
+     * seq — unknown until the next NAV item compiles — so the row waits in
+     * pendingAnchor with on:'start' (TASK-05 emit-anchor table).
+     */
+    anchorPending: boolean;
+    /**
+     * emit rows whose at_seq backfills at the next NAV item: emit-after-gate
+     * (the release seq) and emit-as-first-step (the mission's first item).
+     */
+    pendingAnchor: ManifestRow[];
+    /** a branch step was seen — anything after it is unreachable. */
+    afterBranch: boolean;
     /** declared event names referenced by this role. */
     usedEvents: Set<string>;
     declaredEvents: ReadonlySet<string>;
@@ -93,6 +101,19 @@ export function fn_emit(ctx: WalkCtx, emitted: Emitted[], stepId: string): void 
         ctx.fc_items.push(e.item);
         ctx.manifest.push({ seq: ctx.fc_items.length, mission: ctx.missionId, step: stepId, kind: e.kind });
     }
+}
+
+/**
+ * Backfill every row waiting on the next NAV item's seq — gate.hold
+ * `release` and pending emit `at_seq` (TASK-05). Called wherever a NAV
+ * item opens a step: nav steps, gate steps, the mission end hold.
+ */
+export function fn_resolveAnchor(ctx: WalkCtx, seq: number): void {
+    for (const r of ctx.pendingRelease) r.release = seq;
+    ctx.pendingRelease.length = 0;
+    for (const r of ctx.pendingAnchor) r.at_seq = seq;
+    ctx.pendingAnchor.length = 0;
+    ctx.anchorPending = false;
 }
 
 /**
@@ -129,8 +150,8 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
             const emitted = fn_compileNavStep(step, ctx.vehicle, spath, err, warn);
             fn_emit(ctx, emitted, step.id);
             // the first item of a nav step is the pending gates' release seq
-            for (const r of ctx.pendingRelease) r.release = firstSeq;
-            ctx.pendingRelease.length = 0;
+            // and the forward anchor of any waiting emit rows
+            fn_resolveAnchor(ctx, firstSeq);
             ctx.lastAnchorSeq = firstSeq;
             ctx.lastAnchorOn = (step.nav === 'rtl' || (step.nav === 'loiter' && step.unlim === true)) ? 'start' : 'reached';
             ctx.lastPos = fn_navPos(step, ctx.lastPos);
@@ -142,27 +163,15 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
                 }
                 ctx.pendingSets = [];
             }
-            if (step.actions !== undefined) {
-                err(`${spath}.actions`, 'step actions require TASK-05');
-            }
+            fn_compileStepActions(step, firstSeq, spath, ctx, err);
         } else if ('set' in step) {
             ctx.pendingSets.push({ step, path: spath });
         } else if ('emit' in step) {
-            if (ctx.lastAnchorSeq === null) {
-                err(`${spath}.emit`, `emit '${step.id}' has no preceding nav step to anchor to`);
-            } else {
-                const row: ManifestRow = {
-                    at_seq: ctx.lastAnchorSeq, on: ctx.lastAnchorOn,
-                    mission: ctx.missionId, step: step.id, kind: 'emit',
-                    event: step.emit,
-                };
-                if (step.payload !== undefined) row.payload = step.payload;
-                ctx.manifest.push(row);
-            }
-            if (ctx.declaredEvents.has(step.emit)) ctx.usedEvents.add(step.emit);
+            fn_compileEmitStep(step, spath, ctx, err);
         } else if ('gate' in step) {
             fn_compileGateStep(step, spath, ctx, err, warn);
         } else if ('branch' in step) {
+            ctx.afterBranch = true;
             err(`${spath}.branch`, 'branch steps require TASK-06');
         }
     }
@@ -217,6 +226,8 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
     const declaredEvents = new Set(Object.keys(op.events ?? {}));
     const usedEvents = new Set<string>();
     const lib = op.missions?.[p_binding.role] ?? {};
+    // exactly one mission per role may auto-start with the operation
+    fn_checkOpStart(lib, `missions.${p_binding.role}`, err);
     for (const mid of Object.keys(lib)) {
         const mission = lib[mid];
         const mpath = `missions.${p_binding.role}.${mid}`;
@@ -230,11 +241,20 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
             lastPos: null,
             pendingSets: [],
             pendingRelease: [],
+            anchorPending: false,
+            pendingAnchor: [],
+            afterBranch: false,
             usedEvents,
             declaredEvents,
         };
         const startSeq = pkg.fc_items.length + 1;
         fn_compileMission(mission, mpath, ctx, err, warn);
+
+        // a mission that produced no FC item has nothing the supervisor can
+        // anchor to — legal from Phase 4B, rejected in Phase 1
+        if (pkg.fc_items.length === startSeq - 1) {
+            err(mpath, `mission '${mid}' has no navigable steps`);
+        }
 
         // end block: timed hold -> FC contingency -> unbounded guard.
         const bs = fn_endBackstop(mission);
@@ -249,10 +269,10 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
             hold = { pos: [0, 0, 0], ft: MAV_FRAME_GLOBAL_RELATIVE_ALT };
         }
         const holdPos: Pos = hold.pos;
-        // a gate as the last step releases into the mission's end.hold
+        // a gate as the last step releases into the mission's end.hold;
+        // a pending emit after it anchors there too (on:'start')
         const endHoldSeq = pkg.fc_items.length + 1;
-        for (const r of ctx.pendingRelease) r.release = endHoldSeq;
-        ctx.pendingRelease.length = 0;
+        fn_resolveAnchor(ctx, endHoldSeq);
         fn_emit(ctx, [{ item: fn_holdItem(p_binding.vehicle, bs.timeout, holdPos, 0, hold.ft), kind: 'end.hold' }], RESERVED_STEP_ID);
         fn_emit(ctx, [{ item: fn_contingencyItem(bs.then, holdPos), kind: 'end.contingency' }], RESERVED_STEP_ID);
         fn_emit(ctx, [{ item: fn_holdItem(p_binding.vehicle, null, holdPos, 0, hold.ft), kind: 'end.guard' }], RESERVED_STEP_ID);
