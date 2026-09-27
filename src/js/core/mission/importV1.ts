@@ -25,6 +25,7 @@
 
 import schema from './operation.v2.schema.json';
 import { PHASE1_ACTIONS, PHASE1_NAMESPACES } from './capabilities.stub';
+import { fn_classFromMavType } from './vehicleClass';
 import { fn_decodeDEMissionV1 } from '../../plan/js_plan_de_v1_codec.js';
 import type {
     FrameKind, NavKind, NavStep, Operation, Step, StepAction, VehicleType,
@@ -111,15 +112,13 @@ function fn_markerFrame(ft: number): { frame: FrameKind; warn: boolean } {
 /**
  * unit.vehichleType -> v2 vehicle. The field is a MAV_TYPE int when the
  * unit was online at export, otherwise a free-form string ('NA', names).
- * MAV_TYPE: 1 fixed-wing | 2 quad | 3 coax | 4 heli | 10 rover | 11 boat |
- * 13 hexa | 14 octo | 15 tri | 19-25 VTOL family.
+ * (NB the editor's v1 export writes AndruavUnit.m_VehicleType — the
+ * Andruav VEHICLE_* enum — here; MAV_TYPE interpretation is the TASK-07
+ * contract. See vehicleClass.ts for both mappings.)
  */
 function fn_mapVehicle(v: unknown): { vehicle: VehicleType; warn?: string } {
     if (typeof v === 'number' && isFinite(v)) {
-        if (v === 1 || (v >= 19 && v <= 25)) return { vehicle: 'plane' };
-        if (v === 10 || v === 11) return { vehicle: 'rover' };
-        if ([2, 3, 4, 13, 14, 15].includes(v)) return { vehicle: 'copter' };
-        return { vehicle: 'copter', warn: `unknown vehichleType ${v} — assuming copter` };
+        return fn_classFromMavType(v);
     }
     if (typeof v === 'string' && v.trim() !== '') {
         const s = v.trim().toLowerCase();

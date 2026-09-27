@@ -10,6 +10,7 @@ import {EVENTS as js_event} from '../../../js/events/js_eventList.js'
 import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 
 import { ClssSingleMissionControlBar } from './jsc_ctrl_single_mission_control_bar.jsx'
+import { ClssOperationPanel } from './jsc_ctrl_operation_panel.jsx'
 import { ClssAndruavUnitDropDownList } from '../../gadgets/jsc_ctrl_unit_drop_down_list.jsx'
 
 
@@ -166,8 +167,14 @@ export class ClssSingle_Plan_Header extends React.Component {
                 <div id="geofence1" key={'mp1' + this.props.p_mission.m_id + this.key} className="d-flex flex-wrap css_margin_top_small" >
                     <ClssSingleMissionControlBar p_mission={this.props.p_mission} m_selected_unit={this.state.m_partyID} />
                 </div>
-
             );
+            if (CONST_EXPERIMENTAL_FEATURES_ENABLED === true) {
+                v_item.push(
+                    <div id="geofence3" key={'mp3' + this.props.p_mission.m_id + this.key} className="d-flex flex-wrap css_margin_top_small" >
+                        <ClssOperationPanel p_mission={this.props.p_mission} m_selected_unit={this.state.m_partyID} />
+                    </div>
+                );
+            }
 
             if (CONST_EXPERIMENTAL_FEATURES_ENABLED === true) {
                 v_partyIDCtrl.push(
