@@ -1,0 +1,379 @@
+{
+  "schema": "de.package/2",
+  "op": "op_reference_sar",
+  "role": "cam_scout",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [
+    "camera",
+    "visual_tracker"
+  ],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        40
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.016,
+        31.216,
+        60
+      ]
+    },
+    {
+      "c": 178,
+      "ft": 2,
+      "mv": [
+        1,
+        8,
+        -1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.02,
+        31.216,
+        60
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.02,
+        31.224,
+        60
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        120,
+        0,
+        0,
+        0,
+        30.02,
+        31.224,
+        60
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.02,
+        31.224,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.02,
+        31.224,
+        60
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.018,
+        31.22,
+        50
+      ]
+    },
+    {
+      "c": 92,
+      "ft": 2,
+      "mv": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.018,
+        31.22,
+        50
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.018,
+        31.22,
+        50
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.018,
+        31.22,
+        50
+      ]
+    }
+  ],
+  "missions": {
+    "wide_search": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 10,
+      "segment": {
+        "start": 1,
+        "end": 9
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    },
+    "orbit_track": {
+      "trigger": {
+        "type": "event",
+        "event": "person.candidate"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 10,
+        "end": 15
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "wide_search",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "wide_search",
+      "step": "w1",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "wide_search",
+      "step": "s",
+      "kind": "set.speed"
+    },
+    {
+      "at_seq": 2,
+      "on": "reached",
+      "mission": "wide_search",
+      "step": "w1",
+      "kind": "action",
+      "do": "visual_tracker.start"
+    },
+    {
+      "seq": 4,
+      "mission": "wide_search",
+      "step": "w2",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 5,
+      "mission": "wide_search",
+      "step": "w3",
+      "kind": "nav.wp"
+    },
+    {
+      "at_seq": 5,
+      "on": "reached",
+      "mission": "wide_search",
+      "step": "w3",
+      "kind": "action",
+      "do": "visual_tracker.stop"
+    },
+    {
+      "mission": "wide_search",
+      "step": "e",
+      "kind": "emit",
+      "event": "search.done",
+      "at_seq": 5,
+      "on": "reached"
+    },
+    {
+      "seq": 6,
+      "mission": "wide_search",
+      "step": "b",
+      "kind": "branch.hold",
+      "if_event": "person.candidate",
+      "timeout": 120,
+      "on_timeout": "else",
+      "then": "orbit_track",
+      "else": "standby",
+      "then_seq": 10,
+      "else_seq": 7
+    },
+    {
+      "seq": 7,
+      "mission": "wide_search",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 8,
+      "mission": "wide_search",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 9,
+      "mission": "wide_search",
+      "step": "end",
+      "kind": "end.guard"
+    },
+    {
+      "seq": 10,
+      "mission": "orbit_track",
+      "step": "g",
+      "kind": "nav.guided"
+    },
+    {
+      "seq": 11,
+      "mission": "orbit_track",
+      "step": "g",
+      "kind": "nav.guided_flag"
+    },
+    {
+      "seq": 12,
+      "mission": "orbit_track",
+      "step": "l",
+      "kind": "nav.loiter"
+    },
+    {
+      "seq": 13,
+      "mission": "orbit_track",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 14,
+      "mission": "orbit_track",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 15,
+      "mission": "orbit_track",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {
+    "search.done": {},
+    "person.candidate": {
+      "payload": {
+        "pos": "geo",
+        "conf": "number"
+      }
+    }
+  },
+  "handlers": {
+    "comm_lost": "continue",
+    "battery_low": "rtl"
+  },
+  "hash": "sha256:844e13aee97c1d87dbc08b6dd191b34e24151782f61dadae853e770cf0bff89a"
+}

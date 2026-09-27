@@ -1,0 +1,267 @@
+{
+  "schema": "de.package/2",
+  "op": "branch",
+  "role": "solo",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        30
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.1,
+        31.1,
+        50
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        90,
+        0,
+        0,
+        0,
+        30.1,
+        31.1,
+        50
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.1,
+        31.1,
+        50
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.1,
+        31.1,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    }
+  ],
+  "missions": {
+    "search": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 6
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    },
+    "track": {
+      "trigger": {
+        "type": "event",
+        "event": "ev.found"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 7,
+        "end": 11
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "search",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "search",
+      "step": "w",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "search",
+      "step": "b",
+      "kind": "branch.hold",
+      "if_event": "ev.found",
+      "timeout": 90,
+      "on_timeout": "else",
+      "then": "track",
+      "else": "standby",
+      "then_seq": 7,
+      "else_seq": 4
+    },
+    {
+      "seq": 4,
+      "mission": "search",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 5,
+      "mission": "search",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 6,
+      "mission": "search",
+      "step": "end",
+      "kind": "end.guard"
+    },
+    {
+      "seq": 7,
+      "mission": "track",
+      "step": "w",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 8,
+      "mission": "track",
+      "step": "lo",
+      "kind": "nav.loiter"
+    },
+    {
+      "seq": 9,
+      "mission": "track",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 10,
+      "mission": "track",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 11,
+      "mission": "track",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {
+    "ev.found": {}
+  },
+  "handlers": {},
+  "hash": "sha256:b57ed860b7caed006ba62d80e29fccc5474987d6d0d748b87d6ea498a721358f"
+}

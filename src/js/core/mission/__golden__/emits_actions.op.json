@@ -1,0 +1,34 @@
+{
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "emits_actions",
+    "_test": { "role": "solo", "vehicle": "copter" },
+    "roles": { "solo": { "count": 1, "requires": ["camera", "payload"] } },
+    "events": { "go.mark": {}, "ev.gate": {} },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "e0", "emit": "go.mark" },
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w1", "nav": "wp", "pos": [30.1, 31.1, 50],
+                      "actions": [
+                          { "on": "start", "do": "camera.capture" },
+                          { "on": "reached", "do": "payload.release" }
+                      ] },
+                    { "id": "e1", "emit": "go.mark" },
+                    { "id": "w2", "nav": "wp", "pos": [30.2, 31.2, 50] },
+                    { "id": "g", "gate": { "event": "ev.gate" }, "timeout": 60, "on_timeout": "continue" },
+                    { "id": "e2", "emit": "v1.7" },
+                    { "id": "gd", "nav": "guided", "pos": [30.3, 31.3, 40] },
+                    { "id": "e3", "emit": "go.mark" },
+                    { "id": "w3", "nav": "wp", "pos": [30.4, 31.4, 40] },
+                    { "id": "r", "nav": "rtl" },
+                    { "id": "e4", "emit": "v1.9" }
+                ]
+            }
+        }
+    }
+}

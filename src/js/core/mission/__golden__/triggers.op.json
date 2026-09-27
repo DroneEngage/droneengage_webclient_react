@@ -1,0 +1,38 @@
+{
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "triggers",
+    "_test": { "role": "solo", "vehicle": "copter" },
+    "roles": { "solo": { "count": 1 } },
+    "events": { "ev.alert": {} },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "priority": 10,
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] }
+                ]
+            },
+            "alert": {
+                "trigger": { "event": "ev.alert" },
+                "priority": 5,
+                "end": "land",
+                "steps": [
+                    { "id": "w", "nav": "wp", "pos": [30.2, 31.2, 50] },
+                    { "id": "l", "nav": "land", "pos": [30.2, 31.2] }
+                ]
+            },
+            "manual_m": {
+                "trigger": "manual",
+                "end": "rtl",
+                "steps": [
+                    { "id": "w", "nav": "wp", "pos": [30.3, 31.3, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

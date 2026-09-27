@@ -1,0 +1,299 @@
+{
+  "schema": "de.package/2",
+  "op": "nav_all",
+  "role": "solo",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        30
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        10,
+        0,
+        0,
+        30.1,
+        31.1,
+        50
+      ]
+    },
+    {
+      "c": 178,
+      "ft": 2,
+      "mv": [
+        1,
+        8,
+        -1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        30,
+        0,
+        0,
+        0,
+        30.11,
+        31.11,
+        55
+      ]
+    },
+    {
+      "c": 18,
+      "ft": 3,
+      "mv": [
+        2,
+        0,
+        40,
+        0,
+        30.12,
+        31.12,
+        60
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.13,
+        31.13,
+        65
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.14,
+        31.14,
+        70
+      ]
+    },
+    {
+      "c": 92,
+      "ft": 2,
+      "mv": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 115,
+      "ft": 2,
+      "mv": [
+        90,
+        20,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 21,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.15,
+        31.15,
+        0
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "missions": {
+    "main": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 14
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "main",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "main",
+      "step": "w1",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "main",
+      "step": "s1",
+      "kind": "set.speed"
+    },
+    {
+      "seq": 4,
+      "mission": "main",
+      "step": "lt",
+      "kind": "nav.loiter"
+    },
+    {
+      "seq": 5,
+      "mission": "main",
+      "step": "ln",
+      "kind": "nav.loiter"
+    },
+    {
+      "seq": 6,
+      "mission": "main",
+      "step": "lu",
+      "kind": "nav.loiter"
+    },
+    {
+      "seq": 7,
+      "mission": "main",
+      "step": "g",
+      "kind": "nav.guided"
+    },
+    {
+      "seq": 8,
+      "mission": "main",
+      "step": "g",
+      "kind": "nav.guided_flag"
+    },
+    {
+      "seq": 9,
+      "mission": "main",
+      "step": "s2",
+      "kind": "set.yaw"
+    },
+    {
+      "seq": 10,
+      "mission": "main",
+      "step": "l",
+      "kind": "nav.land"
+    },
+    {
+      "seq": 11,
+      "mission": "main",
+      "step": "r",
+      "kind": "nav.rtl"
+    },
+    {
+      "seq": 12,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 13,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 14,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {},
+  "handlers": {},
+  "hash": "sha256:194fe2259c5931ccb261299a848d23b481b6307fe0325be4bbc80f8cb4184857"
+}

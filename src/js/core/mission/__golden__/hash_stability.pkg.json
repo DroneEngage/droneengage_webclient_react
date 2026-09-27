@@ -1,0 +1,191 @@
+{
+  "schema": "de.package/2",
+  "op": "hash_stability",
+  "role": "solo",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        30
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.1,
+        31.1,
+        50
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        60,
+        0,
+        0,
+        0,
+        30.1,
+        31.1,
+        50
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    }
+  ],
+  "missions": {
+    "main": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 8
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "main",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "main",
+      "step": "w",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "main",
+      "step": "g",
+      "kind": "gate.hold",
+      "event": "ev.gate",
+      "timeout": 60,
+      "on_timeout": "rtl",
+      "release": 5
+    },
+    {
+      "seq": 4,
+      "mission": "main",
+      "step": "g",
+      "kind": "gate.contingency"
+    },
+    {
+      "seq": 5,
+      "mission": "main",
+      "step": "w2",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 6,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 7,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 8,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {
+    "ev.gate": {}
+  },
+  "handlers": {},
+  "hash": "sha256:f6cd5b156e73f69ada83778088609448681e577d85302083e93afe90f44c7b1f"
+}

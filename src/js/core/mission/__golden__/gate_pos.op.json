@@ -1,0 +1,26 @@
+{
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "gate_pos",
+    "_test": { "role": "solo", "vehicle": "copter" },
+    "roles": { "solo": { "count": 1 } },
+    "events": { "drop.ready": {}, "perch.ok": {} },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w1", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "g1", "gate": { "event": "drop.ready" }, "timeout": 60,
+                      "on_timeout": "rtl", "pos": [30.15, 31.15, 40] },
+                    { "id": "w2", "nav": "wp", "pos": [30.2, 31.2, 50] },
+                    { "id": "g2", "gate": { "event": "perch.ok" }, "timeout": 60,
+                      "on_timeout": "continue", "pos": [30.2, 31.2, 50] },
+                    { "id": "w3", "nav": "wp", "pos": [30.3, 31.3, 50] }
+                ]
+            }
+        }
+    }
+}

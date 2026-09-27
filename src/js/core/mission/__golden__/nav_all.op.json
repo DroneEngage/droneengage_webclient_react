@@ -1,0 +1,27 @@
+{
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "nav_all",
+    "_test": { "role": "solo", "vehicle": "copter" },
+    "roles": { "solo": { "count": 1 } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "s1", "set": "speed", "speed": 8 },
+                    { "id": "w1", "nav": "wp", "pos": [30.1, 31.1, 50], "accept_radius": 10 },
+                    { "id": "lt", "nav": "loiter", "pos": [30.11, 31.11, 55], "time": 30 },
+                    { "id": "ln", "nav": "loiter", "pos": [30.12, 31.12, 60], "turns": 2, "radius": 40 },
+                    { "id": "lu", "nav": "loiter", "pos": [30.13, 31.13, 65], "unlim": true },
+                    { "id": "s2", "set": "yaw", "deg": 90, "rate": 20 },
+                    { "id": "g", "nav": "guided", "pos": [30.14, 31.14, 70] },
+                    { "id": "l", "nav": "land", "pos": [30.15, 31.15] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

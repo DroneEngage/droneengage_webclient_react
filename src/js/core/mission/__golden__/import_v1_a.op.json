@@ -1,0 +1,94 @@
+{
+  "_test": {
+    "role": "solo",
+    "vehicle": "copter"
+  },
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "import_v1_a",
+  "comment": "imported from de_plan v1 — v1 fire events fire on departure, not arrival",
+  "roles": {
+    "solo": {
+      "count": 1,
+      "vehicle": "copter",
+      "requires": [
+        "p2p"
+      ]
+    }
+  },
+  "events": {
+    "v1.5": {},
+    "v1.6": {}
+  },
+  "missions": {
+    "solo": {
+      "main": {
+        "trigger": "op.start",
+        "steps": [
+          {
+            "id": "s1",
+            "set": "speed",
+            "speed": 8
+          },
+          {
+            "id": "s2",
+            "set": "yaw",
+            "deg": 90
+          },
+          {
+            "id": "s3",
+            "nav": "wp",
+            "frame": "rel",
+            "pos": [
+              30.1,
+              31.1,
+              30
+            ],
+            "actions": []
+          },
+          {
+            "id": "s4",
+            "gate": {
+              "event": "v1.5"
+            },
+            "timeout": 3600,
+            "on_timeout": "continue"
+          },
+          {
+            "id": "s5",
+            "nav": "wp",
+            "frame": "rel",
+            "pos": [
+              30.2,
+              31.2,
+              30
+            ],
+            "actions": []
+          },
+          {
+            "id": "s6",
+            "emit": "v1.6"
+          },
+          {
+            "id": "s7",
+            "nav": "wp",
+            "frame": "rel",
+            "pos": [
+              30.3,
+              31.3,
+              30
+            ],
+            "actions": [
+              {
+                "on": "start",
+                "do": "p2p.pause_telemetry"
+              }
+            ]
+          }
+        ],
+        "end": "hold"
+      }
+    }
+  },
+  "handlers": {}
+}

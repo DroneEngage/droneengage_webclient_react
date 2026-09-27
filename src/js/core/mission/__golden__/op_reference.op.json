@@ -1,0 +1,47 @@
+{
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "op_reference_sar",
+    "comment": "Phase-0 reference scenario (OPERATION_V2.md section 9): cam_scout wide_search sweeps a lawnmower pattern; on person.candidate it branches to orbit_track, otherwise it stands by.",
+    "_test": { "role": "cam_scout", "vehicle": "copter" },
+    "roles": {
+        "cam_scout": { "count": 1, "vehicle": "copter", "requires": ["camera", "visual_tracker"] }
+    },
+    "events": {
+        "person.candidate": { "payload": { "pos": "geo", "conf": "number" } },
+        "search.done": {}
+    },
+    "missions": {
+        "cam_scout": {
+            "wide_search": {
+                "trigger": "op.start", "priority": 10,
+                "steps": [
+                    { "id": "t",  "nav": "takeoff", "alt": 40 },
+                    { "id": "s",  "set": "speed", "speed": 8 },
+                    { "id": "w1", "nav": "wp", "pos": [30.016, 31.216, 60],
+                      "actions": [ { "on": "reached", "do": "visual_tracker.start" } ] },
+                    { "id": "w2", "nav": "wp", "pos": [30.02, 31.216, 60] },
+                    { "id": "w3", "nav": "wp", "pos": [30.02, 31.224, 60],
+                      "actions": [ { "on": "reached", "do": "visual_tracker.stop" } ] },
+                    { "id": "e",  "emit": "search.done" },
+                    { "id": "b",  "branch": { "if_event": "person.candidate",
+                                              "then": "orbit_track",
+                                              "else": "standby" },
+                      "timeout": 120, "on_timeout": "else" }
+                ],
+                "end": "hold",
+                "end_backstop": { "timeout": 300, "then": "rtl" }
+            },
+            "orbit_track": {
+                "trigger": { "event": "person.candidate" },
+                "steps": [
+                    { "id": "g", "nav": "guided", "pos": [30.018, 31.22, 50] },
+                    { "id": "l", "nav": "loiter", "pos": [30.018, 31.22, 50], "unlim": true }
+                ],
+                "end": "hold",
+                "end_backstop": { "timeout": 300, "then": "rtl" }
+            }
+        }
+    },
+    "handlers": { "comm_lost": "continue", "battery_low": "rtl" }
+}

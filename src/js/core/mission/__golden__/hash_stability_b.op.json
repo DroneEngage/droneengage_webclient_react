@@ -1,0 +1,22 @@
+{
+    "missions": {
+        "solo": {
+            "main": {
+                "end": "hold",
+                "steps": [
+                    { "alt": 30, "nav": "takeoff", "id": "t" },
+                    { "pos": [30.1, 31.1, 50], "nav": "wp", "id": "w" },
+                    { "on_timeout": "rtl", "timeout": 60, "gate": { "event": "ev.gate" }, "id": "g" },
+                    { "nav": "wp", "pos": [30.2, 31.2, 50], "id": "w2" }
+                ],
+                "trigger": "op.start"
+            }
+        }
+    },
+    "events": { "ev.gate": {} },
+    "roles": { "solo": { "count": 1 } },
+    "op": "hash_stability",
+    "schema": "de.operation/2",
+    "fileType": "de_operation",
+    "_test": { "vehicle": "copter", "role": "solo" }
+}

@@ -1,0 +1,229 @@
+{
+  "schema": "de.package/2",
+  "op": "import_v1_a",
+  "role": "solo",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [
+    "p2p"
+  ],
+  "fc_items": [
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.1,
+        31.1,
+        30
+      ]
+    },
+    {
+      "c": 178,
+      "ft": 2,
+      "mv": [
+        1,
+        8,
+        -1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 115,
+      "ft": 2,
+      "mv": [
+        90,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        3600,
+        0,
+        0,
+        0,
+        30.1,
+        31.1,
+        30
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.2,
+        31.2,
+        30
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.3,
+        31.3,
+        30
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.3,
+        31.3,
+        30
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.3,
+        31.3,
+        30
+      ]
+    }
+  ],
+  "missions": {
+    "main": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 9
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "main",
+      "step": "s3",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 2,
+      "mission": "main",
+      "step": "s1",
+      "kind": "set.speed"
+    },
+    {
+      "seq": 3,
+      "mission": "main",
+      "step": "s2",
+      "kind": "set.yaw"
+    },
+    {
+      "seq": 4,
+      "mission": "main",
+      "step": "s4",
+      "kind": "gate.hold",
+      "event": "v1.5",
+      "timeout": 3600,
+      "on_timeout": "continue",
+      "release": 5
+    },
+    {
+      "seq": 5,
+      "mission": "main",
+      "step": "s5",
+      "kind": "nav.wp"
+    },
+    {
+      "mission": "main",
+      "step": "s6",
+      "kind": "emit",
+      "event": "v1.6",
+      "at_seq": 5,
+      "on": "reached"
+    },
+    {
+      "seq": 6,
+      "mission": "main",
+      "step": "s7",
+      "kind": "nav.wp"
+    },
+    {
+      "at_seq": 6,
+      "on": "start",
+      "mission": "main",
+      "step": "s7",
+      "kind": "action",
+      "do": "p2p.pause_telemetry"
+    },
+    {
+      "seq": 7,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 8,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 9,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {
+    "v1.5": {},
+    "v1.6": {}
+  },
+  "handlers": {},
+  "hash": "sha256:936f6bf684613ac1200bb1821871dea2f0ce904a367ce0bd36037ef4eee1bab9"
+}

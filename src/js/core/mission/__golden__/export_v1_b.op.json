@@ -1,0 +1,29 @@
+{
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "export_v1_b",
+    "comment": "v2 op shaped like a legacy plan: takeoff -> wp[cmd] -> gate v1.5 -> wp[cmd] -> emit v1.6 -> wp[cmd]. Exported de_plan must decode with wait=5 on marker 3 and fire=6 on marker 4.",
+    "_test": { "role": "solo", "vehicle": "copter" },
+    "roles": { "solo": { "count": 1, "requires": ["p2p"] } },
+    "events": { "v1.5": {}, "v1.6": {} },
+    "params": { "event_scope": "bravo" },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 10, "pos": [30.0, 31.0] },
+                    { "id": "w1", "nav": "wp", "pos": [30.1, 31.1, 30],
+                      "actions": [ { "on": "start", "do": "p2p.pause_telemetry" } ] },
+                    { "id": "g", "gate": { "event": "v1.5" }, "timeout": 3600, "on_timeout": "continue" },
+                    { "id": "w2", "nav": "wp", "pos": [30.2, 31.2, 30],
+                      "actions": [ { "on": "reached", "do": "p2p.make_swarm", "with": { "b": 7 } } ] },
+                    { "id": "e", "emit": "v1.6" },
+                    { "id": "w3", "nav": "wp", "pos": [30.3, 31.3, 30],
+                      "actions": [ { "on": "start", "do": "p2p.resume_telemetry" } ] }
+                ]
+            }
+        }
+    }
+}

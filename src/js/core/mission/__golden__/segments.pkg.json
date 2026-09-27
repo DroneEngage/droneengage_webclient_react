@@ -1,0 +1,370 @@
+{
+  "schema": "de.package/2",
+  "op": "segments",
+  "role": "solo",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        30
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.1,
+        31.1,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        30,
+        0,
+        0,
+        0,
+        30.25,
+        31.25,
+        55
+      ]
+    },
+    {
+      "c": 21,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.3,
+        31.3,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.3,
+        31.3,
+        0
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.3,
+        31.3,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.35,
+        31.35,
+        60
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.4,
+        31.4,
+        60
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        120,
+        0,
+        0,
+        0,
+        30.4,
+        31.4,
+        60
+      ]
+    },
+    {
+      "c": 21,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.4,
+        31.4,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.4,
+        31.4,
+        60
+      ]
+    }
+  ],
+  "missions": {
+    "approach": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 6
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    },
+    "survey": {
+      "trigger": {
+        "type": "event",
+        "event": "ev.survey"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 7,
+        "end": 11
+      },
+      "end_state": "land",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    },
+    "standby_patrol": {
+      "trigger": {
+        "type": "manual"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 12,
+        "end": 16
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 120,
+        "then": "land"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "approach",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "approach",
+      "step": "w1",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "approach",
+      "step": "w2",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 4,
+      "mission": "approach",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 5,
+      "mission": "approach",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 6,
+      "mission": "approach",
+      "step": "end",
+      "kind": "end.guard"
+    },
+    {
+      "seq": 7,
+      "mission": "survey",
+      "step": "lo",
+      "kind": "nav.loiter"
+    },
+    {
+      "seq": 8,
+      "mission": "survey",
+      "step": "l",
+      "kind": "nav.land"
+    },
+    {
+      "seq": 9,
+      "mission": "survey",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 10,
+      "mission": "survey",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 11,
+      "mission": "survey",
+      "step": "end",
+      "kind": "end.guard"
+    },
+    {
+      "seq": 12,
+      "mission": "standby_patrol",
+      "step": "w1",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 13,
+      "mission": "standby_patrol",
+      "step": "w2",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 14,
+      "mission": "standby_patrol",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 15,
+      "mission": "standby_patrol",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 16,
+      "mission": "standby_patrol",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {
+    "ev.survey": {}
+  },
+  "handlers": {},
+  "hash": "sha256:09295b8cdf1c25542258b554ed49959b86d85c9c7df98cfd1b4c64c783d2ee4b"
+}
