@@ -373,6 +373,7 @@ export interface SupervisorStatusPayload {
     pkg_hash?: string;          // loaded package hash
     op?: string;                // package operation name
     role?: string;              // package vehicle role
+    missions?: string[];        // activate-able mission ids in the loaded package
     run?: string;               // current run id
     mis?: string;               // active mission id
     mst?: string;               // mission state: NONE/ACTIVATING/ACTIVE/ENDING/CONTINGENCY

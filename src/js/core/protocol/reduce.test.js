@@ -813,6 +813,7 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
     test('DE_Supervisor_Status: payload lands in m_Supervisor + EE_unitSupervisorUpdated', () => {
         const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1', {
             eng: 'v2', st: 'RUNNING', pkg_hash: 'sha256:abc', op: 'survey', role: 'r',
+            missions: ['wide_search', 'orbit_here'],
             run: 'run-123', mis: 'wide_search', mst: 'ACTIVE', step: 's2', seq: 6,
             stack: [{ mis: 'outer', seq: 3 }], paged: true,
             wait: { step: 's2', event: 'clear.zone', since: 12 },
@@ -830,6 +831,7 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
         expect(sv.eng).toBe('v2');
         expect(sv.st).toBe('RUNNING');
         expect(sv.mis).toBe('wide_search');
+        expect(sv.missions).toEqual(['wide_search', 'orbit_here']);
         expect(sv.mst).toBe('ACTIVE');
         expect(sv.seq).toBe(6);
         expect(sv.stack).toEqual([{ mis: 'outer', seq: 3 }]);
@@ -850,6 +852,7 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
         const result = fn_reduce(makeUnit(), msg);
         const sv = result.patches[0].value;
         expect(sv.st).toBe('READY');
+        expect(sv.missions).toEqual([]);
         expect(sv.stack).toEqual([]);
         expect(sv).toHaveProperty('wait', null);
         expect(sv.paged).toBe(false);

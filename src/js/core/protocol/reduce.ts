@@ -758,7 +758,9 @@ function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult 
     return {
         patches: [{ path: 'm_Supervisor', value: {
             eng: p.eng ?? null, st: p.st ?? null, pkg_hash: p.pkg_hash ?? null,
-            op: p.op ?? null, role: p.role ?? null, run: p.run ?? null,
+            op: p.op ?? null, role: p.role ?? null,
+            missions: Array.isArray(p.missions) ? p.missions : [],
+            run: p.run ?? null,
             mis: p.mis ?? null, mst: p.mst ?? null, step: p.step ?? null,
             seq: p.seq ?? null, stack: Array.isArray(p.stack) ? p.stack : [],
             wait: p.wait ?? null, paged: p.paged === true,

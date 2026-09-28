@@ -138,6 +138,18 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(clear.disabled).toBe(true);
     });
 
+    test('missions list on 1087: Activate field is a dropdown; absent -> text input', () => {
+        renderWith({ ...V2, st: 'READY', missions: ['wide_search', 'orbit_here'] });
+        const select = container.querySelector('select');
+        expect(select).not.toBeNull();
+        expect([...select.querySelectorAll('option')].map((o) => o.value))
+            .toEqual(['', 'wide_search', 'orbit_here']);
+
+        renderWith({ ...V2, st: 'READY', missions: [] });
+        expect(container.querySelector('select')).toBeNull();
+        expect(container.querySelector('input[type="text"]')).not.toBeNull();
+    });
+
     test('PAUSED with DE-Pilot active: Resume disabled', () => {
         const unit = makeUnit({ ...V2, st: 'PAUSED', reason: 'pilot:depilot' });
         unit.m_de_pilot_enabled = true;

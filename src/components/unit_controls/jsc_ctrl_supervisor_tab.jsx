@@ -168,11 +168,15 @@ class ClssCtrlSupervisor extends React.Component {
 
     // ------------------------------------------------------------------
 
-    /** Mission ids from the compiled operation, when the GCS has one. */
+    /**
+     * Mission ids the unit's loaded package reports on 1087 (works on any
+     * page/tab). Fall back to the locally compiled op for an older de_comm.
+     */
     fn_missionNames() {
+        const sv = this.props.p_unit.m_Supervisor;
+        if (Array.isArray(sv?.missions) && sv.missions.length > 0) return sv.missions;
         const op = js_operation.m_operation;
         if (op === null || op === undefined) return [];
-        const sv = this.props.p_unit.m_Supervisor;
         const roles = (sv !== null && sv !== undefined && typeof sv.role === 'string' && (op.missions?.[sv.role] !== undefined))
             ? [sv.role] : Object.keys(op.missions ?? {});
         const names = [];
