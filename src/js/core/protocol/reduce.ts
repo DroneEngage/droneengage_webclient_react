@@ -755,6 +755,13 @@ function reduceGPIOStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
 // ---------------------------------------------------------------------------
 function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
     const p = msg.payload as SupervisorStatusPayload;
+    // a {a:"plan"} reply carries only "plan" - it must not wipe the status
+    if (p.plan !== undefined && p.plan !== null) {
+        return {
+            patches: [{ path: 'm_SupervisorPlan', value: p.plan }],
+            events: [{ name: js_event.EE_unitSupervisorPlan, payload: { unit, plan: p.plan } }],
+        };
+    }
     return {
         patches: [{ path: 'm_Supervisor', value: {
             eng: p.eng ?? null, st: p.st ?? null, pkg_hash: p.pkg_hash ?? null,

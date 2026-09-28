@@ -36,5 +36,15 @@
   "clearTitle": "إلغاء تحميل حزمة v2 (العودة إلى محرك v1)",
   "confirmClearTitle": "مسح الحزمة",
   "confirmClearMsg": "هل تريد إلغاء تحميل حزمة v2 من هذه المركبة؟ مهمة وحدة التحكم تبقى كما هي.",
-  "resumeDePilotTitle": "DE-Pilot نشط - عطّله قبل استئناف التشغيل"
+  "resumeDePilotTitle": "DE-Pilot نشط - عطّله قبل استئناف التشغيل",
+  "map": "الخريطة",
+  "mapTitle": "اعرض هذه المهمة من الحزمة على الخريطة (مثل R-WP)",
+  "mapActive": "المهمة النشطة",
+  "mapPickTitle": "المهمة المراد رسمها على الخريطة",
+  "mapShown": "على الخريطة: {{mission}} ({{trigger}})",
+  "mapIsActive": "نشطة",
+  "startWith": "ابدأ بـ",
+  "startWithTitle": "ابدأ تشغيلاً جديداً بهذه المهمة (بدلاً من مهمة op.start)",
+  "confirmStartWithTitle": "بدء التشغيل",
+  "confirmStartWithMsg": "هل تريد بدء تشغيل جديد بالمهمة '{{mission}}'؟"
 }

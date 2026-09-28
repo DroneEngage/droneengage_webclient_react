@@ -810,6 +810,18 @@ describe('TASK-02 fn_setByPath / fn_getByPath', () => {
 });
 
 describe('TASK-P2-12 supervisor (1087/1088)', () => {
+    test('DE_Supervisor_Status plan reply: stored apart, status untouched', () => {
+        const plan = { pkg_hash: 'sha256:abc', mission: 'm1', trigger: 'op.start', priority: 10,
+                       active: true, items: [{ s: 1, c: 22, mv: [0, 0, 0, 0, 0, 0, 30] }] };
+        const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1', { plan });
+        const result = fn_reduce(makeUnit(), fn_decode(raw, 1));
+        expect(result.patches).toHaveLength(1);
+        expect(result.patches[0].path).toBe('m_SupervisorPlan');
+        expect(result.patches[0].value).toEqual(plan);
+        expect(result.events[0].name).toBe(js_event.EE_unitSupervisorPlan);
+        expect(result.events[0].payload.plan).toEqual(plan);
+    });
+
     test('DE_Supervisor_Status: payload lands in m_Supervisor + EE_unitSupervisorUpdated', () => {
         const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1', {
             eng: 'v2', st: 'RUNNING', pkg_hash: 'sha256:abc', op: 'survey', role: 'r',

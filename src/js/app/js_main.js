@@ -2249,11 +2249,22 @@ export function fn_requestWayPoints(p_andruavUnit, fromFCB) {
 	js_session.fn_getAndruavFacade().API_requestGeoFencesAttachStatus(p_andruavUnit);
 }
 
+/**
+ * W-WP / C-WP replace the flight controller mission. A loaded (idle) v2
+ * package is unloaded by de_comm when that happens - say so in the dialog.
+ */
+function fn_v2UnloadNote(p_andruavUnit) {
+	const sv = p_andruavUnit.m_Supervisor;
+	if (sv === null || sv === undefined || sv.eng !== 'v2') return '';
+	const op = (typeof sv.op === 'string' && sv.op !== '') ? " '" + sv.op + "'" : '';
+	return ' This also unloads the v2 package' + op + ' (the vehicle returns to the v1 engine).';
+}
+
 export function fn_clearWayPoints(p_andruavUnit) {
 	if (p_andruavUnit === null || p_andruavUnit === undefined) return;
 
 	fn_do_modal_confirmation("Delete Mission for " + p_andruavUnit.m_unitName,
-		"Are you sure you want to delete mission & geo-fences", function (p_approved) {
+		"Are you sure you want to delete mission & geo-fences" + fn_v2UnloadNote(p_andruavUnit), function (p_approved) {
 			if (p_approved === false) return;
 			js_session.fn_getAndruavFacade().API_requestDeleteWayPoints(p_andruavUnit);
 			js_session.fn_getAndruavFacade().API_requestDeleteFenceByName(p_andruavUnit);
@@ -2326,7 +2337,7 @@ export function fn_putWayPoints(p_andruavUnit, p_erase_first) {
 	if (p_andruavUnit === null || p_andruavUnit === undefined) return;
 
 	fn_do_modal_confirmation("Upload Mission for " + p_andruavUnit.m_unitName,
-		"Are you sure you want to upload mission?", function (p_approved) {
+		"Are you sure you want to upload mission?" + fn_v2UnloadNote(p_andruavUnit), function (p_approved) {
 			if (p_approved === false) return;
 			fn_putWayPoints_direct(p_andruavUnit, p_erase_first, selectedMissionFilesToWrite);
 

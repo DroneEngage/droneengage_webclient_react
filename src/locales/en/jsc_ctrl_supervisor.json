@@ -36,5 +36,15 @@
   "clearTitle": "Unload the v2 package (back to the v1 engine)",
   "confirmClearTitle": "Clear package",
   "confirmClearMsg": "Unload the v2 package from this vehicle? The FC mission stays as it is.",
-  "resumeDePilotTitle": "DE-Pilot is active - disable it before resuming the run"
+  "resumeDePilotTitle": "DE-Pilot is active - disable it before resuming the run",
+  "map": "Map",
+  "mapTitle": "Show this mission of the loaded package on the map (like R-WP)",
+  "mapActive": "active mission",
+  "mapPickTitle": "Mission to draw on the map",
+  "mapShown": "on map: {{mission}} ({{trigger}})",
+  "mapIsActive": "active",
+  "startWith": "Start with",
+  "startWithTitle": "Start a new run beginning with this mission (instead of the op.start mission)",
+  "confirmStartWithTitle": "Start run",
+  "confirmStartWithMsg": "Start a new run beginning with mission '{{mission}}'?"
 }

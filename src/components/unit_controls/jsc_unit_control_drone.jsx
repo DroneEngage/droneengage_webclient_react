@@ -555,10 +555,17 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
 
 
 
+        // R-WP / W-WP / C-WP work on the flight controller's own mission (the
+        // Mission Planner / v1 workflow). A v2 run flies that mission, so
+        // writing or clearing it is refused while the run is live; when a v2
+        // package is only loaded, W-WP/C-WP unload it (vehicle back to v1).
+        const c_sv = p_andruavUnit.m_Supervisor;
+        const c_v2_live = (c_sv !== null && c_sv !== undefined && c_sv.eng === 'v2' &&
+                           (c_sv.st === 'RUNNING' || c_sv.st === 'PAUSED'));
         ctrl2_1.push(<div key={p_andruavUnit.getPartyID() + "rc3"} id='rc33' className='col-12  al_l ctrldiv'><div className='btn-group w-100 d-flex flex-wrap css_ctrlbtn_rail'>
-            <button id='btn_refreshwp' key={this.key + 'btn_refreshwp'} type='button' className={'btn btn-sm flgtctrlbtn ' + btn.btn_load_wp_class} onClick={(e) => fn_requestWayPoints(p_andruavUnit, true)} title="Read Waypoints from Drone">&nbsp;R-WP</button>
-            <button id='btn_writewp' key={this.key + 'btn_writewp'} type='button' className={'btn btn-sm flgtctrlbtn ' + cls_ctrl_wp + btn.btn_save_wp_class} onClick={(e) => fn_putWayPoints(p_andruavUnit, true)} title="Write Waypoints into Drone">&nbsp;W-WP</button>
-            <button id='btn_clearwp' key={this.key + 'btn_clearwp'} type='button' className={'btn btn-sm flgtctrlbtn ' + cls_ctrl_wp + btn.btn_clear_wp_class} onClick={(e) => fn_clearWayPoints(p_andruavUnit)} title="Clear Waypoints" >&nbsp;C-WP</button>
+            <button id='btn_refreshwp' key={this.key + 'btn_refreshwp'} type='button' className={'btn btn-sm flgtctrlbtn ' + btn.btn_load_wp_class} onClick={(e) => fn_requestWayPoints(p_andruavUnit, true)} title="Read the flight controller mission (whatever it holds - e.g. a Mission Planner upload)">&nbsp;R-WP</button>
+            <button id='btn_writewp' key={this.key + 'btn_writewp'} type='button' disabled={c_v2_live} className={'btn btn-sm flgtctrlbtn ' + cls_ctrl_wp + btn.btn_save_wp_class} onClick={(e) => fn_putWayPoints(p_andruavUnit, true)} title={c_v2_live ? "A v2 run is flying the FC mission - stop it in the Supervisor tab first" : "Write a mission file into the flight controller"}>&nbsp;W-WP</button>
+            <button id='btn_clearwp' key={this.key + 'btn_clearwp'} type='button' disabled={c_v2_live} className={'btn btn-sm flgtctrlbtn ' + cls_ctrl_wp + btn.btn_clear_wp_class} onClick={(e) => fn_clearWayPoints(p_andruavUnit)} title={c_v2_live ? "A v2 run is flying the FC mission - stop it in the Supervisor tab first" : "Clear the flight controller mission"} >&nbsp;C-WP</button>
             <button id='btn_webRX' key={this.key + 'btn_webRX'} type='button' className={'btn btn-sm flgtctrlbtn ' + btn.btn_rx_class} onClick={(e) => this.fn_webRX_toggle(p_andruavUnit)} title={`${btn.btn_rx_text}--${btn.btn_rx_title}`}>&nbsp;RX</button>
             <button id='btn_freezerx' key={this.key + 'btn_freezerx'} type='button' title="Freeze RemoteControl -DANGER-" className={'hidden btn btn-sm flgtctrlbtn ' + btn.btn_takeCTRL_class + cls_ctrl_modes} onClick={(e) => this.fn_takeTXCtrl(e, p_andruavUnit)}>&nbsp;TX-Frz&nbsp;</button>
             <button id='btn_releaserx' key={this.key + 'btn_releaserx'} type='button' title="Release Control" className={'btn btn-sm flgtctrlbtn ' + btn.btn_releaseCTRL_class + cls_ctrl_modes} onClick={(e) => this.fn_releaseTXCtrl(p_andruavUnit)}>&nbsp;TX-Rel&nbsp;</button>

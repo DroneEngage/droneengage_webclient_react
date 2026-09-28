@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import '../../js/i18n.js';
 import { CAndruavUnitObject } from '../../js/model/js_andruavUnit.js';
 import { ClssCtrlSupervisor } from './jsc_ctrl_supervisor_tab.jsx';
+import * as js_session from '../../js/state/session.js';
 
 function makeUnit(sv) {
     const u = new CAndruavUnitObject();
@@ -140,13 +141,13 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
 
     test('missions list on 1087: Activate field is a dropdown; absent -> text input', () => {
         renderWith({ ...V2, st: 'READY', missions: ['wide_search', 'orbit_here'] });
-        const select = container.querySelector('select');
+        const select = container.querySelector('select[data-role="activate"]');
         expect(select).not.toBeNull();
         expect([...select.querySelectorAll('option')].map((o) => o.value))
             .toEqual(['', 'wide_search', 'orbit_here']);
 
         renderWith({ ...V2, st: 'READY', missions: [] });
-        expect(container.querySelector('select')).toBeNull();
+        expect(container.querySelector('select[data-role="activate"]')).toBeNull();
         expect(container.querySelector('input[type="text"]')).not.toBeNull();
     });
 
@@ -156,5 +157,23 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
         const resume = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Resume');
         expect(resume.disabled).toBe(true);
+    });
+
+    test('no run: the mission button is "Start with" and sends start{mission}', () => {
+        const unit = makeUnit({ ...V2, st: 'STOPPED', missions: ['main', 'plan_two'] });
+        const sent = [];
+        const spyFacade = jest.spyOn(js_session, 'fn_getAndruavFacade')
+            .mockReturnValue({ API_supervisorAction: (u, a, x) => sent.push({ a, x }) });
+        const spyConfirm = jest.spyOn(require('../../js/app/js_main.js'), 'fn_do_modal_confirmation')
+            .mockImplementation((title, msg, cb) => cb(true));
+        act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
+        const sel = container.querySelector('select[data-role="activate"]');
+        act(() => { sel.value = 'plan_two'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+        const btn = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Start with');
+        expect(btn).toBeDefined();
+        act(() => { btn.click(); });
+        expect(sent).toContainEqual({ a: 'start', x: { mission: 'plan_two' } });
+        spyConfirm.mockRestore();
+        spyFacade.mockRestore();
     });
 });

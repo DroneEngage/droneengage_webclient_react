@@ -1427,6 +1427,7 @@ export class CAndruavUnitObject {
     this.m_Supervisor = null;
     // Paged journal-download buffer filled by 1088 pages.
     this.m_SupervisorJournal = null;
+    this.m_SupervisorPlan = null;
 
     this.m_moduleHealth = {};
 

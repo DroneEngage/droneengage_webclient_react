@@ -295,6 +295,7 @@ export interface CAndruavUnit {
     // and the paged journal-download buffer (null until the first 1088).
     m_Supervisor: { [key: string]: any } | null;
     m_SupervisorJournal: CSupervisorJournal | null;
+    m_SupervisorPlan: { [key: string]: any } | null;   // last {a:"plan"} reply
 
     // Methods
     getPartyID(): string;

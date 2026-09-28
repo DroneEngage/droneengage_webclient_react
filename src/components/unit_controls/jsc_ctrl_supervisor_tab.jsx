@@ -302,7 +302,7 @@ class ClssCtrlSupervisor extends React.Component {
 
                 <div className="d-flex flex-wrap align-items-center mb-1">
                     {missions.length > 0
-                        ? <select className="form-select form-select-sm me-1 mb-1 w-auto txt-theme-aware bg-dark"
+                        ? <select data-role="activate" className="form-select form-select-sm me-1 mb-1 w-auto txt-theme-aware bg-dark"
                             value={activateName}
                             onChange={(e) => this.setState({ m_activate: e.target.value })}>
                             <option value="">{t('missionPick')}</option>
@@ -314,9 +314,13 @@ class ClssCtrlSupervisor extends React.Component {
                             onChange={(e) => this.setState({ m_activate: e.target.value })} />}
                     <button type="button" className="btn btn-primary btn-sm me-1 mb-1"
                         disabled={!canActivate || activateName === ''}
-                        title={t('activateTitle')}
-                        onClick={() => this.fn_svActionConfirmed(t('confirmActivateTitle'), t('confirmActivateMsg', { mission: activateName }), 'activate', { mission: activateName })}>
-                        {t('activate')}
+                        title={startable ? t('startWithTitle') : t('activateTitle')}
+                        onClick={() => (startable
+                            // no run yet: begin a new run with this mission (activate
+                            // only works inside a running run)
+                            ? this.fn_svActionConfirmed(t('confirmStartWithTitle'), t('confirmStartWithMsg', { mission: activateName }), 'start', { mission: activateName })
+                            : this.fn_svActionConfirmed(t('confirmActivateTitle'), t('confirmActivateMsg', { mission: activateName }), 'activate', { mission: activateName }))}>
+                        {startable ? t('startWith') : t('activate')}
                     </button>
                     <input className="form-control form-control-sm me-1 mb-1 w-auto"
                         type="text" placeholder={t('firePlaceholder')}

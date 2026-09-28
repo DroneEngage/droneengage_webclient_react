@@ -36,5 +36,15 @@
   "clearTitle": "Décharger le paquet v2 (retour au moteur v1)",
   "confirmClearTitle": "Effacer le paquet",
   "confirmClearMsg": "Décharger le paquet v2 de ce véhicule ? La mission du FC reste inchangée.",
-  "resumeDePilotTitle": "DE-Pilot est actif - désactivez-le avant de reprendre"
+  "resumeDePilotTitle": "DE-Pilot est actif - désactivez-le avant de reprendre",
+  "map": "Carte",
+  "mapTitle": "Afficher cette mission du paquet sur la carte (comme R-WP)",
+  "mapActive": "mission active",
+  "mapPickTitle": "Mission à dessiner sur la carte",
+  "mapShown": "sur la carte : {{mission}} ({{trigger}})",
+  "mapIsActive": "active",
+  "startWith": "Démarrer avec",
+  "startWithTitle": "Démarrer une nouvelle exécution par cette mission (au lieu de la mission op.start)",
+  "confirmStartWithTitle": "Démarrer",
+  "confirmStartWithMsg": "Démarrer une nouvelle exécution par la mission « {{mission}} » ?"
 }

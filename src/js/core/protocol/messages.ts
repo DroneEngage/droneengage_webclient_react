@@ -387,6 +387,19 @@ export interface SupervisorStatusPayload {
     fcmode?: string;            // last reported FC mode
     err?: string;               // last error
     t?: number;                 // supervisor unix time (s)
+    /** reply to {a:"plan"} ONLY (then no other field is set): one mission's
+     *  FC items for the map */
+    plan?: SupervisorPlan;
+}
+
+/** 1087 "plan" reply — one mission of the loaded package */
+export interface SupervisorPlan {
+    pkg_hash: string;
+    mission: string;
+    trigger: string;            // "op.start" | "manual" | "event:<name>"
+    priority: number;
+    active: boolean;
+    items: { s: number; c: number; ft?: number; mv: number[]; k?: string; st?: string }[];
 }
 
 /** CONST_TYPE_AndruavMessage_DE_Supervisor_Journal (1088) — one paged reply. */
