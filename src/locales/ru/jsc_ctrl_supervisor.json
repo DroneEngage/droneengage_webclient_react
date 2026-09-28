@@ -31,5 +31,9 @@
   "confirmStopTitle": "Остановка",
   "confirmStopMsg": "Остановить выполнение миссии?",
   "confirmActivateTitle": "Активация миссии",
-  "confirmActivateMsg": "Активировать миссию '{{mission}}' сейчас?"
+  "confirmActivateMsg": "Активировать миссию '{{mission}}' сейчас?",
+  "clear": "Очистить",
+  "clearTitle": "Выгрузить пакет v2 (вернуться к движку v1)",
+  "confirmClearTitle": "Очистить пакет",
+  "confirmClearMsg": "Выгрузить пакет v2 с этого аппарата? Миссия FC не изменится."
 }

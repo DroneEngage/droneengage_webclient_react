@@ -31,5 +31,9 @@
   "confirmStopTitle": "Stop run",
   "confirmStopMsg": "Stop the mission run?",
   "confirmActivateTitle": "Activate mission",
-  "confirmActivateMsg": "Activate mission '{{mission}}' now?"
+  "confirmActivateMsg": "Activate mission '{{mission}}' now?",
+  "clear": "Clear",
+  "clearTitle": "Unload the v2 package (back to the v1 engine)",
+  "confirmClearTitle": "Clear package",
+  "confirmClearMsg": "Unload the v2 package from this vehicle? The FC mission stays as it is."
 }

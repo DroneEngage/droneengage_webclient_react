@@ -193,9 +193,14 @@ class ClssCtrlSupervisor extends React.Component {
         const mstBadge = SV_MISSION_BADGE[sv.mst] || 'badge bg-secondary';
         const running = (st === 'RUNNING');
         const paused = (st === 'PAUSED');
-        const startable = (st === 'READY' || st === 'COMPLETED' || st === 'STOPPED');
+        // a restored run is still re-syncing with the FC (P2-11) - no new run yet
+        const resyncing = (sv.reason === 'resync');
+        const startable = !resyncing && (st === 'READY' || st === 'COMPLETED' || st === 'STOPPED');
         const canActivate = startable || running || paused;
-        const canFire = running && this.state.m_fire.trim() !== '';
+        // PAUSED still accepts events: they latch and triggers queue (P2-10)
+        const canFire = (running || paused) && this.state.m_fire.trim() !== '';
+        // clear = drop the v2 package (back to v1); refused mid-run by de_comm
+        const canClear = !(running || paused);
         const missions = this.fn_missionNames();
         const activateName = this.state.m_activate.trim();
         const runShort = (typeof sv.run === 'string' && sv.run.length > 10) ? sv.run.slice(0, 10) + '…' : (sv.run || '');
@@ -271,6 +276,12 @@ class ClssCtrlSupervisor extends React.Component {
                         title={t('stopTitle')}
                         onClick={() => this.fn_svActionConfirmed(t('confirmStopTitle'), t('confirmStopMsg'), 'stop')}>
                         {t('stop')}
+                    </button>
+                    <button type="button" className="btn btn-outline-danger btn-sm me-1 mb-1"
+                        disabled={!canClear}
+                        title={t('clearTitle')}
+                        onClick={() => this.fn_svActionConfirmed(t('confirmClearTitle'), t('confirmClearMsg'), 'clear')}>
+                        {t('clear')}
                     </button>
                     <button type="button" className="btn btn-outline-primary btn-sm me-1 mb-1"
                         disabled={this.state.m_downloading}

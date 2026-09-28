@@ -31,5 +31,9 @@
   "confirmStopTitle": "Detener ejecución",
   "confirmStopMsg": "¿Detener la ejecución de la misión?",
   "confirmActivateTitle": "Activar misión",
-  "confirmActivateMsg": "¿Activar la misión '{{mission}}' ahora?"
+  "confirmActivateMsg": "¿Activar la misión '{{mission}}' ahora?",
+  "clear": "Borrar",
+  "clearTitle": "Descargar el paquete v2 (volver al motor v1)",
+  "confirmClearTitle": "Borrar paquete",
+  "confirmClearMsg": "¿Descargar el paquete v2 de este vehículo? La misión del FC no cambia."
 }

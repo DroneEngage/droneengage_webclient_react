@@ -833,7 +833,7 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
         expect(sv.mst).toBe('ACTIVE');
         expect(sv.seq).toBe(6);
         expect(sv.stack).toEqual([{ mis: 'outer', seq: 3 }]);
-        expect(sv.wait).toEqual({ step: 's2', event: 'clear.zone', since: 12 });
+        expect(sv).toHaveProperty('wait', { step: 's2', event: 'clear.zone', since: 12 });
         expect(sv.paged).toBe(true);
         expect(sv.reason).toBe('pilot:loiter');
         expect(sv.fcmode).toBe('auto');
@@ -851,7 +851,7 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
         const sv = result.patches[0].value;
         expect(sv.st).toBe('READY');
         expect(sv.stack).toEqual([]);
-        expect(sv.wait).toBeNull();
+        expect(sv).toHaveProperty('wait', null);
         expect(sv.paged).toBe(false);
     });
 

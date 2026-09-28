@@ -31,5 +31,9 @@
   "confirmStopTitle": "Arrêter l'exécution",
   "confirmStopMsg": "Arrêter l'exécution de la mission ?",
   "confirmActivateTitle": "Activer la mission",
-  "confirmActivateMsg": "Activer la mission '{{mission}}' maintenant ?"
+  "confirmActivateMsg": "Activer la mission '{{mission}}' maintenant ?",
+  "clear": "Effacer",
+  "clearTitle": "Décharger le paquet v2 (retour au moteur v1)",
+  "confirmClearTitle": "Effacer le paquet",
+  "confirmClearMsg": "Décharger le paquet v2 de ce véhicule ? La mission du FC reste inchangée."
 }

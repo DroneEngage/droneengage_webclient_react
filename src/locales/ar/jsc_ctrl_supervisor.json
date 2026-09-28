@@ -31,5 +31,9 @@
   "confirmStopTitle": "إيقاف التنفيذ",
   "confirmStopMsg": "إيقاف تنفيذ المهمة؟",
   "confirmActivateTitle": "تفعيل المهمة",
-  "confirmActivateMsg": "تفعيل المهمة '{{mission}}' الآن؟"
+  "confirmActivateMsg": "تفعيل المهمة '{{mission}}' الآن؟",
+  "clear": "مسح",
+  "clearTitle": "إلغاء تحميل حزمة v2 (العودة إلى محرك v1)",
+  "confirmClearTitle": "مسح الحزمة",
+  "confirmClearMsg": "هل تريد إلغاء تحميل حزمة v2 من هذه المركبة؟ مهمة وحدة التحكم تبقى كما هي."
 }

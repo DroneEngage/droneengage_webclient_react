@@ -125,4 +125,16 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         const fire = buttons.find((b) => b.textContent === 'Fire');
         expect(fire.disabled).toBe(true);
     });
+
+    test('Clear enabled when idle, disabled during a run', () => {
+        renderWith({ ...V2, st: 'READY' });
+        let clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Clear');
+        expect(clear.disabled).toBe(false);
+        renderWith({ ...V2, st: 'RUNNING' });
+        clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Clear');
+        expect(clear.disabled).toBe(true);
+        renderWith({ ...V2, st: 'PAUSED' });
+        clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Clear');
+        expect(clear.disabled).toBe(true);
+    });
 });
