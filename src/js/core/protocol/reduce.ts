@@ -27,6 +27,8 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_CameraFlash,
          CONST_TYPE_AndruavMessage_CameraZoom,
          CONST_TYPE_AndruavMessage_DroneReport,
+         CONST_TYPE_AndruavMessage_DE_Supervisor_Status,
+         CONST_TYPE_AndruavMessage_DE_Supervisor_Journal,
          CONST_TYPE_AndruavMessage_GPIO_STATUS,
          CONST_TYPE_AndruavMessage_TELNET_STATUS,
          CONST_TYPE_AndruavMessage_Error,
@@ -86,7 +88,7 @@ import type {
     GeoFenceAttachStatusPayload, WayPointsPayload, SearchTargetListPayload,
     TargetTrackingLocationPayload, CameraListPayload, SoundListPayload,
     ConfigStatusPayload, SignalingPayload, IDPayload, GimbalOrientation,
-    PreclandStatusPayload,
+    PreclandStatusPayload, SupervisorStatusPayload, SupervisorJournalPayload,
 } from './messages';
 import type { CAndruavUnit } from '../model/unit';
 
@@ -145,6 +147,10 @@ export function fn_reduce(unit: CAndruavUnit, msg: Message): ReduceResult | null
             return reduceDistinationLocation(unit, msg);
         case CONST_TYPE_AndruavMessage_DroneReport:
             return reduceDroneReport(unit, msg);
+        case CONST_TYPE_AndruavMessage_DE_Supervisor_Status:
+            return reduceSupervisorStatus(unit, msg);
+        case CONST_TYPE_AndruavMessage_DE_Supervisor_Journal:
+            return reduceSupervisorJournal(unit, msg);
         case CONST_TYPE_AndruavMessage_GPIO_STATUS:
             return reduceGPIOStatus(unit, msg);
         case CONST_TYPE_AndruavMessage_TELNET_STATUS:
@@ -217,6 +223,8 @@ export function fn_isMigrated(type: number): boolean {
         || type === CONST_TYPE_AndruavMessage_HomeLocation
         || type === CONST_TYPE_AndruavMessage_DistinationLocation
         || type === CONST_TYPE_AndruavMessage_DroneReport
+        || type === CONST_TYPE_AndruavMessage_DE_Supervisor_Status
+        || type === CONST_TYPE_AndruavMessage_DE_Supervisor_Journal
         || type === CONST_TYPE_AndruavMessage_GPIO_STATUS
         || type === CONST_TYPE_AndruavMessage_TELNET_STATUS
         || type === CONST_TYPE_AndruavMessage_Error
@@ -737,6 +745,52 @@ function reduceGPIOStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
             methodArg: [msg.payload.s],
             notifyFields: ['m_GPIOs.m_gpios'],
         }],
+    };
+}
+
+// ---------------------------------------------------------------------------
+// DE_Supervisor_Status (1087) — TASK-P2-12. The whole payload becomes
+// m_Supervisor verbatim (the panel reads wire keys directly), plus one
+// dispatch following the GPIO_STATUS pattern.
+// ---------------------------------------------------------------------------
+function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
+    const p = msg.payload as SupervisorStatusPayload;
+    return {
+        patches: [{ path: 'm_Supervisor', value: {
+            eng: p.eng ?? null, st: p.st ?? null, pkg_hash: p.pkg_hash ?? null,
+            op: p.op ?? null, role: p.role ?? null, run: p.run ?? null,
+            mis: p.mis ?? null, mst: p.mst ?? null, step: p.step ?? null,
+            seq: p.seq ?? null, stack: Array.isArray(p.stack) ? p.stack : [],
+            wait: p.wait ?? null, paged: p.paged === true,
+            pause: p.pause ?? null, reason: p.reason ?? null,
+            fcmode: p.fcmode ?? null, err: p.err ?? null, t: p.t ?? null,
+        } }],
+        events: [{ name: js_event.EE_unitSupervisorUpdated, payload: unit }],
+    };
+}
+
+// ---------------------------------------------------------------------------
+// DE_Supervisor_Journal (1088) — TASK-P2-12. Pages append into
+// m_SupervisorJournal keyed on `from`: a page that does not continue the
+// buffer (a new download or a run change) starts it over. The download loop
+// is driven by EE_unitSupervisorJournal listeners.
+// ---------------------------------------------------------------------------
+function reduceSupervisorJournal(unit: CAndruavUnit, msg: Message): ReduceResult {
+    const p = msg.payload as SupervisorJournalPayload;
+    const prev = unit.m_SupervisorJournal;
+    const lines = Array.isArray(p.lines) ? p.lines : [];
+    const from = typeof p.from === 'number' ? p.from : 0;
+    const continued = prev !== null && prev.run === p.run && from === prev.next;
+    const buffer = {
+        run: p.run ?? null,
+        next: from + lines.length,
+        lines: continued ? prev!.lines.concat(lines) : lines.slice(),
+        more: p.more === true,
+    };
+    return {
+        patches: [{ path: 'm_SupervisorJournal', value: buffer }],
+        events: [{ name: js_event.EE_unitSupervisorJournal,
+                   payload: { unit, page: { run: p.run, from, lines, more: p.more === true } } }],
     };
 }
 

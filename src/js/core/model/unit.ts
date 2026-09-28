@@ -217,6 +217,18 @@ export interface CGPIOs {
     addGPIO(gpioList: any[]): void;
 }
 
+/**
+ * TASK-P2-12 — per-unit supervisor journal download buffer. reduce.ts
+ * rebuilds this object on each 1088 page; the panel saves `lines` to a
+ * .log file once `more` is false.
+ */
+export interface CSupervisorJournal {
+    run: string | null;         // run id of the buffered lines
+    next: number;               // index of the next expected line
+    lines: string[];
+    more: boolean;
+}
+
 export interface CMessages {
     fn_addMsg(type: number): void;
     m_received_msg: number;
@@ -277,6 +289,12 @@ export interface CAndruavUnit {
     m_DetectedTargets: CDetectedTargets;
     m_GPIOs: CGPIOs;
     m_Messages: CMessages;
+
+    // TASK-P2-12: last DE_Supervisor_Status payload verbatim (null until the
+    // first 1087 arrives; eng==='v2' means the Phase-2 supervisor is live),
+    // and the paged journal-download buffer (null until the first 1088).
+    m_Supervisor: { [key: string]: any } | null;
+    m_SupervisorJournal: CSupervisorJournal | null;
 
     // Methods
     getPartyID(): string;

@@ -21,6 +21,7 @@ import * as js_andruavMessages from '../../js/protocol/messages/js_andruavMessag
 
 import { ClssCtrlUnitLog } from './jsc_ctrl_log_tab.jsx' // add extension to allow encryptor to see it as same as file name.
 import { ClssCtrlUnitDetails } from './jsc_ctrl_details_tab.jsx'
+import { ClssCtrlSupervisor } from './jsc_ctrl_supervisor_tab.jsx'
 import { ClssCtrlP2P } from '../modules/p2p/jsc_ctrl_p2p.jsx'
 import { ClssCtrlSDR } from '../modules/sdr/jsc_ctrl_sdr.jsx'
 import { ClssCtrlGPIO } from '../modules/gpio/jsc_ctrl_gpio.jsx'
@@ -93,6 +94,9 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
         if (partyId) {
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_modules.m_list', () => this.fn_update()));
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_version', () => this.fn_update()));
+            // TASK-P2-12: the Supervisor tab appears when the first 1087
+            // report arrives (m_Supervisor.eng === 'v2').
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Supervisor', () => this.fn_update()));
         }
     }
 
@@ -332,6 +336,16 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
             </li>);
         }
 
+        // TASK-P2-12: Supervisor panel — v2 engine only; a v1 unit never
+        // reports m_Supervisor so the tab stays hidden (not module-gated:
+        // the supervisor lives in de_comm, not in the module list).
+        if (v_andruavUnit.m_Supervisor !== null && v_andruavUnit.m_Supervisor !== undefined
+            && v_andruavUnit.m_Supervisor.eng === 'v2') {
+            container_tabs.push(<li key={v_andruavUnit.getPartyID() + 'liSv'} className="nav-item">
+                <a className="nav-link user-select-none bi bi-diagram-3 txt-theme-aware " data-bs-toggle="tab" href={"#sv" + v_andruavUnit.getPartyID()} title='Supervisor'></a>
+            </li>);
+        }
+
         if ((js_siteConfig.CONST_FEATURE.DISABLE_EXPERIMENTAL != null)
             && (js_siteConfig.CONST_FEATURE.DISABLE_EXPERIMENTAL === false)
             && (this.state.tab_module === true)) {
@@ -415,6 +429,14 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
         if (v_andruavUnit.fn_isAndruav() === true) {
             container_controls.push(<div key={v_andruavUnit.getPartyID() + 'myTabClssCtrlAndruavCtrl'} className="tab-pane fade pt-2" id={"andruavctrl" + v_andruavUnit.getPartyID()}>
                 <ClssCtrlAndruavCtrl p_unit={v_andruavUnit} />
+            </div>);
+        }
+
+        // TASK-P2-12: Supervisor panel (v2 only — see the tab gate above).
+        if (v_andruavUnit.m_Supervisor !== null && v_andruavUnit.m_Supervisor !== undefined
+            && v_andruavUnit.m_Supervisor.eng === 'v2') {
+            container_controls.push(<div key={v_andruavUnit.getPartyID() + 'myTabClssCtrlSupervisor'} className="tab-pane fade pt-2" id={"sv" + v_andruavUnit.getPartyID()}>
+                <ClssCtrlSupervisor p_unit={v_andruavUnit} />
             </div>);
         }
 

@@ -36,6 +36,8 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_SOUND_LIST,
          CONST_TYPE_AndruavMessage_CONFIG_STATUS,
          CONST_TYPE_AndruavMessage_Signaling,
+         CONST_TYPE_AndruavMessage_DE_Supervisor_Status,
+         CONST_TYPE_AndruavMessage_DE_Supervisor_Journal,
          CONST_TYPE_AndruavMessage_PRECLAND_STATUS,
          CONST_TYPE_LinearFence,
          CONST_TYPE_PolygonFence,
@@ -804,5 +806,93 @@ describe('TASK-02 fn_setByPath / fn_getByPath', () => {
 
         expect(result.events).toHaveLength(1);
         expect(result.events[0].name).toBe(js_event.EE_andruavUnitError);
+    });
+});
+
+describe('TASK-P2-12 supervisor (1087/1088)', () => {
+    test('DE_Supervisor_Status: payload lands in m_Supervisor + EE_unitSupervisorUpdated', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1', {
+            eng: 'v2', st: 'RUNNING', pkg_hash: 'sha256:abc', op: 'survey', role: 'r',
+            run: 'run-123', mis: 'wide_search', mst: 'ACTIVE', step: 's2', seq: 6,
+            stack: [{ mis: 'outer', seq: 3 }], paged: true,
+            wait: { step: 's2', event: 'clear.zone', since: 12 },
+            pause: 'pilot:loiter', reason: 'pilot:loiter', fcmode: 'auto',
+            err: '', t: 1727431200,
+        });
+        const msg = fn_decode(raw, 1);
+        const unit = makeUnit();
+        const result = fn_reduce(unit, msg);
+
+        expect(result).not.toBeNull();
+        expect(result.patches).toHaveLength(1);
+        expect(result.patches[0].path).toBe('m_Supervisor');
+        const sv = result.patches[0].value;
+        expect(sv.eng).toBe('v2');
+        expect(sv.st).toBe('RUNNING');
+        expect(sv.mis).toBe('wide_search');
+        expect(sv.mst).toBe('ACTIVE');
+        expect(sv.seq).toBe(6);
+        expect(sv.stack).toEqual([{ mis: 'outer', seq: 3 }]);
+        expect(sv.wait).toEqual({ step: 's2', event: 'clear.zone', since: 12 });
+        expect(sv.paged).toBe(true);
+        expect(sv.reason).toBe('pilot:loiter');
+        expect(sv.fcmode).toBe('auto');
+
+        expect(result.events).toHaveLength(1);
+        expect(result.events[0].name).toBe(js_event.EE_unitSupervisorUpdated);
+        expect(result.events[0].payload).toBe(unit);
+    });
+
+    test('DE_Supervisor_Status: minimal payload defaults stack/wait', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1',
+            { eng: 'v2', st: 'READY' });
+        const msg = fn_decode(raw, 1);
+        const result = fn_reduce(makeUnit(), msg);
+        const sv = result.patches[0].value;
+        expect(sv.st).toBe('READY');
+        expect(sv.stack).toEqual([]);
+        expect(sv.wait).toBeNull();
+        expect(sv.paged).toBe(false);
+    });
+
+    test('DE_Supervisor_Journal: first page seeds the buffer, next page appends', () => {
+        const unit = makeUnit();
+        const p1 = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Journal, 'uav-1',
+            { run: 'r1', from: 0, lines: ['l0', 'l1'], more: true }), 1));
+        unit.m_SupervisorJournal = p1.patches[0].value;
+        expect(unit.m_SupervisorJournal).toEqual(
+            { run: 'r1', next: 2, lines: ['l0', 'l1'], more: true });
+
+        const p2 = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Journal, 'uav-1',
+            { run: 'r1', from: 2, lines: ['l2', 'l3'], more: false }), 1));
+        expect(p2.patches[0].value).toEqual(
+            { run: 'r1', next: 4, lines: ['l0', 'l1', 'l2', 'l3'], more: false });
+        expect(p2.events[0].name).toBe(js_event.EE_unitSupervisorJournal);
+        expect(p2.events[0].payload.page.more).toBe(false);
+    });
+
+    test('DE_Supervisor_Journal: a non-continuing page resets the buffer', () => {
+        const unit = makeUnit();
+        const p1 = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Journal, 'uav-1',
+            { run: 'r1', from: 0, lines: ['l0', 'l1'], more: true }), 1));
+        unit.m_SupervisorJournal = p1.patches[0].value;
+
+        // restart (from:0) — a fresh download starts a new buffer
+        const p2 = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Journal, 'uav-1',
+            { run: 'r1', from: 0, lines: ['l0'], more: true }), 1));
+        expect(p2.patches[0].value).toEqual(
+            { run: 'r1', next: 1, lines: ['l0'], more: true });
+
+        // run change also resets
+        unit.m_SupervisorJournal = p2.patches[0].value;
+        const p3 = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Journal, 'uav-1',
+            { run: 'r2', from: 0, lines: ['x0'], more: false }), 1));
+        expect(p3.patches[0].value).toEqual(
+            { run: 'r2', next: 1, lines: ['x0'], more: false });
     });
 });

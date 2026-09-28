@@ -1422,6 +1422,12 @@ export class CAndruavUnitObject {
     this.m_lidar_info = new C_LidarInfo(this);
     this.m_Throttle = 0; //MAVLINK_MSG_ID_VFR_HUD.throttle uint16_t % Current throttle setting (0 to 100).
 
+    // TASK-P2-12: last DE_Supervisor_Status (1087) payload; null until the
+    // first report arrives. eng==='v2' shows the Supervisor panel.
+    this.m_Supervisor = null;
+    // Paged journal-download buffer filled by 1088 pages.
+    this.m_SupervisorJournal = null;
+
     this.m_moduleHealth = {};
 
 

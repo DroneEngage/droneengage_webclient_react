@@ -106,8 +106,6 @@ const KNOWN_NOOP_TYPES = new Set([
     js_andruavMessages.CONST_TYPE_AndruavMessage_MAVLINK_EVENTS,    // MAVLink events, not displayed
     js_andruavMessages.CONST_TYPE_AndruavMessage_IR_CAMERA_MI48_ACTION, // IR camera action, module-internal
     js_andruavMessages.CONST_TYPE_AndruavMessage_IR_CAMERA_MI48_STATUS, // IR camera status, not displayed
-    js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Supervisor_Status,  // Phase-2 supervisor report, no GCS UI yet (P2-12)
-    js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Supervisor_Journal, // Phase-2 journal page, no GCS UI yet (P2-12)
     js_andruavMessages.CONST_TYPE_AndruavMessage_NAV_ADAPTER_ACTION,    // de_comm->de_mavlink intermodule, never on the GCS wire
     js_andruavMessages.CONST_TYPE_AndruavMessage_NAV_ADAPTER_STATUS,    // de_mavlink->de_comm intermodule, never on the GCS wire
 ]);

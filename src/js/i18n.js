@@ -71,6 +71,12 @@ import ru_jsc_ctrl_tracker_ai_list from '../locales/ru/jsc_ctrl_tracker_ai_list.
 import ar_jsc_ctrl_tracker_ai_list from '../locales/ar/jsc_ctrl_tracker_ai_list.json';
 import fr_jsc_ctrl_tracker_ai_list from '../locales/fr/jsc_ctrl_tracker_ai_list.json';
 
+import en_jsc_ctrl_supervisor from '../locales/en/jsc_ctrl_supervisor.json';
+import es_jsc_ctrl_supervisor from '../locales/es/jsc_ctrl_supervisor.json';
+import ru_jsc_ctrl_supervisor from '../locales/ru/jsc_ctrl_supervisor.json';
+import ar_jsc_ctrl_supervisor from '../locales/ar/jsc_ctrl_supervisor.json';
+import fr_jsc_ctrl_supervisor from '../locales/fr/jsc_ctrl_supervisor.json';
+
 
 i18n
   .use(initReactI18next)
@@ -88,7 +94,8 @@ i18n
         depilotCtrl: en_jsc_ctrl_depilot,
         globalSettings: en_jsc_global_settings,
         viewLinkGimbalControl: en_jsc_viewLinkGimbalControl,
-        trackerAIList: en_jsc_ctrl_tracker_ai_list
+        trackerAIList: en_jsc_ctrl_tracker_ai_list,
+        supervisorCtrl: en_jsc_ctrl_supervisor
       },
       es: {
         translation: esTranslation,
@@ -101,7 +108,8 @@ i18n
         depilotCtrl: es_jsc_ctrl_depilot,
         globalSettings: es_jsc_global_settings,
         viewLinkGimbalControl: es_jsc_viewLinkGimbalControl,
-        trackerAIList: es_jsc_ctrl_tracker_ai_list
+        trackerAIList: es_jsc_ctrl_tracker_ai_list,
+        supervisorCtrl: es_jsc_ctrl_supervisor
       },
       ar: {
         translation: arTranslation,
@@ -114,7 +122,8 @@ i18n
         depilotCtrl: ar_jsc_ctrl_depilot,
         globalSettings: ar_jsc_global_settings,
         viewLinkGimbalControl: ar_jsc_viewLinkGimbalControl,
-        trackerAIList: ar_jsc_ctrl_tracker_ai_list
+        trackerAIList: ar_jsc_ctrl_tracker_ai_list,
+        supervisorCtrl: ar_jsc_ctrl_supervisor
       },
       fr: {
         translation: frTranslation,
@@ -127,7 +136,8 @@ i18n
         depilotCtrl: fr_jsc_ctrl_depilot,
         globalSettings: fr_jsc_global_settings,
         viewLinkGimbalControl: fr_jsc_viewLinkGimbalControl,
-        trackerAIList: fr_jsc_ctrl_tracker_ai_list
+        trackerAIList: fr_jsc_ctrl_tracker_ai_list,
+        supervisorCtrl: fr_jsc_ctrl_supervisor
       },
       ru: {
         translation: ruTranslation,
@@ -140,7 +150,8 @@ i18n
         depilotCtrl: ru_jsc_ctrl_depilot,
         globalSettings: ru_jsc_global_settings,
         viewLinkGimbalControl: ru_jsc_viewLinkGimbalControl,
-        trackerAIList: ru_jsc_ctrl_tracker_ai_list
+        trackerAIList: ru_jsc_ctrl_tracker_ai_list,
+        supervisorCtrl: ru_jsc_ctrl_supervisor
       },
     },
     fallbackLng: 'en', // Default to English

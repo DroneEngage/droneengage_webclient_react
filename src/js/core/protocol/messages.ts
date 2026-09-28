@@ -349,6 +349,53 @@ export interface SignalingPayload {
 /** Home-location sub-message embedded in the ID payload. */
 export interface IDHomeLocationSub extends HomeLocationPayload {}
 
+/** One frame on the supervisor's mission-preemption stack. */
+export interface SupervisorStackFrame {
+    mis: string;                // suspended mission id
+    seq: number;                // resume sequence
+}
+
+/** What the supervisor is holding for (gate/branch wait). */
+export interface SupervisorWait {
+    step: string;               // step id holding
+    event: string;              // awaited event name
+    since: number;              // seconds elapsed
+}
+
+/**
+ * CONST_TYPE_AndruavMessage_DE_Supervisor_Status (1087) — TASK-P2-12.
+ * Field names follow PROTOCOL.md exactly; all optional (the wire omits
+ * absent values).
+ */
+export interface SupervisorStatusPayload {
+    eng?: string;               // engine generation: 'v2' = Phase-2 supervisor
+    st?: string;                // engine state: NO_PACKAGE/READY/RUNNING/PAUSED/COMPLETED/STOPPED/FAULT
+    pkg_hash?: string;          // loaded package hash
+    op?: string;                // package operation name
+    role?: string;              // package vehicle role
+    run?: string;               // current run id
+    mis?: string;               // active mission id
+    mst?: string;               // mission state: NONE/ACTIVATING/ACTIVE/ENDING/CONTINGENCY
+    step?: string;              // current step id
+    seq?: number;               // current FC seq
+    stack?: SupervisorStackFrame[]; // preemption stack (innermost last)
+    wait?: SupervisorWait;      // set while holding at a gate/branch
+    paged?: boolean;            // paged mode (per-segment FC uploads)
+    pause?: string;             // pause reason (e.g. 'pilot:loiter')
+    reason?: string;            // generic reason text (mirrors pause)
+    fcmode?: string;            // last reported FC mode
+    err?: string;               // last error
+    t?: number;                 // supervisor unix time (s)
+}
+
+/** CONST_TYPE_AndruavMessage_DE_Supervisor_Journal (1088) — one paged reply. */
+export interface SupervisorJournalPayload {
+    run: string;                // run id these lines belong to
+    from: number;               // index of the first line in this page
+    lines: string[];            // formatted journal lines
+    more: boolean;              // true while more pages remain
+}
+
 /**
  * CONST_TYPE_AndruavMessage_ID — the unit identity message. Most fields are
  * optional because units send incremental ID updates; only the always-present

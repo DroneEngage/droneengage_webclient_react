@@ -710,6 +710,25 @@ class CAndruavClientFacade {
         js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Package_Upload, v_msg);
     };
 
+    /**
+     * TASK-P2-12 — send a supervisor action (1086) to the unit's de_comm:
+     * {a: p_action, ...p_extra}. Actions: start, stop, pause, resume,
+     * activate, fire, clear, status, journal (+ guided/goto helpers).
+     * @param {object} p_andruavUnit - target unit
+     * @param {string} p_action - the 'a' verb
+     * @param {object} [p_extra] - extra wire fields (mission, event, from...)
+     */
+    API_supervisorAction(p_andruavUnit, p_action, p_extra) {
+        if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+
+        const v_msg = { a: p_action };
+        if (p_extra !== null && p_extra !== undefined && typeof p_extra === 'object') {
+            Object.assign(v_msg, p_extra);
+        }
+
+        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Supervisor_Action, v_msg);
+    };
+
     API_saveWayPointTasks(p_accountID, m_groupName, p_partyID, p_receiver, isPermanent, p_missionV110) {
         if ((p_partyID === null || p_partyID === undefined) || (p_partyID === ""))
             p_partyID = '_any_';

@@ -1,0 +1,318 @@
+/**
+ * TASK-P2-12 — Supervisor tab: Phase-2 mission-planner panel for a drone unit.
+ *
+ * Rendered inside the drone's unit panel (both GCS and planning pages host
+ * ClssAndruavUnitDrone, so a single mount covers both) when the unit reports
+ * m_Supervisor.eng === 'v2'. Shows engine/mission state, the preemption
+ * stack, the gate wait reason, and sends 1086 supervisor actions. Journal
+ * download collects all 1088 pages and saves a .log file.
+ */
+import React from 'react';
+import { withTranslation } from 'react-i18next';
+
+import * as js_session from '../../js/state/session.js';
+import { EVENTS as js_event } from '../../js/events/js_eventList.js';
+import { subscribeUnitField } from '../../js/store/unitStore.js';
+import { EventBridge } from '../../js/hooks/EventBridge.jsx';
+import { fn_do_modal_confirmation } from '../../js/app/js_main.js';
+import { js_operation } from '../../js/plan/js_operation.js';
+
+// A page request that never gets its 1088 reply ends the download silently.
+const SV_JOURNAL_PAGE_TIMEOUT_MS = 15000;
+
+// One journal download at a time per unit — the tab can be mounted in both
+// the GCS list and the planning page, and parallel downloads would interleave
+// 'from' requests and corrupt each other's buffers.
+const s_journalOwners = new Map(); // partyId -> ClssCtrlSupervisor
+
+const SV_ENGINE_BADGE = {
+    NO_PACKAGE: 'badge bg-secondary',
+    READY:      'badge bg-info text-dark',
+    RUNNING:    'badge bg-success',
+    PAUSED:     'badge bg-warning text-dark',
+    COMPLETED:  'badge bg-primary',
+    STOPPED:    'badge bg-secondary',
+    FAULT:      'badge bg-danger',
+};
+
+const SV_MISSION_BADGE = {
+    ACTIVATING:  'badge bg-info text-dark',
+    ACTIVE:      'badge bg-success',
+    ENDING:      'badge bg-secondary',
+    CONTINGENCY: 'badge bg-danger',
+};
+
+class ClssCtrlSupervisor extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
+            m_fire: '',
+            m_activate: '',
+            m_downloading: false,
+        };
+        this.m_flag_mounted = false;
+        this.m_unsubs = [];
+        this.m_dl = null;   // {lines:[], timer} while a journal download is in flight
+        this.key = Math.random().toString();
+    }
+
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        const partyId = this.props.p_unit?.getPartyID();
+        if (partyId) {
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Supervisor', () => this.fn_update()));
+        }
+        // ask for a fresh status so a panel opened mid-run repopulates at once
+        this.fn_svAction('status');
+    }
+
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        for (const fn of this.m_unsubs) fn();
+        this.m_unsubs = [];
+        this.fn_journalAbort();
+    }
+
+    fn_update() {
+        if (this.m_flag_mounted === false) return;
+        this.setState({ m_update: this.state.m_update + 1 });
+    }
+
+    fn_facade() {
+        return js_session.fn_getAndruavFacade();
+    }
+
+    fn_svAction(p_action, p_extra) {
+        const facade = this.fn_facade();
+        if (facade === null || facade === undefined) return;
+        facade.API_supervisorAction(this.props.p_unit, p_action, p_extra);
+    }
+
+    /** Actions that change flight go through a confirmation dialog first. */
+    fn_svActionConfirmed(p_title, p_message, p_action, p_extra) {
+        const me = this;
+        fn_do_modal_confirmation(p_title, p_message, function (p_approved) {
+            if (p_approved !== true) return;
+            me.fn_svAction(p_action, p_extra);
+        }, undefined, 'bg-danger txt-theme-aware');
+    }
+
+    // ------------------------------------------------------------------
+    // journal download — request page 0; each EE_unitSupervisorJournal
+    // event drives the next page until more:false, then the .log is saved.
+    // ------------------------------------------------------------------
+
+    fn_downloadJournal() {
+        const unit = this.props.p_unit;
+        const partyId = unit.getPartyID();
+        if (s_journalOwners.has(partyId)) return;
+        s_journalOwners.set(partyId, this);
+        this.m_dl = {
+            lines: [],
+            timer: setTimeout(() => this.fn_journalTimeout(), SV_JOURNAL_PAGE_TIMEOUT_MS),
+        };
+        this.setState({ m_downloading: true });
+        this.fn_svAction('journal', { from: 0 });
+    }
+
+    fn_onJournalPage(data) {
+        const unit = this.props.p_unit;
+        if (data === null || data === undefined || data.unit === null || data.unit === undefined) return;
+        const partyId = unit.getPartyID();
+        if (data.unit.getPartyID() !== partyId) return;
+        if (s_journalOwners.get(partyId) !== this || this.m_dl === null) return; // someone else's download
+
+        const page = data.page;
+        this.m_dl.lines = this.m_dl.lines.concat(page.lines);
+        clearTimeout(this.m_dl.timer);
+
+        if (page.more === true) {
+            this.m_dl.timer = setTimeout(() => this.fn_journalTimeout(), SV_JOURNAL_PAGE_TIMEOUT_MS);
+            this.fn_svAction('journal', { from: page.from + page.lines.length });
+            return;
+        }
+
+        // final page — save the run's log
+        const run = (page.run !== null && page.run !== undefined && page.run !== '') ? page.run : 'journal';
+        const text = this.m_dl.lines.join('\n') + '\n';
+        const name = 'sv_' + run + '_' + (unit.m_unitName || partyId) + '.log';
+        const blob = new Blob([text], { type: 'text/plain' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name.replace(/[^\w.-]/g, '_');
+        a.click();
+        URL.revokeObjectURL(a.href);
+        this.fn_journalDone();
+    }
+
+    fn_journalTimeout() {
+        console.warn('supervisor journal download timed out');
+        this.fn_journalDone();
+    }
+
+    fn_journalDone() {
+        if (this.m_dl !== null && this.m_dl.timer) clearTimeout(this.m_dl.timer);
+        this.m_dl = null;
+        s_journalOwners.delete(this.props.p_unit.getPartyID());
+        if (this.m_flag_mounted === true) this.setState({ m_downloading: false });
+    }
+
+    fn_journalAbort() {
+        if (this.m_dl === null) return;
+        if (s_journalOwners.get(this.props.p_unit.getPartyID()) !== this) return;
+        this.fn_journalDone();
+    }
+
+    // ------------------------------------------------------------------
+
+    /** Mission ids from the compiled operation, when the GCS has one. */
+    fn_missionNames() {
+        const op = js_operation.m_operation;
+        if (op === null || op === undefined) return [];
+        const sv = this.props.p_unit.m_Supervisor;
+        const roles = (sv !== null && sv !== undefined && typeof sv.role === 'string' && (op.missions?.[sv.role] !== undefined))
+            ? [sv.role] : Object.keys(op.missions ?? {});
+        const names = [];
+        for (const r of roles) {
+            for (const m of Object.keys(op.missions?.[r] ?? {})) {
+                if (!names.includes(m)) names.push(m);
+            }
+        }
+        return names;
+    }
+
+    render() {
+        const { t } = this.props;
+        const unit = this.props.p_unit;
+        const sv = unit.m_Supervisor;
+        if (sv === null || sv === undefined || sv.eng !== 'v2') return null;
+
+        const st = sv.st || '?';
+        const badge = SV_ENGINE_BADGE[st] || 'badge bg-secondary';
+        const mstBadge = SV_MISSION_BADGE[sv.mst] || 'badge bg-secondary';
+        const running = (st === 'RUNNING');
+        const paused = (st === 'PAUSED');
+        const startable = (st === 'READY' || st === 'COMPLETED' || st === 'STOPPED');
+        const canActivate = startable || running || paused;
+        const canFire = running && this.state.m_fire.trim() !== '';
+        const missions = this.fn_missionNames();
+        const activateName = this.state.m_activate.trim();
+        const runShort = (typeof sv.run === 'string' && sv.run.length > 10) ? sv.run.slice(0, 10) + '…' : (sv.run || '');
+
+        return (
+            <div key={unit.getPartyID() + '_sv'} className="sv_panel si-09x">
+                <EventBridge eventName={js_event.EE_unitSupervisorJournal} onEvent={(d) => this.fn_onJournalPage(d)} />
+                <div className="d-flex align-items-center flex-wrap mb-1">
+                    <span className={badge}>{st}</span>
+                    {(sv.op || sv.role) &&
+                        <span className="ms-2 text-muted">{sv.op || ''}{sv.role ? ' / ' + sv.role : ''}</span>}
+                    {runShort !== '' &&
+                        <span className="ms-2 text-muted" title={sv.run}>{t('run')}: {runShort}</span>}
+                    {sv.paged === true &&
+                        <span className="ms-2 badge bg-secondary" title="paged">paged</span>}
+                </div>
+
+                {(sv.mis || sv.mst) &&
+                    <div className="d-flex align-items-center flex-wrap mb-1">
+                        <span className={mstBadge}>{sv.mst || ''}</span>
+                        {sv.mis && <span className="ms-2">{sv.mis}</span>}
+                        {(sv.step || sv.seq !== null) &&
+                            <span className="ms-2 text-muted">
+                                {sv.step ? t('step') + ' ' + sv.step : ''}
+                                {sv.seq !== null && sv.seq !== undefined ? ' · ' + t('seq') + ' ' + sv.seq : ''}
+                            </span>}
+                    </div>}
+
+                {sv.wait &&
+                    <div className="mb-1 text-warning">
+                        {t('waitingFor', { event: sv.wait.event || '', since: sv.wait.since ?? 0 })}
+                    </div>}
+
+                {sv.reason &&
+                    <div className="mb-1 text-warning">{sv.reason}</div>}
+
+                {sv.err &&
+                    <div className="mb-1 text-danger">{sv.err}</div>}
+
+                {Array.isArray(sv.stack) && sv.stack.length > 0 &&
+                    <div className="mb-1">
+                        <span className="text-muted">{t('stack')}:</span>
+                        <ul className="mb-0 ps-3">
+                            {sv.stack.map((f, i) =>
+                                <li key={unit.getPartyID() + '_svs' + i}>{f.mis} · {t('seq')} {f.seq}</li>)}
+                        </ul>
+                    </div>}
+
+                {sv.fcmode &&
+                    <div className="mb-1 text-muted">{t('fcmode')}: {sv.fcmode}</div>}
+
+                <div className="d-flex flex-wrap align-items-center">
+                    <button type="button" className="btn btn-success btn-sm me-1 mb-1"
+                        disabled={!startable}
+                        title={t('startTitle')}
+                        onClick={() => this.fn_svActionConfirmed(t('confirmStartTitle'), t('confirmStartMsg'), 'start')}>
+                        {t('start')}
+                    </button>
+                    <button type="button" className="btn btn-warning btn-sm me-1 mb-1"
+                        disabled={!running}
+                        title={t('pauseTitle')}
+                        onClick={() => this.fn_svAction('pause')}>
+                        {t('pause')}
+                    </button>
+                    <button type="button" className="btn btn-warning btn-sm me-1 mb-1"
+                        disabled={!paused}
+                        title={t('resumeTitle')}
+                        onClick={() => this.fn_svActionConfirmed(t('confirmResumeTitle'), t('confirmResumeMsg'), 'resume')}>
+                        {t('resume')}
+                    </button>
+                    <button type="button" className="btn btn-danger btn-sm me-1 mb-1"
+                        disabled={!(running || paused)}
+                        title={t('stopTitle')}
+                        onClick={() => this.fn_svActionConfirmed(t('confirmStopTitle'), t('confirmStopMsg'), 'stop')}>
+                        {t('stop')}
+                    </button>
+                    <button type="button" className="btn btn-outline-primary btn-sm me-1 mb-1"
+                        disabled={this.state.m_downloading}
+                        title={t('journalTitle')}
+                        onClick={() => this.fn_downloadJournal()}>
+                        {this.state.m_downloading ? t('downloading') : t('journal')}
+                    </button>
+                </div>
+
+                <div className="d-flex flex-wrap align-items-center mb-1">
+                    {missions.length > 0
+                        ? <select className="form-select form-select-sm me-1 mb-1 w-auto txt-theme-aware bg-dark"
+                            value={activateName}
+                            onChange={(e) => this.setState({ m_activate: e.target.value })}>
+                            <option value="">{t('missionPick')}</option>
+                            {missions.map((m) => <option key={m} value={m}>{m}</option>)}
+                        </select>
+                        : <input className="form-control form-control-sm me-1 mb-1 w-auto"
+                            type="text" placeholder={t('missionPlaceholder')}
+                            value={this.state.m_activate}
+                            onChange={(e) => this.setState({ m_activate: e.target.value })} />}
+                    <button type="button" className="btn btn-primary btn-sm me-1 mb-1"
+                        disabled={!canActivate || activateName === ''}
+                        title={t('activateTitle')}
+                        onClick={() => this.fn_svActionConfirmed(t('confirmActivateTitle'), t('confirmActivateMsg', { mission: activateName }), 'activate', { mission: activateName })}>
+                        {t('activate')}
+                    </button>
+                    <input className="form-control form-control-sm me-1 mb-1 w-auto"
+                        type="text" placeholder={t('firePlaceholder')}
+                        value={this.state.m_fire}
+                        onChange={(e) => this.setState({ m_fire: e.target.value })} />
+                    <button type="button" className="btn btn-primary btn-sm mb-1"
+                        disabled={!canFire}
+                        title={t('fireTitle')}
+                        onClick={() => { this.fn_svAction('fire', { event: this.state.m_fire.trim() }); this.setState({ m_fire: '' }); }}>
+                        {t('fire')}
+                    </button>
+                </div>
+            </div>
+        );
+    }
+}
+
+const ClssCtrlSupervisorTranslated = withTranslation('supervisorCtrl')(ClssCtrlSupervisor);
+export { ClssCtrlSupervisorTranslated as ClssCtrlSupervisor };
