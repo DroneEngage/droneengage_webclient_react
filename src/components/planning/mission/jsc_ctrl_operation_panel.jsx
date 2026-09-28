@@ -1,8 +1,10 @@
 import React from 'react';
 import * as js_session from '../../../js/state/session.js';
+import * as js_andruavUnit from '../../../js/model/js_andruavUnit.js'
 import * as js_helpers from '../../../js/helpers/js_helpers.js'
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js'
 import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js'
+import { EventBridge } from '../../../js/hooks/EventBridge.jsx'
 import {
     fn_do_modal_alert,
     fn_do_modal_confirmation,
@@ -145,6 +147,16 @@ export class ClssOperationPanel extends React.Component {
         const c_result = js_operation.m_compileResult;
         if (c_result === null || c_result.ok !== true) return;  // errors already shown
         const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
+        // the nav adapter refuses to swap the FC mission while the vehicle
+        // runs an autonomous mode - surface that before sending 1085
+        if (v_andruavUnit !== null && v_andruavUnit !== undefined &&
+            (v_andruavUnit.m_flightMode === js_andruavUnit.CONST_FLIGHT_CONTROL_AUTO ||
+             v_andruavUnit.m_flightMode === js_andruavUnit.CONST_FLIGHT_CONTROL_GUIDED ||
+             v_andruavUnit.m_flightMode === js_andruavUnit.CONST_FLIGHT_CONTROL_GUIDED_NO_GPS)) {
+            fn_do_modal_alert('Upload Package',
+                'The unit is in AUTO/GUIDED — the flight controller will reject the mission load. Switch it to another mode first.');
+            return;
+        }
         const c_wire = fn_packageWire(c_result.package);
         const c_op = c_result.package.op;
         const c_role = c_result.package.role;
@@ -195,6 +207,7 @@ export class ClssOperationPanel extends React.Component {
         const c_key = this.key;
         return (
             <div key={'op' + c_key} className="css_margin_top_small">
+                <EventBridge eventName={js_event.EE_operationUpdated} onEvent={() => this.fn_bump()} />
                 <div className="d-flex flex-wrap gap-1 align-items-center">
                     <button id='op_btn_import' key={'op1' + c_key} className="btn btn-primary btn-sm ctrlbtn"
                         title="Import the on-map mission as a de.operation/2 document"

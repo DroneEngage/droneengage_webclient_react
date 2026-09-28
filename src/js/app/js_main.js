@@ -27,6 +27,7 @@ import * as js_andruav_ws from '../protocol/server_comm/js_andruav_ws.js'
 import * as js_andruav_parser from '../protocol/server_comm/js_andruav_parser.js'
 import * as js_andruav_facade from '../protocol/server_comm/js_andruav_facade.js'
 import { ClssAndruavFencePlan } from '../plan/js_plan_fence.js'
+import { js_operation } from '../plan/js_operation.js'
 import { js_andruavAuth } from '../protocol/auth/js_andruav_auth'
 import { js_leafletmap } from '../maps/js_leafletmap.js'
 import { js_map3d } from '../maps/js_map3d.js'
@@ -2271,7 +2272,9 @@ export function fn_readMissionFile(p_mission, p_andruavUnit) {
 	const file = selectedMissionFilesToRead[0];
 
 
-	const is_de_file = (file.name.indexOf(v_mission_file_extension) !== -1);
+	const v_file_name = file.name.toLowerCase();
+	const is_de_file = v_file_name.endsWith(v_mission_file_extension);
+	const is_deop_file = v_file_name.endsWith('.deop');
 	const reader = new FileReader();
 
 	// If we use onloadend, we need to check the readyState.
@@ -2281,6 +2284,21 @@ export function fn_readMissionFile(p_mission, p_andruavUnit) {
 				const plan_text = new TextDecoder("utf-8").decode(evt.target.result); // Convert to string
 				if (is_de_file === true) {
 					p_mission.fn_importAsDE_V1(p_andruavUnit, JSON.parse(plan_text));
+				}
+				else if (is_deop_file === true) {
+					// .deop is a de.operation/2 doc — it belongs to js_operation
+					// (the Op: controls), not the v1 mission editor (TASK-09).
+					fn_do_modal_confirmation('Load Operation',
+						'This is a v2 operation file — load it into the operation instead of the mission editor?', function (p_approved) {
+							if (p_approved !== true) return;
+							const res = js_operation.fn_loadFromText(plan_text, file.name);
+							if (res.ok === true) {
+								fn_do_modal_alert('Load Operation', 'Operation loaded — use the Op: controls to compile or upload it.');
+							}
+							else {
+								fn_do_modal_alert('Load Operation', res.errors.map((d) => (d.path !== '' ? d.path + ' — ' : '') + d.message).join('\n'));
+							}
+						}, 'YES', 'bg-info txt-theme-aware');
 				}
 				else {
 					fn_do_modal_alert(null, 'Please select a valid file!');

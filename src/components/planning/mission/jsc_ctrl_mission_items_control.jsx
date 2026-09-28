@@ -289,6 +289,7 @@ export default class ClssMission_Container extends React.Component {
                                             type="file"
                                             id="btn_filesWP"
                                             name="file"
+                                            accept=".de,.deop"
                                             className="form-control input-xs input-sm css_margin_left_5 line-height-normal"
                                             ref={this.mission_file_ref}
                                             onChange={(e) => this.fn_handleFileChange(e)}

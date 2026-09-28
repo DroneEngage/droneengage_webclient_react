@@ -108,6 +108,7 @@ const EVENT_LIST = Object.freeze({
 			"EE_unitGPIOUpdated",
 			"EE_unitSupervisorUpdated",
 			"EE_unitSupervisorJournal",
+			"EE_operationUpdated",
 
 			"EE_onSoundListUpdated",
 

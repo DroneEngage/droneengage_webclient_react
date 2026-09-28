@@ -18,6 +18,8 @@
 import { validateOperation } from '../core/mission/validate';
 import { compileOperation } from '../core/mission/compile';
 import { fn_importPlanV1 } from '../core/mission/importV1';
+import { EVENTS as js_event } from '../events/js_eventList.js'
+import { js_eventEmitter } from '../events/js_eventEmitter.js'
 
 class ClssOperation {
     m_operation = null;      // parsed de.operation/2 doc
@@ -25,15 +27,35 @@ class ClssOperation {
     m_loadResult = null;     // last load/import result {ok, errors, warnings}
     m_source = '';           // where the op came from (file name / 'editor mission')
 
+    /**
+     * Notify listeners (the Op: panel) that the stored op state changed —
+     * needed for callers outside the panel (mission-bar .deop load, cloud).
+     */
+    fn_notifyChanged() {
+        js_eventEmitter.fn_dispatch(js_event.EE_operationUpdated);
+    }
+
     fn_clear() {
         this.m_operation = null;
         this.m_compileResult = null;
         this.m_loadResult = null;
         this.m_source = '';
+        this.fn_notifyChanged();
     }
 
     fn_hasOperation() {
         return this.m_operation !== null;
+    }
+
+    /**
+     * Stores a load/import result and notifies listeners — the single exit
+     * point for fn_loadFromText / fn_importCurrentMission.
+     * @returns {object} p_result (also stored on m_loadResult)
+     */
+    fn_setLoadResult(p_result) {
+        this.m_loadResult = p_result;
+        this.fn_notifyChanged();
+        return this.m_loadResult;
     }
 
     fn_roles() {
@@ -54,26 +76,23 @@ class ClssOperation {
             parsed = JSON.parse(p_text);
         } catch (e) {
             this.m_operation = null;
-            this.m_loadResult = {
+            return this.fn_setLoadResult({
                 ok: false,
                 errors: [{ path: '', message: `not valid JSON — ${e.message}` }],
                 warnings: [],
-            };
-            return this.m_loadResult;
+            });
         }
         if (parsed === null || typeof parsed !== 'object' || parsed.fileType !== 'de_operation') {
             this.m_operation = null;
-            this.m_loadResult = {
+            return this.fn_setLoadResult({
                 ok: false,
                 errors: [{ path: 'fileType', message: 'not a de_operation file' }],
                 warnings: [],
-            };
-            return this.m_loadResult;
+            });
         }
         const v = validateOperation(parsed);
-        this.m_loadResult = { ok: v.ok, errors: v.errors, warnings: v.warnings };
         this.m_operation = v.ok === true ? v.operation : null;
-        return this.m_loadResult;
+        return this.fn_setLoadResult({ ok: v.ok, errors: v.errors, warnings: v.warnings });
     }
 
     /**
@@ -88,29 +107,26 @@ class ClssOperation {
         this.m_compileResult = null;
         if (p_mission === null || p_mission === undefined) {
             this.m_operation = null;
-            this.m_loadResult = {
+            return this.fn_setLoadResult({
                 ok: false,
                 errors: [{ path: '', message: 'no mission on the map to import' }],
                 warnings: [],
-            };
-            return this.m_loadResult;
+            });
         }
         const c_plan_text = p_mission.fn_exportToDE_V1(p_andruavUnit);
         const res = fn_importPlanV1(JSON.parse(c_plan_text), p_name ?? 'current_mission');
         const importWarnings = res.warnings.map((w) => ({ path: 'import', message: w }));
         if (res.operation === undefined) {
             this.m_operation = null;
-            this.m_loadResult = {
+            return this.fn_setLoadResult({
                 ok: false,
                 errors: [{ path: '', message: 'mission cannot be expressed as de.operation/2' }],
                 warnings: importWarnings,
-            };
-            return this.m_loadResult;
+            });
         }
         this.m_operation = res.operation;
         this.m_source = 'editor mission';
-        this.m_loadResult = { ok: true, errors: [], warnings: importWarnings };
-        return this.m_loadResult;
+        return this.fn_setLoadResult({ ok: true, errors: [], warnings: importWarnings });
     }
 
     /**
@@ -124,15 +140,18 @@ class ClssOperation {
                 errors: [{ path: 'operation', message: 'no operation loaded' }],
                 warnings: [],
             };
-            return this.m_compileResult;
         }
-        this.m_compileResult = compileOperation(this.m_operation, { role: p_role, vehicle: p_vehicleClass });
+        else {
+            this.m_compileResult = compileOperation(this.m_operation, { role: p_role, vehicle: p_vehicleClass });
+        }
+        this.fn_notifyChanged();
         return this.m_compileResult;
     }
 
     /** error helper for problems found outside compileOperation (e.g. unmapped vehicle class). */
     fn_setCompileError(p_path, p_message) {
         this.m_compileResult = { ok: false, errors: [{ path: p_path, message: p_message }], warnings: [] };
+        this.fn_notifyChanged();
         return this.m_compileResult;
     }
 
