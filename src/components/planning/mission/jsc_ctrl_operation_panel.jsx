@@ -147,15 +147,19 @@ export class ClssOperationPanel extends React.Component {
         const c_result = js_operation.m_compileResult;
         if (c_result === null || c_result.ok !== true) return;  // errors already shown
         const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
-        // the nav adapter refuses to swap the FC mission while the vehicle
-        // runs an autonomous mode - surface that before sending 1085
-        if (v_andruavUnit !== null && v_andruavUnit !== undefined &&
-            (v_andruavUnit.m_flightMode === js_andruavUnit.CONST_FLIGHT_CONTROL_AUTO ||
-             v_andruavUnit.m_flightMode === js_andruavUnit.CONST_FLIGHT_CONTROL_GUIDED ||
-             v_andruavUnit.m_flightMode === js_andruavUnit.CONST_FLIGHT_CONTROL_GUIDED_NO_GPS)) {
-            fn_do_modal_alert('Upload Package',
-                'The unit is in AUTO/GUIDED — the flight controller will reject the mission load. Switch it to another mode first.');
-            return;
+        // the nav adapter never swaps the mission the FC is flying (AUTO) nor
+        // while DE-Pilot flies the drone (any AP mode). Plain GUIDED is fine.
+        if (v_andruavUnit !== null && v_andruavUnit !== undefined) {
+            if (v_andruavUnit.m_flightMode === js_andruavUnit.CONST_FLIGHT_CONTROL_AUTO) {
+                fn_do_modal_alert('Upload Package',
+                    'The unit is in AUTO — the flight controller will reject the mission load. Switch it to another mode first.');
+                return;
+            }
+            if (v_andruavUnit.m_de_pilot_enabled === true) {
+                fn_do_modal_alert('Upload Package',
+                    'DE-Pilot is flying the drone — disable DE-Pilot before loading a package.');
+                return;
+            }
         }
         const c_wire = fn_packageWire(c_result.package);
         const c_op = c_result.package.op;

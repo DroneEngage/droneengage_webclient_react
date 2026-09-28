@@ -765,6 +765,7 @@ export const  CONST_DEPILOT_OP_DISABLED = 0;        // OFF
 export const  CONST_DEPILOT_OP_CHANGE_ALTITUDE = 1; // Changing Altitude
 export const  CONST_DEPILOT_OP_STABILIZATION = 2;   // Stabilizing
 export const  CONST_DEPILOT_OP_TRACKING = 3;        // Tracking
+export const  CONST_DEPILOT_OP_MISSION_GUIDED = 4;  // a mission-plan guided behaviour (P2-09) owns GUIDED
 export const  CONST_DEPILOT_OP_IDLE = 999;          // IDLE
 
 

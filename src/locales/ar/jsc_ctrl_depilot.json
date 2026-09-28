@@ -10,5 +10,6 @@
   "disabled": "معطّل",
   "change_altitude": "تغيير الارتفاع",
   "stabilization": "تثبيت",
-  "tracking": "تتبع"
+  "tracking": "تتبع",
+  "mission_guided": "مهمة موجهة"
 }

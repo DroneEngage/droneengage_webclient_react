@@ -10,5 +10,6 @@
   "disabled": "Disabled",
   "change_altitude": "Change Altitude",
   "stabilization": "Stabilization",
-  "tracking": "Tracking"
+  "tracking": "Tracking",
+  "mission_guided": "Mission Guided"
 }

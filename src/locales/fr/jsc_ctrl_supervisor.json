@@ -35,5 +35,6 @@
   "clear": "Effacer",
   "clearTitle": "Décharger le paquet v2 (retour au moteur v1)",
   "confirmClearTitle": "Effacer le paquet",
-  "confirmClearMsg": "Décharger le paquet v2 de ce véhicule ? La mission du FC reste inchangée."
+  "confirmClearMsg": "Décharger le paquet v2 de ce véhicule ? La mission du FC reste inchangée.",
+  "resumeDePilotTitle": "DE-Pilot est actif - désactivez-le avant de reprendre"
 }

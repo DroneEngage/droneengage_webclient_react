@@ -35,5 +35,6 @@
   "clear": "Clear",
   "clearTitle": "Unload the v2 package (back to the v1 engine)",
   "confirmClearTitle": "Clear package",
-  "confirmClearMsg": "Unload the v2 package from this vehicle? The FC mission stays as it is."
+  "confirmClearMsg": "Unload the v2 package from this vehicle? The FC mission stays as it is.",
+  "resumeDePilotTitle": "DE-Pilot is active - disable it before resuming the run"
 }

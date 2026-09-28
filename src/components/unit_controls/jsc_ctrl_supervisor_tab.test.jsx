@@ -137,4 +137,12 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Clear');
         expect(clear.disabled).toBe(true);
     });
+
+    test('PAUSED with DE-Pilot active: Resume disabled', () => {
+        const unit = makeUnit({ ...V2, st: 'PAUSED', reason: 'pilot:depilot' });
+        unit.m_de_pilot_enabled = true;
+        act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
+        const resume = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Resume');
+        expect(resume.disabled).toBe(true);
+    });
 });

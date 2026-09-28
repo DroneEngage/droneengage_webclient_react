@@ -62,6 +62,8 @@ class ClssCtrlSupervisor extends React.Component {
         const partyId = this.props.p_unit?.getPartyID();
         if (partyId) {
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_Supervisor', () => this.fn_update()));
+            // Resume gating follows DE-Pilot on/off live
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_de_pilot_enabled', () => this.fn_update()));
         }
         // ask for a fresh status so a panel opened mid-run repopulates at once
         this.fn_svAction('status');
@@ -192,6 +194,9 @@ class ClssCtrlSupervisor extends React.Component {
         const badge = SV_ENGINE_BADGE[st] || 'badge bg-secondary';
         const mstBadge = SV_MISSION_BADGE[sv.mst] || 'badge bg-secondary';
         const running = (st === 'RUNNING');
+        // DE-Pilot flies the drone above the AP mode - the vehicle refuses a
+        // resume until the operator disables it
+        const dePilotOn = (unit.m_de_pilot_enabled === true);
         const paused = (st === 'PAUSED');
         // a restored run is still re-syncing with the FC (P2-11) - no new run yet
         const resyncing = (sv.reason === 'resync');
@@ -266,8 +271,8 @@ class ClssCtrlSupervisor extends React.Component {
                         {t('pause')}
                     </button>
                     <button type="button" className="btn btn-warning btn-sm me-1 mb-1"
-                        disabled={!paused}
-                        title={t('resumeTitle')}
+                        disabled={!paused || dePilotOn}
+                        title={dePilotOn ? t('resumeDePilotTitle') : t('resumeTitle')}
                         onClick={() => this.fn_svActionConfirmed(t('confirmResumeTitle'), t('confirmResumeMsg'), 'resume')}>
                         {t('resume')}
                     </button>

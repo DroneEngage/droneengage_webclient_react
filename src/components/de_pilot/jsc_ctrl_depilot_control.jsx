@@ -128,6 +128,8 @@ export class ClssCtrlDEPilotControl extends React.Component {
                 return t('depilotCtrl:stab');
             case js_andruavMessages.CONST_DEPILOT_OP_TRACKING:
                 return t('depilotCtrl:track');
+            case js_andruavMessages.CONST_DEPILOT_OP_MISSION_GUIDED:
+                return t('depilotCtrl:mission_guided');
             case js_andruavMessages.CONST_DEPILOT_OP_IDLE:
                 return t('depilotCtrl:idle');
             default:

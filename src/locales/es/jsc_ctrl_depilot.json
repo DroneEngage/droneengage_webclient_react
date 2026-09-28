@@ -10,5 +10,6 @@
   "disabled": "Desactivado",
   "change_altitude": "Cambiar Altitud",
   "stabilization": "Estabilización",
-  "tracking": "Rastreo"
+  "tracking": "Rastreo",
+  "mission_guided": "Misión guiada"
 }
