@@ -27,15 +27,18 @@ class ClssAndruavMissionPlanManager {
     }
 
     /**
-     * Creates a new mission plan.
+     * Creates a new mission plan (one role of the operation).
+     * @param {string[]} [p_takenRoles] role names already used elsewhere
+     *        (the operation's roles) - the new plan gets a free one
      * @returns {ClssAndruavMissionPlan} The newly created mission plan.
      */
-    fn_createNewMission() {
+    fn_createNewMission(p_takenRoles) {
         // Determine the initial color for the mission path from globals
         const c_initColor = v_colorDrawPathes[this.m_missionCounter % v_colorDrawPathes.length];
 
         // Create a new mission plan instance
         let v_missionPlan = new ClssAndruavMissionPlan(this.m_missionCounter, c_initColor);
+        v_missionPlan.m_role = this.fn_freeRoleName(this.m_missionCounter, p_takenRoles);
 
         // Store the new mission plan in the manager
         this.m_missionPlans[this.m_missionCounter] = v_missionPlan;
@@ -62,6 +65,28 @@ class ClssAndruavMissionPlanManager {
         v_missionPlan.fn_deleteAll();
         // Remove the mission plan from the manager
         //delete this.m_missionPlans[v_id2];
+    }
+
+    /** plans in creation order */
+    fn_getPlans() {
+        return Object.values(this.m_missionPlans);
+    }
+
+    /** the plan (tab) bound to a role, or null */
+    fn_getPlanByRole(p_role) {
+        return this.fn_getPlans().find((p) => p.m_role === p_role) ?? null;
+    }
+
+    /**
+     * Default role name for a new plan: 'solo' for the first one, then
+     * role_<n> - never one a plan or p_takenRoles already uses.
+     */
+    fn_freeRoleName(p_n, p_takenRoles) {
+        const c_taken = new Set([...(p_takenRoles ?? []), ...this.fn_getPlans().map((p) => p.m_role)]);
+        if (!c_taken.has('solo')) return 'solo';
+        let n = p_n;
+        while (c_taken.has('role_' + n)) n += 1;
+        return 'role_' + n;
     }
 
     /**

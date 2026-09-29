@@ -156,8 +156,8 @@ class ClssOperation {
         const warnings = [...v.warnings];
         const c_isStart = (m) => m !== null && typeof m === 'object' &&
             (m.trigger === 'op.start' || (m.trigger !== null && typeof m.trigger === 'object' && m.trigger.event === 'op.start'));
-        const c_hasStart = Object.values(c_op.missions ?? {}).some((lib) =>
-            Object.values(lib).some((m) => c_isStart(m)));
+        // each role (drone) has its own start mission - check per role
+        const c_hasStart = (p_role) => Object.values(c_op.missions?.[p_role] ?? {}).some((m) => c_isStart(m));
 
         for (const c_role of Object.keys(c_new.missions ?? {})) {
             if (c_op.roles === undefined) c_op.roles = {};
@@ -182,7 +182,7 @@ class ClssOperation {
                     continue;
                 }
                 const c_m = JSON.parse(JSON.stringify(c_new.missions[c_role][c_mid]));
-                if (c_hasStart && c_isStart(c_m)) c_m.trigger = 'manual';
+                if (c_hasStart(c_role) && c_isStart(c_m)) c_m.trigger = 'manual';
                 c_op.missions[c_role][c_mid] = c_m;
             }
         }
@@ -298,8 +298,17 @@ class ClssOperation {
         const c_mission = c_imp.missions.solo.main;
 
         if (this.m_operation === null) {
-            // first mission — adopt the imported op under the given name
-            c_imp.missions.solo = { [p_missionName]: c_mission };
+            // first mission — adopt the imported op under the given name and role
+            const c_newRole = (typeof p_role === 'string' && p_role !== '') ? p_role : 'solo';
+            if (!RE_ID.test(c_newRole)) {
+                return this.fn_setLoadResult({
+                    ok: false,
+                    errors: [{ path: 'roles', message: `role name '${c_newRole}' must match ${RE_ID.source}` }],
+                    warnings: importWarnings,
+                });
+            }
+            c_imp.roles = { [c_newRole]: c_imp.roles.solo };
+            c_imp.missions = { [c_newRole]: { [p_missionName]: c_mission } };
             this.m_operation = c_imp;
             this.m_source = 'editor mission';
             this.m_cloudId = null;
@@ -334,9 +343,10 @@ class ClssOperation {
                 warnings,
             });
         }
-        // a mission added to a non-empty library must not auto-start with it;
-        // an overwrite keeps the slot's original trigger
-        const c_hasMissions = Object.keys(c_op.missions).some((r) => Object.keys(c_op.missions[r]).length > 0);
+        // a mission added to a non-empty role library must not auto-start
+        // with it (each role = one drone has its own start mission); an
+        // overwrite keeps the slot's original trigger
+        const c_hasMissions = Object.keys(c_op.missions[c_role]).length > 0;
         c_mission.trigger = (c_existing !== undefined) ? c_existing.trigger : (c_hasMissions ? 'manual' : 'op.start');
         c_op.missions[c_role][p_missionName] = c_mission;
         if (c_imp.events !== undefined) {
@@ -491,10 +501,40 @@ class ClssOperation {
             return this.fn_editError(`missions.${p_role}`, `no mission '${p_id}' in role '${p_role}'`);
         }
         if (Object.keys(lib).length === 1) {
-            return this.fn_editError(`missions.${p_role}`,
-                `'${p_id}' is the only mission of role '${p_role}' - use RESET to drop the whole operation`);
+            if (Object.keys(c_op.roles ?? {}).length <= 1) {
+                return this.fn_editError(`missions.${p_role}`,
+                    `'${p_id}' is the only mission of the operation - use RESET to drop the whole operation`);
+            }
+            // the role's last mission: the role (drone slot) goes with it
+            delete c_op.missions[p_role];
+            delete c_op.roles[p_role];
+            return this.fn_commitEdit(c_op);
         }
         delete lib[p_id];
+        return this.fn_commitEdit(c_op);
+    }
+
+    /** true when p_name is a valid role/mission/op id */
+    fn_isValidId(p_name) {
+        return typeof p_name === 'string' && RE_ID.test(p_name);
+    }
+
+    /** rename a role (its roles{} entry and its mission library) */
+    fn_renameRole(p_old, p_new) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const nn = (p_new ?? '').trim();
+        if (!RE_ID.test(nn)) return this.fn_editError('roles', `role name '${nn}' must match ${RE_ID.source}`);
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        if (c_op.roles?.[p_old] === undefined) return this.fn_editError('roles', `no role '${p_old}'`);
+        if (c_op.roles[nn] !== undefined) return this.fn_editError('roles', `role '${nn}' already exists`);
+        const fn_rekey = (p_obj) => {
+            if (p_obj === undefined || p_obj === null) return p_obj;
+            const out = {};
+            for (const k of Object.keys(p_obj)) out[k === p_old ? nn : k] = p_obj[k];
+            return out;
+        };
+        c_op.roles = fn_rekey(c_op.roles);
+        c_op.missions = fn_rekey(c_op.missions);
         return this.fn_commitEdit(c_op);
     }
 

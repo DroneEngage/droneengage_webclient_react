@@ -191,4 +191,21 @@ describe('Missions list (several named missions in one operation)', () => {
         act(() => { btn('Apply All').click(); });
         expect(fn_do_modal_apply_all).toHaveBeenCalledWith(fakeMap);
     });
+
+    test('each tab is one role: a new tab does not show the other tab\'s missions', () => {
+        const c_tab1 = { ...fakeMap, m_role: 'scout' };
+        const c_tab2 = { ...fakeMap, m_role: 'striker' };
+        js_operation.fn_importMissionIntoOperation(c_tab1, null, 'scout', 'search');
+        js_operation.fn_importMissionIntoOperation(c_tab1, null, 'scout', 'orbit');
+        act(() => { root.render(<ClssOperationPanel p_mission={c_tab2} m_selected_unit={null} />); });
+        expect(container.querySelectorAll('[data-mission]').length).toBe(0);
+        expect(container.querySelector('[data-role="role-name"]').textContent).toBe('striker');
+
+        // adding from this tab puts the mission under this tab's role, starting with the run
+        typeName('attack');
+        act(() => { addBtn().click(); });
+        expect(js_operation.fn_missionList('striker').map((m) => [m.id, m.trigger])).toEqual([['attack', 'op.start']]);
+        expect(js_operation.fn_missionList('scout').map((m) => m.id)).toEqual(['search', 'orbit']);
+        expect([...container.querySelectorAll('[data-mission]')].map((r) => r.getAttribute('data-mission'))).toEqual(['attack']);
+    });
 });

@@ -9,6 +9,7 @@ import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import { ClssSinglePlanContainer } from './jsc_ctrl_single_plan_container.jsx';
 import { setSelectedMissionFilePathToRead } from '../../../js/app/js_main.js';
 import ClssFence_Shape_Control from '../fence/jsc_fence_shape_control.jsx';
+import { js_operation } from '../../../js/plan/js_operation.js';
 
 const CONST_FENCE_TAB_ID = 'fences';
 
@@ -134,11 +135,46 @@ export default class ClssMission_Container extends React.Component {
         p_shape.m_main_de_mission.fn_deleteMe(p_shape.id);
     }
 
+    /**
+     * (+) — a new plan tab is a new ROLE of the operation: the missions of
+     * another drone, flown in parallel. It gets a role name no other tab
+     * or operation role uses.
+     */
     fn_addNewPathPlan(e) {
-        let v_missionPlan = js_mapmission_planmanager.fn_createNewMission();
+        let v_missionPlan = js_mapmission_planmanager.fn_createNewMission(js_operation.fn_roles());
         js_mapmission_planmanager.fn_setCurrentMission(v_missionPlan.m_id);
+        this.m_active_id = v_missionPlan.m_id;
         js_leafletmap.fn_enableDrawMarker(true);
         this.setState({ p_plans: [...this.state.p_plans, v_missionPlan] });
+    }
+
+    /**
+     * The operation changed (loaded, merged, edited): every role of it must
+     * have a tab. A role without one takes over an empty tab whose role is
+     * not part of the operation, else a new tab is created for it.
+     */
+    fn_onOperationUpdated() {
+        const c_roles = js_operation.fn_roles();
+        const c_new = [];
+        for (const c_role of c_roles) {
+            if (js_mapmission_planmanager.fn_getPlanByRole(c_role) !== null) continue;
+            let v_plan = js_mapmission_planmanager.fn_getPlans().find((p) =>
+                !c_roles.includes(p.m_role) && p.m_all_mission_items_shaps.length === 0);
+            if (v_plan === undefined) {
+                v_plan = js_mapmission_planmanager.fn_createNewMission(c_roles);
+                c_new.push(v_plan);
+            }
+            v_plan.m_role = c_role;
+            v_plan.m_opMission = '';
+            v_plan.m_opMissionSig = null;
+        }
+        if (js_mapmission_planmanager.fn_getCurrentMission() === null && js_mapmission_planmanager.fn_getPlans().length > 0) {
+            const c_first = js_mapmission_planmanager.fn_getPlans()[0];
+            js_mapmission_planmanager.fn_setCurrentMission(c_first.m_id);
+            this.m_active_id = c_first.m_id;
+        }
+        if (this.m_flag_mounted === false) return;
+        this.setState({ p_plans: [...this.state.p_plans, ...c_new], m_update: this.state.m_update + 1 });
     }
 
 
@@ -183,7 +219,7 @@ export default class ClssMission_Container extends React.Component {
                         >
                             <i className="bi bi-geo-alt-fill location-icon" style={{ color: v_plan.m_pathColor }}></i>
                             <span className={c_active ? 'animate_iteration_3s blink_warning' : 'txt-theme-aware'}>
-                                {`P${v_plan.m_id}-(${(v_plan.fn_getMissionDistance() / 1000.0).toFixed(1)} km)`}
+                                {`${v_plan.m_role} (${(v_plan.fn_getMissionDistance() / 1000.0).toFixed(1)} km)`}
                             </span>
                         </a>
                     </li>
@@ -300,10 +336,10 @@ export default class ClssMission_Container extends React.Component {
                         </div>
                         <div className="row margin_zero">
                             <div className="col-11 text-warning">
-                                <p>Add New Mission Plan (draw a shape on the map to add a Fence)</p>
+                                <p>Add a role - another drone flying in parallel (draw a shape on the map to add a Fence)</p>
                             </div>
                             <div className="col-1">
-                                <button className="btn-primary btn-sm float-left" title="Add New Mission Plan" onClick={(e) => this.fn_addNewPathPlan(e)}>
+                                <button className="btn-primary btn-sm float-left" title="Add a role: a new tab for another drone's missions in the same operation" onClick={(e) => this.fn_addNewPathPlan(e)}>
                                     +
                                 </button>
                             </div>
@@ -320,6 +356,7 @@ export default class ClssMission_Container extends React.Component {
             <div key="ClssCMissionsContainer" className="width_100">
                 <EventBridge eventName={js_event.EE_onSocketStatus} onEvent={(p_params) => this.fn_onSocketStatus(p_params)} />
                 <EventBridge eventName={js_event.EE_onPlanToggle} onEvent={(p_params) => this.fn_onPlanToggle(p_params)} />
+                <EventBridge eventName={js_event.EE_operationUpdated} onEvent={() => this.fn_onOperationUpdated()} />
                 <EventBridge eventName={js_event.EE_onShapeCreated} onEvent={(p_shape) => this.fn_onShapeCreated(p_shape)} />
                 <EventBridge eventName={js_event.EE_onShapeSelected} onEvent={(p_event) => this.fn_onShapeSelected(p_event)} />
                 <EventBridge eventName={js_event.EE_onShapeEdited} onEvent={(p_shape) => this.fn_onShapeEdited(p_shape)} />

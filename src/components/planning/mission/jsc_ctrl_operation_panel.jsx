@@ -48,19 +48,14 @@ export class ClssOperationPanel extends React.Component {
         super(props);
         this.state = {
             m_update: 0,
-            m_role: '',
             m_cloudNote: null,
             m_newMission: '',      // name for "Add from map"
-            m_onMap: '',           // mission the map editor was last synced with
         };
         this.key = Math.random().toString();
         this.fileRef = React.createRef();
         // P1F-02: rq of the in-flight Cloud Save — save replies are matched
         // to it so a v1 bar save (or another panel) is never mistaken for ours.
         this.m_cloudSaveRq = null;
-        // map export taken when m_onMap was set: a different export now means
-        // the map was edited (or replaced) since and is not saved in the op
-        this.m_onMapSig = null;
         this.m_unsubUnit = null;
     }
 
@@ -90,18 +85,31 @@ export class ClssOperationPanel extends React.Component {
         this.setState((s) => ({ m_update: s.m_update + 1 }));
     }
 
-    fn_mapSig() {
+    fn_mapSig(p_plan) {
         try {
-            return this.props.p_mission?.fn_exportToDE_V1(null) ?? null;
+            return (p_plan ?? this.props.p_mission)?.fn_exportToDE_V1(null) ?? null;
         } catch (e) {
             return null;
         }
     }
 
-    /** record that the map now holds mission p_id exactly as stored ('' = none) */
-    fn_setOnMap(p_id) {
-        this.m_onMapSig = (p_id === '') ? null : this.fn_mapSig();
-        this.setState({ m_onMap: p_id });
+    /** mission of this tab's role the map was last synced with ('' = none) */
+    fn_onMap() {
+        return this.props.p_mission?.m_opMission ?? '';
+    }
+
+    /**
+     * Record that a plan's map now holds mission p_id exactly as stored
+     * ('' = none). Kept on the plan (not in this panel), so it survives
+     * switching tabs. The export taken now tells later whether the map was
+     * edited (or replaced) since.
+     */
+    fn_setOnMap(p_id, p_plan) {
+        const c_plan = p_plan ?? this.props.p_mission;
+        if (c_plan === null || c_plan === undefined) return;
+        c_plan.m_opMission = p_id;
+        c_plan.m_opMissionSig = (p_id === '') ? null : this.fn_mapSig(c_plan);
+        this.fn_bump();
     }
 
     /**
@@ -112,9 +120,10 @@ export class ClssOperationPanel extends React.Component {
     fn_mapState(p_role) {
         const c_count = this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0;
         if (c_count === 0) return { kind: 'empty' };
-        const c_id = this.state.m_onMap;
+        const c_id = this.fn_onMap();
         const c_inOp = c_id !== '' && js_operation.m_operation?.missions?.[p_role]?.[c_id] !== undefined;
-        if (c_inOp && this.m_onMapSig !== null && this.m_onMapSig === this.fn_mapSig()) {
+        const c_sig = this.props.p_mission?.m_opMissionSig ?? null;
+        if (c_inOp && c_sig !== null && c_sig === this.fn_mapSig()) {
             return { kind: 'saved', id: c_id };
         }
         return { kind: 'unsaved', id: c_inOp ? c_id : '', count: c_count };
@@ -128,10 +137,38 @@ export class ClssOperationPanel extends React.Component {
         return c_sv.missions;
     }
 
-    /** role the Compile button binds: the dropdown's choice, else the op's first. */
-    fn_currentRole(p_roles) {
-        if (p_roles.includes(this.state.m_role)) return this.state.m_role;
-        return p_roles.length > 0 ? p_roles[0] : '';
+    /**
+     * The role this panel edits, compiles and uploads: the role of its plan
+     * tab (each tab = one role = one drone, flown in parallel).
+     */
+    fn_currentRole() {
+        return this.props.p_mission?.m_role || 'solo';
+    }
+
+    /** rename this tab's role (in the operation too when it is part of it) */
+    fn_onRenameRole() {
+        const c_plan = this.props.p_mission;
+        if (c_plan === null || c_plan === undefined) return;
+        const c_old = this.fn_currentRole();
+        const c_in = window.prompt('Role name (the part of the operation one drone flies):', c_old);
+        if (c_in === null) return;
+        const c_name = c_in.trim();
+        if (c_name === '' || c_name === c_old) return;
+        if (!js_operation.fn_isValidId(c_name)) {
+            fn_do_modal_alert('Rename Role', `Role name '${c_name}' must be lowercase letters, digits and _ (e.g. scout).`);
+            return;
+        }
+        if (js_mapmission_planmanager.fn_getPlanByRole(c_name) !== null) {
+            fn_do_modal_alert('Rename Role', `Another tab already uses role '${c_name}'.`);
+            return;
+        }
+        if (js_operation.fn_roles().includes(c_old)) {
+            const c_res = js_operation.fn_renameRole(c_old, c_name);
+            if (c_res.ok !== true) { this.fn_bump(); return; }
+        }
+        c_plan.m_role = c_name;
+        js_operation.fn_notifyChanged();   // tab titles and headers
+        this.fn_bump();
     }
 
     // ------------------------------------------------------------------
@@ -170,7 +207,7 @@ export class ClssOperationPanel extends React.Component {
             return;
         }
         const { unit } = this.fn_unitAndVehicle();
-        const c_role = this.fn_currentRole(js_operation.fn_roles()) || 'solo';
+        const c_role = this.fn_currentRole();
         const c_res = js_operation.fn_importMissionIntoOperation(this.props.p_mission, unit, c_role, c_name, false);
         if (c_res.ok === true) {
             this.setState({ m_newMission: '' });
@@ -192,7 +229,7 @@ export class ClssOperationPanel extends React.Component {
             Me.fn_setOnMap('');
             Me.fn_bump();
         };
-        const c_state = this.fn_mapState(this.fn_currentRole(js_operation.fn_roles()) || 'solo');
+        const c_state = this.fn_mapState(this.fn_currentRole());
         if (c_state.kind === 'unsaved') {
             fn_do_modal_confirmation('Clear Map',
                 'The plan on the map is not saved in the operation (use "Add from map" or "Save map" first to keep it). Clear it anyway?',
@@ -204,8 +241,8 @@ export class ClssOperationPanel extends React.Component {
 
     fn_onMissionEdit(p_role, p_id, p_changes) {
         const c_res = js_operation.fn_updateMission(p_role, p_id, p_changes);
-        if (c_res.ok === true && p_changes.name !== undefined && this.state.m_onMap === p_id) {
-            this.setState({ m_onMap: p_changes.name.trim() });
+        if (c_res.ok === true && p_changes.name !== undefined && this.fn_onMap() === p_id) {
+            this.props.p_mission.m_opMission = p_changes.name.trim();
         }
         this.fn_bump();
     }
@@ -222,7 +259,7 @@ export class ClssOperationPanel extends React.Component {
             function (p_approved) {
                 if (p_approved !== true) return;
                 const c_res = js_operation.fn_deleteMission(p_role, p_id);
-                if (c_res.ok === true && Me.state.m_onMap === p_id) Me.fn_setOnMap('');
+                if (c_res.ok === true && Me.fn_onMap() === p_id) Me.fn_setOnMap('');
                 Me.fn_bump();
             }, 'YES', 'bg-danger txt-theme-aware');
     }
@@ -266,7 +303,7 @@ export class ClssOperationPanel extends React.Component {
             if (c_res.ok === true) Me.fn_setOnMap(p_id);
             Me.fn_bump();
         };
-        if (this.state.m_onMap !== p_id) {
+        if (this.fn_onMap() !== p_id) {
             fn_do_modal_confirmation('Save Mission',
                 `Overwrite mission '${p_id}' with the plan drawn on the map?`,
                 function (p_approved) { if (p_approved === true) fn_save(); }, 'YES', 'bg-danger txt-theme-aware');
@@ -307,14 +344,20 @@ export class ClssOperationPanel extends React.Component {
             <div key={'opms' + p_key} className="css_margin_top_small" style={{ fontSize: '12px' }}>
                 <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
                     <strong className="txt-theme-aware">Missions</strong>
-                    {c_op !== null && (
-                        <span className="text-muted">
-                            {'of operation '}
-                            <button type="button" className="btn btn-link btn-sm p-0 align-baseline"
-                                title="Rename the operation" onClick={() => this.fn_onRenameOperation()}>{c_op.op}</button>
-                            {` · role ${p_role}`}
-                        </span>
-                    )}
+                    <span className="text-muted">
+                        {'of role '}
+                        <button type="button" className="btn btn-link btn-sm p-0 align-baseline" data-role="role-name"
+                            title="This tab is one role of the operation - the missions one drone flies. Click to rename it."
+                            onClick={() => this.fn_onRenameRole()}>{p_role}</button>
+                        {c_op !== null && (
+                            <React.Fragment>
+                                {' · operation '}
+                                <button type="button" className="btn btn-link btn-sm p-0 align-baseline"
+                                    title="Rename the operation" onClick={() => this.fn_onRenameOperation()}>{c_op.op}</button>
+                                {` (${js_operation.fn_roles().length} role(s))`}
+                            </React.Fragment>
+                        )}
+                    </span>
                 </div>
                 {c_list.map((m) => (
                     <div key={'opmr' + m.id + p_key} data-mission={m.id}
@@ -386,12 +429,12 @@ export class ClssOperationPanel extends React.Component {
             'Remove all plans from the map editor and clear the loaded operation? Nothing is sent to or removed from the unit.',
             function (p_approved) {
                 if (p_approved !== true) return;
-                for (const c_plan of Object.values(js_mapmission_planmanager.m_missionPlans)) {
+                for (const c_plan of js_mapmission_planmanager.fn_getPlans()) {
                     c_plan.fn_deleteAll();
+                    Me.fn_setOnMap('', c_plan);
                 }
                 js_operation.fn_clear();
-                Me.setState({ m_role: '', m_cloudNote: null });
-                Me.fn_setOnMap('');
+                Me.setState({ m_cloudNote: null });
                 Me.fn_bump();
             }, 'YES', 'bg-danger txt-theme-aware');
     }
@@ -496,33 +539,59 @@ export class ClssOperationPanel extends React.Component {
     fn_displayOpOnMap(p_op) {
         const c_op = p_op ?? js_operation.m_operation;
         if (c_op === null || this.props.p_mission === null || this.props.p_mission === undefined) return;
-        const c_roles = Object.keys(c_op.roles ?? {});
-        const c_role = c_roles.includes(this.state.m_role) ? this.state.m_role : (c_roles[0] ?? '');
         const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
         const c_cls = (v_andruavUnit !== null && v_andruavUnit !== undefined)
             ? fn_classFromAndruav(v_andruavUnit.m_VehicleType).vehicle : undefined;
-        const c_res = fn_exportPlanV1(c_op, { role: c_role, vehicle: c_cls ?? 'copter' });
-        const Me = this;
-        if (c_res.plan === undefined) {
-            fn_do_modal_alert('Load Operation', 'Cannot display the operation on the map: ' + c_res.errors.join(' '));
+
+        // every role is drawn in its own tab (the container gave each role
+        // one); a role without a tab falls back to this tab
+        const c_roles = Object.keys(c_op.missions ?? {});
+        const c_draws = [];
+        const c_errors = [];
+        const c_warnings = [];
+        for (const c_role of c_roles) {
+            const c_plan = (c_role === this.fn_currentRole()) ? this.props.p_mission
+                : js_mapmission_planmanager.fn_getPlanByRole(c_role);
+            if (c_plan === null) continue;
+            const c_res = fn_exportPlanV1(c_op, { role: c_role, vehicle: c_cls ?? 'copter' });
+            if (c_res.plan === undefined) { c_errors.push(`${c_role}: ` + c_res.errors.join(' ')); continue; }
+            c_warnings.push(...c_res.warnings.map((w) => `${c_role}: ${w}`));
+            c_draws.push({ role: c_role, plan: c_plan, v1: c_res.plan });
+        }
+        if (c_draws.length === 0 && c_roles.length > 0 && c_errors.length === 0) {
+            const c_res = fn_exportPlanV1(c_op, { role: c_roles[0], vehicle: c_cls ?? 'copter' });
+            if (c_res.plan !== undefined) {
+                c_warnings.push(...c_res.warnings);
+                c_draws.push({ role: c_roles[0], plan: this.props.p_mission, v1: c_res.plan });
+            } else {
+                c_errors.push(...c_res.errors);
+            }
+        }
+        if (c_draws.length === 0) {
+            fn_do_modal_alert('Load Operation', 'Cannot display the operation on the map: ' + c_errors.join(' '));
             return;
         }
-        const c_warn = c_res.warnings.length > 0
-            ? ' — ' + c_res.warnings[0] + (c_res.warnings.length > 1 ? ` (+${c_res.warnings.length - 1} more)` : '')
+        const Me = this;
+        const c_warn = c_warnings.length > 0
+            ? ' — ' + c_warnings[0] + (c_warnings.length > 1 ? ` (+${c_warnings.length - 1} more)` : '')
             : '';
+        const c_which = c_draws.map((d) => d.role).join(', ');
         fn_do_modal_confirmation('Load Operation',
-            'Display the operation on the map? This replaces the current mission editor content.' + c_warn,
+            `Display the operation on the map (role(s) ${c_which}, each in its tab)? This replaces what those tabs have drawn.` + c_warn,
             function (p_approved) {
                 if (p_approved !== true) return;
-                Me.props.p_mission.fn_deleteAll();
-                Me.props.p_mission.fn_importAsDE_V1(v_andruavUnit, c_res.plan);
-                Me.props.p_mission.fn_updatePath(true);
-                js_eventEmitter.fn_dispatch(js_event.EE_mapMissionUpdate, { mission: Me.props.p_mission });
-                // the exporter draws the role's start mission (else its first)
-                const c_lib = c_op.missions?.[c_role] ?? {};
-                const c_ids = Object.keys(c_lib);
-                const c_mid = c_ids.find((id) => js_operation.fn_triggerInfo(c_lib[id].trigger).type === 'op.start') ?? c_ids[0] ?? '';
-                Me.fn_setOnMap(js_operation.m_operation?.missions?.[c_role]?.[c_mid] !== undefined ? c_mid : '');
+                for (const d of c_draws) {
+                    d.plan.fn_deleteAll();
+                    d.plan.fn_importAsDE_V1(v_andruavUnit, d.v1);
+                    d.plan.fn_updatePath(true);
+                    js_eventEmitter.fn_dispatch(js_event.EE_mapMissionUpdate, { mission: d.plan });
+                    // the exporter draws the role's start mission (else its first)
+                    const c_lib = c_op.missions?.[d.role] ?? {};
+                    const c_ids = Object.keys(c_lib);
+                    const c_mid = c_ids.find((id) => js_operation.fn_triggerInfo(c_lib[id].trigger).type === 'op.start') ?? c_ids[0] ?? '';
+                    const c_role = d.plan.m_role;
+                    Me.fn_setOnMap(js_operation.m_operation?.missions?.[c_role]?.[c_mid] !== undefined ? c_mid : '', d.plan);
+                }
             }, 'YES', 'bg-info txt-theme-aware');
     }
 
@@ -540,7 +609,7 @@ export class ClssOperationPanel extends React.Component {
                 // a repeated load merges into the loaded op so the next
                 // upload carries every loaded plan (RESET starts fresh)
                 const c_res = js_operation.fn_mergeFromText(JSON.stringify(p_result.data), 'cloud:' + (p_result.name || ''), p_result.missionId);
-                Me.setState({ m_role: '', m_cloudNote: null });
+                Me.setState({ m_cloudNote: null });
                 Me.fn_bump();
                 if (c_res.ok === true) Me.fn_displayOpOnMap(c_res.op);
                 return;
@@ -595,7 +664,6 @@ export class ClssOperationPanel extends React.Component {
                 return;
             }
             const c_res = js_operation.fn_mergeFromText(text, file.name);
-            Me.setState({ m_role: '' });
             Me.fn_bump();
             if (c_res.ok === true) Me.fn_displayOpOnMap(c_res.op);
         };
@@ -619,7 +687,7 @@ export class ClssOperationPanel extends React.Component {
             this.fn_bump();
             return;
         }
-        js_operation.fn_compile(this.fn_currentRole(js_operation.fn_roles()), c_cls.vehicle);
+        js_operation.fn_compile(this.fn_currentRole(), c_cls.vehicle);
         this.fn_bump();
     }
 
@@ -632,7 +700,7 @@ export class ClssOperationPanel extends React.Component {
         const Me = this;
         // the package carries the operation exactly as the Missions box
         // shows it - a plan still only on the map is NOT part of it
-        const c_map = this.fn_mapState(this.fn_currentRole(js_operation.fn_roles()) || 'solo');
+        const c_map = this.fn_mapState(this.fn_currentRole());
         if (c_map.kind === 'unsaved') {
             const c_what = c_map.id !== ''
                 ? `The edits to mission '${c_map.id}' on the map are not saved ("Save map" on its row).`
@@ -678,7 +746,7 @@ export class ClssOperationPanel extends React.Component {
     render() {
         const c_op = js_operation.m_operation;
         const c_roles = js_operation.fn_roles();
-        const c_role = this.fn_currentRole(c_roles);
+        const c_role = this.fn_currentRole();
         const c_result = js_operation.m_compileResult;
         const c_load = js_operation.m_loadResult;
 
@@ -703,10 +771,10 @@ export class ClssOperationPanel extends React.Component {
                 </div>
             );
         } else if (c_op !== null && c_result === null) {
-            const v_missions = c_op.missions !== null && c_op.missions !== undefined ? Object.keys(c_op.missions) : [];
+            const c_count = c_roles.reduce((n, r) => n + js_operation.fn_missionList(r).length, 0);
             v_status = (
                 <div className="txt-theme-aware">
-                    {`operation '${c_op.op}' (${js_operation.m_source || 'file'}) — ${c_roles.length} role(s), ${v_missions.length} mission(s)`}
+                    {`operation '${c_op.op}' (${js_operation.m_source || 'file'}) — ${c_roles.length} role(s), ${c_count} mission(s)`}
                 </div>
             );
         }
@@ -740,25 +808,18 @@ export class ClssOperationPanel extends React.Component {
                     <button id='op_btn_cloud_load' key={'op8' + c_key} className="btn btn-info btn-sm ctrlbtn"
                         title="Load an operation from cloud storage"
                         type="button" onClick={() => this.fn_onCloudLoad()} >Op:CloudLoad</button>
-                    {c_roles.length > 1 && (
-                        <select id='op_role' key={'op4' + c_key} className="form-select form-select-sm w-auto"
-                            value={c_role} title="Role to compile"
-                            onChange={(e) => this.setState({ m_role: e.target.value })}>
-                            {c_roles.map((r) => (<option key={'opr' + r + c_key} value={r}>{r}</option>))}
-                        </select>
-                    )}
                     <button id='op_btn_compile' key={'op5' + c_key} className="btn btn-success btn-sm ctrlbtn"
-                        title="Compile the operation against the selected unit"
+                        title="Compile this tab's role for this tab's drone"
                         type="button" onClick={() => this.fn_onCompile()} >Op:Compile</button>
                     <button id='op_btn_apply_all' key={'op5b' + c_key} className="btn btn-success btn-sm ctrlbtn"
                         title="Apply settings (altitude, speed, ...) to all waypoints on the map"
                         disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
                         type="button" onClick={() => fn_do_modal_apply_all(this.props.p_mission)} >Apply All</button>
                     <button id='op_btn_upload_pkg' key={'op6' + c_key} className="btn btn-danger btn-sm ctrlbtn"
-                        title="DEV: compile and upload the package to the unit supervisor (1085)"
+                        title="Compile this tab's role and upload it to this tab's drone (1085)"
                         type="button" onClick={() => this.fn_onUploadPackage()} >Op:Upload</button>
                 </div>
-                {this.fn_renderMissions(c_role || 'solo', c_key)}
+                {this.fn_renderMissions(c_role, c_key)}
                 <div className="css_margin_top_small"
                     style={{ maxHeight: '120px', overflowY: 'auto', fontSize: '12px' }}>
                     {v_status}

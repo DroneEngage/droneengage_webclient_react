@@ -200,9 +200,10 @@ export class ClssSingle_Plan_Header extends React.Component {
         return (
             <div key={"plan" + this.props.p_mission.m_id} id="m_hdr" className="col  col-sm-12 margin_zero" >
                 <EventBridge eventName={js_event.EE_mapMissionUpdate} onEvent={() => this.fn_missionUpdated()} />
+                <EventBridge eventName={js_event.EE_operationUpdated} onEvent={() => this.fn_missionUpdated()} />
                 <div className="form-inline  margin_zero padding_zero">
                     <div className="card-header text-center d-flex align-items-center">
-                        <p onClick={(e) => this.fn_onClick(e)} className={v_class}>{this.props.p_isCollapsed===true?'+   ':'-   '}<strong>{'Mission #' + this.props.p_mission.m_id + ' Panel (' + (this.props.p_mission.fn_getMissionDistance() / 1000.0).toFixed(1) + ' km)'}</strong></p>
+                        <p onClick={(e) => this.fn_onClick(e)} className={v_class}>{this.props.p_isCollapsed===true?'+   ':'-   '}<strong>{'Role ' + this.props.p_mission.m_role + ' (' + (this.props.p_mission.fn_getMissionDistance() / 1000.0).toFixed(1) + ' km)'}</strong></p>
                         <input type='color' className="border hidden" id={'cp_' + this.props.p_mission.m_id} ref={this.cp_Ref}  onChange={(e) => this.fn_changeColor()} />
                         <p id={'pc_' + this.props.p_mission.m_id} ref={this.pc_Ref} onClick={(e) => this.fn_simClick(e)} className={this.state.css_pc} title="Change Plan color path"  >C</p>
                         <p id={'ph_' + this.props.p_mission.m_id} onClick={(e) => this.fn_togglePath(e)} className={this.state.css_ph} title="Hide/Display plan on Map" ref={instance => this.btn_toggle_path = instance}  >H</p>

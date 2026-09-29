@@ -139,7 +139,7 @@ describe('js_operation — add mission to op', () => {
 });
 
 describe('js_operation — merge (load another plan)', () => {
-    it("merges a second op's missions under their role and demotes its op.start", () => {
+    it("merges a second op's missions under their role; each role keeps its own op.start", () => {
         js_operation.fn_loadFromText(JSON.stringify(minimalOp));
         const res = js_operation.fn_mergeFromText(JSON.stringify(opReference), 'cloud:B');
         expect(res.ok).toBe(true);
@@ -149,9 +149,21 @@ describe('js_operation — merge (load another plan)', () => {
         expect(Object.keys(m.solo)).toEqual(['main']);
         expect(Object.keys(m.cam_scout)).toEqual(['wide_search', 'orbit_track']);
         expect(m.solo.main.trigger).toBe('op.start');
-        expect(m.cam_scout.wide_search.trigger).toBe('manual');
+        // another role = another drone: it starts with the run too
+        expect(m.cam_scout.wide_search.trigger).toBe('op.start');
         expect(m.cam_scout.orbit_track.trigger).toEqual({ event: 'person.candidate' });
         expect(js_operation.fn_roles()).toEqual(['solo', 'cam_scout']);
+    });
+
+    it('merging missions into the SAME role demotes the incoming op.start', () => {
+        js_operation.fn_loadFromText(JSON.stringify(minimalOp));
+        const c_other = JSON.parse(JSON.stringify(minimalOp));
+        c_other.missions.solo = { second_pass: c_other.missions.solo.main };
+        const res = js_operation.fn_mergeFromText(JSON.stringify(c_other), 'cloud:C');
+        expect(res.ok).toBe(true);
+        const m = js_operation.m_operation.missions.solo;
+        expect(m.main.trigger).toBe('op.start');
+        expect(m.second_pass.trigger).toBe('manual');
     });
 
     it('falls back to a plain load when no op is stored', () => {
@@ -266,5 +278,45 @@ describe('js_operation — mission library editing', () => {
         expect(r.errors).toEqual([]);
         expect(r.plan.fileType).toBe('de_plan');
         expect(js_operation.fn_missionAsV1Plan('solo', 'nope').errors.length).toBe(1);
+    });
+});
+
+describe('js_operation — roles as parallel drones', () => {
+    const fakeMission = { fn_exportToDE_V1: () => JSON.stringify(fixtureA) };
+    beforeEach(() => js_operation.fn_clear());
+
+    it('the first mission creates the op under the given role', () => {
+        const res = js_operation.fn_importMissionIntoOperation(fakeMission, null, 'scout', 'search');
+        expect(res.ok).toBe(true);
+        expect(js_operation.fn_roles()).toEqual(['scout']);
+        expect(js_operation.m_operation.missions.scout.search.trigger).toBe('op.start');
+    });
+
+    it("a second role's first mission starts with the run; its next one is manual", () => {
+        js_operation.fn_importMissionIntoOperation(fakeMission, null, 'scout', 'search');
+        js_operation.fn_importMissionIntoOperation(fakeMission, null, 'striker', 'attack');
+        js_operation.fn_importMissionIntoOperation(fakeMission, null, 'striker', 'orbit');
+        const m = js_operation.m_operation.missions;
+        expect(m.scout.search.trigger).toBe('op.start');
+        expect(m.striker.attack.trigger).toBe('op.start');
+        expect(m.striker.orbit.trigger).toBe('manual');
+        expect(js_operation.fn_compile('striker', 'copter').ok).toBe(true);
+        expect(Object.keys(js_operation.m_compileResult.package.missions)).toEqual(['attack', 'orbit']);
+    });
+
+    it("deleting a role's last mission drops the role, but never the op's last mission", () => {
+        js_operation.fn_importMissionIntoOperation(fakeMission, null, 'scout', 'search');
+        js_operation.fn_importMissionIntoOperation(fakeMission, null, 'striker', 'attack');
+        expect(js_operation.fn_deleteMission('striker', 'attack').ok).toBe(true);
+        expect(js_operation.fn_roles()).toEqual(['scout']);
+        expect(js_operation.fn_deleteMission('scout', 'search').ok).toBe(false);
+    });
+
+    it('renames a role together with its mission library', () => {
+        js_operation.fn_importMissionIntoOperation(fakeMission, null, 'solo', 'search');
+        expect(js_operation.fn_renameRole('solo', 'scout').ok).toBe(true);
+        expect(js_operation.fn_roles()).toEqual(['scout']);
+        expect(Object.keys(js_operation.m_operation.missions.scout)).toEqual(['search']);
+        expect(js_operation.fn_renameRole('scout', 'Bad-Name').ok).toBe(false);
     });
 });
