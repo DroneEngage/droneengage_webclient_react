@@ -1,0 +1,19 @@
+{
+  "actions": "Actions",
+  "actionError": "has errors",
+  "actionOk": "valid",
+  "alt": "alt",
+  "invalidJson": "invalid JSON — not applied",
+  "lat": "lat",
+  "lng": "lng",
+  "noActions": "this role has no actions",
+  "noParams": "no parameters",
+  "notOnUnit": "not on this unit",
+  "pickHint": "Click the map to pick a point (Esc cancels)",
+  "pickOnMap": "Pick on map",
+  "required": "required",
+  "selectToEdit": "select an action to edit its parameters",
+  "stubLabel": "stub (no unit selected)",
+  "validatedAgainst": "validated against: {{what}}",
+  "viaBridge": "via bridge"
+}

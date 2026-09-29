@@ -359,6 +359,9 @@ class CLeafLetAndruavMap {
         // coordinates that stalls layout/composite on every zoom frame.
         this.m_adsbCircleRenderer = null;
 
+        // active fn_pickMapPoint cancel hook (null when not picking)
+        this.m_pickCancel = null;
+
     };
 
     fn_parseMapHash() {
@@ -1277,6 +1280,44 @@ class CLeafLetAndruavMap {
     fn_removeListenerOnMouseOutClickMarker(p_marker, p_callback) {
         p_marker.off('mouseout');
     };
+
+    /**
+     * TASK-P3-04 — one-shot map pick: the next map click calls
+     * p_callback({lat, lng}); Esc cancels. A running geoman draw session
+     * (the map editor's own click handling) is suspended while picking so
+     * the pick does not also place a shape. Returns the cancel function
+     * (null when the map is not initialised).
+     */
+    fn_pickMapPoint(p_callback) {
+        if (this.m_Map == null || p_callback == null) return null;
+        const Me = this;
+        const map = this.m_Map;
+        if (this.m_pickCancel != null) this.m_pickCancel();
+        let done = false;
+        const shape = (map.pm != null && map.pm.globalDrawModeEnabled != null && map.pm.globalDrawModeEnabled())
+            ? map.pm.getShape() : null;
+        if (shape != null) map.pm.disableDraw(shape);
+        const onClick = (event) => {
+            const latlng = event.latlng;
+            finish();
+            p_callback({ lat: latlng.lat, lng: latlng.lng });
+        };
+        const onKey = (event) => {
+            if (event.key === 'Escape') finish();
+        };
+        const finish = () => {
+            if (done) return;
+            done = true;
+            map.off('click', onClick);
+            document.removeEventListener('keydown', onKey);
+            if (shape != null) map.pm.enableDraw(shape);
+            Me.m_pickCancel = null;
+        };
+        map.on('click', onClick);
+        document.addEventListener('keydown', onKey);
+        this.m_pickCancel = finish;
+        return finish;
+    }
 
     // ---- Wind arrow (selected unit) ----
 

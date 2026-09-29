@@ -1,0 +1,19 @@
+{
+  "actions": "Actions",
+  "actionError": "contient des erreurs",
+  "actionOk": "valide",
+  "alt": "alt",
+  "invalidJson": "JSON invalide — non appliqué",
+  "lat": "lat",
+  "lng": "lng",
+  "noActions": "ce rôle n'a aucune action",
+  "noParams": "aucun paramètre",
+  "notOnUnit": "pas sur cette unité",
+  "pickHint": "Cliquez sur la carte pour choisir un point (Échap annule)",
+  "pickOnMap": "Choisir sur la carte",
+  "required": "obligatoire",
+  "selectToEdit": "sélectionnez une action pour modifier ses paramètres",
+  "stubLabel": "stub (aucune unité sélectionnée)",
+  "validatedAgainst": "validé par rapport à : {{what}}",
+  "viaBridge": "via pont"
+}

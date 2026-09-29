@@ -28,7 +28,7 @@
  * Pure module — no DOM/session imports.
  */
 
-import { PHASE1_ACTIONS } from './capabilities.stub';
+import { fn_checkParams } from './capRegistry';
 import type { Diag } from './errors';
 import { MANUAL_TRIGGER, type EmitStep, type ManifestRow, type Mission, type NavStep, type Trigger } from './types';
 import type { WalkCtx } from './compile';
@@ -76,16 +76,30 @@ export function fn_compileStepActions(p_step: NavStep, p_firstSeq: number, p_pat
             err(`${apath}.on`, `'reached' is never reliable on ${p_step.nav}${p_step.nav === 'loiter' ? ' with unlim:true' : ''}`);
             continue;
         }
-        if (PHASE1_ACTIONS[a.do] === undefined) {
-            err(`${apath}.do`, `unknown action '${a.do}' (Phase 1 stub)`);
+        const action = ctx.registry.action(a.do);
+        if (action === undefined) {
+            err(`${apath}.do`, ctx.registry.source === 'unit'
+                ? `unknown action '${a.do}' on unit ${ctx.registry.unit ?? 'unit'}`
+                : `unknown action '${a.do}' (Phase 1 stub)`);
             continue;
+        }
+        // TASK-P3-04: a typed advert fills missing defaults into the row's
+        // `with` so the vehicle gets complete params (bridge/stub entries
+        // pass `with` through untyped)
+        let withArgs = a.with;
+        if (ctx.registry.source === 'unit' && action.src !== 'bridge') {
+            const chk = fn_checkParams(action, a.with);
+            for (const e of chk.errors) {
+                err(`${apath}.with.${e.path}`, e.message);
+            }
+            if (a.with !== undefined || Object.keys(chk.filled).length > 0) withArgs = chk.filled;
         }
         const row: ManifestRow = {
             at_seq: p_firstSeq, on: a.on,
             mission: ctx.missionId, step: p_step.id, kind: 'action',
             do: a.do,
         };
-        if (a.with !== undefined) row.with = a.with;
+        if (withArgs !== undefined) row.with = withArgs;
         ctx.manifest.push(row);
     }
 }

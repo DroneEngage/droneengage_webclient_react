@@ -18,6 +18,9 @@ jest.mock('../../../js/state/session.js', () => ({
     fn_getAndruavFacade: jest.fn(),
     fn_getAndruavUnitList: jest.fn(),
 }));
+jest.mock('../../../js/maps/js_leafletmap.js', () => ({
+    js_leafletmap: { m_Map: null, fn_pickMapPoint: jest.fn() },
+}));
 
 /* eslint-disable testing-library/no-unnecessary-act */
 import React, { act } from 'react';
@@ -207,5 +210,113 @@ describe('Missions list (several named missions in one operation)', () => {
         expect(js_operation.fn_missionList('striker').map((m) => [m.id, m.trigger])).toEqual([['attack', 'op.start']]);
         expect(js_operation.fn_missionList('scout').map((m) => m.id)).toEqual(['search', 'orbit']);
         expect([...container.querySelectorAll('[data-mission]')].map((r) => r.getAttribute('data-mission'))).toEqual(['attack']);
+    });
+});
+
+describe('action inspector (TASK-P3-04)', () => {
+    let container; let root;
+    const fakeMap = { m_all_mission_items_shaps: [], m_role: 'solo', m_opMission: '' };
+    const c_caps = {
+        caps: {
+            camera: {
+                ch: 'h1', module: 'cap_camera', ver: '1.0',
+                advert: {
+                    schema: 'de.cap/1', ns: 'camera', module: 'cap_camera', ver: '1.0',
+                    actions: {
+                        capture: {
+                            params: {
+                                count: { type: 'int', min: 1, max: 100 },
+                                interval_ms: { type: 'int', min: 0, default: 0 },
+                            },
+                        },
+                    },
+                },
+            },
+            telemetry: { src: 'bridge', actions: ['pause', 'resume'] },
+        },
+        state: {}, t: 1,
+    };
+    const c_unit = { m_unitName: 'cam1', m_VehicleType: 2, m_Capabilities: c_caps, m_Supervisor: null };
+    const c_op = {
+        fileType: 'de_operation', schema: 'de.operation/2', op: 'inspect',
+        roles: { solo: { count: 1, vehicle: 'copter', requires: ['camera', 'telemetry'] } },
+        missions: {
+            solo: {
+                main: {
+                    trigger: 'op.start', end: 'hold',
+                    steps: [
+                        { id: 't', nav: 'takeoff', alt: 30 },
+                        {
+                            id: 'w', nav: 'wp', pos: [30.1, 31.1, 50],
+                            actions: [
+                                { on: 'reached', do: 'camera.capture', with: { count: 500 } },
+                                { on: 'start', do: 'telemetry.pause' },
+                                { on: 'reached', do: 'sdr.scan', with: { f_start: 800, f_end: 900 } },
+                            ],
+                        },
+                        { id: 'r', nav: 'rtl' },
+                    ],
+                },
+            },
+        },
+    };
+    beforeEach(() => {
+        js_operation.fn_clear();
+        js_session.fn_getAndruavUnitList.mockReturnValue({ fn_getUnit: () => c_unit });
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+        js_operation.fn_loadFromText(JSON.stringify(c_op));
+    });
+    afterEach(() => { act(() => root.unmount()); document.body.removeChild(container); });
+
+    const render = (party) => act(() => {
+        root.render(<ClssOperationPanel p_mission={fakeMap} m_selected_unit={party === undefined ? 'U1' : party} />);
+    });
+
+    test('rows show status, bridge badge and the unit registry source', () => {
+        render();
+        const rows = [...container.querySelectorAll('[data-role="action-row"]')];
+        expect(rows.length).toBe(3);
+        expect(container.querySelector('[data-role="registry-source"]').textContent).toBe('validated against: cam1');
+        // count 500 > advert max 100 -> error icon; telemetry.pause -> ok + via bridge;
+        // sdr.scan is not advertised -> "not on this unit"
+        expect(rows[0].querySelector('[data-role="status"]').className).toContain('bg-danger');
+        expect(rows[1].querySelector('[data-role="status"]').className).toContain('bg-success');
+        expect(rows[1].querySelector('[data-role="via-bridge"]')).not.toBeNull();
+        expect(rows[2].querySelector('[data-role="status"]').title).toBe('not on this unit');
+    });
+
+    test('no drone -> stub source and untyped fields', () => {
+        js_session.fn_getAndruavUnitList.mockReturnValue({ fn_getUnit: () => null });
+        render(null);
+        expect(container.querySelector('[data-role="registry-source"]').textContent).toContain('stub');
+        const btn = [...container.querySelectorAll('[data-role="action-row"] button')][2];   // sdr.scan
+        act(() => { btn.click(); });
+        const input = container.querySelector('[data-role="param-f_start"]');
+        expect(input.type).toBe('text');   // untyped stub hint
+    });
+
+    test('editing `with` in the form updates the op and recompiles', () => {
+        render();
+        const btn = container.querySelector('[data-role="action-row"] button');
+        act(() => { btn.click(); });
+        const input = container.querySelector('[data-role="param-count"]');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        act(() => { setter.call(input, '3'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+        const c_actRow = js_operation.m_operation.missions.solo.main.steps[1].actions[0];
+        expect(c_actRow.with).toEqual({ count: 3 });
+        // recompile ran against the unit registry; the error icon cleared
+        expect(js_operation.m_compileResult).not.toBeNull();
+        expect(js_operation.m_compileResult.registry_source).toBe('unit');
+        const row = container.querySelector('[data-role="action-row"] [data-role="status"]');
+        expect(row.className).toContain('bg-success');
+    });
+
+    test('an action the unit does not advertise shows "not on this unit"', () => {
+        render();
+        const rows = [...container.querySelectorAll('[data-role="action-row"]')];
+        expect(rows[2].getAttribute('data-action')).toBe('sdr.scan');
+        expect(rows[2].querySelector('[data-role="status"]').title).toBe('not on this unit');
     });
 });

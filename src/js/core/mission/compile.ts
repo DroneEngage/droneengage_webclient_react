@@ -13,6 +13,7 @@
  */
 
 import { validateOperation, ValidationError } from './validate';
+import { fn_registryFromStub, type CapRegistry } from './capRegistry';
 import { fn_packageHash } from './packageHash';
 import { fn_makeDiag, Diag } from './errors';
 import { fn_compileNavStep, fn_compileSetStep, fn_frame, Emitted } from './compileNav';
@@ -44,6 +45,10 @@ export interface CompileResult {
     /** blocking, path-addressed */
     errors: ValidationError[];
     warnings: ValidationError[];
+    /** which registry validated the actions (TASK-P3-04). */
+    registry_source?: 'stub' | 'unit';
+    /** display name of the bound unit when registry_source is 'unit'. */
+    registry_unit?: string;
 }
 
 const VEHICLE_CLASSES: readonly string[] = ['copter', 'plane', 'rover'];
@@ -105,6 +110,8 @@ export interface WalkCtx {
     /** declared event names referenced by this role. */
     usedEvents: Set<string>;
     declaredEvents: ReadonlySet<string>;
+    /** capability registry action rows resolve against (TASK-P3-04). */
+    registry: CapRegistry;
 }
 
 /**
@@ -206,17 +213,19 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
     }
 }
 
-export function compileOperation(p_op: unknown, p_binding: RoleBinding): CompileResult {
+export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?: { registry?: CapRegistry }): CompileResult {
     const errors: ValidationError[] = [];
     const warnings: ValidationError[] = [];
     const err = fn_makeDiag(errors);
     const warn = fn_makeDiag(warnings);
+    const registry = p_opts?.registry ?? fn_registryFromStub();
+    const provenance = { registry_source: registry.source, registry_unit: registry.unit };
 
-    const v = validateOperation(p_op);
+    const v = validateOperation(p_op, { registry });
     warnings.push(...v.warnings);
     if (!v.ok || v.operation === undefined) {
         errors.push(...v.errors);
-        return { ok: false, errors, warnings };
+        return { ok: false, errors, warnings, ...provenance };
     }
     const op = v.operation;
 
@@ -227,7 +236,7 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
     const role = op.roles?.[p_binding.role];
     if (role === undefined) {
         err(`roles.${p_binding.role}`, `binding role '${p_binding.role}' is not declared in op.roles`);
-        return { ok: false, errors, warnings };
+        return { ok: false, errors, warnings, ...provenance };
     }
     if (role.vehicle !== undefined && role.vehicle !== 'any' && role.vehicle !== p_binding.vehicle) {
         err(`roles.${p_binding.role}.vehicle`,
@@ -276,6 +285,7 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
             pendingTargets,
             usedEvents,
             declaredEvents,
+            registry,
         };
         const startSeq = pkg.fc_items.length + 1;
         fn_compileMission(mission, mpath, ctx, err, warn);
@@ -361,8 +371,8 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding): Compile
     }
 
     if (errors.length > 0) {
-        return { ok: false, errors, warnings };
+        return { ok: false, errors, warnings, ...provenance };
     }
     pkg.hash = fn_packageHash(pkg);
-    return { ok: true, package: pkg, errors, warnings };
+    return { ok: true, package: pkg, errors, warnings, ...provenance };
 }

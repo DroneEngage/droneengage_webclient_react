@@ -40,6 +40,10 @@ export interface CapParam {
     default?: unknown;
     /** allowed values for type "enum" */
     values?: Array<string | number>;
+    /** element contract for type "array" */
+    items?: CapParam;
+    /** member contract for type "object" */
+    fields?: Record<string, CapParam>;
     unit?: string;
     desc?: string;
     /** not required in invoke params; no default needed */

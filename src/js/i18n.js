@@ -77,6 +77,12 @@ import ru_jsc_ctrl_supervisor from '../locales/ru/jsc_ctrl_supervisor.json';
 import ar_jsc_ctrl_supervisor from '../locales/ar/jsc_ctrl_supervisor.json';
 import fr_jsc_ctrl_supervisor from '../locales/fr/jsc_ctrl_supervisor.json';
 
+import en_jsc_cap_param_form from '../locales/en/jsc_cap_param_form.json';
+import es_jsc_cap_param_form from '../locales/es/jsc_cap_param_form.json';
+import ru_jsc_cap_param_form from '../locales/ru/jsc_cap_param_form.json';
+import ar_jsc_cap_param_form from '../locales/ar/jsc_cap_param_form.json';
+import fr_jsc_cap_param_form from '../locales/fr/jsc_cap_param_form.json';
+
 
 i18n
   .use(initReactI18next)
@@ -95,7 +101,8 @@ i18n
         globalSettings: en_jsc_global_settings,
         viewLinkGimbalControl: en_jsc_viewLinkGimbalControl,
         trackerAIList: en_jsc_ctrl_tracker_ai_list,
-        supervisorCtrl: en_jsc_ctrl_supervisor
+        supervisorCtrl: en_jsc_ctrl_supervisor,
+        capForm: en_jsc_cap_param_form
       },
       es: {
         translation: esTranslation,
@@ -109,7 +116,8 @@ i18n
         globalSettings: es_jsc_global_settings,
         viewLinkGimbalControl: es_jsc_viewLinkGimbalControl,
         trackerAIList: es_jsc_ctrl_tracker_ai_list,
-        supervisorCtrl: es_jsc_ctrl_supervisor
+        supervisorCtrl: es_jsc_ctrl_supervisor,
+        capForm: es_jsc_cap_param_form
       },
       ar: {
         translation: arTranslation,
@@ -123,7 +131,8 @@ i18n
         globalSettings: ar_jsc_global_settings,
         viewLinkGimbalControl: ar_jsc_viewLinkGimbalControl,
         trackerAIList: ar_jsc_ctrl_tracker_ai_list,
-        supervisorCtrl: ar_jsc_ctrl_supervisor
+        supervisorCtrl: ar_jsc_ctrl_supervisor,
+        capForm: ar_jsc_cap_param_form
       },
       fr: {
         translation: frTranslation,
@@ -137,7 +146,8 @@ i18n
         globalSettings: fr_jsc_global_settings,
         viewLinkGimbalControl: fr_jsc_viewLinkGimbalControl,
         trackerAIList: fr_jsc_ctrl_tracker_ai_list,
-        supervisorCtrl: fr_jsc_ctrl_supervisor
+        supervisorCtrl: fr_jsc_ctrl_supervisor,
+        capForm: fr_jsc_cap_param_form
       },
       ru: {
         translation: ruTranslation,
@@ -151,7 +161,8 @@ i18n
         globalSettings: ru_jsc_global_settings,
         viewLinkGimbalControl: ru_jsc_viewLinkGimbalControl,
         trackerAIList: ru_jsc_ctrl_tracker_ai_list,
-        supervisorCtrl: ru_jsc_ctrl_supervisor
+        supervisorCtrl: ru_jsc_ctrl_supervisor,
+        capForm: ru_jsc_cap_param_form
       },
     },
     fallbackLng: 'en', // Default to English

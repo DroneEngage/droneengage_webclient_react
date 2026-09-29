@@ -1,0 +1,261 @@
+/**
+ * TASK-P3-04 — capability registry injected into the validator/compiler.
+ *
+ * Two sources:
+ *   'stub' — the Phase-1 PHASE1_ACTIONS name list (params untyped): used
+ *            when no drone is selected, and as the default everywhere so
+ *            Phase-1 diagnostics stay byte-identical.
+ *   'unit' — the selected unit's merged UNIT_CAPABILITIES (1089) view:
+ *            real adverts plus bridge-only stub entries for the v1
+ *            namespaces (telemetry/comm/swarm/p2p, README E9) so imported
+ *            v1 plans still validate against a real unit. A namespace the
+ *            unit advertises always wins over a stub entry.
+ *
+ * fn_checkParams mirrors the module-side contract (de_common capCheckParams):
+ * unknown keys are errors, missing required params are errors, defaults
+ * are filled into `filled` (never into the operation — the compiler writes
+ * them into the manifest row `with`).
+ *
+ * Pure module — no DOM/session imports.
+ */
+
+import { PHASE1_ACTIONS } from './capabilities.stub';
+import type {
+    CapAction, CapBridgeEntry, CapEvent, CapParam, CapReportEntry, CapScalarType,
+    UnitCapabilities,
+} from './capTypes';
+import type { ValidationError } from './validate';
+
+/**
+ * An action resolved through the registry. `src:'bridge'` marks a
+ * bridge-only v1 namespace entry inside a unit registry: its params are
+ * untyped name hints, exactly as the Phase-1 stub had them.
+ */
+export interface CapRegistryAction extends CapAction {
+    src?: 'bridge';
+}
+
+export interface CapRegistry {
+    source: 'unit' | 'stub';
+    /** display name of the bound unit for diagnostics (source 'unit' only). */
+    unit?: string;
+    namespaces(): ReadonlySet<string>;
+    /** "<ns>.<act>" → params schema from the advert (or untyped stub hints). */
+    // eslint-disable-next-line no-unused-vars -- type signature params are documentation
+    action(p_name: string): CapRegistryAction | undefined;
+    /** "<ns>.<ev>" → advert event declaration (unit registry only). */
+    // eslint-disable-next-line no-unused-vars -- type signature params are documentation
+    event(p_name: string): CapEvent | undefined;
+}
+
+/** v1 namespaces served by the supervisor/de_comm bridge (README E9). */
+const BRIDGE_NAMESPACES = new Set(['telemetry', 'comm', 'swarm', 'p2p']);
+
+/**
+ * The Phase-1 stub's param hints as CapParam entries: name-only, so the
+ * value is untyped — `type` stays undefined and the param is treated as
+ * optional (a hint list is not a contract).
+ */
+function fn_hintParams(p_names: string[] | undefined): Record<string, CapParam> | undefined {
+    if (p_names === undefined || p_names.length === 0) return undefined;
+    const params: Record<string, CapParam> = {};
+    for (const n of p_names) params[n] = { optional: true } as CapParam;
+    return params;
+}
+
+/**
+ * The Phase-1 stub as a registry: every action passes name validation,
+ * params are untyped hints. Message texts callers emit for source 'stub'
+ * must stay byte-identical to Phase 1.
+ */
+export function fn_registryFromStub(): CapRegistry {
+    const actions = new Map<string, CapRegistryAction>();
+    for (const name of Object.keys(PHASE1_ACTIONS)) {
+        const action: CapRegistryAction = {};
+        const params = fn_hintParams(PHASE1_ACTIONS[name].params);
+        if (params !== undefined) action.params = params;
+        actions.set(name, action);
+    }
+    const namespaces = new Set(Object.keys(PHASE1_ACTIONS).map((n) => n.split('.')[0]));
+    return {
+        source: 'stub',
+        namespaces: () => namespaces,
+        action: (name) => actions.get(name),
+        event: () => undefined,
+    };
+}
+
+/**
+ * A unit registry from the merged 1089 view (unit.m_Capabilities). Real
+ * adverts plus bridge-only stub entries for telemetry/comm/swarm/p2p —
+ * added even when the report lacks them (older de_comm), unless the unit
+ * advertises that namespace itself.
+ *
+ * @param p_caps  unit.m_Capabilities
+ * @param p_unit  display name for diagnostics ("on unit X"); defaults to 'unit'
+ */
+export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: string): CapRegistry {
+    const actions = new Map<string, CapRegistryAction>();
+    const events = new Map<string, CapEvent>();
+    const namespaces = new Set<string>();
+
+    const addBridge = (ns: string, names: string[] | undefined): void => {
+        for (const act of names ?? []) {
+            const key = `${ns}.${act}`;
+            const action: CapRegistryAction = { src: 'bridge' };
+            const params = fn_hintParams(PHASE1_ACTIONS[key]?.params);
+            if (params !== undefined) action.params = params;
+            actions.set(key, action);
+        }
+    };
+
+    for (const ns of Object.keys(p_caps?.caps ?? {})) {
+        const entry = p_caps.caps[ns];
+        if (entry === null || entry === undefined) continue;
+        namespaces.add(ns);
+        if ((entry as CapBridgeEntry).src === 'bridge') {
+            addBridge(ns, (entry as CapBridgeEntry).actions);
+            continue;
+        }
+        const advert = (entry as CapReportEntry).advert;
+        for (const act of Object.keys(advert?.actions ?? {})) {
+            actions.set(`${ns}.${act}`, (advert.actions as Record<string, CapAction>)[act]);
+        }
+        for (const ev of Object.keys(advert?.events ?? {})) {
+            events.set(`${ns}.${ev}`, (advert.events as Record<string, CapEvent>)[ev]);
+        }
+    }
+
+    // bridge-only namespaces must exist even on a report that lacks them,
+    // but a namespace the unit advertises wins over the stub entries
+    for (const ns of BRIDGE_NAMESPACES) {
+        if (namespaces.has(ns)) continue;
+        namespaces.add(ns);
+        addBridge(ns, Object.keys(PHASE1_ACTIONS)
+            .filter((name) => name.split('.')[0] === ns)
+            .map((name) => name.split('.')[1]));
+    }
+
+    return {
+        source: 'unit',
+        unit: p_unit,
+        namespaces: () => namespaces,
+        action: (name) => actions.get(name),
+        event: (name) => events.get(name),
+    };
+}
+
+/* ------------------------------------------------------------------ *
+ *  fn_checkParams — action `with` against the advert's param schema    *
+ * ------------------------------------------------------------------ */
+
+function fn_isObject(v: unknown): v is Record<string, unknown> {
+    return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function fn_typeList(p: CapParam): CapScalarType[] {
+    if (p.type === undefined) return [];           // untyped hint — accepts anything
+    return Array.isArray(p.type) ? p.type : [p.type];
+}
+
+function fn_valueMatches(v: unknown, t: CapScalarType): boolean {
+    switch (t) {
+        case 'bool':   return typeof v === 'boolean';
+        case 'int':    return Number.isInteger(v);
+        case 'number': return typeof v === 'number' && isFinite(v);
+        case 'string': return typeof v === 'string';
+        // [lat, lng, alt_m] — three numbers
+        case 'geo':    return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number');
+        // membership in `values` is checked by the caller; any scalar matches
+        case 'enum':   return ['string', 'number', 'boolean'].includes(typeof v);
+        case 'array':  return Array.isArray(v);
+        case 'object': return fn_isObject(v);
+    }
+}
+
+function fn_checkValue(param: CapParam, value: unknown, path: string, errors: ValidationError[], depth: number): void {
+    const types = fn_typeList(param);
+    if (types.length === 0) return;                // untyped hint — accepts anything
+    if (!types.some((t) => fn_valueMatches(value, t))) {
+        errors.push({ path, message: `expected ${types.join('|')}` });
+        return;
+    }
+    const t = types[0];
+    if ((t === 'int' || t === 'number') && typeof value === 'number') {
+        if (param.min !== undefined && value < param.min) {
+            errors.push({ path, message: `must be ≥ ${param.min}` });
+        }
+        if (param.max !== undefined && value > param.max) {
+            errors.push({ path, message: `must be ≤ ${param.max}` });
+        }
+    }
+    if (t === 'enum' && !(param.values ?? []).some((v) => v === value)) {
+        errors.push({ path, message: 'not one of the allowed values' });
+    }
+    if (t === 'array' && Array.isArray(value) && param.items !== undefined && depth < 4) {
+        for (let i = 0; i < value.length; ++i) {
+            fn_checkValue(param.items, value[i], `${path}[${i}]`, errors, depth + 1);
+        }
+    }
+    if (t === 'object' && fn_isObject(value) && param.fields !== undefined && depth < 4) {
+        for (const f of Object.keys(param.fields)) {
+            const fp = param.fields[f];
+            if (value[f] !== undefined) {
+                fn_checkValue(fp, value[f], `${path}.${f}`, errors, depth + 1);
+            } else if (fp.optional !== true && fp.default === undefined) {
+                errors.push({ path: `${path}.${f}`, message: 'missing required field' });
+            }
+        }
+    }
+}
+
+/**
+ * Validate an action's `with` against its advert's `params`.
+ *
+ * Same contract as the module-side capCheckParams (P3-01):
+ *   - params absent on the advert → `with` is accepted untyped;
+ *   - params present → every `with` key must be declared;
+ *   - absent declared param → `default` fills `filled`, else required
+ *     (not optional) is an error;
+ *   - present declared param → type list, then min/max, enum values and
+ *     nested items/fields checks.
+ *
+ * `filled` always starts as a copy of `with` ({} when not an object) and
+ * gains the defaults — it is what the compiler writes into the manifest
+ * row. Error paths are param-relative ("count", "items[0]"); callers
+ * prefix the operation path (`...actions[0].with.`).
+ */
+export function fn_checkParams(
+    p_action: CapAction,
+    p_with: unknown
+): { errors: ValidationError[]; filled: Record<string, unknown> } {
+    const errors: ValidationError[] = [];
+    const filled: Record<string, unknown> = fn_isObject(p_with) ? { ...p_with } : {};
+    const params = p_action.params;
+    if (params === undefined) return { errors, filled };
+
+    if (p_with !== undefined && p_with !== null && !fn_isObject(p_with)) {
+        errors.push({ path: 'with', message: 'expected an object' });
+    }
+    const withObj = fn_isObject(p_with) ? p_with : {};
+    // unknown keys are rejected — a typo'd param silently doing nothing is
+    // worse than a hard error at compile time
+    for (const k of Object.keys(withObj)) {
+        if (params[k] === undefined) {
+            errors.push({ path: k, message: 'unknown param' });
+        }
+    }
+    for (const name of Object.keys(params)) {
+        const param = params[name];
+        const present = withObj[name] !== undefined;
+        if (!present) {
+            if (param.default !== undefined) filled[name] = param.default;
+            else if (param.optional !== true) {
+                errors.push({ path: name, message: 'missing required param' });
+            }
+            continue;
+        }
+        fn_checkValue(param, withObj[name], name, errors, 0);
+    }
+    return { errors, filled };
+}

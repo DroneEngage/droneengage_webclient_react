@@ -1,0 +1,19 @@
+{
+  "actions": "الإجراءات",
+  "actionError": "فيه أخطاء",
+  "actionOk": "صالح",
+  "alt": "ارتفاع",
+  "invalidJson": "JSON غير صالح — لم يُطبَّق",
+  "lat": "خط العرض",
+  "lng": "خط الطول",
+  "noActions": "لا توجد إجراءات في هذا الدور",
+  "noParams": "لا توجد معاملات",
+  "notOnUnit": "غير موجود على هذه الوحدة",
+  "pickHint": "انقر على الخريطة لاختيار نقطة (Esc للإلغاء)",
+  "pickOnMap": "اختيار من الخريطة",
+  "required": "إلزامي",
+  "selectToEdit": "اختر إجراءً لتعديل معاملاته",
+  "stubLabel": "stub (لم تُختر وحدة)",
+  "validatedAgainst": "تم التحقق مقابل: {{what}}",
+  "viaBridge": "عبر الجسر"
+}

@@ -15,7 +15,8 @@
  */
 
 import schema from './operation.v2.schema.json';
-import { PHASE1_ACTIONS, PHASE1_NAMESPACES } from './capabilities.stub';
+import { fn_checkParams, fn_registryFromStub, type CapRegistry } from './capRegistry';
+import type { CapParam } from './capTypes';
 import type { Operation } from './types';
 
 export interface ValidationError {
@@ -239,6 +240,8 @@ interface EventCtx {
      * (TASK-05); undefined when the role itself is not declared.
      */
     roleRequires?: ReadonlySet<string>;
+    /** capability registry action/namespace checks resolve against (TASK-P3-04). */
+    registry: CapRegistry;
 }
 
 /** gate.event / branch.if_event: declared, reserved (op.*, sys.*), or v1.<int>. */
@@ -305,15 +308,24 @@ function fn_validateActions(step: Record<string, unknown>, nav: string | null, p
         } else if (a.on === 'reached' && reachedUnreliable) {
             err(`${apath}.on`, `'reached' is never reliable on ${nav}${nav === 'loiter' ? ' with unlim:true' : ''}`);
         }
+        const action = (typeof a.do === 'string' && RE_EVENT.test(a.do))
+            ? ctx.registry.action(a.do) : undefined;
         if (typeof a.do !== 'string' || !RE_EVENT.test(a.do)) {
             err(`${apath}.do`, `action id '${JSON.stringify(a.do)}' must match ${RE_EVENT.source} (capability namespace, e.g. camera.capture)`);
-        } else if (PHASE1_ACTIONS[a.do] === undefined) {
-            err(`${apath}.do`, `unknown action '${a.do}' (Phase 1 stub)`);
+        } else if (action === undefined) {
+            err(`${apath}.do`, ctx.registry.source === 'unit'
+                ? `unknown action '${a.do}' on unit ${ctx.registry.unit ?? 'unit'}`
+                : `unknown action '${a.do}' (Phase 1 stub)`);
         } else if (ctx.roleRequires !== undefined && !ctx.roleRequires.has(a.do.split('.')[0])) {
             warn(`${apath}.do`, `action '${a.do}' uses capability '${a.do.split('.')[0]}' — the role does not list it in requires`);
         }
         if (a.with !== undefined && !fn_isObject(a.with)) {
             err(`${apath}.with`, "'with' must be an object");
+        } else if (action !== undefined && ctx.registry.source === 'unit' && action.src !== 'bridge') {
+            // typed advert: check `with` params (bridge/stub entries stay untyped)
+            for (const e of fn_checkParams(action, a.with).errors) {
+                err(`${apath}.with.${e.path}`, e.message);
+            }
         }
     }
 }
@@ -620,7 +632,7 @@ function fn_validateMission(mission: unknown, path: string, missionId: string, r
     }
 }
 
-function fn_validateRole(role: unknown, path: string, err: Sink, warn: Sink): void {
+function fn_validateRole(role: unknown, path: string, registry: CapRegistry, err: Sink, warn: Sink): void {
     if (!fn_isObject(role)) {
         err(path, 'role must be an object {count, vehicle?, requires?}');
         return;
@@ -648,11 +660,16 @@ function fn_validateRole(role: unknown, path: string, err: Sink, warn: Sink): vo
         if (!Array.isArray(role.requires) || role.requires.some((r) => typeof r !== 'string')) {
             err(`${path}.requires`, 'requires must be an array of capability namespace strings');
         } else {
-            // TASK-05: each entry must be a namespace the Phase-1 stub knows
+            // TASK-05: each entry must be a namespace the registry knows —
+            // a unit registry's namespaces (adverts + bridge stubs) or the
+            // Phase-1 stub's (TASK-P3-04)
+            const known = registry.namespaces();
             for (let i = 0; i < role.requires.length; ++i) {
                 const ns = role.requires[i] as string;
-                if (!PHASE1_NAMESPACES.has(ns)) {
-                    err(`${path}.requires[${i}]`, `unknown capability namespace '${ns}' (Phase 1 stub)`);
+                if (!known.has(ns)) {
+                    err(`${path}.requires[${i}]`, registry.source === 'unit'
+                        ? `unknown capability namespace '${ns}' on unit ${registry.unit ?? 'unit'}`
+                        : `unknown capability namespace '${ns}' (Phase 1 stub)`);
                 }
             }
         }
@@ -663,11 +680,37 @@ function fn_validateRole(role: unknown, path: string, err: Sink, warn: Sink): vo
  *  validateOperation                                                   *
  * ------------------------------------------------------------------ */
 
-export function validateOperation(p_doc: unknown): ValidationResult {
+/**
+ * Map an advert param type to the operation's payloadType vocabulary
+ * (geo|number|string|boolean). array/object and mixed unions have no
+ * equivalent — undefined skips the shape comparison for that field.
+ */
+function fn_capPayloadType(p: CapParam): string | undefined {
+    const types = p.type === undefined ? [] : (Array.isArray(p.type) ? p.type : [p.type]);
+    if (types.length === 0) return undefined;
+    const map = (t: string): string | undefined => {
+        if (t === 'bool') return 'boolean';
+        if (t === 'int' || t === 'number') return 'number';
+        if (t === 'string') return 'string';
+        if (t === 'geo') return 'geo';
+        if (t === 'enum') {
+            const vals = p.values ?? [];
+            if (vals.length > 0 && vals.every((v) => typeof v === 'string')) return 'string';
+            if (vals.length > 0 && vals.every((v) => typeof v === 'number')) return 'number';
+        }
+        return undefined;
+    };
+    const first = map(types[0]);
+    if (first === undefined) return undefined;
+    return types.every((t) => map(t) === first) ? first : undefined;
+}
+
+export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegistry }): ValidationResult {
     const errors: ValidationError[] = [];
     const warnings: ValidationError[] = [];
     const err: Sink = (path, message) => { errors.push({ path, message }); };
     const warn: Sink = (path, message) => { warnings.push({ path, message }); };
+    const registry = p_opts?.registry ?? fn_registryFromStub();
 
     if (!fn_isObject(p_doc)) {
         err('', 'operation document must be an object');
@@ -734,6 +777,32 @@ export function validateOperation(p_doc: unknown): ValidationResult {
                         }
                     }
                 }
+                // TASK-P3-04: a declared event that matches an advertised
+                // <ns>.<ev> gets its payload shape compared to the advert —
+                // a different shape is a warning, not an error
+                const capEvent = registry.event(name);
+                if (capEvent !== undefined && fn_isObject(decl.payload)) {
+                    const advPayload = capEvent.payload ?? {};
+                    for (const f of Object.keys(decl.payload)) {
+                        const t = decl.payload[f];
+                        if (typeof t !== 'string' || !PAYLOAD_TYPES.has(t)) continue;
+                        const adv = advPayload[f];
+                        if (adv === undefined) {
+                            warn(`${epath}.payload.${f}`, `field is not in the advertised '${name}' event payload`);
+                        } else {
+                            const want = fn_capPayloadType(adv);
+                            if (want !== undefined && want !== t) {
+                                warn(`${epath}.payload.${f}`, `declared '${t}' but the '${name}' advert says '${want}'`);
+                            }
+                        }
+                    }
+                    for (const f of Object.keys(advPayload)) {
+                        const adv = advPayload[f];
+                        if (adv.optional !== true && adv.default === undefined && decl.payload[f] === undefined) {
+                            warn(`${epath}.payload`, `advertised field '${f}' of '${name}' is not declared`);
+                        }
+                    }
+                }
             }
         }
     }
@@ -748,7 +817,7 @@ export function validateOperation(p_doc: unknown): ValidationResult {
             if (!RE_ID.test(name)) {
                 err(rpath, `role name '${name}' must match ${RE_ID.source}`);
             }
-            fn_validateRole(roles[name], rpath, err, warn);
+            fn_validateRole(roles[name], rpath, registry, err, warn);
         }
     }
 
@@ -777,6 +846,7 @@ export function validateOperation(p_doc: unknown): ValidationResult {
                 const roleObj = roles === undefined ? undefined : roles[roleName];
                 const libCtx: EventCtx = {
                     declared,
+                    registry,
                     roleRequires: fn_isObject(roleObj)
                         ? new Set<string>((Array.isArray(roleObj.requires) ? roleObj.requires : [])
                             .filter((r): r is string => typeof r === 'string'))

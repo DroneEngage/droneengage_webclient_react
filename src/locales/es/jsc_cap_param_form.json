@@ -1,0 +1,19 @@
+{
+  "actions": "Acciones",
+  "actionError": "tiene errores",
+  "actionOk": "válida",
+  "alt": "alt",
+  "invalidJson": "JSON no válido — no aplicado",
+  "lat": "lat",
+  "lng": "lng",
+  "noActions": "este rol no tiene acciones",
+  "noParams": "sin parámetros",
+  "notOnUnit": "no en esta unidad",
+  "pickHint": "Haz clic en el mapa para elegir un punto (Esc cancela)",
+  "pickOnMap": "Elegir en el mapa",
+  "required": "obligatorio",
+  "selectToEdit": "selecciona una acción para editar sus parámetros",
+  "stubLabel": "stub (sin unidad seleccionada)",
+  "validatedAgainst": "validado contra: {{what}}",
+  "viaBridge": "vía puente"
+}

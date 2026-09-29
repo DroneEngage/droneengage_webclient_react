@@ -401,6 +401,52 @@ class ClssOperation {
         });
     }
 
+    /**
+     * TASK-P3-04 — every `actions[]` row of a role's missions for the
+     * action inspector: [{mission, step, stepIdx, actionIdx, on, do, with}]
+     * in document order.
+     */
+    fn_actionList(p_role) {
+        const out = [];
+        const lib = this.m_operation?.missions?.[p_role];
+        if (lib === undefined || lib === null) return out;
+        for (const mid of Object.keys(lib)) {
+            const steps = lib[mid].steps;
+            if (!Array.isArray(steps)) continue;
+            for (let s = 0; s < steps.length; ++s) {
+                const acts = steps[s].actions;
+                if (!Array.isArray(acts)) continue;
+                for (let a = 0; a < acts.length; ++a) {
+                    const act = acts[a];
+                    out.push({
+                        mission: mid, step: steps[s].id, stepIdx: s, actionIdx: a,
+                        on: act.on, do: act.do, with: act.with,
+                    });
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * TASK-P3-04 — edit one action row's `with` (null/undefined removes the
+     * key); goes through fn_commitEdit like every other op mutation so the
+     * stored doc stays a valid operation and .deop save persists it.
+     */
+    fn_updateActionWith(p_role, p_mission, p_stepIdx, p_actionIdx, p_with) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const c_act = c_op.missions?.[p_role]?.[p_mission]?.steps?.[p_stepIdx]?.actions?.[p_actionIdx];
+        if (c_act === undefined || c_act === null) {
+            return this.fn_editError(
+                `missions.${p_role}.${p_mission}.steps[${p_stepIdx}].actions[${p_actionIdx}]`,
+                'action row not found');
+        }
+        if (p_with === null || p_with === undefined) delete c_act.with;
+        else c_act.with = p_with;
+        return this.fn_commitEdit(c_op);
+    }
+
     /** validate a clone and adopt it; the shared {ok, errors, warnings} result */
     fn_commitEdit(p_op) {
         this.m_compileResult = null;
@@ -567,9 +613,11 @@ class ClssOperation {
 
     /**
      * Compile the stored op for a role on a vehicle class.
+     * TASK-P3-04: p_opts.registry injects the selected unit's capability
+     * registry (defaults to the Phase-1 stub inside compileOperation).
      * @returns CompileResult (errors are {path, message} for verbatim display)
      */
-    fn_compile(p_role, p_vehicleClass) {
+    fn_compile(p_role, p_vehicleClass, p_opts) {
         if (this.m_operation === null) {
             this.m_compileResult = {
                 ok: false,
@@ -578,7 +626,7 @@ class ClssOperation {
             };
         }
         else {
-            this.m_compileResult = compileOperation(this.m_operation, { role: p_role, vehicle: p_vehicleClass });
+            this.m_compileResult = compileOperation(this.m_operation, { role: p_role, vehicle: p_vehicleClass }, p_opts);
         }
         this.fn_notifyChanged();
         return this.m_compileResult;

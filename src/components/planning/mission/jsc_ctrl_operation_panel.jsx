@@ -14,6 +14,11 @@ import {
 import { js_operation } from '../../../js/plan/js_operation.js'
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js'
 import { fn_classFromAndruav } from '../../../js/core/mission/vehicleClass'
+import {
+    fn_checkParams, fn_registryFromStub, fn_registryFromUnitCaps,
+} from '../../../js/core/mission/capRegistry'
+import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx'
+import i18n from '../../../js/i18n.js'
 import { fn_exportPlanV1 } from '../../../js/core/mission/exportV1'
 import { fn_packageWire } from '../../../js/core/mission/packageHash'
 import { AndruavClientFacade } from '../../../js/protocol/server_comm/js_andruav_facade.js'
@@ -50,6 +55,7 @@ export class ClssOperationPanel extends React.Component {
             m_update: 0,
             m_cloudNote: null,
             m_newMission: '',      // name for "Add from map"
+            m_inspectAction: null, // selected action row {mission, stepIdx, actionIdx}
         };
         this.key = Math.random().toString();
         this.fileRef = React.createRef();
@@ -72,13 +78,20 @@ export class ClssOperationPanel extends React.Component {
         this.m_unsubUnit = null;
     }
 
-    /** re-render when the selected unit reports its loaded package missions (1087) */
+    /**
+     * Re-render when the selected unit reports its loaded package (1087) or
+     * its capability map (1089) — the action inspector's registry follows.
+     */
     fn_subscribeUnit() {
         if (this.m_unsubUnit !== null) this.m_unsubUnit();
         this.m_unsubUnit = null;
         const c_party = this.props.m_selected_unit;
         if (c_party === null || c_party === undefined || c_party === 0 || c_party === '') return;
-        this.m_unsubUnit = subscribeUnitField(c_party, 'm_Supervisor', () => this.fn_bump());
+        const c_unsubSv = subscribeUnitField(c_party, 'm_Supervisor', () => this.fn_bump());
+        const c_unsubCaps = subscribeUnitField(c_party, 'm_Capabilities', () => this.fn_bump());
+        this.m_unsubUnit = () => { c_unsubSv(); c_unsubCaps(); };
+        // switching the tab's drone re-validates a previous compile
+        if (js_operation.m_compileResult !== null) this.fn_recompile();
     }
 
     fn_bump() {
@@ -420,6 +433,88 @@ export class ClssOperationPanel extends React.Component {
     }
 
     /**
+     * TASK-P3-04 — an action's `with` edited in the inspector form:
+     * update the stored op (validated + .deop-persistent) and re-run the
+     * compile so the diags below reflect the new params.
+     */
+    fn_onActionWithChange(p_role, p_sel, p_with) {
+        const c_res = js_operation.fn_updateActionWith(p_role, p_sel.mission, p_sel.stepIdx, p_sel.actionIdx, p_with);
+        if (c_res.ok === true) this.fn_recompile();
+        this.fn_bump();
+    }
+
+    /**
+     * TASK-P3-04 — action inspector: every `actions[]` row of this role's
+     * missions with a status icon (ok / error / not on this unit) and an
+     * inline ClssCapParamForm for the selected row. The registry is this
+     * tab's drone (fn_registry): "stub" when no drone is chosen.
+     */
+    fn_renderActions(p_role, p_key) {
+        if (js_operation.m_operation === null) return null;
+        const t = (k, o) => i18n.t(k, { ns: 'capForm', ...o });
+        const c_reg = this.fn_registry();
+        const c_list = js_operation.fn_actionList(p_role);
+        const c_selKey = (r) => `${r.mission}/${r.stepIdx}/${r.actionIdx}`;
+        const c_sel = this.state.m_inspectAction;
+        const c_selRow = (c_sel === null) ? null
+            : c_list.find((r) => c_selKey(r) === c_selKey(c_sel)) ?? null;
+        const c_source = (c_reg.source === 'unit') ? (c_reg.unit ?? 'unit') : t('stubLabel');
+        return (
+            <div key={'opact' + p_key} className="css_margin_top_small" style={{ fontSize: '12px' }} data-role="action-inspector">
+                <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <strong className="txt-theme-aware">{t('actions')}</strong>
+                    <span className="text-muted" data-role="registry-source">{t('validatedAgainst', { what: c_source })}</span>
+                </div>
+                {c_list.length === 0 && (
+                    <div className="text-muted">{t('noActions')}</div>
+                )}
+                {c_list.map((row) => {
+                    const c_act = c_reg.action(row.do);
+                    let v_status;
+                    if (c_act === undefined) {
+                        v_status = <span className="badge bg-secondary" data-role="status"
+                            title={t('notOnUnit')}>⊘</span>;
+                    } else if (c_reg.source === 'unit' && c_act.src !== 'bridge'
+                        && fn_checkParams(c_act, row.with).errors.length > 0) {
+                        v_status = <span className="badge bg-danger" data-role="status"
+                            title={t('actionError')}>✕</span>;
+                    } else {
+                        v_status = <span className="badge bg-success" data-role="status"
+                            title={t('actionOk')}>✓</span>;
+                    }
+                    const c_key = c_selKey(row);
+                    return (
+                        <div key={'opar' + c_key} data-role="action-row" data-action={row.do}
+                            className={'d-flex flex-wrap align-items-center gap-1 mb-1' +
+                                (c_selRow !== null && c_selKey(c_selRow) === c_key ? ' border-start border-info ps-1' : '')}>
+                            {v_status}
+                            <button type="button" className="btn btn-link btn-sm p-0 align-baseline txt-theme-aware"
+                                title={t('selectToEdit')}
+                                onClick={() => this.setState({ m_inspectAction: (c_selRow !== null && c_selKey(c_selRow) === c_key) ? null : row })}>
+                                {`${row.mission} › ${row.step} › ${row.do}`}
+                            </button>
+                            <span className="text-muted">{`on:${row.on}`}</span>
+                            {c_act?.src === 'bridge' && (
+                                <span className="badge bg-info" data-role="via-bridge"
+                                    title={t('viaBridge')}>{t('viaBridge')}</span>
+                            )}
+                        </div>
+                    );
+                })}
+                {c_selRow !== null && (
+                    <div className="border-start border-info ps-2 mt-1" data-role="action-form">
+                        <div className="text-muted mb-1">{`${c_selRow.mission} › ${c_selRow.step} › ${c_selRow.do}`}</div>
+                        <ClssCapParamForm
+                            p_action={c_reg.action(c_selRow.do) ?? {}}
+                            p_value={c_selRow.with}
+                            p_onChange={(w) => this.fn_onActionWithChange(p_role, c_selRow, w)} />
+                    </div>
+                )}
+            </div>
+        );
+    }
+
+    /**
      * RESET — wipe every plan's shapes off the map and drop the loaded
      * operation, so the next draw/load starts a fresh operation.
      */
@@ -671,6 +766,30 @@ export class ClssOperationPanel extends React.Component {
     }
 
     /**
+     * TASK-P3-04 — capability registry for this tab's selected drone: the
+     * unit's merged UNIT_CAPABILITIES (1089) when it reported them, else
+     * the Phase-1 stub (untyped, "no unit selected" semantics).
+     */
+    fn_registry() {
+        const c_unit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
+        const c_caps = c_unit?.m_Capabilities;
+        if (c_caps === null || c_caps === undefined) return fn_registryFromStub();
+        return fn_registryFromUnitCaps(c_caps, c_unit.m_unitName);
+    }
+
+    /**
+     * Re-run compile for this tab's role against this tab's drone with the
+     * current registry — used after inspector edits; no-op without a unit.
+     */
+    fn_recompile() {
+        const { unit } = this.fn_unitAndVehicle();
+        if (unit === null || unit === undefined) return;
+        const c_cls = fn_classFromAndruav(unit.m_VehicleType);
+        if (c_cls.vehicle === undefined) return;
+        js_operation.fn_compile(this.fn_currentRole(), c_cls.vehicle, { registry: this.fn_registry() });
+    }
+
+    /**
      * Compile the loaded op against the selected unit. The binding's
      * vehicle class comes from the unit's Andruav VEHICLE_* type.
      */
@@ -687,7 +806,7 @@ export class ClssOperationPanel extends React.Component {
             this.fn_bump();
             return;
         }
-        js_operation.fn_compile(this.fn_currentRole(), c_cls.vehicle);
+        js_operation.fn_compile(this.fn_currentRole(), c_cls.vehicle, { registry: this.fn_registry() });
         this.fn_bump();
     }
 
@@ -820,6 +939,7 @@ export class ClssOperationPanel extends React.Component {
                         type="button" onClick={() => this.fn_onUploadPackage()} >Op:Upload</button>
                 </div>
                 {this.fn_renderMissions(c_role, c_key)}
+                {this.fn_renderActions(c_role, c_key)}
                 <div className="css_margin_top_small"
                     style={{ maxHeight: '120px', overflowY: 'auto', fontSize: '12px' }}>
                     {v_status}
