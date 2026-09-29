@@ -185,6 +185,7 @@ export const CONST_TYPE_AndruavMessage_DE_Package_Upload = 1085;      // GCS -> 
 export const CONST_TYPE_AndruavMessage_DE_Supervisor_Action = 1086;   // GCS -> de_comm: start/stop/pause/resume/activate/fire/clear/status/journal
 export const CONST_TYPE_AndruavMessage_DE_Supervisor_Status = 1087;   // de_comm -> GCS: supervisor state report
 export const CONST_TYPE_AndruavMessage_DE_Supervisor_Journal = 1088;  // de_comm -> GCS: journal lines page
+export const CONST_TYPE_AndruavMessage_Unit_Capabilities = 1089;      // GCS <-> de_comm: per-unit capability registry request/report (Phase-3)
 
 // Binary Messages
 export const CONST_TYPE_AndruavMessage_LightTelemetry = 2022;
@@ -335,6 +336,13 @@ export const CONST_PRECLAND_CALIB_STATUS_NAMES = {
 // GCS wire) — TASK-P2-01. 6539 is CAMERA_OVERLAY_ACTION in de_common.
 export const CONST_TYPE_AndruavMessage_NAV_ADAPTER_ACTION = 6540;
 export const CONST_TYPE_AndruavMessage_NAV_ADAPTER_STATUS = 6541;
+
+// Phase-3 capability block (module <-> de_comm intermodule only, never on the
+// GCS wire) — TASK-P3-01. GCS sees capabilities only via 1089 UNIT_CAPABILITIES.
+export const CONST_TYPE_AndruavMessage_Module_Capabilities = 6542;
+export const CONST_TYPE_AndruavMessage_Capability_Invoke = 6543;
+export const CONST_TYPE_AndruavMessage_Capability_Result = 6544;
+export const CONST_TYPE_AndruavMessage_Module_State = 6545;
 
 
 // System Messages
@@ -806,6 +814,7 @@ export const message_names = {
   1086: "DE Supervisor Action - 1086",
   1087: "DE Supervisor Status - 1087",
   1088: "DE Supervisor Journal - 1088",
+  1089: "Unit Capabilities - 1089",
 
 
   6001: "ServoChannel - 6001",
@@ -833,6 +842,10 @@ export const message_names = {
   6538: "Precision Landing Status - 6538",
   6540: "Nav Adapter Action - 6540",
   6541: "Nav Adapter Status - 6541",
+  6542: "Module Capabilities - 6542",
+  6543: "Capability Invoke - 6543",
+  6544: "Capability Result - 6544",
+  6545: "Module State - 6545",
 };
 
 export const swarm_formation_names = {
