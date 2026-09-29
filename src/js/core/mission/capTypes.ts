@@ -79,27 +79,51 @@ export interface CapAdvert {
     state?: Record<string, CapState>;
 }
 
-/** Registry entry as reported to the GCS — advert plus live state. */
-export interface CapRegistryEntry {
+/**
+ * One namespace in the 1089 `caps` map as reported by de_comm — the
+ * advert object plus the registration hash and the owning module id.
+ */
+export interface CapReportEntry {
     /** advert hash reported in the module's registration `ch` field */
     ch: string;
     /** module id currently owning the namespace */
-    owner: string;
+    module: string;
+    /** module version string */
+    ver: string;
     advert: CapAdvert;
-    /** latest merged MODULE_STATE values for the namespace */
-    state?: Record<string, unknown>;
+}
+
+/** Bridge-only namespaces (telemetry/comm/swarm/p2p): no advert. */
+export interface CapBridgeEntry {
+    src: 'bridge';
+    actions?: string[];
+}
+
+export type CapCapsMap = Record<string, CapReportEntry | CapBridgeEntry>;
+export type CapStateMap = Record<string, Record<string, unknown>>;
+
+/**
+ * UNIT_CAPABILITIES (1089) wire payload — TASK-P3-02.
+ * Full: {full:true, caps:{ns:{ch,module,ver,advert}|{src:"bridge"}},
+ *        state:{ns:{key:value}}}.
+ * Delta: {caps:{ns:entry|null}} and/or {state:{ns:{changed}|null}};
+ * `null` marks a removed namespace.
+ */
+export interface CapUnitReport {
+    full?: boolean;
+    caps?: Record<string, CapReportEntry | CapBridgeEntry | null>;
+    state?: Record<string, Record<string, unknown> | null>;
 }
 
 /**
- * UNIT_CAPABILITIES (1089) report — the GCS-facing view of one unit's
- * registry, keyed by namespace. Bridge-only namespaces (telemetry,
- * comm, swarm, p2p) appear with `src: "bridge"` and no advert.
+ * Merged per-unit view stored on `unit.m_Capabilities`: the live caps
+ * map, the live state map, and the last report's receive time.
  */
-export interface CapUnitRegistry {
-    entries: Record<
-        string,
-        CapRegistryEntry | { src: 'bridge'; actions?: string[] }
-    >;
+export interface UnitCapabilities {
+    caps: CapCapsMap;
+    state: CapStateMap;
+    /** epoch ms of the last 1089 report applied */
+    t: number;
 }
 
 /** CAPABILITY_RESULT (6544) payload as journalled by the Supervisor. */

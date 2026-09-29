@@ -411,6 +411,18 @@ export interface SupervisorJournalPayload {
 }
 
 /**
+ * CONST_TYPE_AndruavMessage_Unit_Capabilities (1089) — TASK-P3-02.
+ * Full snapshot: {full:true, caps:{ns:{ch,module,ver,advert}|{src:"bridge"}},
+ * state:{ns:{key:value}}}. Delta: {caps:{ns:entry|null}} and/or
+ * {state:{ns:{changed keys}|null}} — null marks a removed namespace.
+ */
+export interface UnitCapabilitiesPayload {
+    full?: boolean;
+    caps?: { [ns: string]: any };
+    state?: { [ns: string]: { [key: string]: any } | null };
+}
+
+/**
  * CONST_TYPE_AndruavMessage_ID — the unit identity message. Most fields are
  * optional because units send incremental ID updates; only the always-present
  * core identity fields are required.

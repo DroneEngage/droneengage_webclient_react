@@ -109,6 +109,7 @@ const EVENT_LIST = Object.freeze({
 			"EE_unitSupervisorUpdated",
 			"EE_unitSupervisorJournal",
 			"EE_unitSupervisorPlan",
+			"EE_unitCapabilitiesUpdated",
 			"EE_operationUpdated",
 
 			"EE_onSoundListUpdated",

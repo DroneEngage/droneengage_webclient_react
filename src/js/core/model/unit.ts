@@ -297,6 +297,10 @@ export interface CAndruavUnit {
     m_SupervisorJournal: CSupervisorJournal | null;
     m_SupervisorPlan: { [key: string]: any } | null;   // last {a:"plan"} reply
 
+    // TASK-P3-02: merged UNIT_CAPABILITIES (1089) view — {caps, state, t};
+    // null until the first report arrives.
+    m_Capabilities: { [key: string]: any } | null;
+
     // Methods
     getPartyID(): string;
     setPartyID(id: string): void;

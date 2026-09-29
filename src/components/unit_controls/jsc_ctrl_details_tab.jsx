@@ -2,6 +2,7 @@ import React from 'react';
 import { withTranslation } from 'react-i18next';
 
 import * as js_siteConfig from '../../js/config/js_siteConfig.js';
+import { AndruavClientFacade as js_andruav_facade } from '../../js/protocol/server_comm/js_andruav_facade.js';
 import { EVENTS as js_event } from '../../js/events/js_eventList.js';
 import {EventBridge} from '../../js/hooks/EventBridge.jsx'
 import { subscribeUnitField } from '../../js/store/unitStore.js';
@@ -18,7 +19,8 @@ class ClssCtrlUnitDetails extends React.Component {
             m_traffic_monitor: false,
             m_message: [],
             m_update: 0,
-            expandedModule: null // State to track which module is expanded
+            expandedModule: null, // State to track which module is expanded
+            expandedCaps: null    // TASK-P3-02: expanded capability namespace
         };
 
         this.m_flag_mounted = false;
@@ -44,10 +46,13 @@ class ClssCtrlUnitDetails extends React.Component {
         // subscription covers all three displayed message-accounting fields.
         const partyId = this.props.p_unit?.getPartyID();
         if (partyId) {
-            const fields = ['m_Messages.m_received_msg', 'm_modules.m_list', 'm_Video.m_total_transfer_bytes'];
+            const fields = ['m_Messages.m_received_msg', 'm_modules.m_list', 'm_Video.m_total_transfer_bytes', 'm_Capabilities'];
             for (const fp of fields) {
                 this.m_unsubs.push(subscribeUnitField(partyId, fp, () => this.fn_refresh()));
             }
+            // TASK-P3-02: pull the registry snapshot; units without 1089
+            // support ignore the request.
+            js_andruav_facade.API_requestCapabilities(this.props.p_unit);
         }
     }
 
@@ -75,6 +80,116 @@ class ClssCtrlUnitDetails extends React.Component {
         this.setState(prevState => ({
             expandedModule: prevState.expandedModule === i ? null : i
         }));
+    }
+
+    // Toggle capability namespace expansion
+    fn_toggleCapExpansion(ns) {
+        this.setState(prevState => ({
+            expandedCaps: prevState.expandedCaps === ns ? null : ns
+        }));
+    }
+
+    /**
+     * TASK-P3-02: one-line param summary for an action, e.g.
+     * "count:int(1..100)=1, mode:enum(a|b)". Returns "" when no params.
+     */
+    fn_capActionParams(action) {
+        const params = action?.params;
+        if (params == null || typeof params !== 'object') return '';
+        const parts = [];
+        for (const name of Object.keys(params)) {
+            const prm = params[name];
+            if (prm == null || typeof prm !== 'object') continue;
+            let s = name + ':' + (Array.isArray(prm.type) ? prm.type.join('|') : (prm.type ?? '?'));
+            if (prm.type === 'enum' && Array.isArray(prm.values)) {
+                s += '(' + prm.values.join('|') + ')';
+            } else if (prm.min !== undefined || prm.max !== undefined) {
+                s += '(' + (prm.min ?? '') + '..' + (prm.max ?? '') + ')';
+            }
+            if (prm.default !== undefined) s += '=' + String(prm.default);
+            parts.push(s);
+        }
+        return parts.join(', ');
+    }
+
+    /**
+     * TASK-P3-02: the "Capabilities" section — one row per namespace from
+     * the unit's merged UNIT_CAPABILITIES (1089) view. Rows are collapsed
+     * by default; expanding shows actions (with param summaries), events
+     * and the current MODULE_STATE values.
+     */
+    fn_renderCapabilities(v_andruavUnit, t) {
+        const capsView = v_andruavUnit.m_Capabilities;
+        if (capsView == null || capsView.caps == null) return null;
+        const entries = Object.entries(capsView.caps);
+        if (entries.length === 0) return null;
+
+        return (
+            <div key={this.key + 'caps'} className='row css_margin_zero padding_zero border-top border-secondary'>
+                <div key={this.key + 'caps_1'} className="col-12 mt-1">
+                    <div key={this.key + 'caps_t'} className="textunit user-select-none m-0">
+                        <span><small><b>{t('capabilities')}</b></small></span>
+                    </div>
+                    {entries.map(([ns, entry]) => {
+                        const isExpanded = this.state.expandedCaps === ns;
+                        const isBridge = entry?.src === 'bridge';
+                        const advert = entry?.advert;
+                        const actions = isBridge ? (entry?.actions ?? [])
+                            : Object.keys(advert?.actions ?? {});
+                        const events = isBridge ? [] : Object.keys(advert?.events ?? {});
+                        const stateObj = capsView.state?.[ns];
+                        const stateKeys = (stateObj != null && typeof stateObj === 'object') ? Object.keys(stateObj) : [];
+                        return (
+                            <div key={this.key + 'cap_' + ns} className='row css_margin_zero padding_zero'>
+                                <div key={this.key + 'caph_' + ns} onClick={() => this.fn_toggleCapExpansion(ns)} style={{ width: '100%' }} className='cursor_hand'>
+                                    <span>
+                                        <small>
+                                            {isExpanded ? '\u00a0-\u00a0' : '\u00a0+\u00a0'}
+                                            <b className='text-success'>{ns}</b>
+                                            &nbsp;<span className='text-warning'>{isBridge ? 'bridge' : (entry?.module ?? '')}&nbsp;{entry?.ver ?? ''}</span>
+                                        </small>
+                                    </span>
+                                </div>
+                                {isExpanded && (
+                                    <div key={this.key + 'capd_' + ns} className='col-12'>
+                                        <small>
+                                            {actions.length > 0 && (
+                                                <div key={this.key + 'capa_' + ns}>
+                                                    <b>{t('actions_colon')}</b>&nbsp;
+                                                    {isBridge
+                                                        ? actions.join(', ')
+                                                        : Object.entries(advert.actions).map(([act, def]) => {
+                                                            const params = this.fn_capActionParams(def);
+                                                            return (
+                                                                <div key={this.key + 'capa_' + ns + act} className='ms-2'>
+                                                                    <span className='text-info'>{act}</span>
+                                                                    {params !== '' && <span className='text-muted'>&nbsp;({params})</span>}
+                                                                    {def?.desc && <span className='text-muted'>&nbsp;— {def.desc}</span>}
+                                                                </div>
+                                                            );
+                                                        })}
+                                                </div>
+                                            )}
+                                            {events.length > 0 && (
+                                                <div key={this.key + 'cape_' + ns}>
+                                                    <b>{t('events_colon')}</b>&nbsp;{events.join(', ')}
+                                                </div>
+                                            )}
+                                            {stateKeys.length > 0 && (
+                                                <div key={this.key + 'caps_' + ns}>
+                                                    <b>{t('state_colon')}</b>&nbsp;
+                                                    {stateKeys.map(k => <span key={this.key + 'capst_' + ns + k} className='text-muted ms-1'>{k}={String(stateObj[k])}</span>)}
+                                                </div>
+                                            )}
+                                        </small>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+        );
     }
 
     render() {
@@ -246,6 +361,7 @@ class ClssCtrlUnitDetails extends React.Component {
                         </div>
                     </div>
                 </div>
+                {this.fn_renderCapabilities(v_andruavUnit, t)}
                 <div key={v_andruavUnit.getPartyID() + 'settings_3'} className='row css_margin_zero padding_zero '>
                     <div key={v_andruavUnit.getPartyID() + 'settings_31'} className="col-12">
                         <p key={v_andruavUnit.getPartyID() + 'settings_311'} className="textunit user-select-all m-0">

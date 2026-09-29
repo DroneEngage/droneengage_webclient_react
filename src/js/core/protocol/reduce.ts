@@ -29,6 +29,7 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_DroneReport,
          CONST_TYPE_AndruavMessage_DE_Supervisor_Status,
          CONST_TYPE_AndruavMessage_DE_Supervisor_Journal,
+         CONST_TYPE_AndruavMessage_Unit_Capabilities,
          CONST_TYPE_AndruavMessage_GPIO_STATUS,
          CONST_TYPE_AndruavMessage_TELNET_STATUS,
          CONST_TYPE_AndruavMessage_Error,
@@ -89,6 +90,7 @@ import type {
     TargetTrackingLocationPayload, CameraListPayload, SoundListPayload,
     ConfigStatusPayload, SignalingPayload, IDPayload, GimbalOrientation,
     PreclandStatusPayload, SupervisorStatusPayload, SupervisorJournalPayload,
+    UnitCapabilitiesPayload,
 } from './messages';
 import type { CAndruavUnit } from '../model/unit';
 
@@ -151,6 +153,8 @@ export function fn_reduce(unit: CAndruavUnit, msg: Message): ReduceResult | null
             return reduceSupervisorStatus(unit, msg);
         case CONST_TYPE_AndruavMessage_DE_Supervisor_Journal:
             return reduceSupervisorJournal(unit, msg);
+        case CONST_TYPE_AndruavMessage_Unit_Capabilities:
+            return reduceUnitCapabilities(unit, msg);
         case CONST_TYPE_AndruavMessage_GPIO_STATUS:
             return reduceGPIOStatus(unit, msg);
         case CONST_TYPE_AndruavMessage_TELNET_STATUS:
@@ -225,6 +229,7 @@ export function fn_isMigrated(type: number): boolean {
         || type === CONST_TYPE_AndruavMessage_DroneReport
         || type === CONST_TYPE_AndruavMessage_DE_Supervisor_Status
         || type === CONST_TYPE_AndruavMessage_DE_Supervisor_Journal
+        || type === CONST_TYPE_AndruavMessage_Unit_Capabilities
         || type === CONST_TYPE_AndruavMessage_GPIO_STATUS
         || type === CONST_TYPE_AndruavMessage_TELNET_STATUS
         || type === CONST_TYPE_AndruavMessage_Error
@@ -804,6 +809,48 @@ function reduceSupervisorJournal(unit: CAndruavUnit, msg: Message): ReduceResult
 }
 
 // ---------------------------------------------------------------------------
+// Unit_Capabilities (1089) — TASK-P3-02. Per-unit capability registry view.
+// Full payload ({full:true}) replaces the caps/state maps; deltas merge —
+// a null entry removes that namespace. Merged into m_Capabilities
+// {caps, state, t}; dispatches EE_unitCapabilitiesUpdated.
+// ---------------------------------------------------------------------------
+function reduceUnitCapabilities(unit: CAndruavUnit, msg: Message): ReduceResult {
+    const p = msg.payload as UnitCapabilitiesPayload;
+    const prev = unit.m_Capabilities;
+
+    let caps: Record<string, any>;
+    let state: Record<string, any>;
+    if (p.full === true || prev === null || prev === undefined) {
+        caps = {};
+        state = {};
+    } else {
+        caps = { ...prev.caps };
+        state = { ...prev.state };
+    }
+
+    if (p.caps !== null && p.caps !== undefined && typeof p.caps === 'object') {
+        for (const ns of Object.keys(p.caps)) {
+            if (p.caps[ns] === null) delete caps[ns];
+            else caps[ns] = p.caps[ns];
+        }
+    }
+    if (p.state !== null && p.state !== undefined && typeof p.state === 'object') {
+        for (const ns of Object.keys(p.state)) {
+            if (p.state[ns] === null) {
+                delete state[ns];
+            } else {
+                state[ns] = { ...(state[ns] ?? {}), ...(p.state[ns] as Record<string, any>) };
+            }
+        }
+    }
+
+    return {
+        patches: [{ path: 'm_Capabilities', value: { caps, state, t: msg.receivedAt } }],
+        events: [{ name: js_event.EE_unitCapabilitiesUpdated, payload: unit }],
+    };
+}
+
+// ---------------------------------------------------------------------------
 // TELNET_STATUS — dispatch only.
 // ---------------------------------------------------------------------------
 function reduceTelnetStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
@@ -1324,6 +1371,9 @@ export function reduceIDEffects(unit: CAndruavUnit, reduceResult?: ReduceResult)
         cmds.push({ kind: 'REQUEST_GEOFENCE_STATUS' });
         cmds.push({ kind: 'REQUEST_UDP_PROXY_STATUS' });
         cmds.push({ kind: 'REQUEST_WAYPOINTS' });
+        // TASK-P3-02: pull the unit's capability registry (1089 {r:true});
+        // units/de_comm without Phase-3 support simply ignore it.
+        cmds.push({ kind: 'REQUEST_CAPABILITIES' });
     }
     // Delayed P2P request if module has p2p and not yet initialized.
     if (unit.m_modules.has_p2p && !unit.m_P2P.m_initialized) {

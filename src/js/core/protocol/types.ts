@@ -158,6 +158,7 @@ export const COMMANDS = Object.freeze({
     REQUEST_P2P: 'REQUEST_P2P',
     REQUEST_SDR: 'REQUEST_SDR',
     GET_HOME_LOCATION: 'GET_HOME_LOCATION',
+    REQUEST_CAPABILITIES: 'REQUEST_CAPABILITIES',
 } as const);
 
 export type CommandKind = typeof COMMANDS[keyof typeof COMMANDS];

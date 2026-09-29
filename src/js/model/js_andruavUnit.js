@@ -1429,6 +1429,10 @@ export class CAndruavUnitObject {
     this.m_SupervisorJournal = null;
     this.m_SupervisorPlan = null;
 
+    // TASK-P3-02: merged UNIT_CAPABILITIES (1089) view {caps, state, t};
+    // null until the first report arrives.
+    this.m_Capabilities = null;
+
     this.m_moduleHealth = {};
 
 

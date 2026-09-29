@@ -338,6 +338,9 @@ function fn_dispatchCommands(unit, cmds) {
             case COMMANDS.GET_HOME_LOCATION:
                 js_andruav_facade.AndruavClientFacade.API_do_GetHomeLocation(unit);
                 break;
+            case COMMANDS.REQUEST_CAPABILITIES:
+                js_andruav_facade.AndruavClientFacade.API_requestCapabilities(unit);
+                break;
             default:
                 break;
         }

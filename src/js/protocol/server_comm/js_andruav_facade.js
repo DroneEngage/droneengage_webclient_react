@@ -729,6 +729,19 @@ class CAndruavClientFacade {
         js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Supervisor_Action, v_msg);
     };
 
+    /**
+     * TASK-P3-02 — request the unit's capability registry snapshot (1089
+     * {r:true}). Sent when a unit is first seen and when the details tab
+     * opens; units without Phase-3 support ignore the unknown type.
+     * @param {object} p_andruavUnit - target unit
+     */
+    API_requestCapabilities(p_andruavUnit) {
+        if (p_andruavUnit == null) return;
+        if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+
+        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_Unit_Capabilities, { r: true });
+    };
+
     API_saveWayPointTasks(p_accountID, m_groupName, p_partyID, p_receiver, isPermanent, p_missionV110) {
         if ((p_partyID === null || p_partyID === undefined) || (p_partyID === ""))
             p_partyID = '_any_';

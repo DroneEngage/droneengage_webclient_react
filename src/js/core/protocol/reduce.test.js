@@ -38,6 +38,7 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_Signaling,
          CONST_TYPE_AndruavMessage_DE_Supervisor_Status,
          CONST_TYPE_AndruavMessage_DE_Supervisor_Journal,
+         CONST_TYPE_AndruavMessage_Unit_Capabilities,
          CONST_TYPE_AndruavMessage_PRECLAND_STATUS,
          CONST_TYPE_LinearFence,
          CONST_TYPE_PolygonFence,
@@ -909,5 +910,82 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
             { run: 'r2', from: 0, lines: ['x0'], more: false }), 1));
         expect(p3.patches[0].value).toEqual(
             { run: 'r2', next: 1, lines: ['x0'], more: false });
+    });
+});
+
+describe('TASK-P3-02 unit capabilities (1089)', () => {
+    const advert = {
+        schema: 'de.cap/1', ns: 'camera', module: 'droneengage_camera', ver: '3.2.1',
+        actions: { capture: { params: { count: { type: 'int', min: 1, max: 100, default: 1 } }, timeout_s: 10 } },
+        events: {}, state: {},
+    };
+    const capEntry = { ch: '8f8c24822ae93a07', module: 'droneengage_camera', ver: '3.2.1', advert };
+
+    test('full snapshot: caps+state replace the view, event dispatched', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_Unit_Capabilities, 'uav-1', {
+            full: true,
+            caps: { camera: capEntry, telemetry: { src: 'bridge', actions: ['pause', 'resume'] } },
+            state: { camera: { armed: true, burst: 0 } },
+        });
+        const msg = fn_decode(raw, 1234);
+        const unit = makeUnit();
+        const result = fn_reduce(unit, msg);
+
+        expect(result).not.toBeNull();
+        expect(result.patches).toHaveLength(1);
+        expect(result.patches[0].path).toBe('m_Capabilities');
+        const view = result.patches[0].value;
+        expect(view.t).toBe(1234);
+        expect(view.caps.camera.module).toBe('droneengage_camera');
+        expect(view.caps.camera.advert.ns).toBe('camera');
+        expect(view.caps.telemetry.src).toBe('bridge');
+        expect(view.state.camera).toEqual({ armed: true, burst: 0 });
+        expect(result.events[0].name).toBe(js_event.EE_unitCapabilitiesUpdated);
+        expect(result.events[0].payload).toBe(unit);
+    });
+
+    test('delta add merges without dropping existing namespaces', () => {
+        const unit = makeUnit();
+        const full = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_Unit_Capabilities, 'uav-1',
+            { full: true, caps: { camera: capEntry }, state: {} }), 1));
+        unit.m_Capabilities = full.patches[0].value;
+
+        const add = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_Unit_Capabilities, 'uav-1',
+            { caps: { gpio: { ch: 'aa', module: 'de_rpi_gpio', ver: '1.0', advert: { ns: 'gpio' } } } }), 2));
+        const view = add.patches[0].value;
+        expect(view.caps.camera).toBeDefined();
+        expect(view.caps.gpio.module).toBe('de_rpi_gpio');
+    });
+
+    test('delta remove: null entry drops the namespace', () => {
+        const unit = makeUnit();
+        const full = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_Unit_Capabilities, 'uav-1',
+            { full: true, caps: { camera: capEntry, gpio: { ch: 'aa', module: 'de_rpi_gpio', ver: '1.0', advert: { ns: 'gpio' } } }, state: {} }), 1));
+        unit.m_Capabilities = full.patches[0].value;
+
+        const del = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_Unit_Capabilities, 'uav-1',
+            { caps: { gpio: null }, state: { gpio: null } }), 2));
+        const view = del.patches[0].value;
+        expect(view.caps.gpio).toBeUndefined();
+        expect(view.caps.camera).toBeDefined();
+        expect(view.state.gpio).toBeUndefined();
+    });
+
+    test('state delta merges keys into the namespace state', () => {
+        const unit = makeUnit();
+        const full = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_Unit_Capabilities, 'uav-1',
+            { full: true, caps: { camera: capEntry }, state: { camera: { armed: true, burst: 0 } } }), 1));
+        unit.m_Capabilities = full.patches[0].value;
+
+        const st = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_Unit_Capabilities, 'uav-1',
+            { state: { camera: { burst: 3 } } }), 2));
+        const view = st.patches[0].value;
+        expect(view.state.camera).toEqual({ armed: true, burst: 3 });
     });
 });
