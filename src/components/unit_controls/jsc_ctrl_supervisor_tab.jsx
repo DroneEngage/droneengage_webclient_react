@@ -15,7 +15,7 @@ import { EVENTS as js_event } from '../../js/events/js_eventList.js';
 import { subscribeUnitField } from '../../js/store/unitStore.js';
 import { EventBridge } from '../../js/hooks/EventBridge.jsx';
 import { fn_do_modal_confirmation } from '../../js/app/js_main.js';
-import { js_operation } from '../../js/plan/js_operation.js';
+import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadgets/jsc_ctrl_supervisor_mission_map.jsx';
 
 // A page request that never gets its 1088 reply ends the download silently.
 const SV_JOURNAL_PAGE_TIMEOUT_MS = 15000;
@@ -167,26 +167,9 @@ class ClssCtrlSupervisor extends React.Component {
     }
 
     // ------------------------------------------------------------------
-
-    /**
-     * Mission ids the unit's loaded package reports on 1087 (works on any
-     * page/tab). Fall back to the locally compiled op for an older de_comm.
-     */
-    fn_missionNames() {
-        const sv = this.props.p_unit.m_Supervisor;
-        if (Array.isArray(sv?.missions) && sv.missions.length > 0) return sv.missions;
-        const op = js_operation.m_operation;
-        if (op === null || op === undefined) return [];
-        const roles = (sv !== null && sv !== undefined && typeof sv.role === 'string' && (op.missions?.[sv.role] !== undefined))
-            ? [sv.role] : Object.keys(op.missions ?? {});
-        const names = [];
-        for (const r of roles) {
-            for (const m of Object.keys(op.missions?.[r] ?? {})) {
-                if (!names.includes(m)) names.push(m);
-            }
-        }
-        return names;
-    }
+    // plan on the map lives in ClssCtrlSupervisorMissionMap (gadgets/) so
+    // the same control can be hosted by unit pickers elsewhere.
+    // ------------------------------------------------------------------
 
     render() {
         const { t } = this.props;
@@ -208,9 +191,9 @@ class ClssCtrlSupervisor extends React.Component {
         const canActivate = startable || running || paused;
         // PAUSED still accepts events: they latch and triggers queue (P2-10)
         const canFire = (running || paused) && this.state.m_fire.trim() !== '';
-        // clear = drop the v2 package (back to v1); refused mid-run by de_comm
+        // Unload (action clear) = drop the v2 package (back to v1); refused mid-run by de_comm
         const canClear = !(running || paused);
-        const missions = this.fn_missionNames();
+        const missions = fn_supervisorMissionNames(unit);
         const activateName = this.state.m_activate.trim();
         const runShort = (typeof sv.run === 'string' && sv.run.length > 10) ? sv.run.slice(0, 10) + '…' : (sv.run || '');
 
@@ -333,6 +316,8 @@ class ClssCtrlSupervisor extends React.Component {
                         {t('fire')}
                     </button>
                 </div>
+
+                <ClssCtrlSupervisorMissionMap p_unit={unit} p_showUnload={false} />
             </div>
         );
     }

@@ -933,11 +933,12 @@ class CAndruavClientFacade {
     /**
      * Save mission to storage server via comm server
      * @param {string} p_unitId - Unit ID
-     * @param {string} p_missionId - Mission ID
+     * @param {string} p_missionId - Mission ID (may be null — the storage server generates a UUID)
      * @param {string} p_name - Mission name
      * @param {object} p_data - Mission data (DE format JSON)
+     * @param {object} [p_opts] - Optional: {kind: 'de_plan'|'de_operation'|..., meta: object, rq: string}
      */
-    API_saveMission(p_unitId, p_missionId, p_name, p_data) {
+    API_saveMission(p_unitId, p_missionId, p_name, p_data, p_opts) {
         let p_msg = {
             unitId: p_unitId,
             missionId: p_missionId,
@@ -945,21 +946,50 @@ class CAndruavClientFacade {
             data: p_data
         };
 
+        if (p_opts !== null && p_opts !== undefined) {
+            if (p_opts.kind != null) p_msg.kind = p_opts.kind;
+            if (p_opts.meta != null) p_msg.meta = p_opts.meta;
+            if (p_opts.rq != null) p_msg.rq = p_opts.rq;
+        }
+
         js_andruav_ws.AndruavClientWS._API_sendSYSCMD(js_andruavMessages.CONST_TYPE_AndruavSystem_SaveMission, p_msg);
+    }
+
+    /**
+     * Metadata-only mission listing (P1F-01 {list:true} form) via comm server.
+     * Reply arrives as EE_Mission_Loaded with {list:true, missions:[{missionId,
+     * name, kind, unitId, version, size, meta, updated_at}], rq}.
+     * @param {object} p_opts - {kind?, unitId?, before?, rq?}
+     */
+    API_listMissions(p_opts) {
+        const opts = p_opts !== null && p_opts !== undefined ? p_opts : {};
+        let p_msg = { list: true };
+
+        if (opts.unitId != null) p_msg.unitId = opts.unitId;
+        if (opts.kind != null) p_msg.kind = opts.kind;
+        if (opts.before != null) p_msg.before = opts.before;
+        if (opts.rq != null) p_msg.rq = opts.rq;
+
+        js_andruav_ws.AndruavClientWS._API_sendSYSCMD(js_andruavMessages.CONST_TYPE_AndruavSystem_LoadMission, p_msg);
     }
 
     /**
      * Load mission from storage server via comm server
      * @param {string} p_unitId - Unit ID
      * @param {string} p_missionId - Optional mission ID (if null, loads all missions for unit)
+     * @param {object} [p_opts] - Optional: {rq: string} request id echoed in the reply
      */
-    API_loadMission(p_unitId, p_missionId = null) {
+    API_loadMission(p_unitId, p_missionId = null, p_opts) {
         let p_msg = {
             unitId: p_unitId
         };
 
         if (p_missionId !== null && p_missionId !== undefined) {
             p_msg.missionId = p_missionId;
+        }
+
+        if (p_opts !== null && p_opts !== undefined && p_opts.rq != null) {
+            p_msg.rq = p_opts.rq;
         }
 
         js_andruav_ws.AndruavClientWS._API_sendSYSCMD(js_andruavMessages.CONST_TYPE_AndruavSystem_LoadMission, p_msg);

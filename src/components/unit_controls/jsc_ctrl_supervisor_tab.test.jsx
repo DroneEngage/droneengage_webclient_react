@@ -13,6 +13,8 @@ import '../../js/i18n.js';
 import { CAndruavUnitObject } from '../../js/model/js_andruavUnit.js';
 import { ClssCtrlSupervisor } from './jsc_ctrl_supervisor_tab.jsx';
 import * as js_session from '../../js/state/session.js';
+import { js_eventEmitter } from '../../js/events/js_eventEmitter.js';
+import { EVENTS as js_event } from '../../js/events/js_eventList.js';
 
 function makeUnit(sv) {
     const u = new CAndruavUnitObject();
@@ -127,15 +129,15 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(fire.disabled).toBe(true);
     });
 
-    test('Clear enabled when idle, disabled during a run', () => {
+    test('Unload enabled when idle, disabled during a run', () => {
         renderWith({ ...V2, st: 'READY' });
-        let clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Clear');
+        let clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Unload');
         expect(clear.disabled).toBe(false);
         renderWith({ ...V2, st: 'RUNNING' });
-        clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Clear');
+        clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Unload');
         expect(clear.disabled).toBe(true);
         renderWith({ ...V2, st: 'PAUSED' });
-        clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Clear');
+        clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Unload');
         expect(clear.disabled).toBe(true);
     });
 
@@ -159,7 +161,52 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(resume.disabled).toBe(true);
     });
 
+    test('Map: asks for the plan and draws the reply through the R-WP renderer', () => {
+        const unit = makeUnit({ ...V2, st: 'RUNNING', missions: ['wide_search', 'orbit_here'] });
+        const sent = [];
+        const facade = { API_supervisorAction: (u, a, x) => sent.push({ a, x }) };
+        const spyFacade = jest.spyOn(js_session, 'fn_getAndruavFacade').mockReturnValue(facade);
+        const drawn = [];
+        const sub = { __test: true };
+        js_eventEmitter.fn_subscribe(js_event.EE_msgFromUnit_WayPoints, sub, (_me, d) => drawn.push(d));
+        act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
+
+        // pick a mission and press Map
+        const mapSel = container.querySelector('select[data-role="map"]');
+        act(() => { mapSel.value = 'orbit_here'; mapSel.dispatchEvent(new Event('change', { bubbles: true })); });
+        const mapBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Show');
+        act(() => { mapBtn.click(); });
+        expect(sent.find((c) => c.a === 'plan')).toEqual({ a: 'plan', x: { mission: 'orbit_here' } });
+
+        // the 1087 plan reply is converted and drawn
+        act(() => {
+            js_eventEmitter.fn_dispatch(js_event.EE_unitSupervisorPlan, { unit, plan: {
+                pkg_hash: 'sha256:abc', mission: 'orbit_here', trigger: 'event:person.candidate',
+                priority: 20, active: false,
+                items: [{ s: 11, c: 18, ft: 3, mv: [2, 0, 30, 0, -35.36, 149.16, 30], k: 'nav.loiter', st: 'orb' },
+                        { s: 12, c: 19, ft: 3, mv: [300, 0, 0, 0, -35.36, 149.16, 30], k: 'end.hold', st: 'end' }],
+            } });
+        });
+        expect(drawn).toHaveLength(1);
+        expect(drawn[0].unit).toBe(unit);
+        expect(drawn[0].wps.map((w) => w.m_Sequence)).toEqual([11]);
+        expect(container.textContent).toContain('on map: orbit_here (event:person.candidate)');
+
+        // Clear dispatches an empty wps payload (the R-WP renderer deletes
+        // the unit's drawn mission) and drops the status line.
+        const clearBtn = container.querySelector('button[data-role="map-clear"]');
+        act(() => { clearBtn.click(); });
+        expect(drawn).toHaveLength(2);
+        expect(drawn[1].unit).toBe(unit);
+        expect(drawn[1].wps).toEqual([]);
+        expect(container.textContent).not.toContain('on map:');
+
+        js_eventEmitter.fn_unsubscribe(js_event.EE_msgFromUnit_WayPoints, sub);
+        spyFacade.mockRestore();
+    });
+
     test('no run: the mission button is "Start with" and sends start{mission}', () => {
+        const { fn_do_modal_confirmation } = require('../../js/app/js_main.js');
         const unit = makeUnit({ ...V2, st: 'STOPPED', missions: ['main', 'plan_two'] });
         const sent = [];
         const spyFacade = jest.spyOn(js_session, 'fn_getAndruavFacade')
@@ -173,6 +220,36 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(btn).toBeDefined();
         act(() => { btn.click(); });
         expect(sent).toContainEqual({ a: 'start', x: { mission: 'plan_two' } });
+        spyConfirm.mockRestore();
+        spyFacade.mockRestore();
+        expect(typeof fn_do_modal_confirmation).toBe('function');
+    });
+
+    test('mission map gadget: Show / Hide / Unload - Unload removes the whole package', () => {
+        const { ClssCtrlSupervisorMissionMap } = require('../gadgets/jsc_ctrl_supervisor_mission_map.jsx');
+        const sent = [];
+        const spyFacade = jest.spyOn(js_session, 'fn_getAndruavFacade')
+            .mockReturnValue({ API_supervisorAction: (u, a, x) => sent.push({ a, x }) });
+        const spyConfirm = jest.spyOn(require('../../js/app/js_main.js'), 'fn_do_modal_confirmation')
+            .mockImplementation((title, msg, cb) => cb(true));
+        const byText = (txt) => [...container.querySelectorAll('button')].find((b) => b.textContent === txt);
+
+        let unit = makeUnit({ ...V2, st: 'READY', missions: ['main'] });
+        act(() => { root.render(<ClssCtrlSupervisorMissionMap p_unit={unit} />); });
+        expect(byText('Show')).toBeDefined();
+        expect(byText('Hide')).toBeDefined();
+        act(() => { byText('Unload').click(); });
+        expect(sent).toContainEqual({ a: 'clear', x: undefined });
+
+        // refused mid-run by de_comm, so disabled while RUNNING
+        unit = makeUnit({ ...V2, st: 'RUNNING', missions: ['main'] });
+        act(() => { root.render(<ClssCtrlSupervisorMissionMap key="run" p_unit={unit} />); });
+        expect(byText('Unload').disabled).toBe(true);
+
+        // the supervisor tab has its own Unload, so the gadget hides its copy there
+        act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
+        expect([...container.querySelectorAll('button')].filter((b) => b.textContent === 'Unload').length).toBe(1);
+
         spyConfirm.mockRestore();
         spyFacade.mockRestore();
     });

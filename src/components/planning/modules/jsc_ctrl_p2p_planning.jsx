@@ -67,11 +67,19 @@ export class ClssP2P_Planning extends ClssModulePlanningBase {
       cmd_msgs.push(cmd);
     }
 
-    if (req_cmd.hasOwnProperty('swr_leader')) {
+    if (req_cmd.hasOwnProperty('swr_cmd')) {
+      // Follow: -1 = no action, 0 = un-follow, otherwise the leader's party id
+      const swr_cmd = parseInt(req_cmd.swr_cmd);
       let cmd;
-      const swr_leader = req_cmd.swr_leader;
-      cmd = CCommandAPI.API_requestFromDroneToFollowAnother(this.props.p_unit, 0, swr_leader, js_andruavMessages.CONST_TYPE_SWARM_FOLLOW);
-      cmd_msgs.push(cmd);
+      if (swr_cmd === 0) {
+        cmd = CCommandAPI.API_requestFromDroneToFollowAnother(this.props.p_unit, -1, null, js_andruavMessages.CONST_TYPE_SWARM_UNFOLLOW);
+        cmd_msgs.push(cmd);
+      }
+      else if (swr_cmd !== -1) {
+        // NaN lands here too: a non-numeric party id is a leader to follow
+        cmd = CCommandAPI.API_requestFromDroneToFollowAnother(this.props.p_unit, -1, req_cmd.swr_cmd, js_andruavMessages.CONST_TYPE_SWARM_FOLLOW);
+        cmd_msgs.push(cmd);
+      }
     }
 
     this.props.p_shape.m_missionItem.modules[this.moduleName] =

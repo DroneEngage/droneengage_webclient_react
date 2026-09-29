@@ -7,6 +7,7 @@ import * as js_common from '../../js/helpers/js_common.js'
 import {EVENTS as js_event} from '../../js/events/js_eventList.js'
 import {js_localStorage} from '../../js/state/js_localStorage.js'
 import {ClssCtrlUnitIcon} from './jsc_ctrl_unit_icon.jsx'
+import {ClssCtrlSupervisorMissionMap} from './jsc_ctrl_supervisor_mission_map.jsx'
 import {EventBridge} from '../../js/hooks/EventBridge.jsx'
 
 /**
@@ -188,6 +189,7 @@ export class ClssAndruavUnitDropDownList extends React.Component {
                         {units_details}
                     </select>
                     <ClssCtrlUnitIcon className="ms-2 p-1" p_unit={v_andruavUnit}/>
+                    <ClssCtrlSupervisorMissionMap key={this.state.m_selected_party_id} p_unit={v_andruavUnit}/>
                 </div>
 
         );

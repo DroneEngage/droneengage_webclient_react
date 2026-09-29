@@ -200,14 +200,14 @@ describe('golden packages — v1 bridge', () => {
         expect(decoded.warnings).toEqual([]);
         expect(decoded.items.length).toBe(4);
         // marker order: takeoff / w1 cmd / w2 wait+cmd / w3 fire+cmd
-        expect(decoded.items[1].moduleCmds).toEqual([{ ac: 'p2p', a: 'pause_telemetry' }]);
+        expect(decoded.items[1].moduleCmds).toEqual([{ ac: 'telemetry', a: 'pause' }]);
         expect(decoded.items[2].eventWaitRequired).toBe(true);
         expect(decoded.items[2].eventWait).toBe(5);
-        expect(decoded.items[2].moduleCmds).toEqual([{ ac: 'p2p', a: 'make_swarm', b: 7 }]);
+        expect(decoded.items[2].moduleCmds).toEqual([{ ac: 'swarm', a: 'make', b: 7 }]);
         expect(decoded.items[2].moduleTrigger).toBe('reached');
         expect(decoded.items[3].eventFireRequired).toBe(true);
         expect(decoded.items[3].eventFire).toBe(6);
-        expect(decoded.items[3].moduleCmds).toEqual([{ ac: 'p2p', a: 'resume_telemetry' }]);
+        expect(decoded.items[3].moduleCmds).toEqual([{ ac: 'telemetry', a: 'resume' }]);
         expect(decoded.eventScope).toBe('bravo');
     });
 });

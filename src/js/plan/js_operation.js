@@ -15,17 +15,25 @@
  * verbatim.
  */
 
+import schema from '../core/mission/operation.v2.schema.json';
 import { validateOperation } from '../core/mission/validate';
 import { compileOperation } from '../core/mission/compile';
+import { fn_exportPlanV1 } from '../core/mission/exportV1';
 import { fn_importPlanV1 } from '../core/mission/importV1';
 import { EVENTS as js_event } from '../events/js_eventList.js'
 import { js_eventEmitter } from '../events/js_eventEmitter.js'
+
+/** mission/role id shape — read from the schema (validate.ts convention). */
+const RE_ID = new RegExp(schema.$defs.stepId.pattern);
+const RESERVED_MISSION_ID = schema.$defs.reservedMissionTarget.const;
+const RE_EVENT = new RegExp(schema.$defs.eventName.pattern);
 
 class ClssOperation {
     m_operation = null;      // parsed de.operation/2 doc
     m_compileResult = null;  // last CompileResult | null
     m_loadResult = null;     // last load/import result {ok, errors, warnings}
     m_source = '';           // where the op came from (file name / 'editor mission')
+    m_cloudId = null;        // P1F-02: cloud missions row id — re-saving updates it
 
     /**
      * Notify listeners (the Op: panel) that the stored op state changed —
@@ -40,6 +48,7 @@ class ClssOperation {
         this.m_compileResult = null;
         this.m_loadResult = null;
         this.m_source = '';
+        this.m_cloudId = null;
         this.fn_notifyChanged();
     }
 
@@ -66,11 +75,17 @@ class ClssOperation {
     /**
      * Parse + validate .deop text. On success the doc is stored; on failure
      * the errors stay in m_loadResult for the panel to list verbatim.
+     * @param {string} p_text    raw .deop JSON
+     * @param {string} p_source  where it came from ('file', 'cloud:<name>', …)
+     * @param {string} [p_cloudId] cloud missions row id when loaded from the
+     *        cloud (P1F-02) — kept so a later Cloud Save updates the same row;
+     *        file/editor loads always clear it.
      * @returns {{ok:boolean, errors:{path:string,message:string}[], warnings:{path:string,message:string}[]}}
      */
-    fn_loadFromText(p_text, p_source) {
+    fn_loadFromText(p_text, p_source, p_cloudId) {
         this.m_compileResult = null;
         this.m_source = p_source ?? 'file';
+        this.m_cloudId = p_cloudId ?? null;
         let parsed;
         try {
             parsed = JSON.parse(p_text);
@@ -96,6 +111,100 @@ class ClssOperation {
     }
 
     /**
+     * Parse + merge a .deop into the already-loaded op instead of
+     * replacing it — the "load another plan" half of CloudLoad: each new
+     * op's missions are appended to the mission library so a later
+     * Compile/Upload carries them all on the unit. When no op is stored
+     * this is a plain fn_loadFromText. Roles/events/params merge like
+     * fn_importMissionIntoOperation (existing keys win); an incoming
+     * 'op.start' trigger degrades to 'manual' when the stored op already
+     * has a start mission; a mission-id collision skips that mission
+     * with a warning.
+     * @returns the {ok, errors, warnings} shape plus `op` — the validated
+     *          incoming doc (for map display; the stored doc is merged).
+     */
+    fn_mergeFromText(p_text, p_source, p_cloudId) {
+        this.m_compileResult = null;
+        if (this.m_operation === null) {
+            const c_res = this.fn_loadFromText(p_text, p_source, p_cloudId);
+            return { ...c_res, op: this.m_operation ?? undefined };
+        }
+        let parsed;
+        try {
+            parsed = JSON.parse(p_text);
+        } catch (e) {
+            return this.fn_setLoadResult({
+                ok: false,
+                errors: [{ path: '', message: `not valid JSON — ${e.message}` }],
+                warnings: [],
+            });
+        }
+        if (parsed === null || typeof parsed !== 'object' || parsed.fileType !== 'de_operation') {
+            return this.fn_setLoadResult({
+                ok: false,
+                errors: [{ path: 'fileType', message: 'not a de_operation file' }],
+                warnings: [],
+            });
+        }
+        const v = validateOperation(parsed);
+        if (v.ok !== true || v.operation === undefined) {
+            return this.fn_setLoadResult({ ok: v.ok, errors: v.errors, warnings: v.warnings });
+        }
+
+        const c_new = v.operation;
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const warnings = [...v.warnings];
+        const c_isStart = (m) => m !== null && typeof m === 'object' &&
+            (m.trigger === 'op.start' || (m.trigger !== null && typeof m.trigger === 'object' && m.trigger.event === 'op.start'));
+        const c_hasStart = Object.values(c_op.missions ?? {}).some((lib) =>
+            Object.values(lib).some((m) => c_isStart(m)));
+
+        for (const c_role of Object.keys(c_new.missions ?? {})) {
+            if (c_op.roles === undefined) c_op.roles = {};
+            if (c_op.roles[c_role] === undefined) {
+                c_op.roles[c_role] = c_new.roles?.[c_role] ?? {};
+            } else {
+                const c_req = c_new.roles?.[c_role]?.requires ?? [];
+                const c_existing = Array.isArray(c_op.roles[c_role].requires) ? c_op.roles[c_role].requires : [];
+                const c_merged = [...new Set([...c_existing, ...c_req])].sort();
+                if (c_merged.length > 0) c_op.roles[c_role].requires = c_merged;
+                const c_vehNew = c_new.roles?.[c_role]?.vehicle;
+                const c_veh = c_op.roles[c_role].vehicle;
+                if (c_veh !== undefined && c_veh !== 'any' && c_vehNew !== undefined && c_vehNew !== c_veh) {
+                    warnings.push({ path: `roles.${c_role}`, message: `role '${c_role}' is '${c_veh}' but the merged op assumes '${c_vehNew}'` });
+                }
+            }
+            if (c_op.missions === undefined) c_op.missions = {};
+            if (c_op.missions[c_role] === undefined) c_op.missions[c_role] = {};
+            for (const c_mid of Object.keys(c_new.missions[c_role])) {
+                if (c_op.missions[c_role][c_mid] !== undefined) {
+                    warnings.push({ path: `missions.${c_role}.${c_mid}`, message: `mission '${c_mid}' already exists in role '${c_role}' — skipped` });
+                    continue;
+                }
+                const c_m = JSON.parse(JSON.stringify(c_new.missions[c_role][c_mid]));
+                if (c_hasStart && c_isStart(c_m)) c_m.trigger = 'manual';
+                c_op.missions[c_role][c_mid] = c_m;
+            }
+        }
+        for (const c_key of ['events', 'params']) {
+            if (c_new[c_key] === undefined) continue;
+            if (c_op[c_key] === undefined) c_op[c_key] = {};
+            for (const k of Object.keys(c_new[c_key])) {
+                if (c_op[c_key][k] === undefined) c_op[c_key][k] = c_new[c_key][k];
+            }
+        }
+
+        const v2 = validateOperation(c_op);
+        if (v2.ok !== true) {
+            return this.fn_setLoadResult({ ok: false, errors: v2.errors, warnings: [...warnings, ...v2.warnings] });
+        }
+        this.m_operation = v2.operation;
+        this.m_source = p_source ?? this.m_source;
+        const c_res = this.fn_setLoadResult({ ok: true, errors: [], warnings });
+        return { ...c_res, op: c_new };
+    }
+
+    /**
      * Convert the on-screen v1 mission into a v2 op: the mission's own
      * de_plan export feeds the TASK-07 importer — no second decode of the
      * map state.
@@ -107,6 +216,7 @@ class ClssOperation {
         this.m_compileResult = null;
         if (p_mission === null || p_mission === undefined) {
             this.m_operation = null;
+            this.m_cloudId = null;
             return this.fn_setLoadResult({
                 ok: false,
                 errors: [{ path: '', message: 'no mission on the map to import' }],
@@ -118,6 +228,7 @@ class ClssOperation {
         const importWarnings = res.warnings.map((w) => ({ path: 'import', message: w }));
         if (res.operation === undefined) {
             this.m_operation = null;
+            this.m_cloudId = null;
             return this.fn_setLoadResult({
                 ok: false,
                 errors: [{ path: '', message: 'mission cannot be expressed as de.operation/2' }],
@@ -126,7 +237,292 @@ class ClssOperation {
         }
         this.m_operation = res.operation;
         this.m_source = 'editor mission';
+        this.m_cloudId = null;
         return this.fn_setLoadResult({ ok: true, errors: [], warnings: importWarnings });
+    }
+
+    /**
+     * Merge the on-map v1 mission into the loaded op as a named mission —
+     * the "draw several maps into one operation" flow the editor cannot
+     * express otherwise. When no op is loaded the imported op is adopted
+     * with the mission renamed from 'main' to p_missionName (trigger stays
+     * 'op.start'); otherwise the mission is inserted into
+     * missions[p_role][p_missionName] — with a 'manual' trigger when the op
+     * already has missions — and roles/events/params are merged. The merge
+     * happens on a clone re-validated by validateOperation, so a failed
+     * merge leaves m_operation untouched.
+     * @param {*} p_mission  ClssAndruavMissionPlan (owns fn_exportToDE_V1)
+     * @param {*} p_andruavUnit  selected unit or null
+     * @param {string} p_role  target role library ('solo' when the op has none)
+     * @param {string} p_missionName  mission id — ^[a-z][a-z0-9_]*$, not 'standby'
+     * @param {boolean} [p_overwrite]  allow replacing an existing mission of
+     *        the same name (keeps its trigger) — used by the upload combo's
+     *        "overwrite" pick
+     * @returns the same {ok, errors, warnings} shape as fn_loadFromText
+     */
+    fn_importMissionIntoOperation(p_mission, p_andruavUnit, p_role, p_missionName, p_overwrite) {
+        this.m_compileResult = null;
+        if (p_mission === null || p_mission === undefined) {
+            return this.fn_setLoadResult({
+                ok: false,
+                errors: [{ path: '', message: 'no mission on the map to import' }],
+                warnings: [],
+            });
+        }
+        if (typeof p_missionName !== 'string' || !RE_ID.test(p_missionName)) {
+            return this.fn_setLoadResult({
+                ok: false,
+                errors: [{ path: 'missions', message: `mission name '${p_missionName}' must match ${RE_ID.source}` }],
+                warnings: [],
+            });
+        }
+        if (p_missionName === RESERVED_MISSION_ID) {
+            return this.fn_setLoadResult({
+                ok: false,
+                errors: [{ path: 'missions', message: `mission name '${RESERVED_MISSION_ID}' is reserved (branch target)` }],
+                warnings: [],
+            });
+        }
+        const c_plan_text = p_mission.fn_exportToDE_V1(p_andruavUnit);
+        const res = fn_importPlanV1(JSON.parse(c_plan_text), p_missionName);
+        const importWarnings = res.warnings.map((w) => ({ path: 'import', message: w }));
+        if (res.operation === undefined) {
+            return this.fn_setLoadResult({
+                ok: false,
+                errors: [{ path: '', message: 'mission cannot be expressed as de.operation/2' }],
+                warnings: importWarnings,
+            });
+        }
+
+        const c_imp = res.operation;
+        const c_mission = c_imp.missions.solo.main;
+
+        if (this.m_operation === null) {
+            // first mission — adopt the imported op under the given name
+            c_imp.missions.solo = { [p_missionName]: c_mission };
+            this.m_operation = c_imp;
+            this.m_source = 'editor mission';
+            this.m_cloudId = null;
+            return this.fn_setLoadResult({ ok: true, errors: [], warnings: importWarnings });
+        }
+
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const warnings = [...importWarnings];
+        const c_roles = Object.keys(c_op.roles ?? {});
+        const c_role = (typeof p_role === 'string' && p_role !== '') ? p_role
+            : (c_roles.length > 0 ? c_roles[0] : 'solo');
+        if (c_op.roles === undefined) c_op.roles = {};
+        if (c_op.roles[c_role] === undefined) {
+            c_op.roles[c_role] = c_imp.roles.solo;
+        } else {
+            const c_req = c_imp.roles.solo.requires ?? [];
+            const c_existing = Array.isArray(c_op.roles[c_role].requires) ? c_op.roles[c_role].requires : [];
+            const c_merged = [...new Set([...c_existing, ...c_req])].sort();
+            if (c_merged.length > 0) c_op.roles[c_role].requires = c_merged;
+            const c_veh = c_op.roles[c_role].vehicle;
+            if (c_veh !== undefined && c_veh !== 'any' && c_veh !== c_imp.roles.solo.vehicle) {
+                warnings.push({ path: `roles.${c_role}`, message: `role '${c_role}' is '${c_veh}' but the imported mission assumes '${c_imp.roles.solo.vehicle}'` });
+            }
+        }
+        if (c_op.missions === undefined) c_op.missions = {};
+        if (c_op.missions[c_role] === undefined) c_op.missions[c_role] = {};
+        const c_existing = c_op.missions[c_role][p_missionName];
+        if (c_existing !== undefined && p_overwrite !== true) {
+            return this.fn_setLoadResult({
+                ok: false,
+                errors: [{ path: `missions.${c_role}.${p_missionName}`, message: `mission '${p_missionName}' already exists in role '${c_role}'` }],
+                warnings,
+            });
+        }
+        // a mission added to a non-empty library must not auto-start with it;
+        // an overwrite keeps the slot's original trigger
+        const c_hasMissions = Object.keys(c_op.missions).some((r) => Object.keys(c_op.missions[r]).length > 0);
+        c_mission.trigger = (c_existing !== undefined) ? c_existing.trigger : (c_hasMissions ? 'manual' : 'op.start');
+        c_op.missions[c_role][p_missionName] = c_mission;
+        if (c_imp.events !== undefined) {
+            if (c_op.events === undefined) c_op.events = {};
+            for (const ev of Object.keys(c_imp.events)) {
+                if (c_op.events[ev] === undefined) c_op.events[ev] = c_imp.events[ev];
+            }
+        }
+        if (c_imp.params !== undefined) {
+            if (c_op.params === undefined) c_op.params = {};
+            for (const k of Object.keys(c_imp.params)) {
+                if (c_op.params[k] === undefined) c_op.params[k] = c_imp.params[k];
+            }
+        }
+        const v = validateOperation(c_op);
+        if (v.ok !== true) {
+            return this.fn_setLoadResult({ ok: false, errors: v.errors, warnings: [...warnings, ...v.warnings] });
+        }
+        this.m_operation = v.operation;
+        return this.fn_setLoadResult({ ok: true, errors: [], warnings: [...warnings, ...v.warnings] });
+    }
+
+    // ------------------------------------------------------------------
+    // Mission library editing — an operation holds several named missions
+    // per role; each is drawn on the map, added under a name, and given a
+    // trigger (start with the run, manual, or on an event) and a priority.
+    // Every edit runs on a clone re-validated by validateOperation, so a
+    // rejected edit leaves m_operation untouched.
+    // ------------------------------------------------------------------
+
+    /** 'op.start' | 'manual' | 'event' + the event name, from a stored trigger */
+    fn_triggerInfo(p_trigger) {
+        if (p_trigger === 'op.start' || p_trigger === undefined || p_trigger === null) {
+            return { type: p_trigger === undefined || p_trigger === null ? 'manual' : 'op.start', event: '' };
+        }
+        if (p_trigger === 'manual') return { type: 'manual', event: '' };
+        const ev = (typeof p_trigger === 'object') ? p_trigger.event : p_trigger;
+        if (ev === 'op.start') return { type: 'op.start', event: '' };
+        return { type: 'event', event: typeof ev === 'string' ? ev : '' };
+    }
+
+    /** the role's missions in declaration order: [{id, trigger, event, priority, steps}] */
+    fn_missionList(p_role) {
+        const lib = this.m_operation?.missions?.[p_role];
+        if (lib === undefined || lib === null) return [];
+        return Object.keys(lib).map((id) => {
+            const m = lib[id];
+            const t = this.fn_triggerInfo(m.trigger);
+            return { id, trigger: t.type, event: t.event,
+                     priority: typeof m.priority === 'number' ? m.priority : 0,
+                     steps: Array.isArray(m.steps) ? m.steps.length : 0 };
+        });
+    }
+
+    /** validate a clone and adopt it; the shared {ok, errors, warnings} result */
+    fn_commitEdit(p_op) {
+        this.m_compileResult = null;
+        const v = validateOperation(p_op);
+        if (v.ok !== true) {
+            return this.fn_setLoadResult({ ok: false, errors: v.errors, warnings: v.warnings });
+        }
+        this.m_operation = v.operation;
+        return this.fn_setLoadResult({ ok: true, errors: [], warnings: v.warnings });
+    }
+
+    fn_editError(p_path, p_message) {
+        return this.fn_setLoadResult({ ok: false, errors: [{ path: p_path, message: p_message }], warnings: [] });
+    }
+
+    /**
+     * Edit one mission of a role: {name, trigger ('op.start'|'manual'|'event'),
+     * event, priority}. Only one mission per role may start with the run -
+     * choosing 'op.start' turns the previous one to 'manual'. A rename also
+     * moves branch then/else references in the role to the new name.
+     */
+    fn_updateMission(p_role, p_id, p_changes) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const lib = c_op.missions?.[p_role];
+        if (lib === undefined || lib[p_id] === undefined) {
+            return this.fn_editError(`missions.${p_role}`, `no mission '${p_id}' in role '${p_role}'`);
+        }
+        const ch = p_changes ?? {};
+        const m = lib[p_id];
+
+        if (ch.trigger !== undefined) {
+            if (ch.trigger === 'op.start') {
+                for (const other of Object.keys(lib)) {
+                    if (other !== p_id && this.fn_triggerInfo(lib[other].trigger).type === 'op.start') {
+                        lib[other].trigger = 'manual';
+                    }
+                }
+                m.trigger = 'op.start';
+            } else if (ch.trigger === 'manual') {
+                m.trigger = 'manual';
+            } else if (ch.trigger === 'event') {
+                const ev = (ch.event ?? '').trim();
+                if (!RE_EVENT.test(ev)) {
+                    return this.fn_editError(`missions.${p_role}.${p_id}.trigger`,
+                        `event name '${ev}' must be dotted, e.g. person.candidate`);
+                }
+                m.trigger = (typeof m.trigger === 'object' && m.trigger !== null)
+                    ? { ...m.trigger, event: ev } : { event: ev };
+                if (c_op.events === undefined) c_op.events = {};
+                if (c_op.events[ev] === undefined) c_op.events[ev] = {};
+            } else {
+                return this.fn_editError(`missions.${p_role}.${p_id}.trigger`, `unknown trigger '${ch.trigger}'`);
+            }
+        }
+
+        if (ch.priority !== undefined) {
+            const pr = Number(ch.priority);
+            if (!Number.isInteger(pr)) {
+                return this.fn_editError(`missions.${p_role}.${p_id}.priority`, 'priority must be a whole number');
+            }
+            m.priority = pr;
+        }
+
+        if (ch.name !== undefined && ch.name !== p_id) {
+            const nn = ch.name.trim();
+            if (!RE_ID.test(nn)) {
+                return this.fn_editError(`missions.${p_role}`, `mission name '${nn}' must match ${RE_ID.source}`);
+            }
+            if (nn === RESERVED_MISSION_ID) {
+                return this.fn_editError(`missions.${p_role}`, `mission name '${RESERVED_MISSION_ID}' is reserved (branch target)`);
+            }
+            if (lib[nn] !== undefined) {
+                return this.fn_editError(`missions.${p_role}`, `mission '${nn}' already exists in role '${p_role}'`);
+            }
+            // rebuild keeping the order; point branches at the new name
+            const renamed = {};
+            for (const k of Object.keys(lib)) renamed[k === p_id ? nn : k] = lib[k];
+            for (const k of Object.keys(renamed)) {
+                for (const st of renamed[k].steps ?? []) {
+                    if (st.branch && typeof st.branch === 'object') {
+                        if (st.branch.then === p_id) st.branch.then = nn;
+                        if (st.branch.else === p_id) st.branch.else = nn;
+                    }
+                }
+            }
+            c_op.missions[p_role] = renamed;
+        }
+        return this.fn_commitEdit(c_op);
+    }
+
+    /** remove a mission; refused (by validation) while a branch still targets it */
+    fn_deleteMission(p_role, p_id) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const lib = c_op.missions?.[p_role];
+        if (lib === undefined || lib[p_id] === undefined) {
+            return this.fn_editError(`missions.${p_role}`, `no mission '${p_id}' in role '${p_role}'`);
+        }
+        if (Object.keys(lib).length === 1) {
+            return this.fn_editError(`missions.${p_role}`,
+                `'${p_id}' is the only mission of role '${p_role}' - use RESET to drop the whole operation`);
+        }
+        delete lib[p_id];
+        return this.fn_commitEdit(c_op);
+    }
+
+    /** rename the operation itself (its 'op' id) */
+    fn_renameOperation(p_name) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const nn = (p_name ?? '').trim();
+        if (!RE_ID.test(nn)) return this.fn_editError('op', `operation name '${nn}' must match ${RE_ID.source}`);
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        c_op.op = nn;
+        return this.fn_commitEdit(c_op);
+    }
+
+    /**
+     * One mission as a v1 de_plan (to open it in the map editor): a clone
+     * holding only that mission, marked to start with the run, exported by
+     * fn_exportPlanV1. Returns {plan} or {errors}.
+     */
+    fn_missionAsV1Plan(p_role, p_id, p_vehicle) {
+        const lib = this.m_operation?.missions?.[p_role];
+        if (lib === undefined || lib[p_id] === undefined) {
+            return { errors: [`no mission '${p_id}' in role '${p_role}'`], warnings: [] };
+        }
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const c_m = c_op.missions[p_role][p_id];
+        c_m.trigger = 'op.start';
+        c_op.missions = { [p_role]: { [p_id]: c_m } };
+        return fn_exportPlanV1(c_op, { role: p_role, vehicle: p_vehicle ?? 'copter' });
     }
 
     /**

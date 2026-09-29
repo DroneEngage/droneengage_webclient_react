@@ -54,6 +54,7 @@ function fn_plan(items: unknown[], extra?: Record<string, unknown>): unknown {
 }
 
 // in-test golden plans (same shape as js_plan_de_v1_codec.test.js)
+// legacy capability names — the importer renames them to telemetry/swarm
 const itemsB = [
     fn_item({ missionType: 22, lat: 30.0, lng: 31.0, alt: 10 }),
     fn_item({ lat: 30.1, lng: 31.1, moduleCmds: [{ ac: 'p2p', a: 'pause_telemetry' }] }),
@@ -98,10 +99,13 @@ describe('fn_importPlanV1 — golden plans', () => {
         expect(steps[3].timeout).toBe(3600);
         expect(steps[3].on_timeout).toBe('continue');
         expect(steps[5].emit).toBe('v1.6');
-        // module cmd -> action on the nav step, p2p listed in requires
+        // module cmd -> action on the nav step; the legacy p2p names are
+        // renamed to their real capability namespaces (telemetry/swarm).
+        // fixtureA's unlinked make_swarm module row is dropped by the codec
+        // before import, so only telemetry survives.
         const nav3 = steps[6] as unknown as NavStep;
-        expect(nav3.actions).toEqual([{ on: 'start', do: 'p2p.pause_telemetry' }]);
-        expect(op.roles?.solo.requires).toEqual(['p2p']);
+        expect(nav3.actions).toEqual([{ on: 'start', do: 'telemetry.pause' }]);
+        expect(op.roles?.solo.requires).toEqual(['telemetry']);
         expect(Object.keys(op.events ?? {}).sort()).toEqual(['v1.5', 'v1.6']);
         expect((op.missions?.solo?.main as Mission).end).toBe('hold');
     });
@@ -119,8 +123,9 @@ describe('fn_importPlanV1 — golden plans', () => {
         // every nav step keeps its module cmd as an action
         const actions = steps.filter((s) => Array.isArray(s.actions) && (s.actions as unknown[]).length > 0);
         expect(actions.length).toBe(3);
-        expect((actions[0].actions as { do: string }[])[0].do).toBe('p2p.pause_telemetry');
-        expect((actions[2].actions as { do: string }[])[0].do).toBe('p2p.resume_telemetry');
+        expect((actions[0].actions as { do: string }[])[0].do).toBe('telemetry.pause');
+        expect((actions[1].actions as { do: string }[])[0].do).toBe('swarm.make');
+        expect((actions[2].actions as { do: string }[])[0].do).toBe('telemetry.resume');
     });
 
     it('itemsC plan: land/guided/rtl/circle->loiter/spline->wp', () => {
@@ -186,6 +191,56 @@ describe('fn_importPlanV1 — timing and edge rules', () => {
         expect(res.warnings.some((w) => w.includes('camera.zoom_in'))).toBe(true);
         expect(res.warnings.some((w) => w.includes('no ac/a'))).toBe(true);
         expect(validateOperation(res.operation).ok).toBe(true);
+    });
+
+    it('wire cmds {mt,ms} translate to their declared actions', () => {
+        const res = fn_importPlanV1(fn_plan([
+            fn_item({ moduleCmds: [{ mt: 1005, ms: { C: 108, Act: 5 } }] }),
+            fn_item({ lat: 30.4, lng: 31.4, moduleCmds: [{ mt: 1005, ms: { C: 108, Act: 3 } }] }),
+            fn_item({ lat: 30.5, lng: 31.5, moduleCmds: [{ mt: 6519, ms: { a: 2, p: 7, v: 1, d: 128 } }] }),
+        ]));
+        const op = res.operation as Operation;
+        expect(validateOperation(op).ok).toBe(true);
+        const steps = soloSteps(op) as NavStep[];
+        expect(steps[0].actions).toEqual([{ on: 'start', do: 'telemetry.pause' }]);
+        expect(steps[1].actions).toEqual([{ on: 'start', do: 'telemetry.resume' }]);
+        expect(steps[2].actions).toEqual([{ on: 'start', do: 'gpio.write', with: { value: 1, pin: 7, pwm: 128 } }]);
+        expect(op.roles?.solo.requires).toEqual(['gpio', 'telemetry']);
+        expect(compileOperation(op, { role: 'solo', vehicle: 'copter' }).ok).toBe(true);
+    });
+
+    it('comm line and swarm wire cmds map to comm/swarm — never p2p', () => {
+        const res = fn_importPlanV1(fn_plan([
+            fn_item({ moduleCmds: [{ mt: 6509, ms: { ws: false, wsd: 60 } }] }),
+            fn_item({ lat: 30.4, lng: 31.4, moduleCmds: [{ mt: 1056, ms: { a: 1, b: 2, h: 10, v: 5 } }] }),
+            fn_item({ lat: 30.5, lng: 31.5, moduleCmds: [{ mt: 1054, ms: { a: 0, c: 'drone1', f: 1, b: 'leader1' } }] }),
+        ]));
+        const op = res.operation as Operation;
+        expect(validateOperation(op).ok).toBe(true);
+        const steps = soloSteps(op) as NavStep[];
+        expect(steps[0].actions).toEqual([{ on: 'start', do: 'comm.set', with: { ws: false, wsd: 60 } }]);
+        expect(steps[1].actions).toEqual([{ on: 'start', do: 'swarm.make', with: { a: 1, b: 2, h: 10, v: 5 } }]);
+        expect(steps[2].actions).toEqual([{ on: 'start', do: 'swarm.follow', with: { a: 0, c: 'drone1', f: 1, b: 'leader1' } }]);
+        expect(op.roles?.solo.requires).toEqual(['comm', 'swarm']);
+        expect(compileOperation(op, { role: 'solo', vehicle: 'copter' }).ok).toBe(true);
+    });
+
+    it('legacy {ac:p2p} cmds are renamed with a warning', () => {
+        const res = fn_importPlanV1(fn_plan([
+            fn_item({ moduleCmds: [{ ac: 'p2p', a: 'pause_telemetry' }] }),
+        ]));
+        const op = res.operation as Operation;
+        const steps = soloSteps(op) as NavStep[];
+        expect(steps[0].actions).toEqual([{ on: 'start', do: 'telemetry.pause' }]);
+        expect(res.warnings.some((w) => w.includes('p2p.pause_telemetry') && w.includes('telemetry.pause'))).toBe(true);
+    });
+
+    it('a comm.set wire cmd with no ws/w2 is dropped', () => {
+        const res = fn_importPlanV1(fn_plan([
+            fn_item({ moduleCmds: [{ mt: 6509, ms: { p2p: true } }] }),
+        ]));
+        // nothing importable (the p2p field has no drone-side handler)
+        expect(res.warnings.some((w) => w.includes('no ac/a'))).toBe(true);
     });
 
     it('non-de_plan input and empty missions fail loudly without an op', () => {

@@ -249,8 +249,10 @@ export class ClssAndruavMissionPlan {
       markerToDelete.distance = undefined;
     }
 
-    // Update mission
+    // Update mission — the item that took the deleted one's place becomes
+    // active, so the item card can move on to it instead of going stale.
     markerToDelete.m_main_de_mission = null;
+    this.m_active_mission_item_id = Math.min(indexToDelete, this.m_all_mission_items_shaps.length - 1);
     this.fn_orderItems();
     this.fn_updatePath(true);
 
@@ -272,6 +274,9 @@ export class ClssAndruavMissionPlan {
     });
 
     this.m_all_mission_items_shaps = [];
+    this.m_active_mission_item_id = 0;
+    // the next plan drawn or loaded here must not inherit the old scope
+    this.m_eventScope = undefined;
 
     js_eventEmitter.fn_dispatch(js_event.EE_mapMissionUpdate, {
       mission: this,

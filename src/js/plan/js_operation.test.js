@@ -79,3 +79,192 @@ describe('js_operation — import current mission', () => {
         expect(res.errors[0].message).toContain('no mission');
     });
 });
+
+describe('js_operation — add mission to op', () => {
+    const fakeMission = { fn_exportToDE_V1: () => JSON.stringify(fixtureA) };
+
+    it('adopts the imported mission under the given name when no op is loaded', () => {
+        const res = js_operation.fn_importMissionIntoOperation(fakeMission, null, '', 'survey_a');
+        expect(res.ok).toBe(true);
+        const m = js_operation.m_operation.missions.solo;
+        expect(Object.keys(m)).toEqual(['survey_a']);
+        expect(m.survey_a.trigger).toBe('op.start');
+        expect(js_operation.m_operation.op).toBe('survey_a');
+    });
+
+    it('merges into the loaded op with a manual trigger and still compiles', () => {
+        js_operation.fn_loadFromText(JSON.stringify(minimalOp));
+        const res = js_operation.fn_importMissionIntoOperation(fakeMission, null, 'solo', 'survey_b');
+        expect(res.ok).toBe(true);
+        const m = js_operation.m_operation.missions.solo;
+        expect(Object.keys(m)).toEqual(['main', 'survey_b']);
+        expect(m.main.trigger).toBe('op.start');
+        expect(m.survey_b.trigger).toBe('manual');
+        const c = js_operation.fn_compile('solo', 'copter');
+        expect(c.ok).toBe(true);
+        expect(Object.keys(c.package.missions)).toEqual(['main', 'survey_b']);
+    });
+
+    it('rejects a duplicate mission name without touching the op', () => {
+        js_operation.fn_loadFromText(JSON.stringify(minimalOp));
+        const res = js_operation.fn_importMissionIntoOperation(fakeMission, null, 'solo', 'main');
+        expect(res.ok).toBe(false);
+        expect(res.errors[0].message).toContain('already exists');
+        expect(Object.keys(js_operation.m_operation.missions.solo)).toEqual(['main']);
+    });
+
+    it('overwrites an existing mission when p_overwrite is set, keeping its trigger', () => {
+        js_operation.fn_loadFromText(JSON.stringify(minimalOp));
+        const res = js_operation.fn_importMissionIntoOperation(fakeMission, null, 'solo', 'main', true);
+        expect(res.ok).toBe(true);
+        const m = js_operation.m_operation.missions.solo;
+        expect(Object.keys(m)).toEqual(['main']);
+        expect(m.main.trigger).toBe('op.start');   // slot's trigger kept
+        const c = js_operation.fn_compile('solo', 'copter');
+        expect(c.ok).toBe(true);
+        expect(Object.keys(c.package.missions)).toEqual(['main']);
+    });
+
+    it('rejects bad and reserved names before importing', () => {
+        expect(js_operation.fn_importMissionIntoOperation(fakeMission, null, 'solo', 'Bad-Name').ok).toBe(false);
+        expect(js_operation.fn_importMissionIntoOperation(fakeMission, null, 'solo', 'standby').ok).toBe(false);
+        expect(js_operation.m_operation).toBeNull();
+    });
+
+    it('fails politely with no mission', () => {
+        const res = js_operation.fn_importMissionIntoOperation(null, null, 'solo', 'survey_a');
+        expect(res.ok).toBe(false);
+        expect(res.errors[0].message).toContain('no mission');
+    });
+});
+
+describe('js_operation — merge (load another plan)', () => {
+    it("merges a second op's missions under their role and demotes its op.start", () => {
+        js_operation.fn_loadFromText(JSON.stringify(minimalOp));
+        const res = js_operation.fn_mergeFromText(JSON.stringify(opReference), 'cloud:B');
+        expect(res.ok).toBe(true);
+        // the returned incoming doc is untouched — it is what the map shows
+        expect(res.op.missions.cam_scout.wide_search.trigger).toBe('op.start');
+        const m = js_operation.m_operation.missions;
+        expect(Object.keys(m.solo)).toEqual(['main']);
+        expect(Object.keys(m.cam_scout)).toEqual(['wide_search', 'orbit_track']);
+        expect(m.solo.main.trigger).toBe('op.start');
+        expect(m.cam_scout.wide_search.trigger).toBe('manual');
+        expect(m.cam_scout.orbit_track.trigger).toEqual({ event: 'person.candidate' });
+        expect(js_operation.fn_roles()).toEqual(['solo', 'cam_scout']);
+    });
+
+    it('falls back to a plain load when no op is stored', () => {
+        const res = js_operation.fn_mergeFromText(JSON.stringify(minimalOp), 'file');
+        expect(res.ok).toBe(true);
+        expect(js_operation.m_operation).not.toBeNull();
+        expect(res.op.missions.solo.main.trigger).toBe('op.start');
+    });
+
+    it('skips missions whose id already exists and warns', () => {
+        js_operation.fn_loadFromText(JSON.stringify(minimalOp));
+        const res = js_operation.fn_mergeFromText(JSON.stringify(minimalOp));
+        expect(res.ok).toBe(true);
+        expect(res.warnings.some((w) => w.message.includes('already exists'))).toBe(true);
+        expect(Object.keys(js_operation.m_operation.missions.solo)).toEqual(['main']);
+    });
+});
+
+describe('js_operation — cloud id (P1F-02)', () => {
+    it('a cloud load keeps the row id so a later save updates it', () => {
+        const res = js_operation.fn_loadFromText(JSON.stringify(minimalOp), 'cloud:Plan One', 'mid-42');
+        expect(res.ok).toBe(true);
+        expect(js_operation.m_cloudId).toBe('mid-42');
+        expect(js_operation.m_source).toBe('cloud:Plan One');
+    });
+
+    it('a file/editor load clears any previously kept cloud id', () => {
+        js_operation.fn_loadFromText(JSON.stringify(minimalOp), 'cloud:X', 'mid-42');
+        js_operation.fn_loadFromText(JSON.stringify(minimalOp), 'file');
+        expect(js_operation.m_cloudId).toBeNull();
+
+        js_operation.fn_loadFromText(JSON.stringify(minimalOp), 'cloud:X', 'mid-42');
+        const fakeMission = { fn_exportToDE_V1: () => JSON.stringify(fixtureA) };
+        js_operation.fn_importCurrentMission(fakeMission, null);
+        expect(js_operation.m_cloudId).toBeNull();
+    });
+
+    it('fn_clear drops the cloud id', () => {
+        js_operation.fn_loadFromText(JSON.stringify(minimalOp), 'cloud:X', 'mid-42');
+        js_operation.fn_clear();
+        expect(js_operation.m_cloudId).toBeNull();
+    });
+});
+
+describe('js_operation — mission library editing', () => {
+    const fakeMission = { fn_exportToDE_V1: () => JSON.stringify(fixtureA) };
+    function twoMissions() {
+        js_operation.fn_importMissionIntoOperation(fakeMission, null, 'solo', 'search');
+        js_operation.fn_importMissionIntoOperation(fakeMission, null, 'solo', 'orbit');
+    }
+
+    it('lists missions with trigger and priority', () => {
+        twoMissions();
+        const l = js_operation.fn_missionList('solo');
+        expect(l.map((m) => m.id)).toEqual(['search', 'orbit']);
+        expect(l[0].trigger).toBe('op.start');
+        expect(l[1].trigger).toBe('manual');
+        expect(l[0].steps).toBeGreaterThan(0);
+    });
+
+    it('only one mission starts with the run: op.start moves, the old one turns manual', () => {
+        twoMissions();
+        expect(js_operation.fn_updateMission('solo', 'orbit', { trigger: 'op.start' }).ok).toBe(true);
+        const l = js_operation.fn_missionList('solo');
+        expect(l.find((m) => m.id === 'orbit').trigger).toBe('op.start');
+        expect(l.find((m) => m.id === 'search').trigger).toBe('manual');
+    });
+
+    it('event trigger declares the event; a bad name is refused and nothing changes', () => {
+        twoMissions();
+        expect(js_operation.fn_updateMission('solo', 'orbit', { trigger: 'event', event: 'person.found' }).ok).toBe(true);
+        expect(js_operation.m_operation.events['person.found']).toEqual({});
+        expect(js_operation.fn_missionList('solo')[1]).toMatchObject({ trigger: 'event', event: 'person.found' });
+        const before = js_operation.fn_exportText();
+        expect(js_operation.fn_updateMission('solo', 'orbit', { trigger: 'event', event: 'nodot' }).ok).toBe(false);
+        expect(js_operation.fn_exportText()).toBe(before);
+    });
+
+    it('priority must be a whole number', () => {
+        twoMissions();
+        expect(js_operation.fn_updateMission('solo', 'orbit', { priority: 20 }).ok).toBe(true);
+        expect(js_operation.fn_missionList('solo')[1].priority).toBe(20);
+        expect(js_operation.fn_updateMission('solo', 'orbit', { priority: 'x' }).ok).toBe(false);
+    });
+
+    it('rename keeps the order, refuses clashes/bad names, still compiles', () => {
+        twoMissions();
+        expect(js_operation.fn_updateMission('solo', 'orbit', { name: 'search' }).ok).toBe(false);
+        expect(js_operation.fn_updateMission('solo', 'orbit', { name: 'Bad Name' }).ok).toBe(false);
+        expect(js_operation.fn_updateMission('solo', 'orbit', { name: 'orbit_here' }).ok).toBe(true);
+        expect(js_operation.fn_missionList('solo').map((m) => m.id)).toEqual(['search', 'orbit_here']);
+        expect(js_operation.fn_compile('solo', 'copter').ok).toBe(true);
+    });
+
+    it('delete removes a mission but never the last one', () => {
+        twoMissions();
+        expect(js_operation.fn_deleteMission('solo', 'orbit').ok).toBe(true);
+        expect(js_operation.fn_missionList('solo').map((m) => m.id)).toEqual(['search']);
+        expect(js_operation.fn_deleteMission('solo', 'search').ok).toBe(false);
+    });
+
+    it('renames the operation', () => {
+        twoMissions();
+        expect(js_operation.fn_renameOperation('forest_sar').ok).toBe(true);
+        expect(js_operation.m_operation.op).toBe('forest_sar');
+        expect(js_operation.fn_renameOperation('Forest SAR').ok).toBe(false);
+    });
+
+    it('exports one mission as a v1 plan for the map editor', () => {
+        twoMissions();
+        const r = js_operation.fn_missionAsV1Plan('solo', 'orbit', 'copter');
+        expect(r.errors).toEqual([]);
+        expect(r.plan.fileType).toBe('de_plan');
+        expect(js_operation.fn_missionAsV1Plan('solo', 'nope').errors.length).toBe(1);
+    });
+});

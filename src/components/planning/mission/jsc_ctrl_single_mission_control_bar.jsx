@@ -8,6 +8,8 @@ import {js_andruavAuth} from '../../../js/protocol/auth/js_andruav_auth.js'
 import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js'
 import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js'
+import { js_operation } from '../../../js/plan/js_operation.js'
+import { fn_getDialogState } from '../../../js/app/dialogService.js'
 
 import {
     fn_requestWayPoints,
@@ -16,7 +18,8 @@ import {
     fn_do_modal_alert,
     fn_readMissionFile,
     fn_do_modal_apply_all,
-    fn_do_modal_mission_load
+    fn_do_modal_mission_load,
+    fn_do_modal_cloud_missions
     } from '../../../js/app/js_main.js'
 
 
@@ -37,6 +40,10 @@ export class ClssSingleMissionControlBar extends React.Component {
         };
 
         this.m_flag_mounted = false;
+        // P1F-02: this component issues no cloud-mission requests itself (the
+        // shared dialog does), so m_rq stays null — any rq-bearing reply is
+        // someone else's and is ignored by fn_onMissionLoaded.
+        this.m_rq = null;
         
         this.key = Math.random().toString();
         
@@ -65,6 +72,13 @@ export class ClssSingleMissionControlBar extends React.Component {
     fn_onMissionLoaded(p_payload) {
         if (p_payload == null || p_payload.mission == null) return;
         if (this.props.p_mission == null) return;
+
+        // P1F-02: rq-bearing replies belong to whoever issued the request
+        // (the shared cloud dialog, this.m_rq here is never set). Replies
+        // without rq from old servers are likewise the dialog's while it is
+        // open; a stray no-rq reply with no dialog open is handled as before.
+        if (p_payload.rq != null && p_payload.rq !== this.m_rq) return;
+        if (p_payload.rq == null && fn_getDialogState().activeDialog === 'cloudMissionDialog') return;
 
         const Me = this;
 
@@ -257,38 +271,50 @@ export class ClssSingleMissionControlBar extends React.Component {
         if (missionName === null || missionName === "") return;
 
         const unitId = '_general_';
-        const missionId = unitId + '_' + Date.now();
         const missionData = JSON.parse(c_mission_text);
 
-        js_session.fn_getAndruavFacade().API_saveMission(unitId, missionId, missionName, missionData);
+        // P1F-01/02: tag v1 plans as de_plan; missionId null lets the storage
+        // server mint a uuid (pre-P1F-01 servers insert a NULL-id row).
+        js_session.fn_getAndruavFacade().API_saveMission(unitId, null, missionName, missionData, { kind: 'de_plan' });
     }
 
     /**
      * Load a mission from cloud storage.
-     * Shows a confirmation dialog before proceeding.
-     * Lists all missions saved under '_general_' regardless of the selected
-     * drone. The user picks one from the selection dialog.
+     * Shows a confirmation dialog before proceeding, then opens the shared
+     * cloud picker filtered to de_plan rows (P1F-02).
      */
     fn_loadMissionFromCloud() {
-        const unitId = '_general_';
-
+        const Me = this;
         fn_do_modal_confirmation("Load Mission from Cloud",
             "Are you sure you want to load mission from cloud storage? Current mission will be replaced.", function (p_approved) {
                 if (p_approved === false) return;
-
-                js_session.fn_getAndruavFacade().API_loadMission(unitId);
+                Me.fn_openCloudMissionPicker();
             }, "YES", "bg-info txt-theme-aware");
     }
 
     /**
-     * List missions from cloud storage without loading.
-     * Fetches all missions saved under '_general_' and shows a selection
-     * dialog. The user can then pick one to load.
+     * List missions from cloud storage — opens the shared cloud picker
+     * filtered to de_plan rows (P1F-02).
      */
     fn_listMissionsFromCloud() {
-        const unitId = '_general_';
+        this.fn_openCloudMissionPicker();
+    }
 
-        js_session.fn_getAndruavFacade().API_loadMission(unitId);
+    /**
+     * P1F-02 — shared picker. A de_plan pick imports into this mission editor
+     * as before; a de_operation pick is routed to the operation store.
+     */
+    fn_openCloudMissionPicker() {
+        const Me = this;
+        fn_do_modal_cloud_missions('de_plan', 'Load Mission from Cloud', function (p_result) {
+            if (p_result == null || p_result.data == null) return;
+            const c_isOp = p_result.kind === 'de_operation' || p_result.data.fileType === 'de_operation';
+            if (c_isOp) {
+                js_operation.fn_loadFromText(JSON.stringify(p_result.data), 'cloud:' + (p_result.name || ''), p_result.missionId);
+                return;
+            }
+            Me.fn_importMissionData(p_result.data);
+        });
     }
 
     render ()

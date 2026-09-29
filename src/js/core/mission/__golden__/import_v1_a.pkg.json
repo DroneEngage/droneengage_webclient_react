@@ -6,7 +6,7 @@
     "type": "copter"
   },
   "requires": [
-    "p2p"
+    "telemetry"
   ],
   "fc_items": [
     {
@@ -199,7 +199,7 @@
       "mission": "main",
       "step": "s7",
       "kind": "action",
-      "do": "p2p.pause_telemetry"
+      "do": "telemetry.pause"
     },
     {
       "seq": 7,
@@ -225,5 +225,5 @@
     "v1.6": {}
   },
   "handlers": {},
-  "hash": "sha256:936f6bf684613ac1200bb1821871dea2f0ce904a367ce0bd36037ef4eee1bab9"
+  "hash": "sha256:6d751a57dc47674117d15a040c9ad172643c2660d3f46959e39d44321719a726"
 }

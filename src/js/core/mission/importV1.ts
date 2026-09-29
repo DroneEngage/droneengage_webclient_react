@@ -16,6 +16,12 @@
  *   - DO_CHANGE_SPEED / CONDITION_YAW after marker N apply to the leg
  *     towards N — v2 set steps placed before nav step N.
  *
+ * Module cmds arrive in two shapes: the capability form {ac,a,…} and the
+ * raw Andruav wire form {mt,ms} that the module planning UI actually
+ * writes (CCommandAPI.API_pauseTelemetry / API_resumeTelemetry /
+ * API_writeGPIO_Mission). Known wire cmds translate to their declared
+ * Phase-1 action; the rest drop with a warning.
+ *
  * Invariant: the importer never emits an operation that fails
  * validateOperation. Anything it cannot represent is dropped with a
  * warning (positionless waits, unexpressible module cmds, …).
@@ -77,6 +83,32 @@ const RE_EVENT = new RegExp(
 );
 
 const V1_WAIT_TIMEOUT = 3600;
+
+// Andruav wire ids for raw module cmds ({mt, ms}) written by the planning
+// UI — kept local so this module stays bundle-free (same convention as
+// the MT_* marker ids above).
+const AT_REMOTE_EXECUTE = 1005;   // CONST_TYPE_AndruavMessage_RemoteExecute
+const AT_FOLLOW_HIM = 1054;       // CONST_TYPE_AndruavMessage_FollowHim_Request
+const AT_MAKE_SWARM = 1056;       // CONST_TYPE_AndruavMessage_MakeSwarm
+const AT_COMM_LINE_SET = 6509;    // CONST_TYPE_AndruavMessage_Communication_Line_Set
+const AT_GPIO_ACTION = 6519;      // CONST_TYPE_AndruavMessage_GPIO_ACTION
+const RC_TELEMETRYCTRL = 108;     // CONST_RemoteCommand_TELEMETRYCTRL
+const TEL_RESUME = 3;             // CONST_TELEMETRY_REQUEST_RESUME
+const TEL_PAUSE = 5;              // CONST_TELEMETRY_REQUEST_PAUSE
+const GPIO_PORT_WRITE = 2;        // CONST_GPIO_ACTION_PORT_WRITE
+
+/**
+ * Legacy capability names — early v1 files and pre-P1F exports wrote these
+ * commands under a 'p2p' namespace, but none are served by a p2p module:
+ * telemetry pause/resume is de_mavlink's UDP proxy, comm on/off is de_comm
+ * itself, and swarm commands are de_mavlink's swarm manager. Imported cmds
+ * are renamed so the op's requires list names real capabilities.
+ */
+const LEGACY_ACTION_RENAMES: Record<string, string> = {
+    'p2p.pause_telemetry': 'telemetry.pause',
+    'p2p.resume_telemetry': 'telemetry.resume',
+    'p2p.make_swarm': 'swarm.make',
+};
 
 /* ------------------------------------------------------------------ *
  *  Small mappers                                                      *
@@ -147,6 +179,64 @@ function fn_isInt(v: unknown): v is number {
 
 function fn_isObj(v: unknown): v is Record<string, unknown> {
     return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/**
+ * Raw wire cmd {mt, ms} -> {do, with} of its declared Phase-1 action;
+ * null when the cmd has no v2 equivalent (the caller drops it with a
+ * warning). 'on' is left to the caller — it comes from moduleTrigger.
+ */
+function fn_wireCmdToAction(cmd: Record<string, unknown>): { do: string; with?: Record<string, unknown> } | null {
+    const ms = fn_isObj(cmd.ms) ? cmd.ms : undefined;
+    if (ms === undefined) return null;
+    switch (cmd.mt) {
+        case AT_REMOTE_EXECUTE:
+            if (ms.C === RC_TELEMETRYCTRL) {
+                if (ms.Act === TEL_PAUSE) return { do: 'telemetry.pause' };
+                if (ms.Act === TEL_RESUME) return { do: 'telemetry.resume' };
+            }
+            return null;
+        case AT_COMM_LINE_SET: {
+            // API_SetCommunicationChannel layout {ws,wsd,w2,wd2} — served by
+            // de_comm itself (turnOnOff/turnOnOffLocal). The p2p/p2pd fields
+            // have no drone-side handler and are not imported.
+            const w: Record<string, unknown> = {};
+            if (typeof ms.ws === 'boolean') w.ws = ms.ws;
+            if (fn_isNum(ms.wsd)) w.wsd = ms.wsd;
+            if (typeof ms.w2 === 'boolean') w.w2 = ms.w2;
+            if (fn_isNum(ms.wd2)) w.wd2 = ms.wd2;
+            if (w.ws === undefined && w.w2 === undefined) return null;
+            return { do: 'comm.set', with: w };
+        }
+        case AT_MAKE_SWARM: {
+            // API_makeSwarm layout {a:formation, b:leader, h,v}
+            const w: Record<string, unknown> = {};
+            for (const k of ['a', 'b', 'h', 'v']) {
+                if (ms[k] !== undefined) w[k] = ms[k];
+            }
+            return { do: 'swarm.make', with: w };
+        }
+        case AT_FOLLOW_HIM: {
+            // API_requestFromDroneToFollowAnother layout {a:slot, b:leader, c:slave, f:mode}
+            const w: Record<string, unknown> = {};
+            for (const k of ['a', 'b', 'c', 'f']) {
+                if (ms[k] !== undefined) w[k] = ms[k];
+            }
+            return { do: 'swarm.follow', with: w };
+        }
+        case AT_GPIO_ACTION: {
+            // API_writeGPIO_Mission layout {a:PORT_WRITE, n|p: pin, v: value, d: pwm}
+            if (ms.a !== GPIO_PORT_WRITE || !fn_isNum(ms.v)) return null;
+            const w: Record<string, unknown> = { value: ms.v };
+            if (typeof ms.n === 'string' && ms.n !== '') w.pin = ms.n;
+            else if (fn_isNum(ms.p)) w.pin = ms.p;
+            else return null; // no pin — meaningless
+            if (fn_isNum(ms.d)) w.pwm = ms.d;
+            return { do: 'gpio.write', with: w };
+        }
+        default:
+            return null;
+    }
 }
 
 /** op name must match $defs.stepId; sanitize the caller's file name. */
@@ -312,14 +402,38 @@ export function fn_importPlanV1(p_doc: unknown, p_name?: string): ImportV1Result
                         warnings.push(`marker ${n}: module cmd is not an object — dropped`);
                         continue;
                     }
-                    const ac = cmd.ac;
-                    const a = cmd.a;
-                    if (typeof ac !== 'string' || ac === ''
-                        || a === undefined || a === null || a === '') {
-                        warnings.push(`marker ${n}: module cmd has no ac/a — dropped`);
-                        continue;
+                    let doName: string;
+                    let withArgs: Record<string, unknown> | undefined;
+                    if (cmd.ac !== undefined || cmd.a !== undefined) {
+                        // capability form {ac, a, ...rest->with}
+                        const ac = cmd.ac;
+                        const a = cmd.a;
+                        if (typeof ac !== 'string' || ac === ''
+                            || a === undefined || a === null || a === '') {
+                            warnings.push(`marker ${n}: module cmd has no ac/a — dropped`);
+                            continue;
+                        }
+                        doName = `${ac}.${a}`;
+                        const rest = Object.assign({}, cmd);
+                        delete rest.ac;
+                        delete rest.a;
+                        if (Object.keys(rest).length > 0) withArgs = rest;
+                    } else {
+                        // raw wire cmd {mt, ms} — what the planning UI writes
+                        const wire = fn_wireCmdToAction(cmd);
+                        if (wire === null) {
+                            warnings.push(`marker ${n}: module cmd has no ac/a — dropped`
+                                + (fn_isNum(cmd.mt) ? ` (mt=${cmd.mt})` : ''));
+                            continue;
+                        }
+                        doName = wire.do;
+                        withArgs = wire.with;
                     }
-                    const doName = `${ac}.${a}`;
+                    const renamed = LEGACY_ACTION_RENAMES[doName];
+                    if (renamed !== undefined) {
+                        warnings.push(`marker ${n}: module cmd '${doName}' renamed to '${renamed}' (legacy p2p namespace)`);
+                        doName = renamed;
+                    }
                     if (!RE_EVENT.test(doName)) {
                         warnings.push(`marker ${n}: module cmd '${doName}' is not a valid action id — dropped`);
                         continue;
@@ -328,12 +442,9 @@ export function fn_importPlanV1(p_doc: unknown, p_name?: string): ImportV1Result
                         warnings.push(`marker ${n}: module cmd '${doName}' is not a known Phase-1 action — dropped`);
                         continue;
                     }
-                    usedNamespaces.add(ac);
-                    const rest = Object.assign({}, cmd);
-                    delete rest.ac;
-                    delete rest.a;
+                    usedNamespaces.add(doName.split('.')[0]);
                     const action: StepAction = { on, do: doName };
-                    if (Object.keys(rest).length > 0) action.with = rest;
+                    if (withArgs !== undefined) action.with = withArgs;
                     actions.push(action);
                 }
             }

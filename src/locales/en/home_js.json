@@ -22,5 +22,16 @@
   "modal.saveConfirmation.title": "Attention: Delete Operation",
   "modal.saveConfirmation.message": "Are you sure you want to delete current active Geo-Fence and replace it with new ones?",
   "modal.saveConfirmation.cancel": "Cancel",
-  "modal.saveConfirmation.submit": "Submit"
+  "modal.saveConfirmation.submit": "Submit",
+  "modal.cloudMissions.title": "Cloud Missions",
+  "modal.cloudMissions.kind": "Kind",
+  "modal.cloudMissions.revision": "rev",
+  "modal.cloudMissions.revisionTitle": "Saved revision of this cloud entry - it counts re-saves, it is not the plan format version",
+  "modal.cloudMissions.allKinds": "All kinds",
+  "modal.cloudMissions.refresh": "Refresh",
+  "modal.cloudMissions.loading": "Loading…",
+  "modal.cloudMissions.noMissions": "No saved missions found.",
+  "modal.cloudMissions.delete": "Delete this mission",
+  "modal.cloudMissions.cancel": "Cancel",
+  "modal.cloudMissions.load": "Load"
 }

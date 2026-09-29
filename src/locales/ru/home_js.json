@@ -22,5 +22,16 @@
   "modal.saveConfirmation.title": "Внимание: Операция удаления",
   "modal.saveConfirmation.message": "Вы уверены, что хотите удалить текущую активную гео-ограду и заменить её новой?",
   "modal.saveConfirmation.cancel": "Отмена",
-  "modal.saveConfirmation.submit": "Отправить"
+  "modal.saveConfirmation.submit": "Отправить",
+  "modal.cloudMissions.title": "Миссии в облаке",
+  "modal.cloudMissions.kind": "Тип",
+  "modal.cloudMissions.revision": "ред",
+  "modal.cloudMissions.revisionTitle": "Сохранённая редакция записи в облаке - счётчик сохранений, а не версия формата",
+  "modal.cloudMissions.allKinds": "Все типы",
+  "modal.cloudMissions.refresh": "Обновить",
+  "modal.cloudMissions.loading": "Загрузка…",
+  "modal.cloudMissions.noMissions": "Сохранённые миссии не найдены.",
+  "modal.cloudMissions.delete": "Удалить эту миссию",
+  "modal.cloudMissions.cancel": "Отмена",
+  "modal.cloudMissions.load": "Загрузить"
 }

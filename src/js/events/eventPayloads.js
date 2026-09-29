@@ -70,10 +70,15 @@ export const fn_unitError = (p_unit, p_err) => ({
  * Waypoints received from a unit.
  * @param {object} p_unit - unit object with getPartyID()
  * @param {Array} p_wps - waypoint array
- * @returns {{ partyID: string, unit: object, wps: Array }}
+ * @param {boolean} [p_preview] - true when the wps are a read-only preview
+ *        (e.g. supervisor package mission) rather than a live FC report;
+ *        previews draw even in map-editor mode but are never registered as
+ *        editable shapes.
+ * @returns {{ partyID: string, unit: object, wps: Array, preview: boolean }}
  */
-export const fn_waypointsEvent = (p_unit, p_wps) => ({
+export const fn_waypointsEvent = (p_unit, p_wps, p_preview) => ({
     partyID: pidOf(p_unit),
     unit: p_unit,
     wps: p_wps,
+    preview: p_preview === true,
 });

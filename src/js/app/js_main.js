@@ -470,6 +470,22 @@ export function fn_do_modal_mission_load(p_missions, p_callback) {
 	});
 }
 
+/**
+ * P1F-02: open the shared cloud mission picker (metadata list + per-row load).
+ * @param {string} p_kind initial kind filter ('de_plan' | 'de_operation' | 'all')
+ * @param {string} p_title header caption
+ * @param {function} p_callback fn({kind, data, missionId, name}) on Load
+ * @param {string} [p_unitId] list scope (default '_general_')
+ */
+export function fn_do_modal_cloud_missions(p_kind, p_title, p_callback, p_unitId) {
+	js_dialogs.fn_showCloudMissionDialog({
+		p_kind: p_kind,
+		p_title: p_title,
+		p_callback: p_callback,
+		p_unitId: p_unitId
+	});
+}
+
 
 export function fn_takeLocalImage(p_andruavUnit, videoTrackID) {
 	const v_videoctrl = '#videoObject' + videoTrackID;
@@ -2456,7 +2472,10 @@ var EVT_msgFromUnit_WayPointsUpdated = function (me, data) {
 var EVT_msgFromUnit_WayPoints = function (me, data) {
 
 	// dont upload waypoints in map editor mode. -- for now TEMP
-	if (js_preferences.fn_getMapEditor()) return;
+	// read-only previews (supervisor package plan) are allowed through:
+	// they draw like normal wps but skip the editable-shape registration below
+	const v_preview = data.preview === true;
+	if (js_preferences.fn_getMapEditor() && !v_preview) return;
 
 	const p_andruavUnit = data.unit;
 	const wayPointArray = data.wps;
@@ -2514,6 +2533,7 @@ var EVT_msgFromUnit_WayPoints = function (me, data) {
 				icon_img = '/images/location_bb_32x32.png';
 				wayPointStep.m_label = "Loiter in Circles";
 				var v_circleMission = js_leafletmap.fn_drawMissionCircle(latlng, wayPointStep.m_Radius);
+				if (v_preview === true) js_leafletmap.fn_setLayerPmIgnore(v_circleMission);
 				// var circleMission = new google.maps.Circle({
 				// 	fillColor: '#3232CD',
 				// 	strokeOpacity: 1.0,
@@ -2538,11 +2558,12 @@ var EVT_msgFromUnit_WayPoints = function (me, data) {
 				v_iconsize = [16, 16];
 			}
 			let v_mark = js_leafletmap.fn_CreateMarker(icon_img, p_andruavUnit.m_unitName + "  step: " + wayPointStep.m_Sequence, [16, 24], false, false, null, v_iconsize);
+			if (v_preview === true) js_leafletmap.fn_setLayerPmIgnore(v_mark);
 			js_leafletmap.fn_setPosition(v_mark, latlng);
 			layers.m_wayPoint_markers.push(v_mark);
 			v_mark.wayPointStep = wayPointStep;
 
-			if (js_preferences.fn_getMapEditor()) {
+			if (js_preferences.fn_getMapEditor() && !v_preview) {
 				// add to shapes list.
 				v_mark.pm.m_shape_type = 'Marker';
 				v_mark.on('click', function (p_event) {
@@ -2578,6 +2599,7 @@ var EVT_msgFromUnit_WayPoints = function (me, data) {
 
 	if (LngLatPoints.length > 0) {
 		p_andruavUnit.m_wayPoint.polylines = js_leafletmap.fn_drawMissionPolyline(LngLatPoints, flightPath_colors[p_andruavUnit.m_index % 4]);
+		if (v_preview === true) js_leafletmap.fn_setLayerPmIgnore(p_andruavUnit.m_wayPoint.polylines);
 	}
 
 	// Mirror the mission on the 3D map (markers + elevated path + loiter rings).

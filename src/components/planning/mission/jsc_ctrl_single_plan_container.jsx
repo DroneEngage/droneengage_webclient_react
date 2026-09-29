@@ -80,6 +80,24 @@ export  class ClssSinglePlanContainer extends React.Component {
         this.setState({'m_update': this.state.m_update +1});
     }
 
+    /**
+     * The plan's waypoints changed (added, deleted, cleared, reloaded). If
+     * the item shown in the card is no longer part of the plan, show the
+     * plan's active item instead (the one after a deleted item), or nothing.
+     */
+    fn_onMissionUpdate(p_params)
+    {
+        const c_plan = this.props.p_missionPlan;
+        if (c_plan == null || this.m_flag_mounted === false) return;
+        if (p_params != null && p_params.mission != null && p_params.mission !== c_plan) return;
+
+        const c_shape = this.state.s_shape;
+        if (c_shape == null || c_plan.m_all_mission_items_shaps.includes(c_shape)) return;
+
+        const c_next = c_plan.m_all_mission_items_shaps[c_plan.m_active_mission_item_id] ?? null;
+        this.setState({ s_shape: c_next });
+    }
+
 
     fn_onCollapse(e)
     {
@@ -144,6 +162,7 @@ export  class ClssSinglePlanContainer extends React.Component {
 
                 <EventBridge eventName={js_event.EE_onShapeSelected} onEvent={(p_event) => this.fn_displayGeoForm(p_event)} />
                 <EventBridge eventName={js_event.EE_onMissionReset} onEvent={() => this.fn_resetMission()} />
+                <EventBridge eventName={js_event.EE_mapMissionUpdate} onEvent={(p_params) => this.fn_onMissionUpdate(p_params)} />
                 <div className="row margin_zero">
                     {item}
                 </div>

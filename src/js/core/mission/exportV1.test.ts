@@ -47,9 +47,9 @@ const fn_item = (extra: Record<string, unknown>): any => Object.assign({
 
 const itemsB = [
     fn_item({ missionType: 22, lat: 30.0, lng: 31.0, alt: 10 }),
-    fn_item({ lat: 30.1, lng: 31.1, moduleCmds: [{ ac: 'p2p', a: 'pause_telemetry' }] }),
-    fn_item({ lat: 30.2, lng: 31.2, eventWaitRequired: true, eventWait: 5, moduleCmds: [{ ac: 'p2p', a: 'make_swarm' }] }),
-    fn_item({ lat: 30.3, lng: 31.3, eventFireRequired: true, eventFire: 6, moduleCmds: [{ ac: 'p2p', a: 'resume_telemetry' }] }),
+    fn_item({ lat: 30.1, lng: 31.1, moduleCmds: [{ ac: 'telemetry', a: 'pause' }] }),
+    fn_item({ lat: 30.2, lng: 31.2, eventWaitRequired: true, eventWait: 5, moduleCmds: [{ ac: 'swarm', a: 'make' }] }),
+    fn_item({ lat: 30.3, lng: 31.3, eventFireRequired: true, eventFire: 6, moduleCmds: [{ ac: 'telemetry', a: 'resume' }] }),
 ];
 
 function fn_plan(items: unknown[]): unknown {
@@ -62,7 +62,7 @@ function opWith(missions: Record<string, unknown>, extra?: Record<string, unknow
         fileType: 'de_operation',
         schema: 'de.operation/2',
         op: 't',
-        roles: { solo: { count: 1, requires: ['p2p'] } },
+        roles: { solo: { count: 1, requires: ['telemetry'] } },
         events: { 'ev.one': {} },
         missions: { solo: missions },
         ...(extra ?? {}),
@@ -81,8 +81,22 @@ describe('fn_exportPlanV1 — golden round trip', () => {
         expect(res.errors).toEqual([]);
         expect(res.plan).not.toBeUndefined();
         // the DE marker module row is unrepresentable — the honest
-        // expectation is the codec-normalized form of the source file
-        const norm = fn_encodeDEMissionV1(fn_decodeDEMissionV1(fixtureA.de_mission).items) as DeMission;
+        // expectation is the codec-normalized form of the source file.
+        // Legacy {ac:'p2p'} cmds are renamed on import, so normalize the
+        // expected module rows the same way before re-encoding.
+        const RENAME: Record<string, [string, string]> = {
+            'p2p.pause_telemetry': ['telemetry', 'pause'],
+            'p2p.resume_telemetry': ['telemetry', 'resume'],
+            'p2p.make_swarm': ['swarm', 'make'],
+        };
+        const items = fn_decodeDEMissionV1(fixtureA.de_mission).items;
+        for (const item of items) {
+            for (const c of (item.moduleCmds ?? []) as Record<string, unknown>[]) {
+                const r = RENAME[`${c.ac}.${c.a}`];
+                if (r !== undefined) { c.ac = r[0]; c.a = r[1]; }
+            }
+        }
+        const norm = fn_encodeDEMissionV1(items) as DeMission;
         const out = res.plan?.de_mission as DeMission;
         expect(out.mav_waypoints).toEqual(norm.mav_waypoints);
         expect(out.modules).toEqual(norm.modules);
@@ -111,14 +125,14 @@ describe('fn_exportPlanV1 — golden round trip', () => {
 
     it('moduleTrigger reached round-trips through actions[].on', () => {
         const doc = fn_plan([fn_item({
-            moduleCmds: [{ ac: 'p2p', a: 'pause_telemetry' }],
+            moduleCmds: [{ ac: 'telemetry', a: 'pause' }],
             moduleTrigger: 'reached',
         })]);
         const op = fn_importPlanV1(doc).operation as Operation;
         const res = fn_exportPlanV1(op, BIND);
         const out = res.plan?.de_mission as DeMission;
         expect(out.modules).toEqual([
-            { c: [{ ac: 'p2p', a: 'pause_telemetry' }], ls: '1', tr: 'reached' },
+            { c: [{ ac: 'telemetry', a: 'pause' }], ls: '1', tr: 'reached' },
         ]);
     });
 

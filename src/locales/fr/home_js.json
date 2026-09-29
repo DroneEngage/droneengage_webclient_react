@@ -22,5 +22,16 @@
   "modal.saveConfirmation.title": "Attention: Supprimer l'opération",
   "modal.saveConfirmation.message": "Etes-vous sûr de vouloir supprimer le Geo-Fence Actif et le remplacer avec un nouveau ?",
   "modal.saveConfirmation.cancel": "Annuler",
-  "modal.saveConfirmation.submit": "Confirmer"
+  "modal.saveConfirmation.submit": "Confirmer",
+  "modal.cloudMissions.title": "Missions Cloud",
+  "modal.cloudMissions.kind": "Type",
+  "modal.cloudMissions.revision": "rév",
+  "modal.cloudMissions.revisionTitle": "Révision enregistrée de cette entrée cloud - compte les enregistrements, pas la version du format",
+  "modal.cloudMissions.allKinds": "Tous les types",
+  "modal.cloudMissions.refresh": "Actualiser",
+  "modal.cloudMissions.loading": "Chargement…",
+  "modal.cloudMissions.noMissions": "Aucune mission enregistrée.",
+  "modal.cloudMissions.delete": "Supprimer cette mission",
+  "modal.cloudMissions.cancel": "Annuler",
+  "modal.cloudMissions.load": "Charger"
 }

@@ -22,5 +22,16 @@
   "modal.saveConfirmation.title": "Atención: Operación de eliminación",
   "modal.saveConfirmation.message": "¿Estás seguro de que deseas eliminar la Geo-Valla activa actual y reemplazarla con una nueva?",
   "modal.saveConfirmation.cancel": "Cancelar",
-  "modal.saveConfirmation.submit": "Enviar"
+  "modal.saveConfirmation.submit": "Enviar",
+  "modal.cloudMissions.title": "Misiones en la nube",
+  "modal.cloudMissions.kind": "Tipo",
+  "modal.cloudMissions.revision": "rev",
+  "modal.cloudMissions.revisionTitle": "Revisión guardada de esta entrada en la nube: cuenta los guardados, no es la versión del formato",
+  "modal.cloudMissions.allKinds": "Todos los tipos",
+  "modal.cloudMissions.refresh": "Actualizar",
+  "modal.cloudMissions.loading": "Cargando…",
+  "modal.cloudMissions.noMissions": "No se encontraron misiones guardadas.",
+  "modal.cloudMissions.delete": "Eliminar esta misión",
+  "modal.cloudMissions.cancel": "Cancelar",
+  "modal.cloudMissions.load": "Cargar"
 }

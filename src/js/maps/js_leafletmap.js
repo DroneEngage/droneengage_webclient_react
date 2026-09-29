@@ -844,6 +844,22 @@ class CLeafLetAndruavMap {
       p_marker.addTo(this.m_Map);
     }
 
+    /**
+     * Exclude a layer from the geoman map editor so it stays read-only:
+     * geoman skips pmIgnore layers in global edit/drag/removal modes.
+     * Used for preview drawings (e.g. supervisor package missions) that
+     * must never become editable plan shapes - CloudLoad is the only path
+     * that creates editable shapes. No-op when geoman is not loaded.
+     * @param {*} p_layer leaflet layer already added to the map
+     */
+    fn_setLayerPmIgnore(p_layer) {
+        if (p_layer === null || p_layer === undefined) return;
+        p_layer.options.pmIgnore = true;
+        if (L.PM !== undefined && typeof L.PM.reInitLayer === 'function') {
+            L.PM.reInitLayer(p_layer);
+        }
+    }
+
   /**
      * Draw line between two locations.
      * @param {*} p_positionFromLat 

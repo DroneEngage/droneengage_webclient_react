@@ -22,5 +22,16 @@
   "modal.saveConfirmation.title": "تنبيه: عملية الحذف",
   "modal.saveConfirmation.message": "هل أنت متأكد من أنك تريد حذف السياج الجغرافي النشط الحالي واستبداله بآخر جديد؟",
   "modal.saveConfirmation.cancel": "إلغاء",
-  "modal.saveConfirmation.submit": "إرسال"
+  "modal.saveConfirmation.submit": "إرسال",
+  "modal.cloudMissions.title": "المهام السحابية",
+  "modal.cloudMissions.kind": "النوع",
+  "modal.cloudMissions.revision": "مراجعة",
+  "modal.cloudMissions.revisionTitle": "مراجعة محفوظة لهذا العنصر السحابي - تعد مرات الحفظ وليست إصدار صيغة الخطة",
+  "modal.cloudMissions.allKinds": "كل الأنواع",
+  "modal.cloudMissions.refresh": "تحديث",
+  "modal.cloudMissions.loading": "جاري التحميل…",
+  "modal.cloudMissions.noMissions": "لم يتم العثور على مهام محفوظة.",
+  "modal.cloudMissions.delete": "حذف هذه المهمة",
+  "modal.cloudMissions.cancel": "إلغاء",
+  "modal.cloudMissions.load": "تحميل"
 }

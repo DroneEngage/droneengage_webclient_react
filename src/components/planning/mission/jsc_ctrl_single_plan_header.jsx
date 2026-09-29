@@ -161,13 +161,15 @@ export class ClssSingle_Plan_Header extends React.Component {
 
         if (this.props.p_isCurrent === true && this.props.p_isCollapsed === false) {
 
-            v_item.push(
-
-
-                <div id="geofence1" key={'mp1' + this.props.p_mission.m_id + this.key} className="d-flex flex-wrap css_margin_top_small" >
-                    <ClssSingleMissionControlBar p_mission={this.props.p_mission} m_selected_unit={this.state.m_partyID} />
-                </div>
-            );
+            // the v1 control bar is only for the public build; the
+            // operation panel replaces it when experimental features are on
+            if (CONST_EXPERIMENTAL_FEATURES_ENABLED === false) {
+                v_item.push(
+                    <div id="geofence1" key={'mp1' + this.props.p_mission.m_id + this.key} className="d-flex flex-wrap css_margin_top_small" >
+                        <ClssSingleMissionControlBar p_mission={this.props.p_mission} m_selected_unit={this.state.m_partyID} />
+                    </div>
+                );
+            }
             if (CONST_EXPERIMENTAL_FEATURES_ENABLED === true) {
                 v_item.push(
                     <div id="geofence3" key={'mp3' + this.props.p_mission.m_id + this.key} className="d-flex flex-wrap css_margin_top_small" >

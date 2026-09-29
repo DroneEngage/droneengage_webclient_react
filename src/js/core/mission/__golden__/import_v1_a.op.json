@@ -12,7 +12,7 @@
       "count": 1,
       "vehicle": "copter",
       "requires": [
-        "p2p"
+        "telemetry"
       ]
     }
   },
@@ -81,7 +81,7 @@
             "actions": [
               {
                 "on": "start",
-                "do": "p2p.pause_telemetry"
+                "do": "telemetry.pause"
               }
             ]
           }

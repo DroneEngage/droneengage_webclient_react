@@ -21,7 +21,16 @@ export const PHASE1_ACTIONS: Record<string, { params?: string[] }> = {
     'gpio.write':            { params: ['pin', 'value'] },
     'payload.release':       {},
     'sound.say':             { params: ['text'] },
-    // v1 module commands carried by legacy de_plan files (TASK-07 importer)
+    // v1 module commands carried by legacy de_plan files (TASK-07 importer).
+    // Namespaces follow the module that actually serves the wire message —
+    // none of these are served by a p2p module.
+    'telemetry.pause':       {},  // RemoteExecute/TELEMETRYCTRL PAUSE — de_mavlink UDP proxy
+    'telemetry.resume':      {},  // RemoteExecute/TELEMETRYCTRL RESUME — de_mavlink UDP proxy
+    'comm.set':              { params: ['ws', 'wsd', 'w2', 'wd2'] }, // Communication_Line_Set — de_comm itself
+    'swarm.make':            { params: ['a', 'b', 'h', 'v'] },       // MakeSwarm — de_mavlink swarm manager
+    'swarm.follow':          { params: ['a', 'b', 'c', 'f'] },       // FollowHim_Request — de_mavlink swarm manager
+    // legacy names written by pre-P1F planning files — the supervisor bridge
+    // still accepts them; the importer rewrites them to the new namespaces.
     'p2p.pause_telemetry':   {},
     'p2p.resume_telemetry':  {},
     'p2p.make_swarm':        { params: ['a', 'b', 'h', 'v'] },
