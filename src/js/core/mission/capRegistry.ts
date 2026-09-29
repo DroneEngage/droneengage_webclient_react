@@ -121,6 +121,15 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
         for (const act of Object.keys(advert?.actions ?? {})) {
             actions.set(`${ns}.${act}`, (advert.actions as Record<string, CapAction>)[act]);
         }
+        // a renamed action still answers to its old name (README rule 2);
+        // a real action of that name wins over an alias
+        for (const act of Object.keys(advert?.actions ?? {})) {
+            const a = (advert.actions as Record<string, CapAction>)[act];
+            const alias = a?.deprecated_alias;
+            if (typeof alias === 'string' && !actions.has(`${ns}.${alias}`)) {
+                actions.set(`${ns}.${alias}`, a);
+            }
+        }
         for (const ev of Object.keys(advert?.events ?? {})) {
             events.set(`${ns}.${ev}`, (advert.events as Record<string, CapEvent>)[ev]);
         }
@@ -176,11 +185,13 @@ function fn_valueMatches(v: unknown, t: CapScalarType): boolean {
 function fn_checkValue(param: CapParam, value: unknown, path: string, errors: ValidationError[], depth: number): void {
     const types = fn_typeList(param);
     if (types.length === 0) return;                // untyped hint — accepts anything
-    if (!types.some((t) => fn_valueMatches(value, t))) {
+    // limits belong to the type the value matched: an int given to a
+    // ["string","int"] param (gpio.write.pin) must still honour min/max
+    const t = types.find((c) => fn_valueMatches(value, c));
+    if (t === undefined) {
         errors.push({ path, message: `expected ${types.join('|')}` });
         return;
     }
-    const t = types[0];
     if ((t === 'int' || t === 'number') && typeof value === 'number') {
         if (param.min !== undefined && value < param.min) {
             errors.push({ path, message: `must be ≥ ${param.min}` });

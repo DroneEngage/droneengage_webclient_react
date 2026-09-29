@@ -13,28 +13,28 @@ import '../../../js/i18n.js';
 import { ClssCapParamForm } from './jsc_cap_param_form.jsx';
 
 function renderForm(action, value, onChange) {
-    const el = document.createElement('div');
-    document.body.appendChild(el);
-    const root = createRoot(el);
+    const view = document.createElement('div');
+    document.body.appendChild(view);
+    const root = createRoot(view);
     act(() => {
         root.render(<ClssCapParamForm p_action={action} p_value={value} p_onChange={onChange} />);
     });
-    return el;
+    return view;
 }
 
 afterEach(() => { document.body.innerHTML = ''; });
 
 describe('ClssCapParamForm — param types', () => {
     test('bool renders a checkbox', () => {
-        const el = renderForm({ params: { on: { type: 'bool' } } }, { on: true }, jest.fn());
-        const input = el.querySelector('[data-role="param-on"]');
+        const view = renderForm({ params: { on: { type: 'bool' } } }, { on: true }, jest.fn());
+        const input = view.querySelector('[data-role="param-on"]');
         expect(input.type).toBe('checkbox');
         expect(input.checked).toBe(true);
     });
 
     test('int renders a number input with min/max/step', () => {
-        const el = renderForm({ params: { count: { type: 'int', min: 1, max: 100 } } }, { count: 3 }, jest.fn());
-        const input = el.querySelector('[data-role="param-count"]');
+        const view = renderForm({ params: { count: { type: 'int', min: 1, max: 100 } } }, { count: 3 }, jest.fn());
+        const input = view.querySelector('[data-role="param-count"]');
         expect(input.type).toBe('number');
         expect(input.min).toBe('1');
         expect(input.max).toBe('100');
@@ -43,48 +43,48 @@ describe('ClssCapParamForm — param types', () => {
     });
 
     test('number renders a number input with unit suffix', () => {
-        const el = renderForm({ params: { speed: { type: 'number', unit: 'm/s' } } }, { speed: 4.5 }, jest.fn());
-        const input = el.querySelector('[data-role="param-speed"]');
+        const view = renderForm({ params: { speed: { type: 'number', unit: 'm/s' } } }, { speed: 4.5 }, jest.fn());
+        const input = view.querySelector('[data-role="param-speed"]');
         expect(input.type).toBe('number');
         expect(input.step).toBe('any');
-        expect(el.textContent).toContain('m/s');
+        expect(view.textContent).toContain('m/s');
     });
 
     test('string renders a text input', () => {
-        const el = renderForm({ params: { text: { type: 'string' } } }, { text: 'hi' }, jest.fn());
-        const input = el.querySelector('[data-role="param-text"]');
+        const view = renderForm({ params: { text: { type: 'string' } } }, { text: 'hi' }, jest.fn());
+        const input = view.querySelector('[data-role="param-text"]');
         expect(input.type).toBe('text');
         expect(input.value).toBe('hi');
     });
 
     test('enum renders a select of values', () => {
-        const el = renderForm({ params: { mode: { type: 'enum', values: ['jpg', 'raw'] } } }, { mode: 'raw' }, jest.fn());
-        const sel = el.querySelector('[data-role="param-mode"]');
+        const view = renderForm({ params: { mode: { type: 'enum', values: ['jpg', 'raw'] } } }, { mode: 'raw' }, jest.fn());
+        const sel = view.querySelector('[data-role="param-mode"]');
         expect(sel.tagName).toBe('SELECT');
         expect(sel.value).toBe('raw');
         expect(sel.options.length).toBe(3);   // '' + jpg + raw
     });
 
     test('geo renders three number fields and a pick-on-map button', () => {
-        const el = renderForm({ params: { pos: { type: 'geo' } } }, { pos: [30.1, 31.2, 50] }, jest.fn());
-        expect(el.querySelector('[data-role="param-pos-lat"]').value).toBe('30.1');
-        expect(el.querySelector('[data-role="param-pos-lng"]').value).toBe('31.2');
-        expect(el.querySelector('[data-role="param-pos-alt"]').value).toBe('50');
-        const pick = el.querySelector('[data-role="param-pos-pick"]');
+        const view = renderForm({ params: { pos: { type: 'geo' } } }, { pos: [30.1, 31.2, 50] }, jest.fn());
+        expect(view.querySelector('[data-role="param-pos-lat"]').value).toBe('30.1');
+        expect(view.querySelector('[data-role="param-pos-lng"]').value).toBe('31.2');
+        expect(view.querySelector('[data-role="param-pos-alt"]').value).toBe('50');
+        const pick = view.querySelector('[data-role="param-pos-pick"]');
         expect(pick).not.toBeNull();
         expect(pick.disabled).toBe(true);   // no map in jsdom
     });
 
     test('array/object render a JSON textarea', () => {
-        const el = renderForm({ params: { list: { type: 'array' } } }, { list: [1, 2] }, jest.fn());
-        const ta = el.querySelector('[data-role="param-list"]');
+        const view = renderForm({ params: { list: { type: 'array' } } }, { list: [1, 2] }, jest.fn());
+        const ta = view.querySelector('[data-role="param-list"]');
         expect(ta.tagName).toBe('TEXTAREA');
         expect(ta.value).toBe('[1,2]'.replace('[', '[\n 1,\n 2\n]') === '' ? '' : JSON.stringify([1, 2], null, 1));
     });
 
     test('untyped stub hint renders a text field', () => {
-        const el = renderForm({ params: { f_start: { optional: true } } }, { f_start: 800 }, jest.fn());
-        const input = el.querySelector('[data-role="param-f_start"]');
+        const view = renderForm({ params: { f_start: { optional: true } } }, { f_start: 800 }, jest.fn());
+        const input = view.querySelector('[data-role="param-f_start"]');
         expect(input.type).toBe('text');
     });
 });
@@ -92,8 +92,8 @@ describe('ClssCapParamForm — param types', () => {
 describe('ClssCapParamForm — behaviour', () => {
     test('editing a param calls p_onChange with the new `with`', () => {
         const onChange = jest.fn();
-        const el = renderForm({ params: { count: { type: 'int' } } }, { count: 3 }, onChange);
-        const input = el.querySelector('[data-role="param-count"]');
+        const view = renderForm({ params: { count: { type: 'int' } } }, { count: 3 }, onChange);
+        const input = view.querySelector('[data-role="param-count"]');
         act(() => {
             const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
             setter.call(input, '7');
@@ -104,8 +104,8 @@ describe('ClssCapParamForm — behaviour', () => {
 
     test('a cleared number input removes the param', () => {
         const onChange = jest.fn();
-        const el = renderForm({ params: { count: { type: 'int' } } }, { count: 3 }, onChange);
-        const input = el.querySelector('[data-role="param-count"]');
+        const view = renderForm({ params: { count: { type: 'int' } } }, { count: 3 }, onChange);
+        const input = view.querySelector('[data-role="param-count"]');
         act(() => {
             const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
             setter.call(input, '');
@@ -115,15 +115,15 @@ describe('ClssCapParamForm — behaviour', () => {
     });
 
     test('required params are marked; violations show inline', () => {
-        const el = renderForm(
+        const view = renderForm(
             { params: { count: { type: 'int', min: 1, max: 100 } } },
             { count: 500 }, jest.fn());
-        expect(el.querySelector('[data-role="row-count"]').textContent).toContain('*');
-        expect(el.querySelector('[data-role="param-error"]').textContent).toContain('must be ≤ 100');
+        expect(view.querySelector('[data-role="row-count"]').textContent).toContain('*');
+        expect(view.querySelector('[data-role="param-error"]').textContent).toContain('must be ≤ 100');
     });
 
     test('no params -> empty note', () => {
-        const el = renderForm({ params: {} }, {}, jest.fn());
-        expect(el.querySelector('[data-role="capform-empty"]')).not.toBeNull();
+        const view = renderForm({ params: {} }, {}, jest.fn());
+        expect(view.querySelector('[data-role="capform-empty"]')).not.toBeNull();
     });
 });

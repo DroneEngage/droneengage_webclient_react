@@ -93,6 +93,19 @@ describe('capRegistry — stub', () => {
 });
 
 describe('capRegistry — unit', () => {
+    it('resolves a renamed action by its deprecated_alias', () => {
+        const caps = {
+            caps: { camera: { ch: 'x', module: 'm', ver: '1', advert: {
+                schema: 'de.cap/1', ns: 'camera', module: 'm', ver: '1',
+                actions: { capture: { deprecated_alias: 'take_photo', params: { count: { type: 'int', default: 1 } } } },
+            } } },
+            state: {},
+        } as unknown as UnitCapabilities;
+        const reg = fn_registryFromUnitCaps(caps, 'cam1');
+        expect(reg.action('camera.take_photo')).toBe(reg.action('camera.capture'));
+        expect(reg.action('camera.nope')).toBeUndefined();
+    });
+
     it('exposes advert actions, events and bridge namespaces', () => {
         const reg = fn_registryFromUnitCaps(fn_unitCaps(), 'cam1');
         expect(reg.source).toBe('unit');
@@ -210,6 +223,13 @@ describe('fn_checkParams', () => {
         expect(fn_checkParams(a, { pin: true }).errors).toEqual([
             { path: 'pin', message: 'expected string|int' },
         ]);
+    });
+
+    it('applies min/max to the union member the value matched', () => {
+        const a = act({ pin: { type: ['string', 'int'], min: 0, max: 40 } });
+        expect(fn_checkParams(a, { pin: 'drop_servo' }).errors).toEqual([]);
+        expect(fn_checkParams(a, { pin: 7 }).errors).toEqual([]);
+        expect(fn_checkParams(a, { pin: 99 }).errors).toEqual([{ path: 'pin', message: 'must be ≤ 40' }]);
     });
 
     it('checks array items and object fields recursively', () => {

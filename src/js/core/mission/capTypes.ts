@@ -55,6 +55,10 @@ export interface CapAction {
     params?: Record<string, CapParam>;
     /** free-text description shown in the action inspector */
     desc?: string;
+    /** result deadline in seconds (the invoke `dl`; de_comm default 10) */
+    timeout_s?: number;
+    /** the name this action had before a rename; still accepted */
+    deprecated_alias?: string;
 }
 
 /** Advertised event: fired as Sync_EventFire with `d` = `<ns>.<ev>`. */
