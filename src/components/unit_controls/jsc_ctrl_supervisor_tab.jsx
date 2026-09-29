@@ -208,6 +208,8 @@ class ClssCtrlSupervisor extends React.Component {
                         <span className="ms-2 text-muted" title={sv.run}>{t('run')}: {runShort}</span>}
                     {sv.paged === true &&
                         <span className="ms-2 badge bg-secondary" title="paged">paged</span>}
+                    {sv.caps_ok === false &&
+                        <span className="ms-2 badge bg-danger" title={t('capsMissingTitle')}>{t('capsMissing')}</span>}
                 </div>
 
                 {(sv.mis || sv.mst) &&

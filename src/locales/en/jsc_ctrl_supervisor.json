@@ -52,5 +52,7 @@
   "mapUnload": "Unload",
   "mapUnloadTitle": "Remove the whole operation (all its missions) from the drone",
   "confirmUnloadTitle": "Unload operation",
-  "confirmUnloadMsg": "Remove the whole operation - all its missions - from this drone? It is refused while a run is active. The FC mission stays as it is."
+  "confirmUnloadMsg": "Remove the whole operation - all its missions - from this drone? It is refused while a run is active. The FC mission stays as it is.",
+  "capsMissing": "missing caps",
+  "capsMissingTitle": "A required capability namespace has no advertised action and no legacy module to serve it"
 }
