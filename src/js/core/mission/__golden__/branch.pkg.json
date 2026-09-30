@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "branch",
+  "op_hash": "sha256:77b7d14cbd151e661a3feed32bd9e55d251807afca493befa7c7a04781ed7cd6",
   "role": "solo",
   "vehicle": {
     "type": "copter"
@@ -263,5 +264,5 @@
     "ev.found": {}
   },
   "handlers": {},
-  "hash": "sha256:b57ed860b7caed006ba62d80e29fccc5474987d6d0d748b87d6ea498a721358f"
+  "hash": "sha256:74cb9c999d55ba85c530a73c83c6f285d792e9b007b5551659c0cd94a957a72c"
 }

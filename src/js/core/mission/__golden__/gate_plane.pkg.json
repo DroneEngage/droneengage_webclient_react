@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "gate_plane",
+  "op_hash": "sha256:8d89d494f9c7c7ce9dc0d8954a91f85bb29473125d0db64598f38941bc83d8f9",
   "role": "solo",
   "vehicle": {
     "type": "plane"
@@ -187,5 +188,5 @@
     "drop.ready": {}
   },
   "handlers": {},
-  "hash": "sha256:e489392e41ca002af1980aa7766890842a55d3bac25be11a1df0d2b6082220f7"
+  "hash": "sha256:443f688279c6ebeb73e7f9095477cd6bd73dfa9ec772ddeb0e4c6e794d3ba154"
 }

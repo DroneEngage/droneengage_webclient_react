@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "gate_copter_land",
+  "op_hash": "sha256:a8d8f11fcdd2f099ea4288f38545f8546a77fa6ccee38676e6675a66013ed192",
   "role": "solo",
   "vehicle": {
     "type": "copter"
@@ -187,5 +188,5 @@
     "v1.5": {}
   },
   "handlers": {},
-  "hash": "sha256:366b8ef9acc6f9a05987300d62c0d87cceb3ca44469971f32f4d30cfc677ea48"
+  "hash": "sha256:dca2d1d28154d4ab2110953d7b3a401e292c2c8b8840d657d836f62be92ddf12"
 }

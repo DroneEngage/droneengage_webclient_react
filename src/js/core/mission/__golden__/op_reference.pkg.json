@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "op_reference_sar",
+  "op_hash": "sha256:915d8115a77f723e4105ef2ba337197b0a4419b865308bf44f4e88d0dfc2b341",
   "role": "cam_scout",
   "vehicle": {
     "type": "copter"
@@ -375,5 +376,5 @@
     "comm_lost": "continue",
     "battery_low": "rtl"
   },
-  "hash": "sha256:844e13aee97c1d87dbc08b6dd191b34e24151782f61dadae853e770cf0bff89a"
+  "hash": "sha256:f16777aff21ed6c32cbcd0b938e93ceee34b463a46f4dfbb29553e4289cd8c99"
 }

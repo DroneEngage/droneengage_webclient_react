@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "nav_all",
+  "op_hash": "sha256:1f8f349bbc2affee08b529fcadbf7160f48f22bdc019114daa8ebf51ec6d0b8e",
   "role": "solo",
   "vehicle": {
     "type": "copter"
@@ -295,5 +296,5 @@
   ],
   "events": {},
   "handlers": {},
-  "hash": "sha256:194fe2259c5931ccb261299a848d23b481b6307fe0325be4bbc80f8cb4184857"
+  "hash": "sha256:68701ca35138ab2b8507b20957b02060e29fa04582628734aeae721dd9ef17fd"
 }

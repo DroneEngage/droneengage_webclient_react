@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "emits_actions",
+  "op_hash": "sha256:fad4802a78d63cfd2db18b7b6dda57b5f4471187d34c7212b1e891ffe8a35be3",
   "role": "solo",
   "vehicle": {
     "type": "copter"
@@ -304,5 +305,5 @@
     "ev.gate": {}
   },
   "handlers": {},
-  "hash": "sha256:84823acf135bfe81ec56a810491f8d5722b09f03c15b3507723bba94c22ed64d"
+  "hash": "sha256:d2893fb3e8dd4c8e4037db57250e560124b879b708d4e110ff6c06f6d9b991a5"
 }

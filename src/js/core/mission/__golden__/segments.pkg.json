@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "segments",
+  "op_hash": "sha256:eb9db2aa27630008b5c9a808732bb528f2af77c82fea4a7b198a9a1f001b1858",
   "role": "solo",
   "vehicle": {
     "type": "copter"
@@ -366,5 +367,5 @@
     "ev.survey": {}
   },
   "handlers": {},
-  "hash": "sha256:09295b8cdf1c25542258b554ed49959b86d85c9c7df98cfd1b4c64c783d2ee4b"
+  "hash": "sha256:6015d102de81a932ab7ad210f063411b7bace6ebdb29b708cc2d002c6a3c5500"
 }

@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "gate_copter_continue",
+  "op_hash": "sha256:3c0aaf61a3ad1c75c120dccf8b1fb6ee2cf9a7a5952e873b12ba7c69933d7a19",
   "role": "solo",
   "vehicle": {
     "type": "copter"
@@ -168,5 +169,5 @@
     "drop.ready": {}
   },
   "handlers": {},
-  "hash": "sha256:9132f89a20d3a2e8c72f17ceb20d01166766be7c1c99f91b9a6721088fee8c4a"
+  "hash": "sha256:ddf18f5c961ef810acae4ab6f9c1ccd48445cd09608cd6010993ac313f24dd75"
 }

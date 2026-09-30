@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2.1",
   "op": "cam_watch",
+  "op_hash": "sha256:287f0ea5bef71de5d4fb7481c18084740152e3dfb34d35fed06b53918a10189d",
   "role": "cam_mast",
   "vehicle": {
     "type": "static"
@@ -85,5 +86,5 @@
     "watch.report": {}
   },
   "handlers": {},
-  "hash": "sha256:6035832b68d5dc6222f7980610ea1216867a142c9d0e0e900c9f151ee50a1819"
+  "hash": "sha256:ecf13524222f95b779a333aaac4bb09fc3ee98a63e54b34384f842fb9bef0d5a"
 }

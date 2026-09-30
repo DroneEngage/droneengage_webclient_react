@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "hash_stability",
+  "op_hash": "sha256:d5b0dd1b02507f7461a2c5fab2eb71e4595629d0921ce752e5c556d60c9c2e3f",
   "role": "solo",
   "vehicle": {
     "type": "copter"
@@ -187,5 +188,5 @@
     "ev.gate": {}
   },
   "handlers": {},
-  "hash": "sha256:f6cd5b156e73f69ada83778088609448681e577d85302083e93afe90f44c7b1f"
+  "hash": "sha256:7a9428bea52f7585b02812a8f1f760515e459754259f3ae2aeef9f8196be678c"
 }

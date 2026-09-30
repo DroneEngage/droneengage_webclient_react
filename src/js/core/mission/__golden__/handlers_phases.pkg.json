@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "handlers_phases",
+  "op_hash": "sha256:48abb9f2bcb8f6b2b096ae43f737c4af695a8577008963c0bd2b8bba907d07c1",
   "role": "solo",
   "vehicle": {
     "type": "copter"
@@ -257,5 +258,5 @@
     "battery_low": "land",
     "geofence": "continue"
   },
-  "hash": "sha256:eaa477680ac797253516722bca193a94a3e932a42eb3af2186c184515ebbea20"
+  "hash": "sha256:089000839d4825f188c0b5f57c322a8ca19d471f10c7a9ade005c460ab772059"
 }

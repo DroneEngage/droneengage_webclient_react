@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2.1",
   "op": "rf_watch",
+  "op_hash": "sha256:57cd0fe8b6f67b9b726177f4b907cf7fa84f628e5579b099d7d25cb0ebb6bade",
   "role": "sdr_mast",
   "vehicle": {
     "type": "static"
@@ -65,5 +66,5 @@
     }
   },
   "handlers": {},
-  "hash": "sha256:848c82388a40f1047a7b4dd9e433739f4b0a6710a9403233c5dcd61aed61ea16"
+  "hash": "sha256:e6c33cad8883bc4dd5b3992d50c980964e4bb6ce1c810a969bb68eb4f82d2213"
 }

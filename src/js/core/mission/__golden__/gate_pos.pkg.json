@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "gate_pos",
+  "op_hash": "sha256:a5081b43f7179ba2612c38b701046796947e00c1de63c0c41cf7a1d4f3956c62",
   "role": "solo",
   "vehicle": {
     "type": "copter"
@@ -249,5 +250,5 @@
     "perch.ok": {}
   },
   "handlers": {},
-  "hash": "sha256:68e237a78e6e5e9a6f488aa83b90b626006855b8f36dc3fb0b0a6241dc901be6"
+  "hash": "sha256:b3c746c04c862e2a2856c3e2a66a47bb774d2eb5536f3c54bd08797c2fb4b0de"
 }

@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "triggers",
+  "op_hash": "sha256:9bab479429c33ce12cb99ab5abddbbafb2ca149a98e3dee5ec21d7417d8c9ec1",
   "role": "solo",
   "vehicle": {
     "type": "copter"
@@ -347,5 +348,5 @@
     "ev.alert": {}
   },
   "handlers": {},
-  "hash": "sha256:6f4fd988c6320e83ed615e3ff910cde83cc87d2183f6ca597015f0452528f4a6"
+  "hash": "sha256:a20c55a2f242a8f6261452d2f7447e54053b811b747926e48726456bc3d58b25"
 }

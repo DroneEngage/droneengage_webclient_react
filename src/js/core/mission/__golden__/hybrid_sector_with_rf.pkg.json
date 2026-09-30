@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2.1",
   "op": "sector_rf",
+  "op_hash": "sha256:483943293051f0d08ef98c46de6377133cc67ae93fa3f4a2effd2158ba90470d",
   "role": "scout",
   "vehicle": {
     "type": "copter"
@@ -366,5 +367,5 @@
     }
   },
   "handlers": {},
-  "hash": "sha256:1b818c54bcb9453b883bbcad83a348f3da836dfbc02f9b5c218385984304fb90"
+  "hash": "sha256:c3c00c52d77172c0cd732c49b31516aedd32e9e996b3d44ef890991fe18e4e20"
 }

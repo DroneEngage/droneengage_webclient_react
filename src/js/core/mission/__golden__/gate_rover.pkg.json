@@ -1,6 +1,7 @@
 {
   "schema": "de.package/2",
   "op": "gate_rover",
+  "op_hash": "sha256:c45afdbb81e41a160ff85234462ddaf49742c156e3af00bc882d5533e3df9a29",
   "role": "solo",
   "vehicle": {
     "type": "rover"
@@ -149,5 +150,5 @@
     "drop.ready": {}
   },
   "handlers": {},
-  "hash": "sha256:63c2b6759698774d25501d01d79343659dcab1c9293ab38ba2ebed2550d6d1bd"
+  "hash": "sha256:49d8092106d42780e69f6d4766927588b9c0129d4831c8e501168955544e8896"
 }
