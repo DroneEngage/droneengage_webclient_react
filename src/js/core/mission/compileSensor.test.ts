@@ -361,6 +361,6 @@ describe('the static binding', () => {
     it('a static package still hashes like any package', () => {
         const res = compile(SDR_MAST_OP, { role: 'sdr_mast', vehicle: 'static' });
         expect(typeof res.package?.hash).toBe('string');
-        expect(res.package?.hash.length).toBeGreaterThan(0);
+        expect((res.package?.hash ?? '').length).toBeGreaterThan(0);
     });
 });
