@@ -100,3 +100,18 @@ describe('js_surveyManager.fn_apply', () => {
         expect(js_surveyManager.fn_isSurveyBorder(c_circle)).toBe(false);
     });
 });
+
+describe('ClssAndruavMissionPlan.fn_loadFCItems', () => {
+    test('FC read-back items become ordered markers with their type, alt and frame', () => {
+        const c_mission = new ClssAndruavMissionPlan(2, '#00ff00');
+        c_mission.fn_loadFCItems([
+            { lat: 24.71, lng: 46.71, alt: 20, missionType: 22, frameType: 3 },
+            { lat: 24.72, lng: 46.72, alt: 40, missionType: 16, frameType: 10 },
+        ]);
+        const c_items = c_mission.m_all_mission_items_shaps;
+        expect(c_items.map((m) => m.order)).toEqual([1, 2]);
+        expect(c_items[0].m_missionItem).toMatchObject({ alt: 20, m_missionType: 22, m_frameType: 3 });
+        expect(c_items[1].m_missionItem).toMatchObject({ alt: 40, m_missionType: 16, m_frameType: 10 });
+        expect(c_items[1].getLatLng()).toEqual({ lat: 24.72, lng: 46.72 });
+    });
+});

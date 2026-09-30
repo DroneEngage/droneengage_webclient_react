@@ -269,6 +269,34 @@ export class ClssAndruavMissionPlan {
   }
 
   /**
+   * Append items read back from the FC (js_plan_fc_import) as editable markers.
+   * @param {Array<{lat, lng, alt, missionType, frameType}>} p_items
+   */
+  fn_loadFCItems(p_items) {
+    const c_entries = (p_items || []).map((item) => ({
+      marker: js_leafletmap.fn_addMarkerManually([item.lat, item.lng], js_leafletmap),
+      item: {
+        alt: item.alt,
+        m_missionType: item.missionType,
+        m_frameType: item.frameType,
+        m_speedRequired: false,
+        speed: 5,
+        m_yawRequired: false,
+        yaw: 0,
+        modules: {},
+      },
+    }));
+    this.fn_insertMarkers(-1, c_entries);
+    c_entries.forEach(({ marker, item }) => {
+      const icon_img = js_andruavMessages.fn_getWaypointIconClass(item.m_missionType);
+      marker.m_shape_icon = icon_img;
+      js_leafletmap.fn_createBootStrapIcon(marker, icon_img, this.m_pathColor, [32, 32]);
+    });
+    // icons were replaced after the path coloured them
+    this.fn_updatePath(true);
+  }
+
+  /**
    * Remove many markers in one go. Markers not in this mission are ignored.
    * @returns {number} index of the first removed marker, -1 if none removed
    */

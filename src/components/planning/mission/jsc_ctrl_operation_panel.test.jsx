@@ -12,7 +12,7 @@ jest.mock('../../../js/app/js_main.js', () => ({
 }));
 
 jest.mock('../../../js/protocol/server_comm/js_andruav_facade.js', () => ({
-    AndruavClientFacade: { API_uploadDEPackage: jest.fn(), API_saveMission: jest.fn() },
+    AndruavClientFacade: { API_uploadDEPackage: jest.fn(), API_saveMission: jest.fn(), API_requestWayPoints: jest.fn() },
 }));
 jest.mock('../../../js/state/session.js', () => ({
     fn_getAndruavFacade: jest.fn(),
@@ -31,6 +31,7 @@ import fixtureA from '../../../js/plan/__fixtures__/de_v1_A_legacy.json';
 import { fn_do_modal_alert, fn_do_modal_confirmation, fn_do_modal_apply_all } from '../../../js/app/js_main.js';
 import { ClssOperationPanel } from './jsc_ctrl_operation_panel.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
+import { AndruavClientFacade } from '../../../js/protocol/server_comm/js_andruav_facade.js';
 
 function makePanel() {
     const panel = new ClssOperationPanel({ p_mission: null, m_selected_unit: null });
@@ -318,5 +319,75 @@ describe('action inspector (TASK-P3-04)', () => {
         const rows = [...container.querySelectorAll('[data-role="action-row"]')];
         expect(rows[2].getAttribute('data-action')).toBe('sdr.scan');
         expect(rows[2].querySelector('[data-role="status"]').title).toBe('not on this unit');
+    });
+});
+
+
+describe('Read FC (mission uploaded by another GCS -> map -> v2 mission)', () => {
+    const c_unit = { m_unitName: 'drone1', getPartyID: () => 'P1', m_VehicleType: 0 };
+    let v_plan;
+    const makeReadPanel = () => {
+        v_plan = {
+            m_all_mission_items_shaps: [],
+            fn_deleteAll: jest.fn(),
+            fn_loadFCItems: jest.fn(),
+            fn_exportToDE_V1: () => '{}',
+        };
+        const panel = new ClssOperationPanel({ p_mission: v_plan, m_selected_unit: 'P1' });
+        panel.setState = function (s) { this.state = { ...this.state, ...s }; };
+        return panel;
+    };
+    const c_wps = [
+        { waypointType: 16, m_Sequence: 0, Latitude: 24.7, Longitude: 46.7, Altitude: 600 },   // home
+        { waypointType: 22, m_Sequence: 1, Altitude: 20 },
+        { waypointType: 16, m_Sequence: 2, Latitude: 24.71, Longitude: 46.71, Altitude: 40 },
+        { waypointType: 206, m_Sequence: 3 },
+        { waypointType: 20, m_Sequence: 4 },
+    ];
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        js_session.fn_getAndruavUnitList.mockReturnValue({ fn_getUnit: () => c_unit });
+        fn_do_modal_alert.mockClear();
+        AndruavClientFacade.API_requestWayPoints = jest.fn();
+    });
+    afterEach(() => jest.useRealTimers());
+
+    test('asks the unit to reload from the FC and loads its report onto the map', () => {
+        const p = makeReadPanel();
+        p.fn_onReadFC();
+        expect(AndruavClientFacade.API_requestWayPoints).toHaveBeenCalledWith(c_unit, true);
+
+        // another unit / a preview is not our answer
+        p.fn_onUnitWayPoints({ partyID: 'P2', wps: c_wps, preview: false });
+        p.fn_onUnitWayPoints({ partyID: 'P1', wps: c_wps, preview: true });
+        expect(v_plan.fn_loadFCItems).not.toHaveBeenCalled();
+
+        p.fn_onUnitWayPoints({ partyID: 'P1', wps: c_wps, preview: false });
+        expect(v_plan.fn_deleteAll).toHaveBeenCalled();
+        const c_items = v_plan.fn_loadFCItems.mock.calls[0][0];
+        expect(c_items.map((i) => i.missionType)).toEqual([22, 16, 20]);
+        expect(p.state.m_fcNote.text).toMatch(/3 item\(s\) loaded.*Skipped 1/);
+        expect(p.state.m_newMission).toBe('fc_mission');
+        expect(p.m_fcRead).toBeNull();
+
+        // a later unsolicited report does not replace the map again
+        p.fn_onUnitWayPoints({ partyID: 'P1', wps: c_wps, preview: false });
+        expect(v_plan.fn_loadFCItems).toHaveBeenCalledTimes(1);
+    });
+
+    test('no reply -> timeout note', () => {
+        const p = makeReadPanel();
+        p.fn_onReadFC();
+        jest.advanceTimersByTime(21000);
+        expect(p.m_fcRead).toBeNull();
+        expect(p.state.m_fcNote.cls).toBe('text-danger');
+    });
+
+    test('no drone selected -> alert, nothing requested', () => {
+        js_session.fn_getAndruavUnitList.mockReturnValue({ fn_getUnit: () => null });
+        makeReadPanel().fn_onReadFC();
+        expect(fn_do_modal_alert).toHaveBeenCalled();
+        expect(AndruavClientFacade.API_requestWayPoints).not.toHaveBeenCalled();
     });
 });

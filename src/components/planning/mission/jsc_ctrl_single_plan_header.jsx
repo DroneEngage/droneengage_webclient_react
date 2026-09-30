@@ -76,6 +76,7 @@ export class ClssSingle_Plan_Header extends React.Component {
 
     
     fn_changeColor() {
+        if (this.cp_Ref.current === null || this.cp_Ref.current === undefined) return ;
         if (this.props.p_ParentCtrl.props.p_missionPlan != null) {
             const c_path_color = this.cp_Ref.current.value; 
             this.props.p_mission.fn_drawStyle(c_path_color);
@@ -90,7 +91,7 @@ export class ClssSingle_Plan_Header extends React.Component {
      * @param {*} e 
      */
     fn_onClick(e) {
-        if (this.props.onHeaderClick === null || this.props.onClick === undefined) return ;
+        if (this.props.onClick === null || this.props.onClick === undefined) return ;
 
         this.props.onClick(e);
     }
@@ -116,7 +117,7 @@ export class ClssSingle_Plan_Header extends React.Component {
      * @param {*} e 
      */
     fn_simClick(e) {
-        this.cp_Ref.current.click();
+        this.cp_Ref.current?.click();
     }
 
     fn_onSelectUnit(partyID) {
@@ -205,8 +206,8 @@ export class ClssSingle_Plan_Header extends React.Component {
                     <div className="card-header text-center d-flex align-items-center">
                         <p onClick={(e) => this.fn_onClick(e)} className={v_class}>{this.props.p_isCollapsed===true?'+   ':'-   '}<strong>{'Role ' + this.props.p_mission.m_role + ' (' + (this.props.p_mission.fn_getMissionDistance() / 1000.0).toFixed(1) + ' km)'}</strong></p>
                         <input type='color' className="border hidden" id={'cp_' + this.props.p_mission.m_id} ref={this.cp_Ref}  onChange={(e) => this.fn_changeColor()} />
-                        <p id={'pc_' + this.props.p_mission.m_id} ref={this.pc_Ref} onClick={(e) => this.fn_simClick(e)} className={this.state.css_pc} title="Change Plan color path"  >C</p>
-                        <p id={'ph_' + this.props.p_mission.m_id} onClick={(e) => this.fn_togglePath(e)} className={this.state.css_ph} title="Hide/Display plan on Map" ref={instance => this.btn_toggle_path = instance}  >H</p>
+                        <p id={'pc_' + this.props.p_mission.m_id} ref={this.pc_Ref} onClick={(e) => this.fn_simClick(e)} className={this.state.css_pc} title="Change Plan color path"  ><i className="bi bi-palette-fill"></i></p>
+                        <p id={'ph_' + this.props.p_mission.m_id} onClick={(e) => this.fn_togglePath(e)} className={this.state.css_ph} title="Hide/Display plan on Map" ref={instance => this.btn_toggle_path = instance}  ><i className="bi bi-eye-fill"></i></p>
                     </div>
                 </div>
 

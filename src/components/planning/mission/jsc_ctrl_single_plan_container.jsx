@@ -142,15 +142,6 @@ export  class ClssSinglePlanContainer extends React.Component {
             item.push(<h4 key="mi"></h4>);
         }
         else {
-            // Unused code... delete later
-            // if (this.state.shape != null) {
-            //     this.state.shape.setLabel({
-            //         text: this.state.shape.order.toString(), // string
-            //         color: "#977777",
-            //         fontSize: "12px",
-            //         fontWeight: "bold"
-            //     });
-            // }
             item.push(<div key={"mstp" + this.props.p_missionPlan.m_id} id="missionstep" className={"container-fluid localcontainer margin_zero " + c_borderStyle}>
                 <ClssSingle_Plan_Header p_mission={this.props.p_missionPlan} p_isCollapsed={this.state.m_collapsed}  p_ParentCtrl={this} p_isHidden={this.props.p_missionPlan.m_hidden} p_isCurrent={this.props.p_isCurrent} onSelectUnit={(partyID)=>this.fn_onSelectUnit(partyID)} onClick={(e)=>this.fn_onCollapse(e)}/>
                 <ClssSingle_Mission_Item_Card p_shape={this.state.s_shape} p_isCollapsed={this.state.m_collapsed} p_isCurrent={this.props.p_isCurrent} p_unit={andruavSelectedUnit} />

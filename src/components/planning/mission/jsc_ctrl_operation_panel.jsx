@@ -23,6 +23,10 @@ import { fn_exportPlanV1 } from '../../../js/core/mission/exportV1'
 import { fn_packageWire } from '../../../js/core/mission/packageHash'
 import { AndruavClientFacade } from '../../../js/protocol/server_comm/js_andruav_facade.js'
 import { subscribeUnitField } from '../../../js/store/unitStore.js'
+import { fn_fcWayPointsToPlanItems } from '../../../js/plan/js_plan_fc_import.js'
+
+// how long "Read FC" waits for the unit's waypoint report
+const C_FC_READ_TIMEOUT_MS = 20000;
 
 /**
  * TASK-09 — minimal de.operation/2 panel for the planning page.
@@ -56,6 +60,7 @@ export class ClssOperationPanel extends React.Component {
             m_cloudNote: null,
             m_newMission: '',      // name for "Add from map"
             m_inspectAction: null, // selected action row {mission, stepIdx, actionIdx}
+            m_fcNote: null,        // result line of the last "Read FC"
         };
         this.key = Math.random().toString();
         this.fileRef = React.createRef();
@@ -63,6 +68,9 @@ export class ClssOperationPanel extends React.Component {
         // to it so a v1 bar save (or another panel) is never mistaken for ours.
         this.m_cloudSaveRq = null;
         this.m_unsubUnit = null;
+        // "Read FC" in flight: { party, timer } - only that unit's next
+        // live waypoint report is loaded onto the map
+        this.m_fcRead = null;
     }
 
     componentDidMount() {
@@ -76,6 +84,7 @@ export class ClssOperationPanel extends React.Component {
     componentWillUnmount() {
         if (this.m_unsubUnit !== null) this.m_unsubUnit();
         this.m_unsubUnit = null;
+        this.fn_cancelFCRead();
     }
 
     /**
@@ -252,6 +261,73 @@ export class ClssOperationPanel extends React.Component {
         fn_clear();
     }
 
+    /**
+     * Read FC — load the mission stored on this tab's drone flight controller
+     * onto the map. That is how a mission uploaded by another GCS (Mission
+     * Planner through the UDP proxy) becomes editable here and can be kept
+     * as a v2 mission with "Add from map" / "Save map".
+     */
+    fn_onReadFC() {
+        const Me = this;
+        const { unit } = this.fn_unitAndVehicle();
+        if (unit === null || unit === undefined) {
+            fn_do_modal_alert('Read FC', 'Select the drone of this tab first.');
+            return;
+        }
+        const fn_read = () => {
+            Me.fn_cancelFCRead();
+            const c_party = unit.getPartyID();
+            Me.m_fcRead = {
+                party: c_party,
+                timer: setTimeout(() => {
+                    if (Me.m_fcRead === null || Me.m_fcRead.party !== c_party) return;
+                    Me.m_fcRead = null;
+                    Me.setState({ m_fcNote: { cls: 'text-danger', text: `Read FC: no mission from ${unit.m_unitName} - the FC mission is empty or the unit did not reply.` } });
+                }, C_FC_READ_TIMEOUT_MS),
+            };
+            Me.setState({ m_fcNote: { cls: 'text-info', text: `Read FC: reading the mission from ${unit.m_unitName} ...` } });
+            AndruavClientFacade.API_requestWayPoints(unit, true);
+        };
+        if (this.fn_mapState(this.fn_currentRole()).kind === 'unsaved') {
+            fn_do_modal_confirmation('Read FC',
+                'Replace the plan drawn on the map with the mission on the flight controller? Save the drawn plan first if you need it.',
+                function (p_approved) { if (p_approved === true) fn_read(); }, 'YES', 'bg-warning txt-theme-aware');
+            return;
+        }
+        fn_read();
+    }
+
+    fn_cancelFCRead() {
+        if (this.m_fcRead !== null) clearTimeout(this.m_fcRead.timer);
+        this.m_fcRead = null;
+    }
+
+    /** the unit's waypoint report (1027) answering our "Read FC" */
+    fn_onUnitWayPoints(p_event) {
+        if (this.m_fcRead === null || p_event === null || p_event === undefined) return;
+        if (p_event.preview === true || p_event.partyID !== this.m_fcRead.party) return;
+        this.fn_cancelFCRead();
+
+        const { items, skipped } = fn_fcWayPointsToPlanItems(p_event.wps);
+        if (items.length === 0) {
+            this.setState({ m_fcNote: { cls: 'text-warning', text: 'Read FC: the FC mission has no waypoints that can be shown on the map.' } });
+            return;
+        }
+        const c_plan = this.props.p_mission;
+        c_plan.fn_deleteAll();
+        c_plan.fn_loadFCItems(items);
+        this.fn_setOnMap('');
+
+        let v_text = `Read FC: ${items.length} item(s) loaded on the map - name it and "Add from map" (or "Save map" on a mission) to keep it in the operation.`;
+        if (skipped.length > 0) {
+            v_text += ` Skipped ${skipped.length}: ` + skipped.map((k) => `#${k.seq} ${k.reason}`).join('; ') + '.';
+        }
+        this.setState({
+            m_fcNote: { cls: skipped.length > 0 ? 'text-warning' : 'text-success', text: v_text },
+            m_newMission: this.state.m_newMission !== '' ? this.state.m_newMission : 'fc_mission',
+        });
+    }
+
     fn_onMissionEdit(p_role, p_id, p_changes) {
         const c_res = js_operation.fn_updateMission(p_role, p_id, p_changes);
         if (c_res.ok === true && p_changes.name !== undefined && this.fn_onMap() === p_id) {
@@ -374,7 +450,7 @@ export class ClssOperationPanel extends React.Component {
                 </div>
                 {c_list.map((m) => (
                     <div key={'opmr' + m.id + p_key} data-mission={m.id}
-                        className={'d-flex flex-wrap align-items-center gap-1 mb-1' + (c_mapId === m.id ? ' border-start border-info ps-1' : '')}>
+                        className={'d-flex flex-wrap align-items-center gap-1 mb-1 ps-1 pt-1 ' + (c_mapId === m.id ? ' border-start border-info' : '')}>
                         <span className="txt-theme-aware" style={{ minWidth: '90px' }} title={`${m.steps} step(s)`}>{m.id}</span>
                         {c_unitMissions !== null && (c_unitMissions.includes(m.id)
                             ? <span className="badge bg-success" data-role="unit-state" title="The unit's loaded package has a mission with this name">on unit</span>
@@ -905,6 +981,7 @@ export class ClssOperationPanel extends React.Component {
                 <EventBridge eventName={js_event.EE_Mission_Saved} onEvent={(p) => this.fn_onMissionSaved(p)} />
                 <EventBridge eventName={js_event.EE_mapMissionUpdate} onEvent={() => this.fn_bump()} />
                 <EventBridge eventName={js_event.EE_onShapeEdited} onEvent={() => this.fn_bump()} />
+                <EventBridge eventName={js_event.EE_msgFromUnit_WayPoints} onEvent={(p) => this.fn_onUnitWayPoints(p)} />
                 <div className="d-flex flex-wrap gap-1 align-items-center">
                     <button id='op_btn_reset' key={'op1b' + c_key} className="btn btn-danger btn-sm ctrlbtn"
                         title="Remove all plans from the map and clear the loaded operation"
@@ -913,6 +990,10 @@ export class ClssOperationPanel extends React.Component {
                         title="Remove the drawn plan from the map only (the operation and the unit are not touched) so the next waypoints start a new plan"
                         disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
                         type="button" onClick={() => this.fn_onClearMap()} >Clear map</button>
+                    <button id='op_btn_read_fc' key={'op1d' + c_key} className="btn btn-warning btn-sm ctrlbtn" data-role="read-fc"
+                        title="Load the mission stored on this tab's drone flight controller (e.g. uploaded by Mission Planner) onto the map, then 'Add from map' to keep it as a mission"
+                        disabled={this.m_fcRead !== null}
+                        type="button" onClick={() => this.fn_onReadFC()} >Read FC</button>
                     <button id='op_btn_load' key={'op2' + c_key} className="btn btn-warning btn-sm ctrlbtn"
                         title="Load a .deop operation file"
                         type="button" onClick={() => this.fileRef.current.click()} >Op:Load</button>
@@ -945,6 +1026,9 @@ export class ClssOperationPanel extends React.Component {
                     {v_status}
                     {this.state.m_cloudNote != null && (
                         <div className="text-success">{this.state.m_cloudNote}</div>
+                    )}
+                    {this.state.m_fcNote != null && (
+                        <div className={this.state.m_fcNote.cls} data-role="fc-note">{this.state.m_fcNote.text}</div>
                     )}
                     {c_diags.map((d, i) => (
                         <div key={'opd' + i + c_key} className={d.cls}>{d.line}</div>
