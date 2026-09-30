@@ -1,3 +1,9 @@
+// jest.mock calls below are hoisted above these imports by babel-jest.
+import { js_surveyManager } from './js_survey_manager.js';
+import { js_mapmission_planmanager } from './js_mapmissionPlanManager.js';
+import { ClssAndruavMissionPlan } from './js_plan_mission.js';
+import { js_leafletmap } from '../maps/js_leafletmap.js';
+
 // Map layer stub: a marker only needs a position for path drawing.
 jest.mock('../maps/js_leafletmap.js', () => ({
     js_leafletmap: {
@@ -18,11 +24,6 @@ jest.mock('../app/dialogService.js', () => ({
 jest.mock('./js_mapmissionPlanManager.js', () => ({
     js_mapmission_planmanager: { fn_getCurrentMission: jest.fn() },
 }));
-
-import { js_surveyManager } from './js_survey_manager.js';
-import { js_mapmission_planmanager } from './js_mapmissionPlanManager.js';
-import { ClssAndruavMissionPlan } from './js_plan_mission.js';
-import { js_leafletmap } from '../maps/js_leafletmap.js';
 
 const c_box = [
     { lat: 24.7, lng: 46.7 },
