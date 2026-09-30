@@ -1,0 +1,67 @@
+{
+    "_note": "P4A-02 — a three-role barrier: both scout elements stage and report 'staging.ready'; the striker holds at a gate until every bound scout of each element has checked in (all_of + per-role counts, \"all\" and a literal n). The package carries fleet (multi-role) -> de.package/2.2.",
+    "_test": { "role": "strike", "vehicle": "copter" },
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "barrier_3roles",
+    "roles": {
+        "scout_a": { "count": 2, "vehicle": "copter" },
+        "scout_b": { "count": { "min": 1, "max": 2 }, "vehicle": "copter" },
+        "strike": { "count": 1, "vehicle": "copter" }
+    },
+    "events": {
+        "staging.ready": { "payload": { "pos": "geo" }, "ttl_s": 600 },
+        "attack.done": {}
+    },
+    "missions": {
+        "scout_a": {
+            "stage": {
+                "trigger": "op.start",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 60] },
+                    { "id": "r", "emit": "staging.ready" },
+                    { "id": "l", "nav": "loiter", "pos": [30.1, 31.1, 60], "unlim": true }
+                ],
+                "end": "hold"
+            }
+        },
+        "scout_b": {
+            "stage": {
+                "trigger": "op.start",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.3, 31.3, 60] },
+                    { "id": "r", "emit": "staging.ready" },
+                    { "id": "l", "nav": "loiter", "pos": [30.3, 31.3, 60], "unlim": true }
+                ],
+                "end": "hold"
+            }
+        },
+        "strike": {
+            "attack": {
+                "trigger": "op.start",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.0, 31.0, 60] },
+                    {
+                        "id": "barrier",
+                        "gate": {
+                            "all_of": [
+                                { "event": "staging.ready", "from": "scout_a", "n": "all" },
+                                { "event": "staging.ready", "from": "scout_b", "n": 2 }
+                            ]
+                        },
+                        "timeout": 900,
+                        "on_timeout": "rtl"
+                    },
+                    { "id": "hit", "nav": "wp", "pos": [30.5, 31.5, 60] },
+                    { "id": "done", "emit": "attack.done" },
+                    { "id": "home", "nav": "rtl" }
+                ],
+                "end": "rtl",
+                "end_backstop": { "timeout": 600, "then": "rtl" }
+            }
+        }
+    }
+}

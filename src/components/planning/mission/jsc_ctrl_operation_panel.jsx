@@ -23,7 +23,7 @@ import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx'
 import { ClssSensorMissionEditor } from './jsc_ctrl_sensor_mission_editor.jsx'
 import i18n from '../../../js/i18n.js'
 import { fn_exportPlanV1 } from '../../../js/core/mission/exportV1'
-import { fn_packageWire } from '../../../js/core/mission/packageHash'
+import { fn_opHash, fn_packageWire } from '../../../js/core/mission/packageHash'
 import { AndruavClientFacade } from '../../../js/protocol/server_comm/js_andruav_facade.js'
 import { subscribeUnitField } from '../../../js/store/unitStore.js'
 import { fn_fcWayPointsToPlanItems } from '../../../js/plan/js_plan_fc_import.js'
@@ -810,10 +810,15 @@ export class ClssOperationPanel extends React.Component {
         const missionName = window.prompt('Enter cloud name:', c_op.op);
         if (missionName === null || missionName === '') return;
 
+        // P4A-02 — the operation's content hash (the same op_hash packages
+        // carry) so cloud listings can match an op version by hash
+        let c_opHash = null;
+        try { c_opHash = fn_opHash(c_op); } catch (e) { c_opHash = null; }
+
         this.m_cloudSaveRq = 'rq' + Math.random().toString(36).slice(2) + Date.now().toString(36);
         js_session.fn_getAndruavFacade().API_saveMission('_general_', js_operation.m_cloudId, missionName, c_op, {
             kind: 'de_operation',
-            meta: { op: c_op.op, roles: js_operation.fn_roles() },
+            meta: { op: c_op.op, roles: js_operation.fn_roles(), op_hash: c_opHash },
             rq: this.m_cloudSaveRq,
         });
     }

@@ -28,6 +28,19 @@ export function fn_packageHash(p_pkg: Package): string {
 }
 
 /**
+ * P4A-02 — "sha256:" + canonical JSON of the whole operation document
+ * (minus a `hash` field, same shallow-copy rule as the package hash —
+ * a de.operation/2 doc has none, but a stale one must not hash in).
+ * Every package compiled from the op carries it so every bound vehicle
+ * proves it flies the same op version.
+ */
+export function fn_opHash(p_op: unknown): string {
+    const rest = Object.assign({}, p_op) as Record<string, unknown>;
+    delete rest.hash;
+    return 'sha256:' + fn_sha256Hex(fn_canonicalJson(rest));
+}
+
+/**
  * The upload payload per the transport rule: `pkg` is the canonical string
  * (opaque to every relay) and `hash` is computed over exactly those bytes.
  * Uploaders must use this — never JSON.stringify the package themselves,

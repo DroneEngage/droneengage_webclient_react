@@ -17,7 +17,7 @@
 import schema from './operation.v2.schema.json';
 import { fn_checkParams, fn_registryFromStub, type CapRegistry } from './capRegistry';
 import type { CapParam } from './capTypes';
-import type { Operation } from './types';
+import { OP_EVENT_NAMES, SYS_EVENT_PAYLOADS, type Operation } from './types';
 
 export interface ValidationError {
     /** JSON-pointer-ish path, e.g. "missions.cam_scout.wide_search.steps[2]". */
@@ -116,6 +116,8 @@ const BACKSTOP_THENS = fn_enumSet('backstopThen');
 const VEHICLE_TYPES = fn_enumSet('vehicleType');
 const HANDLER_KEYS = fn_enumSet('handlerKey');
 const HANDLER_ACTIONS = fn_enumSet('handlerAction');
+const PEER_LOST_ACTIONS = fn_enumSet('peerLostAction');
+const END_THEN_ACTIONS = fn_enumSet('endThenAction');
 const PAYLOAD_TYPES = fn_enumSet('payloadType');
 
 const ROOT_KEYS = new Set(Object.keys(SCHEMA.properties));
@@ -128,9 +130,25 @@ const TRIGGER_OBJ_KEYS = fn_allowedKeys('triggerObj');
 const STEP_KEYS = fn_allowedKeys('step');
 const ACTION_KEYS = fn_allowedKeys('stepAction');
 const GATE_KEYS = fn_allowedKeys('gateSpec');
+const COND_TERM_KEYS = fn_allowedKeys('condTermObj');
+const TIME_GATE_KEYS = fn_allowedKeys('timeGate');
+const OP_END_KEYS = fn_allowedKeys('opEnd');
 const BRANCH_KEYS = fn_allowedKeys('branchSpec');
 const ON_EXIT_KEYS = fn_allowedKeys('onExitAction');
 const PHASE_KEYS = fn_allowedKeys('phase');
+
+/** P4A-02 — gate forms: exactly one must be present. */
+const GATE_FORMS = ['event', 'all_of', 'any_of', 'time_at', 'arrive_at'] as const;
+
+/**
+ * The known reserved event names (op.* + sys.*). A reserved name the
+ * validator does not know is legal to reference (forward compat) but
+ * warns — it will never fire on this system version.
+ */
+const KNOWN_RESERVED_EVENTS: ReadonlySet<string> = new Set([
+    ...OP_EVENT_NAMES,
+    ...Object.keys(SYS_EVENT_PAYLOADS),
+]);
 
 /** Nav kinds that carry a position leg a `set` step can apply to. */
 const NAV_POSITIONED = new Set([...NAV_KINDS].filter((k) => k !== 'rtl'));
@@ -238,12 +256,36 @@ function fn_validatePos(pos: unknown, path: string, err: Sink): void {
 interface EventCtx {
     declared: ReadonlySet<string>;
     /**
+     * P4A-02 — the operation's declared role names and each role's maximum
+     * bound count (the int, or count.max of {min,max}); gate conditions
+     * {event, from, n} resolve against them.
+     */
+    roles: ReadonlySet<string>;
+    roleMax: Record<string, number>;
+    /**
      * Capability namespaces listed in the enclosing role's `requires`
      * (TASK-05); undefined when the role itself is not declared.
      */
     roleRequires?: ReadonlySet<string>;
     /** capability registry action/namespace checks resolve against (TASK-P3-04). */
     registry: CapRegistry;
+}
+
+/**
+ * P4A-02 — the shared wait-event check for gate conditions, branch
+ * if_event, phase enter_on and end.on: declared, reserved or v1.<int>;
+ * an unknown reserved name warns instead of erroring.
+ */
+function fn_checkWaitEventName(name: unknown, path: string, ctx: EventCtx, err: Sink, warn: Sink): void {
+    if (typeof name !== 'string' || name.length === 0) {
+        err(path, 'must be a non-empty event name');
+        return;
+    }
+    if (!fn_isWaitEvent(name, ctx)) {
+        err(path, `undeclared event '${name}' — add it to events or use a reserved name (op.*, sys.*, v1.<int>)`);
+    } else if (RE_RESERVED_EVENT.test(name) && !KNOWN_RESERVED_EVENTS.has(name)) {
+        warn(path, `'${name}' is not a known system event — it will never fire on this system version (check spelling)`);
+    }
 }
 
 /** gate.event / branch.if_event: declared, reserved (op.*, sys.*), or v1.<int>. */
@@ -437,17 +479,107 @@ function fn_validateSetStep(step: Record<string, unknown>, path: string, steps: 
     }
 }
 
+/**
+ * P4A-02 — an all_of/any_of condition list: event terms only — an event
+ * name, or {event, from, n} = "the event received from n distinct bound
+ * vehicles of that role" ('all' = every vehicle bound at deploy). No
+ * nested all_of/any_of/time_at/arrive_at in Phase 4A.
+ */
+function fn_validateCondList(list: unknown, kind: 'all_of' | 'any_of', path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
+    if (!Array.isArray(list) || list.length === 0) {
+        err(path, `gate.${kind} must be a non-empty array of conditions`);
+        return;
+    }
+    for (let i = 0; i < list.length; ++i) {
+        const c = list[i];
+        const cpath = `${path}[${i}]`;
+        if (typeof c === 'string') {
+            fn_checkWaitEventName(c, cpath, ctx, err, warn);
+            continue;
+        }
+        if (!fn_isObject(c)) {
+            err(cpath, `a ${kind} condition must be an event name or {event, from, n}`);
+            continue;
+        }
+        fn_warnUnknownKeys(c, COND_TERM_KEYS, cpath, warn);
+        for (const k of GATE_FORMS) {
+            if (k !== 'event' && c[k] !== undefined) {
+                err(`${cpath}.${k}`, `nested '${k}' is not allowed in Phase 4A conditions`);
+            }
+        }
+        fn_checkWaitEventName(c.event, `${cpath}.event`, ctx, err, warn);
+        const from = c.from;
+        const n = c.n;
+        if (from === undefined && n !== undefined) {
+            err(`${cpath}.n`, "'n' needs 'from' — name the role the count applies to");
+        } else if (from !== undefined) {
+            if (typeof from !== 'string' || !ctx.roles.has(from)) {
+                err(`${cpath}.from`, `from '${JSON.stringify(from)}' is not a declared role`);
+            }
+            if (n === undefined) {
+                err(`${cpath}.n`, `'from' needs n — an integer >= 1 or "all"`);
+            } else if (n !== 'all') {
+                if (!fn_isInt(n) || n < 1) {
+                    err(`${cpath}.n`, 'n must be an integer >= 1 or "all"');
+                } else {
+                    const max = typeof from === 'string' ? ctx.roleMax[from] : undefined;
+                    if (max !== undefined && n > max) {
+                        err(`${cpath}.n`, `n ${n} exceeds role '${from}' max count ${max}`);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * P4A-02 — a time_at/arrive_at spec: exactly one of after_start_s
+ * (seconds after this unit's run start, monotonic) | at_ms (absolute
+ * fleet time ms, CLOCK.md). The gate's backstop timer starts when the
+ * unit ARRIVES at the gate — not at run start — so a timeout smaller
+ * than after_start_s would fire first (warning).
+ */
+function fn_validateTimeGate(spec: unknown, kind: 'time_at' | 'arrive_at', path: string, step: Record<string, unknown>, stepPath: string, ctx: StepCtx, err: Sink, warn: Sink): void {
+    if (!fn_isObject(spec)) {
+        err(path, `gate.${kind} must be an object {after_start_s | at_ms}`);
+        return;
+    }
+    fn_warnUnknownKeys(spec, TIME_GATE_KEYS, path, warn);
+    const forms = ['after_start_s', 'at_ms'].filter((k) => spec[k] !== undefined);
+    if (forms.length !== 1) {
+        err(path, `gate.${kind} needs exactly one of after_start_s | at_ms (found ${forms.length === 0 ? 'none' : forms.join('+')})`);
+    }
+    if (spec.after_start_s !== undefined) {
+        if (!fn_isNum(spec.after_start_s) || spec.after_start_s <= 0) {
+            err(`${path}.after_start_s`, 'after_start_s must be a number > 0 (seconds after run start)');
+        } else if (fn_isNum(step.timeout) && step.timeout > 0 && step.timeout < spec.after_start_s) {
+            warn(`${stepPath}.timeout`, `timeout ${step.timeout}s is smaller than ${kind} after_start_s ${spec.after_start_s}s — the backstop fires first (its timer starts at arrival at the gate, not at run start)`);
+        }
+    }
+    if (spec.at_ms !== undefined && (!fn_isInt(spec.at_ms) || spec.at_ms <= 0)) {
+        err(`${path}.at_ms`, 'at_ms must be an integer > 0 (absolute fleet time ms — CLOCK.md)');
+    }
+    if (kind === 'arrive_at' && ctx.sensor) {
+        err(path, 'arrive_at has no meaning in a sensor mission — there is no next positioned nav item');
+    }
+}
+
 function fn_validateGateStep(step: Record<string, unknown>, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
     const gate = step.gate;
     if (!fn_isObject(gate)) {
-        err(`${path}.gate`, 'gate must be an object {event}');
+        err(`${path}.gate`, 'gate must be an object {event} | {all_of|any_of:[c…]} | {time_at|arrive_at:{…}}');
     } else {
         fn_warnUnknownKeys(gate, GATE_KEYS, `${path}.gate`, warn);
-        const ev = gate.event;
-        if (typeof ev !== 'string' || ev.length === 0) {
-            err(`${path}.gate.event`, 'gate.event must be a non-empty string');
-        } else if (!fn_isWaitEvent(ev, ctx)) {
-            err(`${path}.gate.event`, `undeclared event '${ev}' — add it to events or use a reserved name (op.*, sys.*, v1.<int>)`);
+        // P4A-02 — exactly one gate form.
+        const forms = GATE_FORMS.filter((k) => gate[k] !== undefined);
+        if (forms.length !== 1) {
+            err(`${path}.gate`, `gate needs exactly one of ${GATE_FORMS.join(' | ')} (found ${forms.length === 0 ? 'none' : forms.join('+')})`);
+        } else if (forms[0] === 'all_of' || forms[0] === 'any_of') {
+            fn_validateCondList(gate[forms[0]], forms[0], `${path}.gate.${forms[0]}`, ctx, err, warn);
+        } else if (forms[0] === 'time_at' || forms[0] === 'arrive_at') {
+            fn_validateTimeGate(gate[forms[0]], forms[0], `${path}.gate.${forms[0]}`, step, path, ctx, err, warn);
+        } else {
+            fn_checkWaitEventName(gate.event, `${path}.gate.event`, ctx, err, warn);
         }
     }
     if (!fn_isNum(step.timeout) || step.timeout <= 0) {
@@ -560,12 +692,7 @@ function fn_validateBranchStep(step: Record<string, unknown>, path: string, ctx:
         err(`${path}.branch`, 'branch must be an object {if_event, then, else?}');
     } else {
         fn_warnUnknownKeys(branch, BRANCH_KEYS, `${path}.branch`, warn);
-        const ev = branch.if_event;
-        if (typeof ev !== 'string' || ev.length === 0) {
-            err(`${path}.branch.if_event`, 'branch.if_event must be a non-empty string');
-        } else if (!fn_isWaitEvent(ev, ctx)) {
-            err(`${path}.branch.if_event`, `undeclared event '${ev}' — add it to events or use a reserved name (op.*, sys.*, v1.<int>)`);
-        }
+        fn_checkWaitEventName(branch.if_event, `${path}.branch.if_event`, ctx, err, warn);
         fn_checkBranchTarget(branch.then, 'then', path, ctx, err, warn);
         if (branch.else !== undefined) {
             fn_checkBranchTarget(branch.else, 'else', path, ctx, err, warn);
@@ -640,7 +767,16 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
     switch (kinds[0]) {
         case 'nav':    fn_validateNavStep(step, path, ctx, err, warn); break;
         case 'set':    fn_validateSetStep(step, path, steps, ctx, err); break;
-        case 'gate':   fn_validateGateStep(step, path, ctx, err, warn); break;
+        case 'gate':
+            fn_validateGateStep(step, path, ctx, err, warn);
+            // P4A-02 — arrive_at times the leg to the NEXT positioned nav
+            // item; with none there is nothing to arrive at.
+            if (!ctx.sensor && fn_isObject(step.gate) && step.gate.arrive_at !== undefined
+                && !steps.slice(ctx.index + 1).some((s) => fn_isObject(s)
+                    && typeof s.nav === 'string' && s.nav !== 'rtl' && s.pos !== undefined)) {
+                err(`${path}.gate.arrive_at`, `arrive_at gate '${step.id}' has no following positioned nav item — the leg it times`);
+            }
+            break;
         case 'emit':   fn_validateEmitStep(step, path, ctx, err, warn); break;
         case 'branch': fn_validateBranchStep(step, path, ctx, err, warn); break;
         case 'do':     fn_validateDoStep(step, path, ctx, err, warn); break;
@@ -667,6 +803,8 @@ function fn_validateTrigger(trigger: unknown, path: string, ctx: EventCtx, err: 
     }
     if (!fn_isTriggerEvent(name, ctx)) {
         err(fn_isObject(trigger) ? `${path}.event` : path, `undeclared trigger '${name}' — use '${MANUAL}', 'op.start', a declared event, or v1.<int>`);
+    } else if (RE_RESERVED_EVENT.test(name) && !KNOWN_RESERVED_EVENTS.has(name)) {
+        warn(fn_isObject(trigger) ? `${path}.event` : path, `'${name}' is not a known system event — it will never fire on this system version (check spelling)`);
     }
 }
 
@@ -964,6 +1102,19 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                         }
                     }
                 }
+                // P4A-02 — event lifetime and detection target.
+                if (decl.ttl_s !== undefined && (!fn_isInt(decl.ttl_s) || decl.ttl_s < 1 || decl.ttl_s > 86400)) {
+                    err(`${epath}.ttl_s`, 'ttl_s must be an integer in 1..86400 (seconds, default 300)');
+                }
+                if (decl.target !== undefined) {
+                    if (typeof decl.target !== 'string' || !RE_ID.test(decl.target)) {
+                        err(`${epath}.target`, `target must be a class name matching ${RE_ID.source}`);
+                    }
+                    // a detection must carry where — the world model needs pos.
+                    if (!fn_isObject(decl.payload) || decl.payload.pos !== 'geo') {
+                        err(`${epath}.payload.pos`, `event '${name}' has a target — its payload must declare pos:'geo' (unc_m/conf:'number' optional)`);
+                    }
+                }
             }
         }
     }
@@ -981,9 +1132,24 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
             fn_validateRole(roles[name], rpath, registry, err, warn);
         }
     }
+    // P4A-02 — role names + max bound counts for gate conditions
+    // {event, from, n}: the declared int, or count.max of {min,max}.
+    const roleNames = new Set<string>(roles === undefined ? [] : Object.keys(roles));
+    const roleMax: Record<string, number> = {};
+    if (roles !== undefined) {
+        for (const name of Object.keys(roles)) {
+            const r = roles[name];
+            const c = fn_isObject(r) ? r.count : undefined;
+            if (fn_isInt(c) && c >= 1) roleMax[name] = c;
+            else if (fn_isObject(c) && fn_isInt(c.max) && c.max >= 1) roleMax[name] = c.max;
+        }
+    }
 
     // Mission libraries per role.
     const allMissionIds = new Set<string>();
+    // P4A-02 — roles whose missions are ALL sensor missions (or that have
+    // no missions): the operation end rule may only tell them to 'hold'.
+    const sensorOnlyRoles = new Set<string>();
     if (doc.missions !== undefined) {
         if (!fn_isObject(doc.missions)) {
             err('missions', 'missions must be an object {role: {mission_id: mission}}');
@@ -1007,6 +1173,8 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                 const roleObj = roles === undefined ? undefined : roles[roleName];
                 const libCtx: EventCtx = {
                     declared,
+                    roles: roleNames,
+                    roleMax,
                     registry,
                     roleRequires: fn_isObject(roleObj)
                         ? new Set<string>((Array.isArray(roleObj.requires) ? roleObj.requires : [])
@@ -1077,9 +1245,27 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                         warn(libPath, `namespace '${ns}' used by flight and sensor missions; flight actions override claims`);
                     }
                 }
+                // P4A-02 — a library with no flight mission is sensor-only.
+                if (!Object.keys(lib).some((mid) => {
+                    const m: unknown = lib[mid];
+                    return fn_isObject(m) && !fn_missionIsSensor(m);
+                })) {
+                    sensorOnlyRoles.add(roleName);
+                }
             }
         }
     }
+    // P4A-02 — a declared role with no mission library has no flight lane
+    // either: the operation end rule may only tell it to 'hold'.
+    for (const name of roleNames) {
+        const lib = fn_isObject(doc.missions) ? doc.missions[name] : undefined;
+        if (lib === undefined) {
+            sensorOnlyRoles.add(name);
+        }
+    }
+    // P4A-02 — phases/end rules check wait events at root scope (no
+    // roleRequires — they are not inside a role library).
+    const rootCtx: EventCtx = { declared, roles: roleNames, roleMax, registry };
 
     // Phases (no execution semantics in P1 — carried to the package).
     if (doc.phases !== undefined) {
@@ -1097,6 +1283,10 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                 if (typeof ph.id !== 'string' || !RE_ID.test(ph.id)) {
                     err(`${ppath}.id`, `phase id '${JSON.stringify(ph.id)}' must match ${RE_ID.source}`);
                 }
+                // P4A-02 — the event that makes the phase current (P4A-11).
+                if (ph.enter_on !== undefined) {
+                    fn_checkWaitEventName(ph.enter_on, `${ppath}.enter_on`, rootCtx, err, warn);
+                }
                 if (!Array.isArray(ph.missions)) {
                     err(`${ppath}.missions`, 'phase missions must be an array of mission ids');
                 } else {
@@ -1110,11 +1300,56 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
         }
     }
 
+    // P4A-02 — the operation end rule: when one of 'on' is first seen the
+    // op ends (sys.op_end) and each role runs its 'then' action.
+    if (doc.end !== undefined) {
+        if (!fn_isObject(doc.end)) {
+            err('end', 'end must be an object {on, then}');
+        } else {
+            fn_warnUnknownKeys(doc.end, OP_END_KEYS, 'end', warn);
+            const on = doc.end.on;
+            if (typeof on === 'string') {
+                fn_checkWaitEventName(on, 'end.on', rootCtx, err, warn);
+            } else if (Array.isArray(on)) {
+                if (on.length === 0) {
+                    err('end.on', 'end.on must be an event name or a non-empty list of event names');
+                }
+                for (let i = 0; i < on.length; ++i) {
+                    fn_checkWaitEventName(on[i], `end.on[${i}]`, rootCtx, err, warn);
+                }
+            } else {
+                err('end.on', 'end.on is required: an event name or a non-empty list of event names');
+            }
+            const then = doc.end.then;
+            if (!fn_isObject(then)) {
+                err('end.then', 'end.then is required: {"<role>"|"*": "rtl"|"land"|"hold"}');
+            } else {
+                const keys = Object.keys(then);
+                if (keys.length === 0) {
+                    err('end.then', 'end.then must name at least one role or "*"');
+                }
+                for (const k of keys) {
+                    const tpath = `end.then.${k}`;
+                    if (k !== '*' && !roleNames.has(k)) {
+                        err(tpath, `end.then '${k}' is not a declared role (or '*')`);
+                        continue;
+                    }
+                    const v = then[k];
+                    if (typeof v !== 'string' || !END_THEN_ACTIONS.has(v)) {
+                        err(tpath, `end.then action must be one of ${[...END_THEN_ACTIONS].join('|')}`);
+                    } else if (k !== '*' && sensorOnlyRoles.has(k) && v !== 'hold') {
+                        err(tpath, `end.then '${v}' is not allowed for sensor-only role '${k}' — use 'hold' (no flight lane to land/rtl)`);
+                    }
+                }
+            }
+        }
+    }
+
     // Contingency handlers — unknown keys here are errors (typos are silent
     // dead safety rules), not forward-compat warnings.
     if (doc.handlers !== undefined) {
         if (!fn_isObject(doc.handlers)) {
-            err('handlers', 'handlers must be an object {comm_lost|battery_low|geofence: action}');
+            err('handlers', `handlers must be an object {${[...HANDLER_KEYS].join('|')}: action}`);
         } else {
             for (const k of Object.keys(doc.handlers)) {
                 const hpath = `handlers.${k}`;
@@ -1123,8 +1358,10 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     continue;
                 }
                 const v = doc.handlers[k];
-                if (typeof v !== 'string' || !HANDLER_ACTIONS.has(v)) {
-                    err(hpath, `handler '${k}' must be one of ${[...HANDLER_ACTIONS].join('|')}`);
+                // P4A-02 — 'hold_gates' is legal on peer_lost only.
+                const allowed = k === 'peer_lost' ? PEER_LOST_ACTIONS : HANDLER_ACTIONS;
+                if (typeof v !== 'string' || !allowed.has(v)) {
+                    err(hpath, `handler '${k}' must be one of ${[...allowed].join('|')}`);
                 }
             }
         }

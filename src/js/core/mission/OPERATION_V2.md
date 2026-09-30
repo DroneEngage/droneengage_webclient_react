@@ -45,7 +45,7 @@ the expression syntax is reserved for Phase 4B and is a **validation error**
 | namespace | meaning |
 |---|---|
 | `op.*` | operation lifecycle events emitted by the supervisor, e.g. `op.start`, `op.complete` |
-| `sys.*` | system events |
+| `sys.*` | system events emitted by the fleet/supervisor (P4A-02, table below) |
 | `v1.<int>` | legacy integer channel events imported from `de_plan` v1, e.g. `v1.42` |
 | `manual` | reserved trigger keyword — operator activation |
 | `standby` | reserved branch target — "park at this mission's end hold"; **cannot be used as a mission id** |
@@ -55,6 +55,23 @@ Only `v1.<int>` may be declared under `events` (the v1 importer does this).
 Declaring any other `op.*`, `sys.*` or `v1.*` name is an **error**. The
 reason is safety: a plan that declares and emits `op.start` would
 re-activate every `op.start` mission.
+
+The known `sys.*` events (P4A-02 — usable in gate conditions, triggers,
+phase `enter_on` and `end.on`; **never** in `emit`):
+
+| event | payload | emitted when |
+|---|---|---|
+| `sys.peer_lost` | `{party, role}` | a bound peer stops reporting |
+| `sys.peer_back` | `{party, role}` | a lost peer reports again |
+| `sys.phase_entered` | `{id}` | a phase's `enter_on` event makes it current |
+| `sys.op_end` | `{}` | an `end.on` event ends the operation |
+| `sys.target_new` | `{tid, cls, pos, unc_m, conf}` | the world model adds a detection |
+| `sys.target_update` | `{tid, cls, pos, unc_m, conf}` | the world model tracks a detection |
+| `sys.target_state` | `{tid, cls, st}` | a tracked target changes state |
+
+A `sys.*` (or `op.*`) name not in this list may still be *referenced*
+(forward compatibility — a newer system may emit it) but the validator
+**warns**: on this system version it will never fire.
 
 ---
 
@@ -85,18 +102,26 @@ is an **error** (see Reserved namespaces).
 
 ```jsonc
 "events": {
-  "person.candidate": { "payload": { "pos": "geo", "conf": "number" } }
+  "person.candidate": { "payload": { "pos": "geo", "conf": "number" } },
+  "target.vehicle":   { "payload": { "pos": "geo", "unc_m": "number", "conf": "number" },
+                        "target": "vehicle", "ttl_s": 120 }
 }
 ```
 
 `payload` maps field names to types: `geo` \| `number` \| `string` \| `boolean`.
 
-Where an event name is expected (`gate.event`, `branch.if_event`,
-`emit`, `trigger`), the accepted sets differ:
+Two optional declaration fields were added in Phase 4A:
+
+| field | type | meaning |
+|---|---|---|
+| `ttl_s` | int 1..86400, default **300** | event time-to-live: receivers ignore the event after `t + ttl_s` (P4A-04) |
+| `target` | class name `^[a-z][a-z0-9_]*$` | the event is a **detection** of that class and feeds the world model (P4A-08). Its payload **must** declare `pos:"geo"`; `unc_m`/`conf` (`number`) are conventional |
+
+Where an event name is expected, the accepted sets differ:
 
 | context | accepts |
 |---|---|
-| `gate.event`, `branch.if_event` | declared event, reserved name (`op.*`, `sys.*`), or `v1.<int>` |
+| `gate` conditions, `branch.if_event`, phase `enter_on`, `end.on` | declared event, reserved name (`op.*`, `sys.*`), or `v1.<int>` |
 | `emit` | declared event or `v1.<int>` (op/sys events are emitted by the system) |
 | `trigger` | `manual`, declared event, reserved name, or `v1.<int>` |
 
@@ -176,7 +201,7 @@ step — any nav kind except `rtl` counts.
 | `speed` | `speed` (m/s > 0) | — |
 | `yaw` | `deg` | `rate` (deg/s; 0 = firmware default) |
 
-### `gate` — hold until an event
+### `gate` — hold until a condition
 
 ```jsonc
 {"id":"g1", "gate":{"event":"x.ready"}, "timeout":120, "on_timeout":"rtl",
@@ -185,11 +210,42 @@ step — any nav kind except `rtl` counts.
 
 | field | req | meaning |
 |---|---|---|
-| `gate.event` | yes | event that releases the gate |
+| `gate` | yes | a **condition** — exactly one of the forms below |
 | `timeout` | yes | seconds > 0 |
 | `on_timeout` | yes | `rtl` \| `land` \| `continue` \| `hold`; sensor missions: `continue` \| `end` |
 | `pos` | — | hold position; default = previous positioned nav pos (flight lane only — sensor gates hold nothing) |
 | `radius` | — | hold loiter radius, m > 0 (plane); omitted = vehicle default |
+
+Condition forms (exactly one key; added in Phase 4A except `{event}`):
+
+| `gate` value | releases when |
+|---|---|
+| `{"event": "x.ready"}` | the event fires — the Phase 1 form |
+| `{"all_of": [term, …]}` | every term is satisfied |
+| `{"any_of": [term, …]}` | at least one term is satisfied |
+| `{"time_at": {"after_start_s": 300}}` \| `{"time_at": {"at_ms": <unix ms>}}` | operation-relative / wall-clock time is reached |
+| `{"arrive_at": {"after_start_s": 600}}` \| `{"arrive_at": {"at_ms": <unix ms>}}` | like `time_at`, but tied to a *nav arrival* — flight missions only (see below) |
+
+A condition **term** is an event name, or `{"event": name, "from": role, "n": N}`
+where `n` is `1..roles[from].count` or `"all"`: *"n distinct vehicles of
+role `from` have fired `event`"* (`"all"` = every vehicle bound to the role
+at deploy). `from` and `n` are required together. Nested
+`all_of`/`any_of`/`time_at`/`arrive_at` are an error. `gate.timeout`
+shorter than a `time_at`/`arrive_at` `after_start_s` is a **warning**
+(the backstop would fire first — its timer starts at arrival at the
+gate, not at run start).
+
+`arrive_at` additionally records on the manifest row (Appendix H):
+
+- `leg_m` — distance from the hold position to the **next positioned nav
+  item**, so the vehicle can plan the arrival; an error if no such item
+  follows,
+- `leg_speed` — the last `set.speed` ahead of the gate, or `null` when the
+  vehicle default applies.
+
+**Sensor missions** accept every condition form **except** `arrive_at` —
+there is no positioned next nav item. The normalized `cond` is copied onto
+the sensor `gate.hold` step.
 
 **Position rule (gate and branch).** Without its own `pos`, a gate or
 branch holds where the previous positioned nav step ended (`takeoff`
@@ -251,21 +307,42 @@ has `nav`/`set` steps is an **error** — use `actions` there.
 ## 6. Handlers
 
 ```jsonc
-"handlers": { "comm_lost": "continue", "battery_low": "rtl" }
+"handlers": { "comm_lost": "continue", "battery_low": "rtl",
+              "peer_lost": "hold_gates" }
 ```
 
-Keys: `comm_lost` \| `battery_low` \| `geofence`. Actions: `continue` \|
-`rtl` \| `land`. Unknown handler keys are **errors** — a typo would silently
-drop a safety rule.
+Keys: `comm_lost` \| `battery_low` \| `geofence` \| `peer_lost`.
+Actions: `continue` \| `rtl` \| `land`; `peer_lost` additionally accepts
+`hold_gates` — when a bound peer stops reporting, hold this vehicle at its
+current gate (do not release, do not fire its `on_timeout`). Unknown
+handler keys are **errors** — a typo would silently drop a safety rule.
 
 ## 7. Phases
 
 ```jsonc
-"phases": [ {"id": "search", "missions": ["wide_search"]} ]
+"phases": [ {"id": "search", "missions": ["wide_search"]},
+            {"id": "strike", "enter_on": "target.vehicle",
+             "missions": ["strike_mission"]} ]
 ```
 
-Grouping carried to the package; no execution semantics in Phase 1.
-Referencing an unknown mission id is a warning.
+Grouping carried to the package. Referencing an unknown mission id is a
+warning. Phase 4A adds **`enter_on`**: a declared/reserved event that
+activates the phase (the supervisor then emits `sys.phase_entered`); a
+phase without it enters in declaration order as before.
+
+### Operation `end`
+
+```jsonc
+"end": { "on": ["strike.done", "timeout"],
+         "then": { "scout_a": "rtl", "strike": "land" } }
+```
+
+`on` is one event name or a list (declared/reserved/`v1.<int>`) — the first
+firing ends the operation. `then` maps **each** role to `rtl` \| `land` \|
+`hold` (the fall-back is `rtl`; a static-only role may only use `hold` —
+it cannot fly home or land). The supervisor emits `sys.op_end` and tells
+each vehicle to run its role's action or its mission `end` state, whichever
+applies first.
 
 ---
 
@@ -411,17 +488,20 @@ message freely; `pkg` is an opaque string to it.
 Canonical string of the golden package (`packageHash.test.ts`):
 
 ```
-{"events":{"search.done":{}},"fc_items":[{"c":22,"ft":3,"mv":[0,0,0,0,30.1,31.2,40]},{"c":16,"ft":3,"mv":[0,0,0,0,30.11,31.21,60]},{"c":20,"ft":3,"mv":[0,0,0,0,30.12,31.22,0]}],"handlers":{"comm_lost":"continue"},"manifest":[{"kind":"nav.takeoff","mission":"wide_search","seq":1,"step":"t"},{"kind":"nav.wp","mission":"wide_search","seq":2,"step":"w1"},{"at_seq":2,"event":"search.done","kind":"emit","mission":"wide_search","on":"reached","step":"e1"},{"kind":"nav.rtl","mission":"wide_search","seq":3,"step":"r"}],"missions":{"wide_search":{"end_backstop":{"then":"rtl","timeout":300},"end_state":"hold","priority":10,"segment":{"end":3,"start":1},"trigger":{"type":"op.start"}}},"op":"sar_forest","requires":["camera"],"role":"cam_scout","schema":"de.package/2","vehicle":{"type":"copter"}}
+{"events":{"search.done":{}},"fc_items":[{"c":22,"ft":3,"mv":[0,0,0,0,30.1,31.2,40]},{"c":16,"ft":3,"mv":[0,0,0,0,30.11,31.21,60]},{"c":20,"ft":3,"mv":[0,0,0,0,30.12,31.22,0]}],"handlers":{"comm_lost":"continue"},"manifest":[{"kind":"nav.takeoff","mission":"wide_search","seq":1,"step":"t"},{"kind":"nav.wp","mission":"wide_search","seq":2,"step":"w1"},{"at_seq":2,"event":"search.done","kind":"emit","mission":"wide_search","on":"reached","step":"e1"},{"kind":"nav.rtl","mission":"wide_search","seq":3,"step":"r"}],"missions":{"wide_search":{"end_backstop":{"then":"rtl","timeout":300},"end_state":"hold","priority":10,"segment":{"end":3,"start":1},"trigger":{"type":"op.start"}}},"op":"sar_forest","op_hash":"sha256:cb1c7b97cef02ee14ad76f3418b64ac191685fa126b2d825eac03e24f9302a27","requires":["camera"],"role":"cam_scout","schema":"de.package/2","vehicle":{"type":"copter"}}
 ```
+
+(`op_hash` — the operation's own hash, added in Phase 4A — is part of the
+package; see Appendix H.)
 
 Hash, reproducible on any machine:
 
 ```sh
 printf '%s' '<pkg string above>' | openssl dgst -sha256
-# c3dd6aea80a3f21057e8488d6725e83246a9f82a783098a5db4b7641fe063ff6
+# 34133fa0c6ebd54e19863b8dc4ab2da2e5b494f5b27b05b415eef6c31febc0a8
 ```
 
-so `fn_packageHash(pkg)` → `sha256:c3dd6aea…ff6`.
+so `fn_packageHash(pkg)` → `sha256:34133fa0…c0a8`.
 
 ### Number golden vectors
 
@@ -947,3 +1027,82 @@ copter, claims-overlap warning).
 `m_VehicleType = VEHICLE_UNKNOWN(0)` — the Andruav type is only known
 once de_mavlink reports it. SU-02 decides what vehicle side a static
 unit reports; GIMBAL(15) already maps to `static` on the GCS side.
+
+---
+
+## Appendix H — Fleet operations (P4A-02)
+
+Phase 4A turns the operation into a multi-role fleet plan: gate
+conditions, event TTLs, phase entry events, an operation-end rule and a
+peer-loss handler. All additions are additive — a Phase 1 op compiles to
+the same package it did before, plus `op_hash` below.
+
+### `op_hash` — the operation's own hash
+
+Every package carries
+
+```jsonc
+"op_hash": "sha256:<64hex>"
+```
+
+`fn_opHash(op)` = `"sha256:" + fn_sha256Hex(fn_canonicalJson(op minus any
+hash field))` — the canonical operation document, so every bound vehicle
+proves it flies the same op version (packages differ per role; `op_hash`
+is what they share).
+`op_hash` **is** part of the package hash input (it sorts after `op`).
+Cloud Save stores it in the operation record as `meta.op_hash`.
+
+### `fleet` — the fleet block
+
+Emitted **iff** the op has more than one role, uses a Phase 4A feature
+(gate conditions, `ttl_s`/`target` event declarations, phase `enter_on`,
+the `end` rule, the `peer_lost` handler), or the caller passes
+`opts.fleet` (P4A-09 forces it). Shape:
+
+```jsonc
+"fleet": {
+  "roles":     { "scout_a": { "count": 2 }, "strike": { "count": 1 } },
+  "phases":    [ { "id": "search" }, { "id": "strike", "enter_on": "target.vehicle" } ],
+  "end":       { "on": ["strike.done"], "then": { "scout_a": "rtl", "strike": "land" } },
+  "event_ttl": { "target.vehicle": 120, "strike.done": 300 }
+}
+```
+
+- `roles` — every op role with its `count` (object form carried as-is).
+- `phases` — phase ids (and `enter_on` when declared), in order.
+- `end` — only when the op declares one; `on` is always a **list** here.
+- `event_ttl` — every declared event's `ttl_s`, default filled to 300.
+
+### Package schema version
+
+| contents | `schema` |
+|---|---|
+| flight-only, no fleet | `de.package/2` |
+| ≥ 1 sensor mission, no fleet | `de.package/2.1` |
+| has `fleet` | `de.package/2.2` |
+
+`2.2` **iff** `fleet` exists — sensor + fleet is still `2.2`, never a new
+version. An old de_comm's exact-match check rejects `2.2` rather than
+half-running a fleet op.
+
+### Manifest rows for conditions
+
+A `gate.hold` row keeps `event:"<name>"` for the simple form. The other
+condition forms carry the normalized condition as `cond`:
+
+```jsonc
+{"kind":"gate.hold","mission":"wide_search","seq":4,"step":"g2","release":7,
+ "timeout":900,"on_timeout":"continue",
+ "cond":{"all_of":[{"event":"x.ready","from":"scout_a","n":"all"},
+                   {"event":"strike.done"}]}}
+```
+
+`cond` is schema-shaped: `all_of`/`any_of` terms keep `event`/`from`/`n`;
+`time_at`/`arrive_at` keep `after_start_s`/`at_ms`. `arrive_at` rows
+additionally carry `leg_m` (hold position → next positioned nav item) and
+`leg_speed` (last `set.speed`, or `null` = vehicle default). Release-seq
+backfilling and emit anchors work exactly as for `{event}` gates — they
+index rows by seq, not by event name.
+
+Sensor-mission `gate.hold` steps carry the same `cond` (see Appendix G);
+`arrive_at` is rejected there.

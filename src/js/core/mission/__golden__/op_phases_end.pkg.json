@@ -1,0 +1,115 @@
+{
+  "schema": "de.package/2.2",
+  "op": "phases_end",
+  "op_hash": "sha256:6cd300f984afbfa187502e95c72ac3db0c88f6c5bf5d3216b74bdf77bf22e5b4",
+  "role": "overwatch",
+  "vehicle": {
+    "type": "static"
+  },
+  "requires": [
+    "camera"
+  ],
+  "fc_items": [],
+  "missions": {
+    "watch": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "sensor": true,
+      "end_state": "hold",
+      "claims": [
+        "camera"
+      ],
+      "on_exit": [
+        {
+          "do": "camera.record",
+          "with": {
+            "on": false
+          }
+        }
+      ],
+      "steps": [
+        {
+          "id": "detect",
+          "k": "do",
+          "do": "camera.record",
+          "with": {
+            "on": true
+          },
+          "timeout": 10,
+          "on_error": "end"
+        },
+        {
+          "id": "wait_hit",
+          "k": "gate",
+          "event": "target.vehicle",
+          "timeout": 3600,
+          "on_timeout": "end"
+        },
+        {
+          "id": "wait_end",
+          "k": "gate",
+          "cond": {
+            "any_of": [
+              "strike.done",
+              "sys.op_end"
+            ]
+          },
+          "timeout": 86400,
+          "on_timeout": "end"
+        }
+      ]
+    }
+  },
+  "manifest": [],
+  "events": {
+    "target.vehicle": {
+      "payload": {
+        "pos": "geo",
+        "unc_m": "number",
+        "conf": "number"
+      },
+      "target": "vehicle",
+      "ttl_s": 120
+    },
+    "strike.done": {}
+  },
+  "handlers": {
+    "comm_lost": "continue",
+    "peer_lost": "hold_gates"
+  },
+  "fleet": {
+    "roles": {
+      "overwatch": {
+        "count": 1
+      },
+      "strike": {
+        "count": 1
+      }
+    },
+    "phases": [
+      {
+        "id": "detect"
+      },
+      {
+        "id": "engage",
+        "enter_on": "target.vehicle"
+      }
+    ],
+    "event_ttl": {
+      "target.vehicle": 120,
+      "strike.done": 300
+    },
+    "end": {
+      "on": [
+        "strike.done"
+      ],
+      "then": {
+        "strike": "rtl",
+        "overwatch": "hold"
+      }
+    }
+  },
+  "hash": "sha256:ac5f5cf6d6c3e7d1f7de6c132ccb3cd36b79f273c7761ae9944ec43a645b6a3e"
+}

@@ -32,13 +32,52 @@ import { fn_compileSetStep } from './compileNav';
 import { fn_holdItem, fn_contingencyItem } from './fcHolds';
 import { MAV_CMD_NAV_WAYPOINT, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
 import type { Diag } from './errors';
-import type { BranchStep, GateStep, ManifestRow, Pos, SetStep } from './types';
+import type {
+    BranchStep, CondTerm, GateCond, GateSpec, GateStep, ManifestRow, Pos, SetStep,
+} from './types';
 
 /** gate.approach acceptance radius — gates carry no accept_radius field. */
 const GATE_APPROACH_RADIUS = 5;
 
+const EARTH_RADIUS_M = 6371000;
+
 const RE_V1_EVENT = /^v1\.[0-9]+$/;
 const RE_RESERVED_EVENT = /^(op|sys)\.[a-z][a-z0-9_]*$/;
+
+/**
+ * P4A-02 — normalize a gate spec: `{event}` keeps the simple form (the
+ * row's `event` field — Phase 2 P2-06 reads it); every other form becomes
+ * the `cond` object ({all_of|any_of|time_at|arrive_at}).
+ */
+export function fn_gateCondition(gate: GateSpec): { event?: string; cond?: GateCond } {
+    if (gate.event !== undefined) return { event: gate.event };
+    if (gate.all_of !== undefined) return { cond: { all_of: gate.all_of } };
+    if (gate.any_of !== undefined) return { cond: { any_of: gate.any_of } };
+    if (gate.time_at !== undefined) return { cond: { time_at: gate.time_at } };
+    if (gate.arrive_at !== undefined) return { cond: { arrive_at: gate.arrive_at } };
+    return {};
+}
+
+/** Every event name a gate condition references (event / all_of / any_of terms). */
+export function fn_gateCondEvents(gate: GateSpec): string[] {
+    const events: string[] = [];
+    const term = (t: CondTerm): void => { events.push(typeof t === 'string' ? t : t.event); };
+    if (gate.event !== undefined) events.push(gate.event);
+    for (const t of gate.all_of ?? []) term(t);
+    for (const t of gate.any_of ?? []) term(t);
+    return events;
+}
+
+/** Great-circle distance in metres (haversine) between two lat/lngs. */
+function fn_distMeters(a: [number, number, number], b: Pos): number {
+    const rad = Math.PI / 180;
+    const dLat = (b[0] - a[0]) * rad;
+    const dLng = (b[1] - a[1]) * rad;
+    const s = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+        + Math.cos(a[0] * rad) * Math.cos(b[0] * rad)
+        * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+}
 
 function fn_samePos(a: [number, number, number], b: [number, number, number]): boolean {
     return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
@@ -77,14 +116,24 @@ function fn_stepHoldPos(p_pos: Pos | undefined, p_id: string, p_kind: string, p_
     return null;
 }
 
-export function fn_compileGateStep(p_step: GateStep, p_path: string, ctx: WalkCtx, err: Diag, warn: Diag): void {
-    // re-assert the event reference (validator already enforced it)
-    const event = p_step.gate.event;
-    if (!ctx.declaredEvents.has(event) && !RE_V1_EVENT.test(event) && !RE_RESERVED_EVENT.test(event)) {
-        err(`${p_path}.gate.event`, `gate event '${event}' is not declared (validator should have caught this)`);
+/**
+ * p_nextPos — the pos of the next positioned nav item after this gate
+ * (arrive_at's leg target); null when there is none (validator error).
+ */
+export function fn_compileGateStep(p_step: GateStep, p_path: string, p_nextPos: Pos | null, ctx: WalkCtx, err: Diag, warn: Diag): void {
+    // re-assert every event the condition references (validator enforced it)
+    for (const ev of fn_gateCondEvents(p_step.gate)) {
+        if (!ctx.declaredEvents.has(ev) && !RE_V1_EVENT.test(ev) && !RE_RESERVED_EVENT.test(ev)) {
+            err(`${p_path}.gate`, `gate event '${ev}' is not declared (validator should have caught this)`);
+            return;
+        }
+        if (ctx.declaredEvents.has(ev)) ctx.usedEvents.add(ev);
+    }
+    // P4A-02 — arrive_at needs a leg to time; the validator errors first.
+    if (p_step.gate.arrive_at !== undefined && p_nextPos === null) {
+        err(`${p_path}.gate.arrive_at`, `arrive_at needs a following positioned nav item — the leg it times (validator should have caught this)`);
         return;
     }
-    if (ctx.declaredEvents.has(event)) ctx.usedEvents.add(event);
 
     // ---- resolve the gate position and the approach decision -----------
     const hp = fn_stepHoldPos(p_step.pos, p_step.id, 'gate', p_path, ctx, err, warn);
@@ -111,10 +160,21 @@ export function fn_compileGateStep(p_step: GateStep, p_path: string, ctx: WalkCt
     }
 
     const holdSeq = ctx.fc_items.length + 1;
+    // P4A-02 — the simple {event} form keeps `event` (P2-06 reads it);
+    // every other form is normalized into `cond`.
+    const gc = fn_gateCondition(p_step.gate);
     const holdRow: ManifestRow = {
         seq: holdSeq, mission: ctx.missionId, step: p_step.id, kind: 'gate.hold',
-        event, timeout: p_step.timeout, on_timeout: p_step.on_timeout,
+        ...(gc.event !== undefined ? { event: gc.event } : {}),
+        ...(gc.cond !== undefined ? { cond: gc.cond } : {}),
+        timeout: p_step.timeout, on_timeout: p_step.on_timeout,
     };
+    if (p_step.gate.arrive_at !== undefined) {
+        // the leg the supervisor times: gate position -> next nav item.
+        // leg_speed null = the vehicle default (no set speed seen).
+        holdRow.leg_m = fn_distMeters(gatePos, p_nextPos as Pos);
+        holdRow.leg_speed = ctx.lastSpeed;
+    }
     ctx.fc_items.push(fn_holdItem(ctx.vehicle, p_step.timeout, gatePos, radius, gateFt));
     ctx.manifest.push(holdRow);
     ctx.pendingRelease.push(holdRow);

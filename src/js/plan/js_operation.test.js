@@ -46,7 +46,12 @@ describe('js_operation — load', () => {
 
 describe('js_operation — compile', () => {
     it('compiles op_reference to the golden package', () => {
-        const res = js_operation.fn_loadFromText(JSON.stringify(opReference));
+        // the golden pkg's op_hash covers the doc minus the fixture-only
+        // _test/_note keys (golden.test.ts fn_opDoc) — strip them the same way
+        const c_doc = Object.assign({}, opReference);
+        delete c_doc._test;
+        delete c_doc._note;
+        const res = js_operation.fn_loadFromText(JSON.stringify(c_doc));
         expect(res.ok).toBe(true);
         const c = js_operation.fn_compile('cam_scout', 'copter');
         expect(c.ok).toBe(true);

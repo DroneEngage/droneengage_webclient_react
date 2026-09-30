@@ -362,9 +362,10 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
             }
         } else if ('gate' in step) {
             const s = step as GateStep;
-            const n = fn_v1Event(s.gate.event);
+            // P4A-02 — condition gates have no v1 wait-event equivalent
+            const n = s.gate.event === undefined ? null : fn_v1Event(s.gate.event);
             if (n === null) {
-                warnings.push(`gate step '${s.id}' event '${s.gate.event}' dropped (v1 supports only v1.<int> wait events)`);
+                warnings.push(`gate step '${s.id}'${s.gate.event === undefined ? ' (condition gate)' : ` event '${s.gate.event}'`} dropped (v1 supports only v1.<int> wait events)`);
             } else if (n < 0 || n > V1_EVENT_MAX) {
                 errors.push(`gate event '${s.gate.event}' on step '${s.id}' is out of the v1 servo range 0..${V1_EVENT_MAX}`);
             } else if (pendWait !== null) {

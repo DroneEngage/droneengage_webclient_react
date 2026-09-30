@@ -1,0 +1,41 @@
+{
+    "_note": "P4A-02 — a single-role time-on-target strike: loiter until a wall-clock time (time_at at_ms, fleet time), then an arrive_at gate times the last leg so the vehicle reaches the target at an absolute fleet time; leg_m/leg_speed come from the gate position, the next wp and the last set speed. One role but a Phase 4A feature -> fleet -> de.package/2.2.",
+    "_test": { "role": "striker", "vehicle": "copter" },
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "time_on_target",
+    "roles": {
+        "striker": { "count": 1, "vehicle": "copter" }
+    },
+    "events": {
+        "target.hit": {}
+    },
+    "missions": {
+        "striker": {
+            "strike": {
+                "trigger": "op.start",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "stage", "nav": "wp", "pos": [30.1, 31.1, 60] },
+                    {
+                        "id": "until",
+                        "gate": { "time_at": { "at_ms": 1727431200000 } },
+                        "timeout": 7200,
+                        "on_timeout": "rtl"
+                    },
+                    { "id": "spd", "set": "speed", "speed": 12 },
+                    {
+                        "id": "on_target",
+                        "gate": { "arrive_at": { "at_ms": 1727431260000 } },
+                        "timeout": 3600,
+                        "on_timeout": "continue"
+                    },
+                    { "id": "hit", "nav": "wp", "pos": [30.2, 31.2, 60] },
+                    { "id": "mark", "emit": "target.hit" },
+                    { "id": "home", "nav": "rtl" }
+                ],
+                "end": "rtl"
+            }
+        }
+    }
+}

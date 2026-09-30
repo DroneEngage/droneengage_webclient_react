@@ -14,10 +14,12 @@
 
 import { validateOperation, ValidationError, fn_missionIsSensor } from './validate';
 import { fn_registryFromStub, type CapRegistry } from './capRegistry';
-import { fn_packageHash } from './packageHash';
+import { fn_opHash, fn_packageHash } from './packageHash';
 import { fn_makeDiag, Diag } from './errors';
 import { fn_compileNavStep, fn_compileSetStep, fn_frame, Emitted } from './compileNav';
-import { fn_compileBranchStep, fn_compileGateStep } from './compileGates';
+import {
+    fn_compileBranchStep, fn_compileGateStep, fn_gateCondEvents, fn_gateCondition,
+} from './compileGates';
 import {
     fn_capWithArgs, fn_checkOpStart, fn_compileEmitStep, fn_compileStepActions, fn_normalizeTrigger,
 } from './compileActions';
@@ -26,7 +28,8 @@ import { MAV_CMD_NAV_LAST, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
 import {
     RESERVED_MISSION_TARGET,
     RESERVED_STEP_ID,
-    type ManifestRow, type Mission, type MissionSegment, type NavStep, type OnExitAction, type Package,
+    type FleetMeta, type ManifestRow, type Mission, type MissionSegment, type NavStep, type OnExitAction,
+    type Operation, type Package,
     type Pos, type SensorMissionSegment, type SensorStep, type SetStep,
     type Step, type VehicleClass,
 } from './types';
@@ -86,6 +89,12 @@ export interface WalkCtx {
     lastAnchorOn: 'start' | 'reached';
     /** where the vehicle is after the most recent nav step (null = unknown). */
     lastPos: HoldPos | null;
+    /**
+     * P4A-02 — the last `set speed` step seen so far in this mission
+     * (m/s, null = vehicle default); gate.hold arrive_at rows carry it as
+     * leg_speed.
+     */
+    lastSpeed: number | null;
     /** set steps buffered until the next positioned nav item. */
     pendingSets: { step: Step; path: string }[];
     /** gate.hold manifest rows awaiting their `release` seq (next NAV item). */
@@ -175,6 +184,18 @@ function fn_navPos(step: NavStep, prev: HoldPos | null): HoldPos | null {
     }
 }
 
+/**
+ * P4A-02 — the pos of the next positioned nav step after index `from`
+ * (the arrive_at leg target); null when none follows.
+ */
+function fn_nextNavPos(steps: Step[], from: number): Pos | null {
+    for (let j = from + 1; j < steps.length; ++j) {
+        const s = steps[j];
+        if ('nav' in s && s.nav !== 'rtl' && s.pos !== undefined) return s.pos;
+    }
+    return null;
+}
+
 function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: Diag, warn: Diag): void {
     for (let i = 0; i < mission.steps.length; ++i) {
         const step = mission.steps[i];
@@ -200,10 +221,14 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
             fn_compileStepActions(step, firstSeq, spath, ctx, err);
         } else if ('set' in step) {
             ctx.pendingSets.push({ step, path: spath });
+            // P4A-02 — arrive_at legs time out at the last commanded speed
+            if (step.set === 'speed' && typeof step.speed === 'number') {
+                ctx.lastSpeed = step.speed;
+            }
         } else if ('emit' in step) {
             fn_compileEmitStep(step, spath, ctx, err);
         } else if ('gate' in step) {
-            fn_compileGateStep(step, spath, ctx, err, warn);
+            fn_compileGateStep(step, spath, fn_nextNavPos(mission.steps, i), ctx, err, warn);
         } else if ('branch' in step) {
             fn_compileBranchStep(step, spath, ctx, err, warn);
         }
@@ -241,11 +266,16 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
             });
             claims.add(step.do.split('.')[0]);
         } else if ('gate' in step) {
-            markEvent(step.gate.event);
+            for (const ev of fn_gateCondEvents(step.gate)) markEvent(ev);
+            // P4A-02 — the simple form keeps `event` (SU-02 reads it);
+            // every other form is normalized into `cond` like gate.hold.
+            const gc = fn_gateCondition(step.gate);
             // `when` (Phase 4A condition) is copied as-is when present
             const when = (step.gate as unknown as { when?: unknown }).when;
             steps.push({
-                id: step.id, k: 'gate', event: step.gate.event,
+                id: step.id, k: 'gate',
+                ...(gc.event !== undefined ? { event: gc.event } : {}),
+                ...(gc.cond !== undefined ? { cond: gc.cond } : {}),
                 timeout: step.timeout,
                 on_timeout: step.on_timeout === 'end' ? 'end' : 'continue',
                 ...(when !== undefined ? { when } : {}),
@@ -291,7 +321,36 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
     };
 }
 
-export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?: { registry?: CapRegistry }): CompileResult {
+/**
+ * P4A-02 — the op uses a Phase 4A fleet feature (gate conditions, event
+ * ttl_s/target, phase enter_on, the end rule or the peer_lost handler) —
+ * the packages carry `fleet` and schema 'de.package/2.2'.
+ */
+function fn_usesFleetFeature(op: Operation): boolean {
+    if (op.end !== undefined) return true;
+    if (op.handlers?.peer_lost !== undefined) return true;
+    if ((op.phases ?? []).some((p) => p.enter_on !== undefined)) return true;
+    for (const d of Object.values(op.events ?? {})) {
+        if (d.ttl_s !== undefined || d.target !== undefined) return true;
+    }
+    for (const lib of Object.values(op.missions ?? {})) {
+        for (const m of Object.values(lib)) {
+            for (const s of m.steps) {
+                if ('gate' in s) {
+                    const g = s.gate;
+                    if (g.all_of !== undefined || g.any_of !== undefined
+                        || g.time_at !== undefined || g.arrive_at !== undefined) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+export function compileOperation(p_op: unknown, p_binding: RoleBinding,
+    p_opts?: { registry?: CapRegistry; fleet?: boolean }): CompileResult {
     const errors: ValidationError[] = [];
     const warnings: ValidationError[] = [];
     const err = fn_makeDiag(errors);
@@ -306,6 +365,16 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?:
         return { ok: false, errors, warnings, ...provenance };
     }
     const op = v.operation;
+
+    // P4A-02 — hash the whole operation doc once; every bound package
+    // carries it so vehicles prove they fly the same op version.
+    let opHash: string;
+    try {
+        opHash = fn_opHash(op);
+    } catch (e) {
+        err('op', `operation is not hashable (non-JSON value: ${e instanceof Error ? e.message : String(e)})`);
+        return { ok: false, errors, warnings, ...provenance };
+    }
 
     // ---- resolve the role -------------------------------------------------
     if (!VEHICLE_CLASSES.includes(p_binding.vehicle)) {
@@ -325,6 +394,7 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?:
     const pkg: Package = {
         schema: 'de.package/2',
         op: op.op,
+        op_hash: opHash,
         role: p_binding.role,
         vehicle: { type: p_binding.vehicle },
         requires: [...(role.requires ?? [])],
@@ -356,6 +426,7 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?:
             lastAnchorSeq: null,
             lastAnchorOn: 'reached',
             lastPos: null,
+            lastSpeed: null,
             pendingSets: [],
             pendingRelease: [],
             anchorPending: false,
@@ -424,6 +495,36 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?:
 
     if (hasSensor) {
         pkg.schema = 'de.package/2.1';
+    }
+
+    // P4A-02 — fleet metadata iff the op is multi-role or uses a Phase 4A
+    // feature (opts.fleet forces it — P4A-09). Its presence sets 2.2.
+    if (p_opts?.fleet === true
+        || Object.keys(op.roles ?? {}).length > 1
+        || fn_usesFleetFeature(op)) {
+        const fleet: FleetMeta = {
+            roles: {},
+            phases: (op.phases ?? []).map((p) => ({
+                id: p.id,
+                ...(p.enter_on !== undefined ? { enter_on: p.enter_on } : {}),
+            })),
+            event_ttl: {},
+        };
+        for (const name of Object.keys(op.roles ?? {})) {
+            fleet.roles[name] = { count: (op.roles as NonNullable<Operation['roles']>)[name].count };
+        }
+        if (op.end !== undefined) {
+            fleet.end = {
+                on: Array.isArray(op.end.on) ? [...op.end.on] : [op.end.on],
+                then: { ...op.end.then },
+            };
+        }
+        for (const name of Object.keys(op.events ?? {})) {
+            const decl = (op.events as NonNullable<Operation['events']>)[name];
+            fleet.event_ttl[name] = decl.ttl_s ?? 300;
+        }
+        pkg.fleet = fleet;
+        pkg.schema = 'de.package/2.2';
     }
 
     // ---- pass 2: resolve branch exits -----------------------------------

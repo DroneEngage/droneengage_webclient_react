@@ -1,0 +1,57 @@
+{
+    "_note": "P4A-02 — a static overwatch feeding a striker: phase 'engage' enters on the 'target.vehicle' detection (a declared event with target/ttl_s that feeds the world model); the operation end rule sends strike home and stops the sensor lane (sensor-only roles may only 'hold'); peer_lost holds gates. Bound to the static unit — a de.package/2.2 sensor-lane package with fleet.",
+    "_test": { "role": "overwatch", "vehicle": "static" },
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "phases_end",
+    "roles": {
+        "overwatch": { "count": 1, "vehicle": "static", "requires": ["camera"] },
+        "strike": { "count": 1, "vehicle": "copter" }
+    },
+    "events": {
+        "target.vehicle": {
+            "payload": { "pos": "geo", "unc_m": "number", "conf": "number" },
+            "target": "vehicle",
+            "ttl_s": 120
+        },
+        "strike.done": {}
+    },
+    "missions": {
+        "overwatch": {
+            "watch": {
+                "trigger": "op.start",
+                "steps": [
+                    { "id": "detect", "do": "camera.record", "with": { "on": true }, "on_error": "end" },
+                    { "id": "wait_hit", "gate": { "event": "target.vehicle" }, "timeout": 3600, "on_timeout": "end" },
+                    { "id": "wait_end", "gate": { "any_of": ["strike.done", "sys.op_end"] }, "timeout": 86400, "on_timeout": "end" }
+                ],
+                "on_exit": [ { "do": "camera.record", "with": { "on": false } } ],
+                "end": "hold"
+            }
+        },
+        "strike": {
+            "hit": {
+                "trigger": "target.vehicle",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.4, 31.4, 60] },
+                    { "id": "done", "emit": "strike.done" },
+                    { "id": "home", "nav": "rtl" }
+                ],
+                "end": "rtl"
+            }
+        }
+    },
+    "phases": [
+        { "id": "detect", "missions": ["watch"] },
+        { "id": "engage", "missions": ["hit"], "enter_on": "target.vehicle" }
+    ],
+    "end": {
+        "on": "strike.done",
+        "then": { "strike": "rtl", "overwatch": "hold" }
+    },
+    "handlers": {
+        "comm_lost": "continue",
+        "peer_lost": "hold_gates"
+    }
+}

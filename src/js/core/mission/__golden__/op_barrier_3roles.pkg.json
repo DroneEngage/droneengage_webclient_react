@@ -1,0 +1,259 @@
+{
+  "schema": "de.package/2.2",
+  "op": "barrier_3roles",
+  "op_hash": "sha256:ccea0a03fbb65e72bbcc47ee109da9853bd6b2514aeff81a5cb8db2043e97c9e",
+  "role": "strike",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        40
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31,
+        60
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        900,
+        0,
+        0,
+        0,
+        30,
+        31,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.5,
+        31.5,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        600,
+        0,
+        0,
+        0,
+        0,
+        0,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        60
+      ]
+    }
+  ],
+  "missions": {
+    "attack": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 9
+      },
+      "end_state": "rtl",
+      "end_backstop": {
+        "timeout": 600,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "attack",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "attack",
+      "step": "w",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "attack",
+      "step": "barrier",
+      "kind": "gate.hold",
+      "cond": {
+        "all_of": [
+          {
+            "event": "staging.ready",
+            "from": "scout_a",
+            "n": "all"
+          },
+          {
+            "event": "staging.ready",
+            "from": "scout_b",
+            "n": 2
+          }
+        ]
+      },
+      "timeout": 900,
+      "on_timeout": "rtl",
+      "release": 5
+    },
+    {
+      "seq": 4,
+      "mission": "attack",
+      "step": "barrier",
+      "kind": "gate.contingency"
+    },
+    {
+      "seq": 5,
+      "mission": "attack",
+      "step": "hit",
+      "kind": "nav.wp"
+    },
+    {
+      "mission": "attack",
+      "step": "done",
+      "kind": "emit",
+      "event": "attack.done",
+      "at_seq": 5,
+      "on": "reached"
+    },
+    {
+      "seq": 6,
+      "mission": "attack",
+      "step": "home",
+      "kind": "nav.rtl"
+    },
+    {
+      "seq": 7,
+      "mission": "attack",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 8,
+      "mission": "attack",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 9,
+      "mission": "attack",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {
+    "staging.ready": {
+      "payload": {
+        "pos": "geo"
+      },
+      "ttl_s": 600
+    },
+    "attack.done": {}
+  },
+  "handlers": {},
+  "fleet": {
+    "roles": {
+      "scout_a": {
+        "count": 2
+      },
+      "scout_b": {
+        "count": {
+          "min": 1,
+          "max": 2
+        }
+      },
+      "strike": {
+        "count": 1
+      }
+    },
+    "phases": [],
+    "event_ttl": {
+      "staging.ready": 600,
+      "attack.done": 300
+    }
+  },
+  "hash": "sha256:50b77fe2278f69beb17a88ba5a75e15cb843a6ab4db2b463aff9334d7a17d6a0"
+}

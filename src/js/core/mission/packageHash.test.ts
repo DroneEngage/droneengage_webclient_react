@@ -69,6 +69,8 @@ describe('fn_sha256Hex', () => {
 const GOLDEN_PKG: Package = {
     schema: 'de.package/2',
     op: 'sar_forest',
+    // P4A-02 — the op's content hash (of {fileType,schema,op:"sar_forest"})
+    op_hash: 'sha256:cb1c7b97cef02ee14ad76f3418b64ac191685fa126b2d825eac03e24f9302a27',
     role: 'cam_scout',
     vehicle: { type: 'copter' },
     requires: ['camera'],
@@ -101,7 +103,7 @@ describe('fn_packageHash', () => {
         // canonical string reproduced and hashed with:
         //   printf '%s' '<pkg>' | openssl dgst -sha256
         expect(fn_packageHash(GOLDEN_PKG)).toBe(
-            'sha256:c3dd6aea80a3f21057e8488d6725e83246a9f82a783098a5db4b7641fe063ff6');
+            'sha256:34133fa0c6ebd54e19863b8dc4ab2da2e5b494f5b27b05b415eef6c31febc0a8');
     });
 
     it('is independent of key insertion order', () => {
@@ -111,6 +113,7 @@ describe('fn_packageHash', () => {
             vehicle: GOLDEN_PKG.vehicle,
             requires: GOLDEN_PKG.requires,
             op: GOLDEN_PKG.op,
+            op_hash: GOLDEN_PKG.op_hash,
             schema: GOLDEN_PKG.schema,
             role: GOLDEN_PKG.role,
             handlers: GOLDEN_PKG.handlers,

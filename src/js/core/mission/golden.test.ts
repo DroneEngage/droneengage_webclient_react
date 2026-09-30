@@ -72,6 +72,12 @@ import hybrid_sector_with_rf_pkg from './__golden__/hybrid_sector_with_rf.pkg.js
 import hash_stability_op from './__golden__/hash_stability.op.json';
 import hash_stability_pkg from './__golden__/hash_stability.pkg.json';
 import hash_stability_b_op from './__golden__/hash_stability_b.op.json';
+import op_barrier_3roles_op from './__golden__/op_barrier_3roles.op.json';
+import op_barrier_3roles_pkg from './__golden__/op_barrier_3roles.pkg.json';
+import op_time_on_target_op from './__golden__/op_time_on_target.op.json';
+import op_time_on_target_pkg from './__golden__/op_time_on_target.pkg.json';
+import op_phases_end_op from './__golden__/op_phases_end.op.json';
+import op_phases_end_pkg from './__golden__/op_phases_end.pkg.json';
 import import_v1_a_op from './__golden__/import_v1_a.op.json';
 import import_v1_a_pkg from './__golden__/import_v1_a.pkg.json';
 import export_v1_b_op from './__golden__/export_v1_b.op.json';
@@ -152,6 +158,10 @@ describe('golden packages — compile', () => {
         { name: 'sensor_camera_watch', op: sensor_camera_watch_op, pkg: sensor_camera_watch_pkg },
         { name: 'hybrid_sector_with_rf', op: hybrid_sector_with_rf_op, pkg: hybrid_sector_with_rf_pkg },
         { name: 'hash_stability', op: hash_stability_op, pkg: hash_stability_pkg },
+        // P4A-02 — fleet operations
+        { name: 'op_barrier_3roles', op: op_barrier_3roles_op, pkg: op_barrier_3roles_pkg },
+        { name: 'op_time_on_target', op: op_time_on_target_op, pkg: op_time_on_target_pkg },
+        { name: 'op_phases_end', op: op_phases_end_op, pkg: op_phases_end_pkg },
     ];
 
     for (const c of cases) {
@@ -167,9 +177,17 @@ describe('golden packages — compile', () => {
         expect(v.ok).toBe(true);
         const res = compileOperation(doc, binding);
         expect(res.ok).toBe(true);
+        // the hash_stability_pkg import is stale on an UPDATE_GOLDEN run
+        // (rewritten this run) — compile the twin live as the reference
+        const ref = UPDATE_GOLDEN
+            ? (() => {
+                const a = fn_opDoc(hash_stability_op);
+                return compileOperation(a.doc, a.binding).package;
+            })()
+            : hash_stability_pkg;
         // identical canonical form AND identical hash to hash_stability
-        expect(fn_canonicalJson(res.package)).toBe(fn_canonicalJson(hash_stability_pkg));
-        expect((res.package as Package).hash).toBe((hash_stability_pkg as { hash: string }).hash);
+        expect(fn_canonicalJson(res.package)).toBe(fn_canonicalJson(ref));
+        expect((res.package as Package).hash).toBe((ref as { hash: string }).hash);
     });
 });
 

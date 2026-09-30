@@ -40,10 +40,19 @@ export type BackstopThen = 'rtl' | 'land';
 export type VehicleType = 'copter' | 'plane' | 'rover' | 'any' | 'static';
 
 /** Contingency handler names ($defs.handlerKey). */
-export type HandlerKey = 'comm_lost' | 'battery_low' | 'geofence';
+export type HandlerKey = 'comm_lost' | 'battery_low' | 'geofence' | 'peer_lost';
 
-/** Contingency handler actions ($defs.handlerAction). */
+/** Contingency handler actions ($defs.handlerAction) — every handler but peer_lost. */
 export type HandlerAction = 'continue' | 'rtl' | 'land';
+
+/**
+ * P4A-02 — peer_lost actions ($defs.peerLostAction): 'hold_gates' keeps
+ * holding at gates that wait on the lost peer instead of releasing them.
+ */
+export type PeerLostAction = 'continue' | 'hold_gates' | 'rtl' | 'land';
+
+/** P4A-02 — operation end actions per role ($defs.endThenAction). */
+export type EndThenAction = 'rtl' | 'land' | 'hold';
 
 /** Declared event payload field types ($defs.payloadType). */
 export type PayloadType = 'geo' | 'number' | 'string' | 'boolean';
@@ -70,9 +79,47 @@ export interface StepAction {
     with?: Record<string, unknown>;
 }
 
+/**
+ * P4A-02 — one condition inside all_of/any_of: an event name, or
+ * `{event, from, n}` = "that event received from n distinct vehicles of
+ * that role" ('all' = every vehicle bound to the role at deploy).
+ */
+export type CondTerm = string | { event: string; from?: string; n?: number | 'all' };
+
+/** P4A-02 — a time gate: exactly one of after_start_s | at_ms (validator-enforced). */
+export interface TimeGate {
+    /** seconds after this unit's run start (local monotonic clock). */
+    after_start_s?: number;
+    /** absolute fleet time (server clock, ms) — needs fleet time on the unit. */
+    at_ms?: number;
+}
+
+/**
+ * P4A-02 — the normalized gate condition the compiler writes to a
+ * gate.hold manifest row's `cond` (and a sensor gate step's `cond`).
+ * The simple `{event}` form keeps `event` on the row instead.
+ */
+export type GateCond =
+    | { all_of: CondTerm[] }
+    | { any_of: CondTerm[] }
+    | { time_at: TimeGate }
+    | { arrive_at: TimeGate };
+
 export interface GateSpec {
-    /** declared event name, reserved name (op.x / sys.x), or v1.<int>. */
-    event: string;
+    /** simple form: declared event name, reserved name (op.x / sys.x), or v1.<int>. */
+    event?: string;
+    /** P4A-02 — release when every condition is true (event terms only). */
+    all_of?: CondTerm[];
+    /** P4A-02 — release when at least one condition is true. */
+    any_of?: CondTerm[];
+    /** P4A-02 — release at a time (relative to run start, or absolute fleet ms). */
+    time_at?: TimeGate;
+    /**
+     * P4A-02 — release so the vehicle ARRIVES at the next positioned nav
+     * item at that time (leg_m/leg_speed on the manifest row). Flight
+     * missions only.
+     */
+    arrive_at?: TimeGate;
 }
 
 export interface BranchSpec {
@@ -119,7 +166,7 @@ export interface SetStep extends StepBase {
     rate?: number;
 }
 
-/** Hold until gate.event fires or timeout expires. */
+/** Hold until the gate condition releases it or timeout expires. */
 export interface GateStep extends StepBase {
     gate: GateSpec;
     /** seconds > 0, required. */
@@ -181,6 +228,13 @@ export interface Role {
 
 export interface EventDecl {
     payload?: Record<string, PayloadType>;
+    /** P4A-02 — seconds 1..86400, default 300: receivers ignore the event after t + ttl_s. */
+    ttl_s?: number;
+    /**
+     * P4A-02 — a detection class name: events of this name feed the world
+     * model (P4A-08); the payload must declare pos:'geo'.
+     */
+    target?: string;
 }
 
 export interface TriggerRef {
@@ -217,6 +271,16 @@ export interface Mission {
 export interface Phase {
     id: string;
     missions: string[];
+    /** P4A-02 — first sighting of this event makes the phase current (P4A-11). */
+    enter_on?: string;
+}
+
+/** P4A-02 — the operation end rule ($defs.opEnd). */
+export interface OperationEnd {
+    /** event name or list — the operation ends when one is first seen. */
+    on: string | string[];
+    /** role name or '*' (every role not listed) -> end action. */
+    then: Record<string, EndThenAction>;
 }
 
 export interface Operation {
@@ -230,8 +294,33 @@ export interface Operation {
     /** role name -> mission id -> mission. missions.<role> requires roles.<role>. */
     missions?: Record<string, Record<string, Mission>>;
     phases?: Phase[];
-    handlers?: Partial<Record<HandlerKey, HandlerAction>>;
+    /** P4A-02 — the operation end rule. */
+    end?: OperationEnd;
+    handlers?: {
+        comm_lost?: HandlerAction;
+        battery_low?: HandlerAction;
+        geofence?: HandlerAction;
+        peer_lost?: PeerLostAction;
+    };
 }
+
+/**
+ * P4A-02 — the reserved system events the fleet/supervisor emits. Usable
+ * in gate conditions, mission triggers, phase enter_on and end.on —
+ * never in an `emit` step (system namespaces are never declared).
+ */
+export const SYS_EVENT_PAYLOADS: Record<string, Record<string, string>> = {
+    'sys.peer_lost':     { party: 'string', role: 'string' },
+    'sys.peer_back':     { party: 'string', role: 'string' },
+    'sys.phase_entered': { id: 'string' },
+    'sys.op_end':        {},
+    'sys.target_new':    { tid: 'string', cls: 'string', pos: 'geo', unc_m: 'number', conf: 'number' },
+    'sys.target_update': { tid: 'string', cls: 'string', pos: 'geo', unc_m: 'number', conf: 'number' },
+    'sys.target_state':  { tid: 'string', cls: 'string', st: 'string' },
+};
+
+/** The known op.* events (emitted by the operation/supervisor itself). */
+export const OP_EVENT_NAMES: ReadonlySet<string> = new Set(['op.start', 'op.complete']);
 
 /* ------------------------------------------------------------------ *
  *  Package (TASK-02) — the compiler output the vehicle receives        *
@@ -264,7 +353,17 @@ export interface ManifestRow {
     /** step id, or "end" for the terminator */
     step: string;
     kind: ManifestKind;
-    /** kind-specific extras (event, release, …) */
+    /** gate.hold: the simple {event} gate form (Phase 2 P2-06 reads it). */
+    event?: string;
+    /** gate.hold (P4A-02): the normalized condition for the other gate forms. */
+    cond?: GateCond;
+    /** gate.hold arrive_at (P4A-02): metres from the gate position to the next positioned nav item. */
+    leg_m?: number;
+    /** gate.hold arrive_at (P4A-02): last applicable `set speed` (null = vehicle default). */
+    leg_speed?: number | null;
+    /** gate.hold: seq of the first NAV item after the hold (the release). */
+    release?: number;
+    /** kind-specific extras (release, if_event, then_seq, …) */
     [k: string]: unknown;
 }
 
@@ -294,7 +393,7 @@ export interface MissionSegment {
 export type SensorStep =
     | { id: string; k: 'do';     do: string; with?: Record<string, unknown>;
         timeout: number; on_error: 'continue' | 'end' }
-    | { id: string; k: 'gate';   event: string; timeout: number;
+    | { id: string; k: 'gate';   event?: string; cond?: GateCond; timeout: number;
         on_timeout: 'continue' | 'end'; when?: unknown }
     | { id: string; k: 'branch'; event: string; timeout: number; then: string; else: string }
     | { id: string; k: 'emit';   event: string; payload?: Record<string, unknown>;
@@ -333,15 +432,42 @@ export interface SensorMissionSegment {
  */
 export type ManifestKind = string;
 
+/**
+ * P4A-02 — fleet-wide metadata every bound vehicle needs: the role roster,
+ * phases with enter_on, the operation end rule and per-event TTLs. Emitted
+ * only when the operation has more than one role or uses any Phase 4A
+ * feature (its presence forces schema 'de.package/2.2'). Absent = a Phase 2
+ * single-vehicle package.
+ */
+export interface FleetMeta {
+    /** every declared role's bound count. */
+    roles: Record<string, { count: RoleCount }>;
+    /** the operation's phases in display order. */
+    phases: { id: string; enter_on?: string }[];
+    /** the operation end rule; `on` normalized to a list. */
+    end?: { on: string[]; then: Record<string, EndThenAction> };
+    /** declared event -> its ttl_s (default 300). */
+    event_ttl: Record<string, number>;
+}
+
 /** The compiled per-vehicle package, hashed with fn_packageHash. */
 export interface Package {
     /**
      * 'de.package/2'   — flight missions only (byte-identical to pre-SU-01).
      * 'de.package/2.1' — at least one sensor mission present; de_comm must
      *                    parse the sensor lane (SU-02).
+     * 'de.package/2.2' — `fleet` present (P4A-02); also carries every 2.1
+     *                    feature. An old de_comm's exact-match check refuses
+     *                    it instead of half-running it (review X1).
      */
-    schema: 'de.package/2' | 'de.package/2.1';
+    schema: 'de.package/2' | 'de.package/2.1' | 'de.package/2.2';
     op: string;
+    /**
+     * P4A-02 — "sha256:" + canonical JSON of the whole operation document
+     * (without any hash field). Lets every vehicle prove it flies the same
+     * op version.
+     */
+    op_hash: string;
     role: string;
     vehicle: { type: VehicleClass };
     /** capabilities this vehicle must advertise */
@@ -354,6 +480,8 @@ export interface Package {
     /** declared events this role uses */
     events: Record<string, unknown>;
     handlers: Record<string, string>;
+    /** P4A-02 — present iff the op is multi-role or uses a Phase 4A feature. */
+    fleet?: FleetMeta;
     /** filled by fn_packageHash at the end */
     hash?: string;
 }

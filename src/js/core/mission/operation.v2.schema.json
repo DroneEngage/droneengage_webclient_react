@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "de.operation/2",
     "title": "DroneEngage Operation v2",
-    "description": "Normative schema for a de.operation/2 document: named roles, a declared event vocabulary, a per-role mission library of typed steps (nav / set / gate / emit / branch / do), contingency handlers and optional phases. additionalProperties is true everywhere for forward compatibility — the validator (validate.ts) emits unknown-key warnings, not JSON Schema. The '${...}' expression syntax is reserved for Phase 4B; Phase 1 accepts literals only. SU-01: a mission with no nav/set step is a SENSOR mission (do/gate/emit/branch only, no FC items); the 'static' vehicle class may hold only sensor missions.",
+    "description": "Normative schema for a de.operation/2 document: named roles, a declared event vocabulary, a per-role mission library of typed steps (nav / set / gate / emit / branch / do), contingency handlers and optional phases. additionalProperties is true everywhere for forward compatibility — the validator (validate.ts) emits unknown-key warnings, not JSON Schema. The '${...}' expression syntax is reserved for Phase 4B; Phase 1 accepts literals only. SU-01: a mission with no nav/set step is a SENSOR mission (do/gate/emit/branch only, no FC items); the 'static' vehicle class may hold only sensor missions. P4A-02: condition gates (all_of/any_of/per-role counts/time_at/arrive_at), event ttl_s + target detections, phase enter_on, the operation end rule, the peer_lost handler and the sys.* reserved events.",
     "type": "object",
     "additionalProperties": true,
     "required": ["fileType", "schema", "op"],
@@ -35,10 +35,17 @@
             "type": "array",
             "items": { "$ref": "#/$defs/phase" }
         },
+        "end": {
+            "$ref": "#/$defs/opEnd",
+            "description": "P4A-02 — the operation end rule: when one of 'on' is first seen, each role runs its 'then' action."
+        },
         "handlers": {
             "type": "object",
             "propertyNames": { "$ref": "#/$defs/handlerKey" },
-            "additionalProperties": { "$ref": "#/$defs/handlerAction" }
+            "additionalProperties": {
+                "anyOf": [ { "$ref": "#/$defs/handlerAction" }, { "$ref": "#/$defs/peerLostAction" } ],
+                "description": "'hold_gates' is legal on peer_lost only (validator-enforced)."
+            }
         }
     },
     "$defs": {
@@ -133,10 +140,18 @@
             "description": "'static' = a unit with no flight controller (fixed SDR, mast camera); it may hold sensor missions only."
         },
         "handlerKey": {
-            "enum": ["comm_lost", "battery_low", "geofence"]
+            "enum": ["comm_lost", "battery_low", "geofence", "peer_lost"]
         },
         "handlerAction": {
             "enum": ["continue", "rtl", "land"]
+        },
+        "peerLostAction": {
+            "enum": ["continue", "hold_gates", "rtl", "land"],
+            "description": "P4A-02 — peer_lost actions: 'hold_gates' keeps holding at gates that wait on the lost peer instead of releasing them."
+        },
+        "endThenAction": {
+            "enum": ["rtl", "land", "hold"],
+            "description": "P4A-02 — operation end actions per role ('hold' = keep holding / stop the sensor lane)."
         },
         "payloadType": {
             "enum": ["geo", "number", "string", "boolean"]
@@ -200,6 +215,17 @@
                 "payload": {
                     "type": "object",
                     "additionalProperties": { "$ref": "#/$defs/payloadType" }
+                },
+                "ttl_s": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 86400,
+                    "default": 300,
+                    "description": "P4A-02 — event time-to-live in seconds: receivers ignore the event after t + ttl_s."
+                },
+                "target": {
+                    "$ref": "#/$defs/stepId",
+                    "description": "P4A-02 — a class name: the event is a DETECTION of that class and feeds the world model (P4A-08). Its payload must declare pos:'geo' and may declare unc_m/conf:'number'."
                 }
             }
         },
@@ -222,12 +248,43 @@
                 "with": { "type": "object" }
             }
         },
-        "gateSpec": {
+        "condTermObj": {
             "type": "object",
             "required": ["event"],
             "additionalProperties": true,
+            "description": "P4A-02 — 'that event received from n distinct vehicles of that role' ('all' = every vehicle bound to the role at deploy). 'from' and 'n' are required together (validator-enforced).",
             "properties": {
-                "event": { "$ref": "#/$defs/eventRef" }
+                "event": { "$ref": "#/$defs/eventRef" },
+                "from":  { "$ref": "#/$defs/stepId", "description": "a declared role name" },
+                "n":     { "anyOf": [ { "type": "integer", "minimum": 1 }, { "const": "all" } ] }
+            }
+        },
+        "condTerm": {
+            "description": "P4A-02 — one condition inside all_of/any_of: an event name, or a condTermObj. Only event terms — no nested all_of/any_of/time_at/arrive_at in Phase 4A.",
+            "anyOf": [
+                { "$ref": "#/$defs/eventRef" },
+                { "$ref": "#/$defs/condTermObj" }
+            ]
+        },
+        "timeGate": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "P4A-02 — exactly one key (validator-enforced): after_start_s (seconds after this unit's run start, monotonic) or at_ms (absolute fleet time = server clock ms, needs fleet time on the unit).",
+            "properties": {
+                "after_start_s": { "type": "number", "exclusiveMinimum": 0 },
+                "at_ms":         { "type": "integer", "exclusiveMinimum": 0 }
+            }
+        },
+        "gateSpec": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Exactly one of event | all_of | any_of | time_at | arrive_at (validator-enforced). 'arrive_at' releases so the vehicle ARRIVES at the next positioned nav item at that time; it is an error in sensor missions (no next nav item).",
+            "properties": {
+                "event":     { "$ref": "#/$defs/eventRef" },
+                "all_of":    { "type": "array", "items": { "$ref": "#/$defs/condTerm" }, "minItems": 1 },
+                "any_of":    { "type": "array", "items": { "$ref": "#/$defs/condTerm" }, "minItems": 1 },
+                "time_at":   { "$ref": "#/$defs/timeGate" },
+                "arrive_at": { "$ref": "#/$defs/timeGate" }
             }
         },
         "branchSpec": {
@@ -313,13 +370,36 @@
                 }
             }
         },
+        "opEnd": {
+            "type": "object",
+            "required": ["on", "then"],
+            "additionalProperties": true,
+            "description": "P4A-02 — the operation end rule: 'on' = event name or non-empty list (first seen ends the op, emitted as sys.op_end); 'then' maps a role name or '*' (every role not listed) to its end action. A role whose missions are all sensor missions may only be 'hold'.",
+            "properties": {
+                "on": {
+                    "anyOf": [
+                        { "$ref": "#/$defs/eventRef" },
+                        { "type": "array", "items": { "$ref": "#/$defs/eventRef" }, "minItems": 1 }
+                    ]
+                },
+                "then": {
+                    "type": "object",
+                    "propertyNames": { "anyOf": [ { "$ref": "#/$defs/stepId" }, { "const": "*" } ] },
+                    "additionalProperties": { "$ref": "#/$defs/endThenAction" }
+                }
+            }
+        },
         "phase": {
             "type": "object",
             "required": ["id", "missions"],
             "additionalProperties": true,
             "properties": {
                 "id":       { "$ref": "#/$defs/stepId" },
-                "missions": { "type": "array", "items": { "type": "string" } }
+                "missions": { "type": "array", "items": { "type": "string" } },
+                "enter_on": {
+                    "$ref": "#/$defs/eventRef",
+                    "description": "P4A-02 — when this event is first seen in the run the phase becomes current (P4A-11). Without it the phase stays grouping-only."
+                }
             }
         }
     }

@@ -12,6 +12,7 @@ import {
     RESERVED_MISSION_TARGET, MANUAL_TRIGGER, RESERVED_STEP_ID,
     NavKind, SetKind, FrameKind, ActionOn, GateOnTimeout, BranchOnTimeout,
     MissionEnd, BackstopThen, VehicleType, HandlerKey, HandlerAction, PayloadType,
+    PeerLostAction, EndThenAction,
 } from './types';
 
 // jest injects describe/it/expect at runtime. No @types/jest is installed and
@@ -714,13 +715,16 @@ describe('types.ts stays in sync with the schema', () => {
         const end: MissionEnd[] = ['hold', 'rtl', 'land', 'repeat'];
         const backstop: BackstopThen[] = ['rtl', 'land'];
         const vehicle: VehicleType[] = ['copter', 'plane', 'rover', 'any', 'static'];
-        const hkey: HandlerKey[] = ['comm_lost', 'battery_low', 'geofence'];
+        const hkey: HandlerKey[] = ['comm_lost', 'battery_low', 'geofence', 'peer_lost'];
         const hact: HandlerAction[] = ['continue', 'rtl', 'land'];
+        const pact: PeerLostAction[] = ['continue', 'hold_gates', 'rtl', 'land'];
+        const eact: EndThenAction[] = ['rtl', 'land', 'hold'];
         const payload: PayloadType[] = ['geo', 'number', 'string', 'boolean'];
         same(nav, 'navKind'); same(set, 'setKind'); same(frame, 'frameKind');
         same(on, 'actionOn'); same(gate, 'gateOnTimeout'); same(branch, 'branchOnTimeout');
         same(end, 'missionEnd'); same(backstop, 'backstopThen'); same(vehicle, 'vehicleType');
-        same(hkey, 'handlerKey'); same(hact, 'handlerAction'); same(payload, 'payloadType');
+        same(hkey, 'handlerKey'); same(hact, 'handlerAction'); same(pact, 'peerLostAction');
+        same(eact, 'endThenAction'); same(payload, 'payloadType');
     });
 
     it('reserved constants match $defs consts', () => {
@@ -982,5 +986,323 @@ describe('sensor missions (SU-01)', () => {
         ];
         watch(op).end = 'hold';
         expect(validateOperation(op).errors).toEqual([]);
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  P4A-02 — condition gates, event ttl/target, phases, end, peer_lost  *
+ * ------------------------------------------------------------------ */
+
+/**
+ * A multi-role op: role 'r' flies m1 (the step under test is appended),
+ * 'aux' has two bound vehicles, 'mast' is a static sensor-only role.
+ */
+const FLEET_TINY = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'fleet_t',
+    roles: {
+        r: { count: { min: 1, max: 3 } },
+        aux: { count: 2 },
+        mast: { count: 1, vehicle: 'static' },
+    },
+    events: { 'ev.one': {}, 'ev.two': {}, 'ev.three': {} },
+    missions: {
+        r: {
+            m1: {
+                trigger: 'op.start',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 10 },
+                    { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+                ],
+                end: 'hold',
+            },
+        },
+        mast: {
+            watch: {
+                trigger: 'manual',
+                steps: [{ id: 'g', gate: { event: 'ev.two' }, timeout: 5, on_timeout: 'continue' }],
+                end: 'hold',
+            },
+        },
+    },
+};
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function fstep(op: any): any {
+    return op.missions.r.m1.steps;
+}
+
+describe('P4A-02 condition gates', () => {
+    it('accepts all_of/any_of event terms incl. per-role counts and a static from', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({
+            id: 'g',
+            gate: {
+                all_of: [
+                    { event: 'ev.one', from: 'aux', n: 'all' },
+                    { event: 'ev.two', from: 'mast', n: 1 },
+                    'ev.three',
+                ],
+            },
+            timeout: 60,
+            on_timeout: 'rtl',
+        });
+        fstep(op).push({ id: 'w2', nav: 'wp', pos: [30.1, 31.1, 50] });
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('rejects an empty all_of/any_of list', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({ id: 'g', gate: { all_of: [] }, timeout: 60, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.all_of');
+        const op2 = clone(FLEET_TINY);
+        fstep(op2).push({ id: 'g', gate: { any_of: [] }, timeout: 60, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op2), 'missions.r.m1.steps[2].gate.any_of');
+    });
+
+    it('rejects a nested condition list', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({
+            id: 'g',
+            gate: { all_of: [{ event: 'ev.one', all_of: ['ev.two'] }] },
+            timeout: 60,
+            on_timeout: 'rtl',
+        });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.all_of[0].all_of');
+    });
+
+    it('rejects an unknown role in from', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({
+            id: 'g',
+            gate: { all_of: [{ event: 'ev.one', from: 'ghost', n: 1 }] },
+            timeout: 60,
+            on_timeout: 'rtl',
+        });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.all_of[0].from');
+    });
+
+    it('rejects n above the role max count', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({
+            id: 'g',
+            gate: { all_of: [{ event: 'ev.one', from: 'aux', n: 3 }] },
+            timeout: 60,
+            on_timeout: 'rtl',
+        });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.all_of[0].n');
+        // the declared max counts, not min: r allows {min:1,max:3} -> n:3 ok
+        const ok = clone(FLEET_TINY);
+        fstep(ok).push({
+            id: 'g',
+            gate: { all_of: [{ event: 'ev.one', from: 'r', n: 3 }] },
+            timeout: 60,
+            on_timeout: 'rtl',
+        });
+        expect(validateOperation(ok).errors).toEqual([]);
+    });
+
+    it('rejects n without from, from without n, and bad n', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({
+            id: 'g',
+            gate: { any_of: [{ event: 'ev.one', n: 2 }] },
+            timeout: 60,
+            on_timeout: 'rtl',
+        });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.any_of[0].n');
+        const op2 = clone(FLEET_TINY);
+        fstep(op2).push({
+            id: 'g',
+            gate: { any_of: [{ event: 'ev.one', from: 'aux' }] },
+            timeout: 60,
+            on_timeout: 'rtl',
+        });
+        expectErrAt(validateOperation(op2), 'missions.r.m1.steps[2].gate.any_of[0].n');
+        const op3 = clone(FLEET_TINY);
+        fstep(op3).push({
+            id: 'g',
+            gate: { any_of: [{ event: 'ev.one', from: 'aux', n: 0 }] },
+            timeout: 60,
+            on_timeout: 'rtl',
+        });
+        expectErrAt(validateOperation(op3), 'missions.r.m1.steps[2].gate.any_of[0].n');
+    });
+
+    it('rejects a gate carrying two condition forms', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({
+            id: 'g',
+            gate: { event: 'ev.one', any_of: ['ev.two'] },
+            timeout: 60,
+            on_timeout: 'rtl',
+        });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate');
+    });
+
+    it('accepts time_at after_start_s and at_ms', () => {
+        for (const tg of [{ after_start_s: 300 }, { at_ms: 1727431200000 }]) {
+            const op = clone(FLEET_TINY);
+            fstep(op).push({ id: 'g', gate: { time_at: tg }, timeout: 7200, on_timeout: 'rtl' });
+            const res = validateOperation(op);
+            expect(res.errors).toEqual([]);
+        }
+    });
+
+    it('rejects time_at without exactly one of after_start_s/at_ms', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({
+            id: 'g',
+            gate: { time_at: { after_start_s: 300, at_ms: 1727431200000 } },
+            timeout: 60,
+            on_timeout: 'rtl',
+        });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.time_at');
+        const op2 = clone(FLEET_TINY);
+        fstep(op2).push({ id: 'g', gate: { time_at: {} }, timeout: 60, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op2), 'missions.r.m1.steps[2].gate.time_at');
+    });
+
+    it('rejects invalid at_ms / after_start_s', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({ id: 'g', gate: { time_at: { at_ms: -5 } }, timeout: 60, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.time_at.at_ms');
+        const op2 = clone(FLEET_TINY);
+        fstep(op2).push({ id: 'g', gate: { arrive_at: { after_start_s: 0 } }, timeout: 60, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op2), 'missions.r.m1.steps[2].gate.arrive_at.after_start_s');
+    });
+
+    it('warns when timeout is smaller than after_start_s (the backstop fires first)', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({ id: 'g', gate: { time_at: { after_start_s: 300 } }, timeout: 60, on_timeout: 'rtl' });
+        const res = validateOperation(op);
+        expectWarnAt(res, 'missions.r.m1.steps[2].timeout');
+    });
+
+    it('arrive_at is an error in a sensor mission (no next nav item)', () => {
+        const op = clone(SENSOR_OP);
+        watch(op).steps.splice(1, 0, {
+            id: 'g', gate: { arrive_at: { after_start_s: 60 } }, timeout: 120, on_timeout: 'continue',
+        });
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.steps[1].gate.arrive_at');
+    });
+
+    it('arrive_at needs a following positioned nav item', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({ id: 'g', gate: { arrive_at: { after_start_s: 600 } }, timeout: 7200, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.arrive_at');
+        fstep(op).push({ id: 'w2', nav: 'wp', pos: [30.1, 31.1, 50] });
+        expect(validateOperation(op).errors).toEqual([]);
+    });
+
+    it('accepts known sys.* in gates and warns on an unknown one', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push({ id: 'g', gate: { event: 'sys.peer_lost' }, timeout: 60, on_timeout: 'rtl' });
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expect(res.warnings.filter((w) => w.path === 'missions.r.m1.steps[2].gate.event')).toEqual([]);
+        const op2 = clone(FLEET_TINY);
+        fstep(op2).push({ id: 'g', gate: { event: 'sys.peer_loast' }, timeout: 60, on_timeout: 'rtl' });
+        const res2 = validateOperation(op2);
+        expect(res2.errors).toEqual([]);
+        expectWarnAt(res2, 'missions.r.m1.steps[2].gate.event');
+    });
+
+    it('still rejects declaring or emitting sys.* events', () => {
+        const op = clone(FLEET_TINY);
+        op.events['sys.bogus'] = {};
+        expectErrAt(validateOperation(op), 'events.sys.bogus');
+        const op2 = clone(FLEET_TINY);
+        fstep(op2).push({ id: 'e', emit: 'sys.peer_lost' });
+        expectErrAt(validateOperation(op2), 'missions.r.m1.steps[2].emit');
+    });
+});
+
+describe('P4A-02 event ttl_s / target', () => {
+    it('accepts ttl_s in range and a detection target with pos geo', () => {
+        const op = clone(FLEET_TINY);
+        op.events['det.vehicle'] = {
+            payload: { pos: 'geo', unc_m: 'number', conf: 'number' },
+            target: 'vehicle',
+            ttl_s: 120,
+        };
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+    });
+
+    it('rejects ttl_s outside 1..86400 or non-integer', () => {
+        for (const v of [0, 86401, 1.5]) {
+            const op = clone(FLEET_TINY);
+            op.events['ev.one'] = { ttl_s: v };
+            expectErrAt(validateOperation(op), 'events.ev.one.ttl_s');
+        }
+    });
+
+    it('rejects a bad target class name and a target without pos geo', () => {
+        const op = clone(FLEET_TINY);
+        op.events['det.vehicle'] = { payload: { pos: 'geo' }, target: 'Bad-Name' };
+        expectErrAt(validateOperation(op), 'events.det.vehicle.target');
+        const op2 = clone(FLEET_TINY);
+        op2.events['det.vehicle'] = { payload: { conf: 'number' }, target: 'vehicle' };
+        expectErrAt(validateOperation(op2), 'events.det.vehicle.payload.pos');
+        const op3 = clone(FLEET_TINY);
+        op3.events['det.vehicle'] = { target: 'vehicle' };
+        expectErrAt(validateOperation(op3), 'events.det.vehicle.payload.pos');
+    });
+});
+
+describe('P4A-02 phases, end and peer_lost', () => {
+    it('accepts enter_on a declared or reserved event; rejects undeclared', () => {
+        const op = clone(FLEET_TINY);
+        op.phases = [
+            { id: 'stage', missions: ['m1'] },
+            { id: 'go', missions: ['watch'], enter_on: 'ev.one' },
+        ];
+        expect(validateOperation(op).errors).toEqual([]);
+        op.phases[1].enter_on = 'sys.phase_entered';
+        expect(validateOperation(op).errors).toEqual([]);
+        op.phases[1].enter_on = 'ghost.event';
+        expectErrAt(validateOperation(op), 'phases[1].enter_on');
+    });
+
+    it('accepts the end rule (list on, * then) and validates roles/actions', () => {
+        const op = clone(FLEET_TINY);
+        op.end = { on: ['ev.one', 'sys.op_end'], then: { r: 'rtl', '*': 'hold' } };
+        expect(validateOperation(op).errors).toEqual([]);
+        const op2 = clone(FLEET_TINY);
+        op2.end = { on: 'ev.one', then: { ghost: 'rtl' } };
+        expectErrAt(validateOperation(op2), 'end.then.ghost');
+        const op3 = clone(FLEET_TINY);
+        op3.end = { on: 'ev.one', then: { r: 'park' } };
+        expectErrAt(validateOperation(op3), 'end.then.r');
+        const op4 = clone(FLEET_TINY);
+        op4.end = { on: [], then: { r: 'hold' } };
+        expectErrAt(validateOperation(op4), 'end.on');
+        const op5 = clone(FLEET_TINY);
+        op5.end = { on: 'ghost.event', then: { r: 'hold' } };
+        expectErrAt(validateOperation(op5), 'end.on');
+    });
+
+    it('a sensor-only role may only be told to hold at op end', () => {
+        const op = clone(FLEET_TINY);
+        op.end = { on: 'ev.one', then: { mast: 'hold', r: 'rtl', aux: 'hold' } };
+        expect(validateOperation(op).errors).toEqual([]);
+        op.end.then.mast = 'rtl';
+        expectErrAt(validateOperation(op), 'end.then.mast');
+    });
+
+    it('accepts peer_lost incl. hold_gates; hold_gates on other handlers is an error', () => {
+        const op = clone(FLEET_TINY);
+        op.handlers = { peer_lost: 'hold_gates', comm_lost: 'continue' };
+        expect(validateOperation(op).errors).toEqual([]);
+        const op2 = clone(FLEET_TINY);
+        op2.handlers = { comm_lost: 'hold_gates' };
+        expectErrAt(validateOperation(op2), 'handlers.comm_lost');
+        const op3 = clone(FLEET_TINY);
+        op3.handlers = { peer_lost: 'hover' };
+        expectErrAt(validateOperation(op3), 'handlers.peer_lost');
     });
 });
