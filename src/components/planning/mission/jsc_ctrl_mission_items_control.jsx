@@ -67,10 +67,12 @@ export default class ClssMission_Container extends React.Component {
             ? js_session.fn_getAndruavUnitList().fn_getUnit(c_plan.m_selectedUnit)
             : null;
         if (fn_isStaticUnit(c_unit) === true) return true;
-        // an unmapped type binds through the tab's class pick (op panel)
+        // an unmapped type binds through the tab's class pick (op panel);
+        // the pick wins over the auto class there - same precedence here,
+        // so the map tools and the panel's static gating never disagree
         const c_auto = (c_unit !== null && c_unit !== undefined)
             ? fn_classFromAndruav(c_unit.m_VehicleType).vehicle : undefined;
-        return (c_auto ?? c_plan.m_vehicleClass) === 'static';
+        return (c_plan.m_vehicleClass ?? c_auto) === 'static';
     }
 
     fn_handleFileChange(e) {
