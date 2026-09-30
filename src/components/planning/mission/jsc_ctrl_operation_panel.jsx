@@ -10,14 +10,17 @@ import {
     fn_do_modal_confirmation,
     fn_do_modal_cloud_missions,
     fn_do_modal_apply_all,
+    fn_do_modal_class_pick,
 } from '../../../js/app/js_main.js'
 import { js_operation } from '../../../js/plan/js_operation.js'
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js'
-import { fn_classFromAndruav } from '../../../js/core/mission/vehicleClass'
+import { fn_classFromAndruav, fn_isStaticUnit } from '../../../js/core/mission/vehicleClass'
+import { fn_missionIsSensor } from '../../../js/core/mission/validate'
 import {
     fn_checkParams, fn_registryFromStub, fn_registryFromUnitCaps,
 } from '../../../js/core/mission/capRegistry'
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx'
+import { ClssSensorMissionEditor } from './jsc_ctrl_sensor_mission_editor.jsx'
 import i18n from '../../../js/i18n.js'
 import { fn_exportPlanV1 } from '../../../js/core/mission/exportV1'
 import { fn_packageWire } from '../../../js/core/mission/packageHash'
@@ -58,9 +61,10 @@ export class ClssOperationPanel extends React.Component {
         this.state = {
             m_update: 0,
             m_cloudNote: null,
-            m_newMission: '',      // name for "Add from map"
+            m_newMission: '',      // name for "Add from map" / "+ sensor"
             m_inspectAction: null, // selected action row {mission, stepIdx, actionIdx}
             m_fcNote: null,        // result line of the last "Read FC"
+            m_sensorExpanded: {},  // mission id -> sensor editor open (SU-05)
         };
         this.key = Math.random().toString();
         this.fileRef = React.createRef();
@@ -219,6 +223,77 @@ export class ClssOperationPanel extends React.Component {
         return { unit: v_andruavUnit, vehicle: c_res.vehicle, warn: c_res.warn };
     }
 
+    /**
+     * SU-05 — the class this tab compiles/plans for: the operator's pick
+     * on the plan (m_vehicleClass, set by the class modal) wins over the
+     * unit's auto-mapped class. `picked` is null when no pick was made.
+     */
+    fn_tabClass() {
+        const { unit, vehicle, warn } = this.fn_unitAndVehicle();
+        const c_picked = this.props.p_mission?.m_vehicleClass ?? null;
+        return { unit, auto: vehicle, warn, picked: c_picked, vehicle: c_picked ?? vehicle };
+    }
+
+    /**
+     * SU-05 — a static tab plans an FC-less unit (a mast, a fixed camera):
+     * the unit itself is static, or the operator picked the static class.
+     * Nav tools (map drawing, Read FC, Apply All) are hidden for it.
+     */
+    fn_isStaticTab() {
+        const c = this.fn_tabClass();
+        return fn_isStaticUnit(c.unit) === true || c.vehicle === 'static';
+    }
+
+    /**
+     * The class modal (SU-01/SU-05): copter/plane/rover + Static (no FC),
+     * plus an "auto" entry that clears a previous pick. The pick is kept
+     * on the plan (m_vehicleClass) so compile/upload/display and the map
+     * tool gating all see the same binding.
+     */
+    fn_pickClass(p_onDone) {
+        const Me = this;
+        const c = this.fn_tabClass();
+        const c_why = (c.warn !== undefined && c.warn !== null)
+            ? c.warn + ' — pick the class this tab compiles for.'
+            : 'Pick the vehicle class this tab compiles for.';
+        fn_do_modal_class_pick('Vehicle class', c_why, [
+            { id: '', label: 'Auto (from unit)', desc: 'use the unit\'s reported type' },
+            { id: 'copter', label: 'Copter', desc: 'multirotor — tri/quad/heli' },
+            { id: 'plane', label: 'Plane', desc: 'fixed-wing / VTOL' },
+            { id: 'rover', label: 'Rover', desc: 'ground / boat' },
+            { id: 'static', label: 'Static (no FC)', desc: 'a fixed unit — mast, camera — with no flight controller; sensor missions only' },
+        ], c.vehicle ?? null, (picked) => {
+            if (picked === null || picked === undefined) return;   // cancelled
+            if (Me.props.p_mission !== null && Me.props.p_mission !== undefined) {
+                if (picked === '') delete Me.props.p_mission.m_vehicleClass;
+                else Me.props.p_mission.m_vehicleClass = picked;
+                js_operation.fn_notifyChanged();   // the tab header + map tools follow
+            }
+            Me.fn_bump();
+            if (p_onDone !== null && p_onDone !== undefined) p_onDone();
+        });
+    }
+
+    /**
+     * Resolve the tab's vehicle class, then call p_onResolved(vehicle,
+     * unit). When the unit's type maps to nothing and no pick exists, the
+     * class modal opens instead of silently assuming 'copter' (SU-01) —
+     * cancelling it aborts the caller's action.
+     */
+    fn_resolveClass(p_onResolved) {
+        const Me = this;
+        const c = this.fn_tabClass();
+        if (c.vehicle !== undefined && c.vehicle !== null) {
+            p_onResolved(c.vehicle, c.unit);
+            return;
+        }
+        this.fn_pickClass(() => {
+            const c2 = Me.fn_tabClass();
+            if (c2.vehicle === undefined || c2.vehicle === null) return;   // still unmapped
+            p_onResolved(c2.vehicle, c2.unit);
+        });
+    }
+
     fn_mapHasPlan() {
         return (this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) > 0;
     }
@@ -240,6 +315,29 @@ export class ClssOperationPanel extends React.Component {
         if (c_res.ok === true) {
             this.setState({ m_newMission: '' });
             this.fn_setOnMap(c_name);
+        }
+        this.fn_bump();
+    }
+
+    /**
+     * SU-05 — add an empty SENSOR mission to this role (the only kind a
+     * static tab can hold; a flying tab holds them too — the hybrid case).
+     * The mission's steps are written in the inline sensor editor, not
+     * drawn on the map.
+     */
+    fn_onAddSensor() {
+        const c_name = this.state.m_newMission.trim();
+        if (c_name === '') {
+            fn_do_modal_alert('Add Sensor Mission', 'Type a name for the new mission first (e.g. watch_north).');
+            return;
+        }
+        const c_res = js_operation.fn_addSensorMission(this.fn_currentRole(), c_name,
+            this.fn_tabClass().vehicle ?? undefined);
+        if (c_res.ok === true) {
+            this.setState({
+                m_newMission: '',
+                m_sensorExpanded: { ...this.state.m_sensorExpanded, [c_name]: true },
+            });
         }
         this.fn_bump();
     }
@@ -362,13 +460,22 @@ export class ClssOperationPanel extends React.Component {
     /** open one mission in the map editor (replacing what is drawn) */
     fn_onMissionShow(p_role, p_id) {
         const Me = this;
-        const { unit, vehicle, warn } = this.fn_unitAndVehicle();
-        if (unit !== null && unit !== undefined && vehicle === undefined) {
-            // an unmapped unit class is reported, never silently 'copter'
-            fn_do_modal_alert('Open Mission', warn ?? 'cannot map the unit vehicle type to a v2 vehicle class');
+        const c_mis = js_operation.fn_getMission(p_role, p_id);
+        if (c_mis !== undefined && c_mis !== null && fn_missionIsSensor(c_mis)) {
+            // SU-05 — a sensor mission has no flight plan; its steps are
+            // edited in the inline sensor editor
+            fn_do_modal_alert('Open Mission',
+                `'${p_id}' is a sensor mission — it has no flight plan to draw; use Steps on its row to edit it.`);
             return;
         }
-        const c_res = js_operation.fn_missionAsV1Plan(p_role, p_id, vehicle);
+        const { unit } = this.fn_unitAndVehicle();
+        const c_vehicle = this.fn_tabClass().vehicle;
+        if (unit !== null && unit !== undefined && c_vehicle === undefined) {
+            // an unmapped unit class opens the class modal (SU-05)
+            this.fn_resolveClass(() => this.fn_onMissionShow(p_role, p_id));
+            return;
+        }
+        const c_res = js_operation.fn_missionAsV1Plan(p_role, p_id, c_vehicle);
         if (c_res.plan === undefined) {
             fn_do_modal_alert('Open Mission', (c_res.errors ?? []).join('\n') || 'cannot open this mission on the map');
             return;
@@ -426,6 +533,12 @@ export class ClssOperationPanel extends React.Component {
         const c_list = (c_op === null) ? [] : js_operation.fn_missionList(p_role);
         const c_map = this.fn_mapState(p_role);
         const c_mapId = c_map.kind === 'empty' ? '' : c_map.id;
+        // SU-05 — the tab's class binding + static flag (a static tab has
+        // no nav tools; its missions are edited step-by-step inline)
+        const c_tabCls = this.fn_tabClass();
+        const c_static = this.fn_isStaticTab();
+        const c_clsLabel = (c_tabCls.vehicle ?? 'pick…') + (c_tabCls.picked !== null ? ' (set)' : '');
+        const c_targets = c_list.map((m) => m.id);
         // the unit's loaded package vs this operation (null = unit unknown / no v2 package)
         const c_unitMissions = this.fn_unitMissions();
         const c_unitOnly = (c_unitMissions === null) ? []
@@ -457,12 +570,27 @@ export class ClssOperationPanel extends React.Component {
                                 {` (${js_operation.fn_roles().length} role(s))`}
                             </React.Fragment>
                         )}
+                        {' · '}
+                        <button type="button" className="btn btn-link btn-sm p-0 align-baseline" data-role="vehicle-class"
+                            title="The vehicle class this tab compiles for - from the unit's reported type; click to pick (a static unit has no FC: sensor missions only)"
+                            onClick={() => this.fn_pickClass()}>{`class ${c_clsLabel}`}</button>
+                        {c_static && (
+                            <span className="badge bg-secondary" data-role="static-tab"
+                                title="This tab is bound to a static (FC-less) unit - no nav tools; sensor missions only">static</span>
+                        )}
                     </span>
                 </div>
-                {c_list.map((m) => (
+                {c_list.map((m) => {
+                    const c_sensor = m.sensor === true;
+                    const c_stepsOpen = this.state.m_sensorExpanded[m.id] === true;
+                    return (
                     <div key={'opmr' + m.id + p_key} data-mission={m.id}
-                        className={'d-flex flex-wrap align-items-center gap-1 mb-1 ps-1 pt-1 ' + (c_mapId === m.id ? ' border-start border-info' : '')}>
+                        className={(c_sensor === true ? '' : 'd-flex flex-wrap align-items-center gap-1 ') + 'mb-1 ps-1 pt-1 ' + (c_mapId === m.id ? ' border-start border-info' : '')}>
+                        <div className="d-flex flex-wrap align-items-center gap-1">
                         <span className="txt-theme-aware" style={{ minWidth: '90px' }} title={`${m.steps} step(s)`}>{m.id}</span>
+                        {c_sensor === true && (
+                            <span className="badge bg-info" data-role="sensor-mission"
+                                title="A sensor mission - no nav/set steps; it runs on the unit's own step cursor">sensor</span>)}
                         {c_unitMissions !== null && (c_unitMissions.includes(m.id)
                             ? <span className="badge bg-success" data-role="unit-state" title="The unit's loaded package has a mission with this name">on unit</span>
                             : <span className="badge bg-secondary" data-role="unit-state" title="Not on the unit yet - Op:Upload sends it">not uploaded</span>)}
@@ -489,16 +617,36 @@ export class ClssOperationPanel extends React.Component {
                             onBlur={(e) => {
                                 if (Number(e.target.value) !== m.priority) this.fn_onMissionEdit(p_role, m.id, { priority: e.target.value });
                             }} />
-                        <button type="button" className="btn btn-outline-info btn-sm"
-                            title="Open this mission in the map editor" onClick={() => this.fn_onMissionShow(p_role, m.id)}>Map</button>
-                        <button type="button" className="btn btn-outline-warning btn-sm"
-                            title="Store the plan drawn on the map into this mission" onClick={() => this.fn_onMissionSaveMap(p_role, m.id)}>Save map</button>
+                        {c_static === false && c_sensor === false && (
+                            <React.Fragment>
+                                <button type="button" className="btn btn-outline-info btn-sm"
+                                    title="Open this mission in the map editor" onClick={() => this.fn_onMissionShow(p_role, m.id)}>Map</button>
+                                <button type="button" className="btn btn-outline-warning btn-sm"
+                                    title="Store the plan drawn on the map into this mission" onClick={() => this.fn_onMissionSaveMap(p_role, m.id)}>Save map</button>
+                            </React.Fragment>
+                        )}
+                        {c_sensor === true && (
+                            <button type="button" className="btn btn-outline-info btn-sm" data-role="edit-steps"
+                                title="Edit this mission's sensor steps (do/gate/branch/emit)"
+                                onClick={() => this.setState({ m_sensorExpanded: { ...this.state.m_sensorExpanded, [m.id]: !c_stepsOpen } })}>
+                                {c_stepsOpen ? 'Steps ▾' : 'Steps ▸'}</button>
+                        )}
                         <button type="button" className="btn btn-outline-secondary btn-sm"
                             title="Rename this mission" onClick={() => this.fn_onMissionRename(p_role, m.id)}>Rename</button>
                         <button type="button" className="btn btn-outline-danger btn-sm"
                             title="Remove this mission from the operation" onClick={() => this.fn_onMissionDelete(p_role, m.id)}>✕</button>
+                        </div>
+                        {c_sensor === true && c_stepsOpen === true && (
+                            <ClssSensorMissionEditor
+                                key={'opse' + m.id + p_key}
+                                p_role={p_role}
+                                p_missionId={m.id}
+                                p_registry={this.fn_registry()}
+                                p_targets={c_targets} />
+                        )}
                     </div>
-                ))}
+                    );
+                })}
                 {c_unitOnly.length > 0 && (
                     <div className="text-warning mb-1" data-role="unit-only">
                         {`On the unit but not in this operation: ${c_unitOnly.join(', ')} - the next Op:Upload replaces the unit's package and removes them.`}
@@ -507,14 +655,28 @@ export class ClssOperationPanel extends React.Component {
                 <div className="d-flex flex-wrap align-items-center gap-1">
                     <input className="form-control form-control-sm w-auto txt-theme-aware bg-dark" data-role="new-mission"
                         type="text" placeholder="new mission name"
-                        title="Name for the plan drawn on the map (lowercase, e.g. search_north)"
+                        title="Name for the new mission (lowercase, e.g. search_north)"
                         value={this.state.m_newMission}
                         onChange={(e) => this.setState({ m_newMission: e.target.value })} />
-                    <button type="button" className="btn btn-success btn-sm"
-                        title="Add the plan drawn on the map to the operation as a new mission"
-                        onClick={() => this.fn_onAddMission()}>Add from map</button>
+                    {c_static === false && (
+                        <button type="button" className="btn btn-success btn-sm"
+                            title="Add the plan drawn on the map to the operation as a new mission"
+                            onClick={() => this.fn_onAddMission()}>Add from map</button>
+                    )}
+                    <button type="button" className="btn btn-success btn-sm" data-role="add-sensor"
+                        title={c_static === true
+                            ? 'Add a sensor mission - the only kind a static (FC-less) unit runs'
+                            : 'Add a sensor mission (no flight plan - it runs on the unit\'s own step cursor, alongside flight missions)'}
+                        onClick={() => this.fn_onAddSensor()}>+ sensor</button>
                 </div>
-                <div className="mt-1" data-role="map-state">{v_mapLine}</div>
+                {c_static === true && (
+                    <div className="mt-1 text-muted" data-role="static-note">
+                        {'static unit (no FC) - the map nav tools are off for this tab; add sensor missions and edit their steps.'}
+                    </div>
+                )}
+                {c_static === false && (
+                    <div className="mt-1" data-role="map-state">{v_mapLine}</div>
+                )}
             </div>
         );
     }
@@ -722,14 +884,17 @@ export class ClssOperationPanel extends React.Component {
         const c_op = p_op ?? js_operation.m_operation;
         if (c_op === null || this.props.p_mission === null || this.props.p_mission === undefined) return;
         const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
-        const c_clsRes = (v_andruavUnit !== null && v_andruavUnit !== undefined)
-            ? fn_classFromAndruav(v_andruavUnit.m_VehicleType) : { vehicle: 'copter' };
-        if (c_clsRes.vehicle === undefined) {
-            // an unmapped unit class is reported, never silently 'copter'
-            fn_do_modal_alert('Load Operation', c_clsRes.warn ?? 'cannot map the unit vehicle type to a v2 vehicle class');
+        let c_cls = this.fn_tabClass().vehicle;
+        if (v_andruavUnit !== null && v_andruavUnit !== undefined && c_cls === undefined) {
+            // unmapped unit type — the class modal picks the binding,
+            // then the display continues (SU-05)
+            const Me = this;
+            this.fn_pickClass(() => {
+                if (Me.fn_tabClass().vehicle !== undefined) Me.fn_displayOpOnMap(p_op);
+            });
             return;
         }
-        const c_cls = c_clsRes.vehicle;
+        if (c_cls === undefined) c_cls = 'copter';   // no unit bound: the pre-SU-01 default
 
         // every role is drawn in its own tab (the container gave each role
         // one); a role without a tab falls back to this tab
@@ -877,30 +1042,29 @@ export class ClssOperationPanel extends React.Component {
     fn_recompile() {
         const { unit } = this.fn_unitAndVehicle();
         if (unit === null || unit === undefined) return;
-        const c_cls = fn_classFromAndruav(unit.m_VehicleType);
-        if (c_cls.vehicle === undefined) return;
-        js_operation.fn_compile(this.fn_currentRole(), c_cls.vehicle, { registry: this.fn_registry() });
+        const c_vehicle = this.fn_tabClass().vehicle;
+        if (c_vehicle === undefined || c_vehicle === null) return;
+        js_operation.fn_compile(this.fn_currentRole(), c_vehicle, { registry: this.fn_registry() });
     }
 
     /**
      * Compile the loaded op against the selected unit. The binding's
-     * vehicle class comes from the unit's Andruav VEHICLE_* type.
+     * vehicle class comes from the unit's Andruav VEHICLE_* type — or the
+     * tab's class pick when the type is unmapped (SU-05 class modal).
+     * p_onOk runs only when the compile succeeds.
      */
-    fn_onCompile() {
+    fn_onCompile(p_onOk) {
+        const Me = this;
         const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
         if (v_andruavUnit === null || v_andruavUnit === undefined) {
             fn_do_modal_alert('Compile Operation', 'Please select a drone unit first.');
             return;
         }
-        const c_cls = fn_classFromAndruav(v_andruavUnit.m_VehicleType);
-        if (c_cls.vehicle === undefined) {
-            js_operation.fn_setCompileError('binding.vehicle',
-                c_cls.warn ?? 'cannot map the unit vehicle type to a v2 vehicle class');
-            this.fn_bump();
-            return;
-        }
-        js_operation.fn_compile(this.fn_currentRole(), c_cls.vehicle, { registry: this.fn_registry() });
-        this.fn_bump();
+        this.fn_resolveClass((vehicle) => {
+            const c_res = js_operation.fn_compile(Me.fn_currentRole(), vehicle, { registry: Me.fn_registry() });
+            Me.fn_bump();
+            if (c_res.ok === true && p_onOk !== undefined && p_onOk !== null) p_onOk();
+        });
     }
 
     /**
@@ -926,7 +1090,12 @@ export class ClssOperationPanel extends React.Component {
 
     fn_doUploadPackage() {
         const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
-        this.fn_onCompile();   // resolves unit + role + vehicle class
+        // resolves unit + role + vehicle class (the class modal may open
+        // first on an unmapped unit — the upload continues after the pick)
+        this.fn_onCompile(() => this.fn_doUploadCompiled(v_andruavUnit));
+    }
+
+    fn_doUploadCompiled(v_andruavUnit) {
         const c_result = js_operation.m_compileResult;
         if (c_result === null || c_result.ok !== true) return;  // errors already shown
         // the nav adapter never swaps the mission the FC is flying (AUTO) nor
@@ -992,6 +1161,7 @@ export class ClssOperationPanel extends React.Component {
         }
 
         const c_key = this.key;
+        const c_static = this.fn_isStaticTab();   // SU-05 — nav tools are hidden on a static tab
         return (
             <div key={'op' + c_key} className="css_margin_top_small">
                 <EventBridge eventName={js_event.EE_operationUpdated} onEvent={() => this.fn_bump()} />
@@ -1003,14 +1173,18 @@ export class ClssOperationPanel extends React.Component {
                     <button id='op_btn_reset' key={'op1b' + c_key} className="btn btn-danger btn-sm ctrlbtn"
                         title="Remove all plans from the map and clear the loaded operation"
                         type="button" onClick={() => this.fn_onReset()} >RESET</button>
-                    <button id='op_btn_clear_map' key={'op1c' + c_key} className="btn btn-warning btn-sm ctrlbtn" data-role="clear-map"
-                        title="Remove the drawn plan from the map only (the operation and the unit are not touched) so the next waypoints start a new plan"
-                        disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
-                        type="button" onClick={() => this.fn_onClearMap()} >Clear map</button>
-                    <button id='op_btn_read_fc' key={'op1d' + c_key} className="btn btn-warning btn-sm ctrlbtn" data-role="read-fc"
-                        title="Load the mission stored on this tab's drone flight controller (e.g. uploaded by Mission Planner) onto the map, then 'Add from map' to keep it as a mission"
-                        disabled={this.m_fcRead !== null}
-                        type="button" onClick={() => this.fn_onReadFC()} >Read FC</button>
+                    {c_static === false && (
+                        <button id='op_btn_clear_map' key={'op1c' + c_key} className="btn btn-warning btn-sm ctrlbtn" data-role="clear-map"
+                            title="Remove the drawn plan from the map only (the operation and the unit are not touched) so the next waypoints start a new plan"
+                            disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
+                            type="button" onClick={() => this.fn_onClearMap()} >Clear map</button>
+                    )}
+                    {c_static === false && (
+                        <button id='op_btn_read_fc' key={'op1d' + c_key} className="btn btn-warning btn-sm ctrlbtn" data-role="read-fc"
+                            title="Load the mission stored on this tab's drone flight controller (e.g. uploaded by Mission Planner) onto the map, then 'Add from map' to keep it as a mission"
+                            disabled={this.m_fcRead !== null}
+                            type="button" onClick={() => this.fn_onReadFC()} >Read FC</button>
+                    )}
                     <button id='op_btn_load' key={'op2' + c_key} className="btn btn-warning btn-sm ctrlbtn"
                         title="Load a .deop operation file"
                         type="button" onClick={() => this.fileRef.current.click()} >Op:Load</button>
@@ -1028,10 +1202,12 @@ export class ClssOperationPanel extends React.Component {
                     <button id='op_btn_compile' key={'op5' + c_key} className="btn btn-success btn-sm ctrlbtn"
                         title="Compile this tab's role for this tab's drone"
                         type="button" onClick={() => this.fn_onCompile()} >Op:Compile</button>
-                    <button id='op_btn_apply_all' key={'op5b' + c_key} className="btn btn-success btn-sm ctrlbtn"
-                        title="Apply settings (altitude, speed, ...) to all waypoints on the map"
-                        disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
-                        type="button" onClick={() => fn_do_modal_apply_all(this.props.p_mission)} >Apply All</button>
+                    {c_static === false && (
+                        <button id='op_btn_apply_all' key={'op5b' + c_key} className="btn btn-success btn-sm ctrlbtn"
+                            title="Apply settings (altitude, speed, ...) to all waypoints on the map"
+                            disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
+                            type="button" onClick={() => fn_do_modal_apply_all(this.props.p_mission)} >Apply All</button>
+                    )}
                     <button id='op_btn_upload_pkg' key={'op6' + c_key} className="btn btn-danger btn-sm ctrlbtn"
                         title="Compile this tab's role and upload it to this tab's drone (1085)"
                         type="button" onClick={() => this.fn_onUploadPackage()} >Op:Upload</button>

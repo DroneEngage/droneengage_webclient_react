@@ -46,6 +46,11 @@ export interface CapRegistry {
     /** "<ns>.<ev>" → advert event declaration (unit registry only). */
     // eslint-disable-next-line no-unused-vars -- type signature params are documentation
     event(p_name: string): CapEvent | undefined;
+    /**
+     * SU-05 — every known action id, sorted (the planner's capability
+     * picker). Aliases are included; bridge entries too.
+     */
+    actions(): string[];
 }
 
 /** v1 namespaces served by the supervisor/de_comm bridge (README E9). */
@@ -82,6 +87,7 @@ export function fn_registryFromStub(): CapRegistry {
         namespaces: () => namespaces,
         action: (name) => actions.get(name),
         event: () => undefined,
+        actions: () => [...actions.keys()].sort(),
     };
 }
 
@@ -151,6 +157,7 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
         namespaces: () => namespaces,
         action: (name) => actions.get(name),
         event: (name) => events.get(name),
+        actions: () => [...actions.keys()].sort(),
     };
 }
 

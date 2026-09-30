@@ -54,5 +54,8 @@
   "confirmUnloadTitle": "Décharger l'opération",
   "confirmUnloadMsg": "Retirer toute l'opération - toutes ses missions - de ce drone ? Refusé pendant une exécution active. La mission du FC reste inchangée.",
   "capsMissing": "caps manquantes",
-  "capsMissingTitle": "Un espace de capacité requis n'a ni action annoncée ni module hérité pour le servir"
+  "capsMissingTitle": "Un espace de capacité requis n'a ni action annoncée ni module hérité pour le servir",
+  "navIdle": "voie de navigation inactive",
+  "sensorLane": "voie capteurs",
+  "sensorWaitLeft": "reprise dans {{left}}s"
 }

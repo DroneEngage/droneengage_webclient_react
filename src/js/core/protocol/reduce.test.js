@@ -871,6 +871,27 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
         expect(sv.paged).toBe(false);
     });
 
+    test('DE_Supervisor_Status: the sensor lane rides the same payload (SU-05)', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1', {
+            eng: 'v2', st: 'RUNNING', mis: null,
+            sensors: [
+                { m: 'watch', step: 's2', st: 'RUNNING', act: 1 },
+                { m: 'watch', step: 's1', st: 'WAIT_REPEAT', left_s: 12 },
+            ],
+        });
+        const sv = fn_reduce(makeUnit(), fn_decode(raw, 1)).patches[0].value;
+        expect(sv.mis).toBeNull();
+        expect(sv.sensors).toEqual([
+            { m: 'watch', step: 's2', st: 'RUNNING', act: 1 },
+            { m: 'watch', step: 's1', st: 'WAIT_REPEAT', left_s: 12 },
+        ]);
+        // absent on older de_comm reports -> empty lane
+        const bare = fn_reduce(makeUnit(), fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1',
+            { eng: 'v2', st: 'RUNNING' }), 1));
+        expect(bare.patches[0].value.sensors).toEqual([]);
+    });
+
     test('DE_Supervisor_Journal: first page seeds the buffer, next page appends', () => {
         const unit = makeUnit();
         const p1 = fn_reduce(unit, fn_decode(frame(

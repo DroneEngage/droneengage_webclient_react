@@ -7,6 +7,7 @@ import { EVENTS as js_event } from '../events/js_eventList.js';
 import * as js_andruavMessages from '../protocol/messages/js_andruavMessages.js';
 import * as js_andruavUnit from '../model/js_andruavUnit.js';
 import * as js_mapboxVendor from './js_mapboxVendor.js';
+import { fn_isStaticUnit } from '../core/mission/vehicleClass';
 import { ModelHitTester } from './js_modelHitTester.js';
 import '../../css/css_map3d.css';
 
@@ -2059,7 +2060,10 @@ class CAndruavMap3D {
         const pitchDeg = Number.isFinite(pitch) ? -pitch * 180 / Math.PI : 0;
 
         let modelId;
-        if (unit.m_VehicleType === js_andruavUnit.CONTROL_UNIT) {
+        if (unit.m_VehicleType === js_andruavUnit.CONTROL_UNIT
+            || fn_isStaticUnit(unit) === true) {
+            // SU-05 — a static (FC-less) unit stands on the ground like a
+            // control unit: the ground-station model, no flight arrow
             modelId = 'ground-station';
         } else if (unit.m_VehicleType === js_andruavUnit.VEHICLE_PLANE || unit.m_VehicleType === js_andruavUnit.VEHICLE_VTOL) {
             modelId = 'drone-plane';

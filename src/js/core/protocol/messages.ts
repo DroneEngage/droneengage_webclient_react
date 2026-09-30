@@ -363,6 +363,18 @@ export interface SupervisorWait {
 }
 
 /**
+ * One active sensor-mission slot on the sensor lane (SU-02). No FC items —
+ * the supervisor walks the mission's own step cursor.
+ */
+export interface SupervisorSensorStatus {
+    m: string;                  // mission id
+    step?: string;              // current step id
+    st: string;                 // RUNNING | SUSPENDED | WAIT_REPEAT
+    left_s?: number;            // seconds left in WAIT_REPEAT
+    act?: number;               // activation number
+}
+
+/**
  * CONST_TYPE_AndruavMessage_DE_Supervisor_Status (1087) — TASK-P2-12.
  * Field names follow PROTOCOL.md exactly; all optional (the wire omits
  * absent values).
@@ -387,6 +399,9 @@ export interface SupervisorStatusPayload {
     fcmode?: string;            // last reported FC mode
     err?: string;               // last error
     t?: number;                 // supervisor unix time (s)
+    /** SU-02 — active sensor-lane slots (only present when the package has
+     *  sensor missions); absent on older de_comm */
+    sensors?: SupervisorSensorStatus[];
     /** reply to {a:"plan"} ONLY (then no other field is set): one mission's
      *  FC items for the map */
     plan?: SupervisorPlan;

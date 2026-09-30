@@ -123,6 +123,12 @@ export  class ClssSinglePlanContainer extends React.Component {
     fn_onSelectUnit(partyID)
     {
         this.setState({'m_party_id': partyID});
+        // SU-05 — the mission container needs the tab's bound unit to gate
+        // the map nav tools (a static unit has no waypoint drawing)
+        if (this.props.onSelectUnit !== null && this.props.onSelectUnit !== undefined)
+        {
+            this.props.onSelectUnit(partyID);
+        }
     }
     
     render() {

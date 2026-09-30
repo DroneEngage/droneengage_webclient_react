@@ -45,6 +45,13 @@ export class ClssAndruavMissionPlan {
     // map export at that time (a different export = edited since)
     this.m_opMission = '';
     this.m_opMissionSig = null;
+
+    // SU-05 — the unit this tab is bound to (its header's Drone dropdown;
+    // null/0 = none) and the operator's vehicle-class pick from the class
+    // modal (undefined = auto from the unit's reported type). The map nav
+    // tools and the operation panel's binding read these.
+    this.m_selectedUnit = null;
+    this.m_vehicleClass = undefined;
   }
 
   fn_highlight(v_high) {

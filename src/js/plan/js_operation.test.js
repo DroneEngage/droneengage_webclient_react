@@ -320,3 +320,102 @@ describe('js_operation — roles as parallel drones', () => {
         expect(js_operation.fn_renameRole('scout', 'Bad-Name').ok).toBe(false);
     });
 });
+
+describe('js_operation — sensor mission editing (SU-05)', () => {
+    it('fn_addSensorMission creates a valid op + a static-bound role when none is loaded', () => {
+        const res = js_operation.fn_addSensorMission('sdr_mast', 'watch', 'static');
+        expect(res.ok).toBe(true);
+        expect(js_operation.m_operation.roles.sdr_mast.vehicle).toBe('static');
+        expect(js_operation.m_operation.missions.sdr_mast.watch.trigger).toBe('op.start');
+        const l = js_operation.fn_missionList('sdr_mast');
+        expect(l[0].sensor).toBe(true);
+        // the seeded gate step compiles to de.package/2.1 for a static binding
+        const c = js_operation.fn_compile('sdr_mast', 'static');
+        expect(c.ok).toBe(true);
+        expect(c.package.schema).toBe('de.package/2.1');
+        expect(c.package.fc_items).toEqual([]);
+    });
+
+    it('a second sensor mission gets a manual trigger; bad/reserved names refused', () => {
+        js_operation.fn_addSensorMission('solo', 'watch', 'static');
+        expect(js_operation.fn_addSensorMission('solo', 'report', 'static').ok).toBe(true);
+        expect(js_operation.m_operation.missions.solo.report.trigger).toBe('manual');
+        expect(js_operation.fn_addSensorMission('solo', 'Bad Name', 'static').ok).toBe(false);
+        expect(js_operation.fn_addSensorMission('solo', 'standby', 'static').ok).toBe(false);
+        expect(Object.keys(js_operation.m_operation.missions.solo)).toEqual(['watch', 'report']);
+    });
+
+    it('fn_addStep/fn_updateStep append and patch steps; a bad patch is refused without touching the op', () => {
+        js_operation.fn_addSensorMission('solo', 'watch', 'static');
+        expect(js_operation.fn_addStep('solo', 'watch', { id: 'shot', do: 'camera.capture', timeout: 10, on_error: 'continue' }).ok).toBe(true);
+        expect(js_operation.fn_addStep('solo', 'watch', { id: 'tell', emit: 'v1.7' }).ok).toBe(true);
+        let steps = js_operation.m_operation.missions.solo.watch.steps;
+        expect(steps.map((s) => s.id)).toEqual(['wait', 'shot', 'tell']);
+
+        expect(js_operation.fn_updateStep('solo', 'watch', 0, { gate: { event: 'v1.3' }, timeout: 30 }).ok).toBe(true);
+        steps = js_operation.m_operation.missions.solo.watch.steps;
+        expect(steps[0].gate.event).toBe('v1.3');
+        expect(steps[0].timeout).toBe(30);
+
+        // an id pattern violation refuses the patch and keeps the stored doc
+        const before = js_operation.fn_exportText();
+        expect(js_operation.fn_updateStep('solo', 'watch', 1, { id: 'Bad Id' }).ok).toBe(false);
+        expect(js_operation.fn_exportText()).toBe(before);
+    });
+
+    it('renaming a step repoints payload_from of later steps', () => {
+        js_operation.fn_addSensorMission('solo', 'watch', 'static');
+        js_operation.fn_addStep('solo', 'watch', { id: 'tell', emit: 'v1.7', payload_from: 'wait' });
+        expect(js_operation.fn_updateStep('solo', 'watch', 0, { id: 'listen' }).ok).toBe(true);
+        const steps = js_operation.m_operation.missions.solo.watch.steps;
+        expect(steps[0].id).toBe('listen');
+        expect(steps[1].payload_from).toBe('listen');
+    });
+
+    it('removing a gate step an emit still references is refused', () => {
+        js_operation.fn_addSensorMission('solo', 'watch', 'static');
+        js_operation.fn_addStep('solo', 'watch', { id: 'tell', emit: 'v1.7', payload_from: 'wait' });
+        expect(js_operation.fn_removeStep('solo', 'watch', 0).ok).toBe(false);
+        // after the emit drops its reference, the gate can go
+        js_operation.fn_updateStep('solo', 'watch', 1, { payload_from: undefined });
+        expect(js_operation.fn_removeStep('solo', 'watch', 0).ok).toBe(true);
+        expect(js_operation.m_operation.missions.solo.watch.steps.map((s) => s.id)).toEqual(['tell']);
+    });
+
+    it('fn_moveStep reorders; a branch must stay the last step', () => {
+        js_operation.fn_addSensorMission('solo', 'watch', 'static');
+        js_operation.fn_addStep('solo', 'watch', { id: 'tell', emit: 'v1.7' });
+        expect(js_operation.fn_moveStep('solo', 'watch', 1, -1).ok).toBe(true);
+        expect(js_operation.m_operation.missions.solo.watch.steps.map((s) => s.id)).toEqual(['tell', 'wait']);
+        // a valid sensor branch (on_timeout 'else'; else defaults to standby)
+        expect(js_operation.fn_addStep('solo', 'watch',
+            { id: 'pick', branch: { if_event: 'v1.2', then: 'standby' }, timeout: 5, on_timeout: 'else' }).ok).toBe(true);
+        // moving it up leaves a step after it — unreachable — refused
+        expect(js_operation.fn_moveStep('solo', 'watch', 2, -1).ok).toBe(false);
+        expect(js_operation.m_operation.missions.solo.watch.steps.map((s) => s.id)).toEqual(['tell', 'wait', 'pick']);
+    });
+
+    it('fn_updateMission edits end / repeat_min_s / on_exit', () => {
+        js_operation.fn_addSensorMission('solo', 'watch', 'static');
+        expect(js_operation.fn_updateMission('solo', 'watch', { end: 'repeat', repeat_min_s: 10 }).ok).toBe(true);
+        const m = js_operation.m_operation.missions.solo.watch;
+        expect(m.end).toBe('repeat');
+        expect(m.repeat_min_s).toBe(10);
+        expect(js_operation.fn_updateMission('solo', 'watch', { on_exit: [{ do: 'camera.capture' }] }).ok).toBe(true);
+        expect(js_operation.m_operation.missions.solo.watch.on_exit).toEqual([{ do: 'camera.capture' }]);
+        // end is required — null is refused
+        expect(js_operation.fn_updateMission('solo', 'watch', { end: null }).ok).toBe(false);
+    });
+
+    it("end 'repeat' needs a gate/branch step; removing the last step is refused", () => {
+        js_operation.fn_addSensorMission('solo', 'watch', 'static');
+        js_operation.fn_addStep('solo', 'watch', { id: 'shot', do: 'camera.capture' });
+        js_operation.fn_removeStep('solo', 'watch', 0);
+        expect(js_operation.m_operation.missions.solo.watch.steps.map((s) => s.id)).toEqual(['shot']);
+        // a do-only mission cannot loop
+        expect(js_operation.fn_updateMission('solo', 'watch', { end: 'repeat' }).ok).toBe(false);
+        // removing the only step would empty the mission — refused
+        expect(js_operation.fn_removeStep('solo', 'watch', 0).ok).toBe(false);
+        expect(js_operation.m_operation.missions.solo.watch.steps).toHaveLength(1);
+    });
+});

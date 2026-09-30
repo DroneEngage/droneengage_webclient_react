@@ -1,0 +1,354 @@
+/**
+ * SU-05 — sensor-mission step editor for the operation panel.
+ *
+ * A mission with no nav/set step is a SENSOR mission (SU-01): the
+ * supervisor walks its steps on the unit's own cursor — do / gate /
+ * branch / emit — and there is no FC plan to draw on the map. This
+ * editor replaces the map workflow for those missions (on a static tab
+ * always, on a flying tab for its sensor missions).
+ *
+ * Every edit is committed through js_operation (clone + validate +
+ * commit), so a rejected edit leaves the stored op untouched and its
+ * error shows in the panel's diag box.
+ *
+ * props:
+ *   p_role      — role library the mission lives in
+ *   p_missionId — mission id
+ *   p_registry  — the tab's capability registry (do/on_exit pickers)
+ *   p_targets   — mission ids of this role (branch then/else)
+ */
+import React from 'react';
+import { js_operation } from '../../../js/plan/js_operation.js';
+import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
+
+const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
+const c_selectCls = 'form-select form-select-sm w-auto txt-theme-aware bg-dark';
+
+function fn_stepKind(p_step) {
+    if (p_step.do !== undefined) return 'do';
+    if (p_step.gate !== undefined) return 'gate';
+    if (p_step.branch !== undefined) return 'branch';
+    if (p_step.emit !== undefined) return 'emit';
+    return 'nav';
+}
+
+export class ClssSensorMissionEditor extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { m_badJson: -1 };
+        this.key = Math.random().toString();
+    }
+
+    fn_mission() {
+        return js_operation.fn_getMission(this.props.p_role, this.props.p_missionId);
+    }
+
+    fn_actions() {
+        return this.props.p_registry?.actions?.() ?? [];
+    }
+
+    fn_nextStepId(p_mis) {
+        const c_used = new Set((p_mis?.steps ?? []).map((s) => s.id));
+        for (let i = 1; ; ++i) {
+            if (!c_used.has('s' + i)) return 's' + i;
+        }
+    }
+
+    fn_patchStep(p_idx, p_patch) {
+        js_operation.fn_updateStep(this.props.p_role, this.props.p_missionId, p_idx, p_patch);
+    }
+
+    fn_patchMission(p_changes) {
+        js_operation.fn_updateMission(this.props.p_role, this.props.p_missionId, p_changes);
+    }
+
+    fn_addStep(p_kind) {
+        const c_mis = this.fn_mission();
+        if (c_mis === undefined || c_mis === null) return;
+        const c_id = this.fn_nextStepId(c_mis);
+        const c_actions = this.fn_actions();
+        let c_step;
+        switch (p_kind) {
+            case 'do':
+                if (c_actions.length === 0) return;   // the button is disabled anyway
+                c_step = { id: c_id, do: c_actions[0], timeout: 10, on_error: 'end' };
+                break;
+            case 'gate':
+                c_step = { id: c_id, gate: { event: 'v1.0' }, timeout: 60, on_timeout: 'continue' };
+                break;
+            case 'branch':
+                c_step = { id: c_id, branch: { if_event: 'v1.0', then: 'standby' }, timeout: 60, on_timeout: 'else' };
+                break;
+            default:
+                c_step = { id: c_id, emit: 'v1.0' };
+        }
+        js_operation.fn_addStep(this.props.p_role, this.props.p_missionId, c_step);
+    }
+
+    /** capability picker + the stored `with` form — shared by do/on_exit */
+    fn_renderCapDo(p_path, p_do, p_with, p_onDo, p_onWith) {
+        const c_reg = this.props.p_registry;
+        const c_actions = this.fn_actions();
+        const c_known = c_actions.includes(p_do);
+        return (
+            <div className="d-flex flex-wrap align-items-center gap-1">
+                <select className={c_selectCls} data-role={p_path + '-do'} title="capability action"
+                    value={p_do ?? ''}
+                    onChange={(e) => p_onDo(e.target.value)}>
+                    {!c_known && <option value={p_do ?? ''}>{p_do || '…'}</option>}
+                    {c_actions.map((a) => <option key={p_path + a} value={a}>{a}</option>)}
+                </select>
+                <ClssCapParamForm
+                    p_action={c_reg?.action(p_do) ?? {}}
+                    p_value={p_with}
+                    p_onChange={p_onWith} />
+            </div>
+        );
+    }
+
+    fn_renderStep(p_step, p_idx, p_count, p_gateBranchIds) {
+        const c_key = 'sstep' + p_idx + this.key;
+        const c_kind = fn_stepKind(p_step);
+        const c_commits = [];
+        const c_selPatch = (key, v) => this.fn_patchStep(p_idx, { [key]: v });
+
+        if (c_kind === 'do') {
+            c_commits.push(
+                <div key={c_key + 'd'} className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <input type="number" className={c_inputCls} style={{ width: '72px' }}
+                        key={c_key + 'to' + (p_step.timeout ?? '')} data-role="timeout"
+                        title="timeout s (default 10)" placeholder="timeout"
+                        defaultValue={p_step.timeout ?? ''}
+                        onBlur={(e) => {
+                            const v = e.target.value === '' ? undefined : Number(e.target.value);
+                            if (v !== p_step.timeout) this.fn_patchStep(p_idx, { timeout: v });
+                        }} />
+                    <select className={c_selectCls} data-role="on_error" title="on error"
+                        value={p_step.on_error ?? 'end'}
+                        onChange={(e) => c_selPatch('on_error', e.target.value)}>
+                        <option value="end">on_error: end</option>
+                        <option value="continue">on_error: continue</option>
+                    </select>
+                </div>);
+        } else if (c_kind === 'gate') {
+            c_commits.push(
+                <div key={c_key + 'g'} className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <input type="text" className={c_inputCls} style={{ width: '130px' }}
+                        key={c_key + 'ev' + (p_step.gate?.event ?? '')} data-role="gate-event"
+                        title="wait until this event fires (declared event, op.*, sys.* or v1.<n>)"
+                        defaultValue={p_step.gate?.event ?? ''}
+                        onBlur={(e) => {
+                            const v = e.target.value.trim();
+                            if (v !== p_step.gate?.event) this.fn_patchStep(p_idx, { gate: { event: v } });
+                        }} />
+                    <input type="number" className={c_inputCls} style={{ width: '72px' }}
+                        key={c_key + 'gt' + (p_step.timeout ?? '')} data-role="timeout"
+                        title="timeout s" placeholder="timeout"
+                        defaultValue={p_step.timeout ?? ''}
+                        onBlur={(e) => {
+                            const v = e.target.value === '' ? undefined : Number(e.target.value);
+                            if (v !== p_step.timeout) this.fn_patchStep(p_idx, { timeout: v });
+                        }} />
+                    <select className={c_selectCls} data-role="on_timeout" title="on timeout"
+                        value={p_step.on_timeout ?? ''}
+                        onChange={(e) => c_selPatch('on_timeout', e.target.value)}>
+                        <option value="continue">on_timeout: continue</option>
+                        <option value="end">on_timeout: end</option>
+                    </select>
+                </div>);
+        } else if (c_kind === 'branch') {
+            const c_br = p_step.branch ?? {};
+            const c_target = (key, v) => this.fn_patchStep(p_idx, { branch: { ...c_br, [key]: v === '' ? undefined : v } });
+            c_commits.push(
+                <div key={c_key + 'b'} className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <input type="text" className={c_inputCls} style={{ width: '130px' }}
+                        key={c_key + 'bev' + (c_br.if_event ?? '')} data-role="if_event"
+                        title="branch on this event"
+                        defaultValue={c_br.if_event ?? ''}
+                        onBlur={(e) => {
+                            const v = e.target.value.trim();
+                            if (v !== c_br.if_event) c_target('if_event', v);
+                        }} />
+                    <select className={c_selectCls} data-role="branch-then" title="then → mission"
+                        value={c_br.then ?? ''}
+                        onChange={(e) => c_target('then', e.target.value)}>
+                        <option value="">then…</option>
+                        {this.props.p_targets.map((m) => <option key={c_key + 't' + m} value={m}>{m}</option>)}
+                        <option value="standby">standby</option>
+                    </select>
+                    <select className={c_selectCls} data-role="branch-else" title="else → mission (on timeout too)"
+                        value={c_br.else ?? ''}
+                        onChange={(e) => c_target('else', e.target.value)}>
+                        <option value="">else…</option>
+                        {this.props.p_targets.map((m) => <option key={c_key + 'e' + m} value={m}>{m}</option>)}
+                        <option value="standby">standby</option>
+                    </select>
+                    <input type="number" className={c_inputCls} style={{ width: '72px' }}
+                        key={c_key + 'bt' + (p_step.timeout ?? '')} data-role="timeout"
+                        title="timeout s" placeholder="timeout"
+                        defaultValue={p_step.timeout ?? ''}
+                        onBlur={(e) => {
+                            const v = e.target.value === '' ? undefined : Number(e.target.value);
+                            if (v !== p_step.timeout) this.fn_patchStep(p_idx, { timeout: v });
+                        }} />
+                </div>);
+        } else if (c_kind === 'emit') {
+            c_commits.push(
+                <div key={c_key + 'e'} className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <input type="text" className={c_inputCls} style={{ width: '130px' }}
+                        key={c_key + 'em' + (p_step.emit ?? '')} data-role="emit-event"
+                        title="emit this event (declared event or v1.<n>)"
+                        defaultValue={p_step.emit ?? ''}
+                        onBlur={(e) => {
+                            const v = e.target.value.trim();
+                            if (v !== p_step.emit) this.fn_patchStep(p_idx, { emit: v });
+                        }} />
+                    <select className={c_selectCls} data-role="payload_from"
+                        title="payload_from: copy the payload of an earlier gate/branch event, or the activation ('trigger')"
+                        value={p_step.payload_from ?? ''}
+                        onChange={(e) => c_selPatch('payload_from', e.target.value === '' ? undefined : e.target.value)}>
+                        <option value="">payload_from…</option>
+                        <option value="trigger">trigger</option>
+                        {p_gateBranchIds.map((id) => <option key={c_key + 'pf' + id} value={id}>{id}</option>)}
+                    </select>
+                    <input type="text" className={c_inputCls} style={{ width: '160px' }}
+                        key={c_key + 'ep' + JSON.stringify(p_step.payload ?? '')} data-role="emit-payload"
+                        title="payload — a JSON object (optional)"
+                        placeholder='payload {…}'
+                        defaultValue={p_step.payload === undefined ? '' : JSON.stringify(p_step.payload)}
+                        onBlur={(e) => {
+                            const v = e.target.value.trim();
+                            if (v === '') {
+                                if (p_step.payload !== undefined) this.fn_patchStep(p_idx, { payload: undefined });
+                                this.setState({ m_badJson: -1 });
+                                return;
+                            }
+                            try {
+                                const parsed = JSON.parse(v);
+                                if (JSON.stringify(parsed) !== JSON.stringify(p_step.payload)) {
+                                    this.fn_patchStep(p_idx, { payload: parsed });
+                                }
+                                this.setState({ m_badJson: -1 });
+                            } catch (ex) {
+                                this.setState({ m_badJson: p_idx });
+                            }
+                        }} />
+                    {this.state.m_badJson === p_idx &&
+                        <span className="text-danger" data-role="bad-json">not JSON</span>}
+                </div>);
+        }
+
+        return (
+            <div key={c_key} data-role="sensor-step" data-kind={c_kind}
+                className="ps-1 mb-1 border-start border-secondary">
+                <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <span className="badge bg-secondary">{c_kind}</span>
+                    <input type="text" className={c_inputCls} style={{ width: '90px' }}
+                        key={c_key + 'id' + p_step.id} data-role="step-id"
+                        title="step id"
+                        defaultValue={p_step.id}
+                        onBlur={(e) => {
+                            const v = e.target.value.trim();
+                            if (v !== '' && v !== p_step.id) this.fn_patchStep(p_idx, { id: v });
+                        }} />
+                    <button type="button" className="btn btn-outline-secondary btn-sm"
+                        title="move up" disabled={p_idx === 0}
+                        onClick={() => js_operation.fn_moveStep(this.props.p_role, this.props.p_missionId, p_idx, -1)}>↑</button>
+                    <button type="button" className="btn btn-outline-secondary btn-sm"
+                        title="move down" disabled={p_idx === p_count - 1}
+                        onClick={() => js_operation.fn_moveStep(this.props.p_role, this.props.p_missionId, p_idx, 1)}>↓</button>
+                    <button type="button" className="btn btn-outline-danger btn-sm"
+                        title="delete this step"
+                        onClick={() => js_operation.fn_removeStep(this.props.p_role, this.props.p_missionId, p_idx)}>✕</button>
+                </div>
+                {c_kind === 'do' && this.fn_renderCapDo('step' + p_idx, p_step.do, p_step.with,
+                    (v) => this.fn_patchStep(p_idx, { do: v }),
+                    (w) => this.fn_patchStep(p_idx, { with: w }))}
+                {c_commits}
+            </div>
+        );
+    }
+
+    render() {
+        const c_mis = this.fn_mission();
+        if (c_mis === undefined || c_mis === null) return null;
+        const c_actions = this.fn_actions();
+        const c_steps = Array.isArray(c_mis.steps) ? c_mis.steps : [];
+        // emit payload_from names an EARLIER gate/branch step
+        const c_gateBranchBefore = c_steps.map((s, i) =>
+            c_steps.slice(0, i).filter((x) => x.gate !== undefined || x.branch !== undefined).map((x) => x.id));
+        const c_onExit = Array.isArray(c_mis.on_exit) ? c_mis.on_exit : [];
+        const c_isRepeat = c_mis.end === 'repeat';
+
+        return (
+            <div data-role="sensor-editor" className="ps-2 mb-1">
+                {c_steps.map((s, i) => this.fn_renderStep(s, i, c_steps.length, c_gateBranchBefore[i]))}
+                <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <span className="text-muted">add:</span>
+                    <button type="button" className="btn btn-outline-primary btn-sm" data-role="add-do"
+                        title="add a do step (run a capability action)"
+                        disabled={c_actions.length === 0}
+                        onClick={() => this.fn_addStep('do')}>+ do</button>
+                    <button type="button" className="btn btn-outline-primary btn-sm" data-role="add-gate"
+                        title="add a gate step (wait for an event)"
+                        onClick={() => this.fn_addStep('gate')}>+ gate</button>
+                    <button type="button" className="btn btn-outline-primary btn-sm" data-role="add-branch"
+                        title="add a branch step (must be the last step)"
+                        onClick={() => this.fn_addStep('branch')}>+ branch</button>
+                    <button type="button" className="btn btn-outline-primary btn-sm" data-role="add-emit"
+                        title="add an emit step (fire an event)"
+                        onClick={() => this.fn_addStep('emit')}>+ emit</button>
+                </div>
+                <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <span className="text-muted">end:</span>
+                    <select className={c_selectCls} data-role="mission-end"
+                        title="what the supervisor does when the mission completes"
+                        value={c_mis.end ?? 'hold'}
+                        onChange={(e) => this.fn_patchMission({ end: e.target.value })}>
+                        <option value="hold">hold</option>
+                        <option value="repeat">repeat</option>
+                    </select>
+                    {c_isRepeat && (
+                        <React.Fragment>
+                            <span className="text-muted">repeat_min_s:</span>
+                            <input type="number" className={c_inputCls} style={{ width: '72px' }}
+                                key={'rms' + (c_mis.repeat_min_s ?? '') + this.key} data-role="repeat-min"
+                                title="minimum seconds between repeat starts (default 5)"
+                                defaultValue={c_mis.repeat_min_s ?? ''}
+                                onBlur={(e) => {
+                                    const v = e.target.value === '' ? null : Number(e.target.value);
+                                    if (v !== (c_mis.repeat_min_s ?? null)) this.fn_patchMission({ repeat_min_s: v });
+                                }} />
+                        </React.Fragment>)}
+                </div>
+                <div className="mb-1">
+                    <span className="text-muted">on_exit:</span>
+                    {c_onExit.map((x, i) => (
+                        <div key={'onx' + i + this.key} className="d-flex flex-wrap align-items-center gap-1 mb-1 ps-2">
+                            {this.fn_renderCapDo('onx' + i, x.do, x.with,
+                                (v) => {
+                                    const next = c_onExit.map((e, j) => j === i ? { ...e, do: v } : e);
+                                    this.fn_patchMission({ on_exit: next });
+                                },
+                                (w) => {
+                                    const next = c_onExit.map((e, j) => j === i ? { ...e, with: w } : e);
+                                    this.fn_patchMission({ on_exit: next });
+                                })}
+                            <button type="button" className="btn btn-outline-danger btn-sm"
+                                title="remove this on_exit action"
+                                onClick={() => {
+                                    const next = c_onExit.filter((e, j) => j !== i);
+                                    this.fn_patchMission({ on_exit: next.length === 0 ? null : next });
+                                }}>✕</button>
+                        </div>))}
+                    <button type="button" className="btn btn-outline-primary btn-sm" data-role="add-on-exit"
+                        title="add an on_exit action (runs when the pass exits)"
+                        disabled={c_actions.length === 0}
+                        onClick={() => this.fn_patchMission({ on_exit: [...c_onExit, { do: c_actions[0] }] })}>+ on_exit</button>
+                </div>
+            </div>
+        );
+    }
+}
+
+export default ClssSensorMissionEditor;

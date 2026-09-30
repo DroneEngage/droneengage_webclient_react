@@ -57,3 +57,28 @@ export function fn_classFromAndruav(v: unknown): { vehicle?: VehicleClass; warn?
     if (v === ANDRUAV_VEHICLE_GIMBAL) return { vehicle: 'static' };
     return { warn: `unit.m_VehicleType ${v} has no v2 vehicle class` };
 }
+
+// SU-05 — a de_comm-only unit (no de_mavlink) reports VEHICLE_UNKNOWN(0):
+// de_mavlink owns the FC type report, so "unknown type + no fcb module" is
+// the vehicle-side static identity SU-02 settled on.
+const ANDRUAV_VEHICLE_UNKNOWN = 0;
+
+interface StaticUnitView {
+    m_VehicleType?: number;
+    m_IsGCS?: boolean;
+    m_modules?: { has_fcb?: boolean };
+}
+
+/**
+ * Is this unit a static (FC-less) one — a mast, a fixed camera? GIMBAL
+ * units are static by type; a de_comm-only unit is static because no fcb
+ * (de_mavlink) module registered. Used for the map marker/trail and the
+ * planning tab's nav-tool gating — NOT for the compile binding (an
+ * unmapped class stays an explicit operator choice there).
+ */
+export function fn_isStaticUnit(p_unit: StaticUnitView | null | undefined): boolean {
+    if (p_unit === null || p_unit === undefined || p_unit.m_IsGCS === true) return false;
+    if (fn_classFromAndruav(p_unit.m_VehicleType).vehicle === 'static') return true;
+    return p_unit.m_VehicleType === ANDRUAV_VEHICLE_UNKNOWN
+        && p_unit.m_modules?.has_fcb !== true;
+}

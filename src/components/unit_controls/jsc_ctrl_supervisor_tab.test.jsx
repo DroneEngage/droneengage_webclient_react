@@ -153,6 +153,33 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(container.querySelector('input[type="text"]')).not.toBeNull();
     });
 
+    test('SU-05: a sensor-only run shows the sensor lane and nav lane idle', () => {
+        renderWith({ ...V2, st: 'RUNNING', mis: null, mst: null, step: null, seq: null,
+            sensors: [
+                { m: 'watch', step: 's2', st: 'RUNNING', act: 1 },
+                { m: 'watch', step: 's1', st: 'WAIT_REPEAT', left_s: 12 },
+            ] });
+        // the nav lane reports idle instead of a mission row
+        expect(container.querySelector('[data-role="nav-idle"]').textContent).toBe('nav lane idle');
+        const lane = container.querySelector('[data-role="sensor-lane"]');
+        expect(lane).not.toBeNull();
+        expect(lane.textContent).toContain('sensor lane');
+        const slots = [...lane.querySelectorAll('[data-role="sensor-slot"]')];
+        expect(slots).toHaveLength(2);
+        expect(slots[0].querySelector('.badge').textContent).toBe('RUNNING');
+        expect(slots[0].textContent).toContain('watch');
+        expect(slots[0].textContent).toContain('step s2');
+        expect(slots[1].querySelector('.badge').textContent).toBe('WAIT_REPEAT');
+        expect(slots[1].textContent).toContain('again in 12s');
+    });
+
+    test('SU-05: a nav mission shows its row and no idle line; no sensors -> no lane', () => {
+        renderWith({ ...V2, st: 'RUNNING' });
+        expect(container.querySelector('[data-role="nav-idle"]')).toBeNull();
+        expect(container.querySelector('[data-role="sensor-lane"]')).toBeNull();
+        expect(container.textContent).toContain('wide_search');
+    });
+
     test('PAUSED with DE-Pilot active: Resume disabled', () => {
         const unit = makeUnit({ ...V2, st: 'PAUSED', reason: 'pilot:depilot' });
         unit.m_de_pilot_enabled = true;

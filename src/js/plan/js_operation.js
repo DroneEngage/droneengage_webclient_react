@@ -16,7 +16,7 @@
  */
 
 import schema from '../core/mission/operation.v2.schema.json';
-import { validateOperation } from '../core/mission/validate';
+import { validateOperation, fn_missionIsSensor } from '../core/mission/validate';
 import { compileOperation } from '../core/mission/compile';
 import { fn_exportPlanV1 } from '../core/mission/exportV1';
 import { fn_importPlanV1 } from '../core/mission/importV1';
@@ -397,8 +397,165 @@ class ClssOperation {
             const t = this.fn_triggerInfo(m.trigger);
             return { id, trigger: t.type, event: t.event,
                      priority: typeof m.priority === 'number' ? m.priority : 0,
-                     steps: Array.isArray(m.steps) ? m.steps.length : 0 };
+                     steps: Array.isArray(m.steps) ? m.steps.length : 0,
+                     // SU-05: no nav/set step -> sensor mission (edited in the
+                     // step editor, never opened on the map)
+                     sensor: fn_missionIsSensor(m) };
         });
+    }
+
+    /** the stored mission object (read-only view — edits go through the fn_* helpers) */
+    fn_getMission(p_role, p_id) {
+        return this.m_operation?.missions?.[p_role]?.[p_id];
+    }
+
+    // ------------------------------------------------------------------
+    // SU-05 — sensor missions (no nav/set steps) are written step-by-step
+    // in the panel's sensor editor, not drawn on the map. Every edit runs
+    // the same clone+validate+commit path as the mission library edits.
+    // ------------------------------------------------------------------
+
+    /**
+     * Create a sensor mission in a role's library — the "New sensor" half
+     * of the Missions box. When no op is loaded a minimal op holding just
+     * this mission is created (like the first "Add from map" does); a new
+     * role takes the tab's bound vehicle class so a static tab's role
+     * carries vehicle:'static'.
+     * @param {string} p_role     target role library
+     * @param {string} p_name     mission id — ^[a-z][a-z0-9_]*$, not 'standby'
+     * @param {string} [p_vehicle] bound vehicle class for a NEW role
+     *        ('static' on a static-bound tab)
+     * @returns the shared {ok, errors, warnings} result
+     */
+    fn_addSensorMission(p_role, p_name, p_vehicle) {
+        this.m_compileResult = null;
+        const c_name = (p_name ?? '').trim();
+        if (!RE_ID.test(c_name)) {
+            return this.fn_editError('missions', `mission name '${c_name}' must match ${RE_ID.source}`);
+        }
+        if (c_name === RESERVED_MISSION_ID) {
+            return this.fn_editError('missions', `mission name '${RESERVED_MISSION_ID}' is reserved (branch target)`);
+        }
+        const c_role = (typeof p_role === 'string' && p_role !== '') ? p_role : 'solo';
+        if (!RE_ID.test(c_role)) {
+            return this.fn_editError('roles', `role name '${c_role}' must match ${RE_ID.source}`);
+        }
+        // a sensor step valid on its own: wait for a (never-sent) v1 channel
+        // event, then end the pass — the operator edits it in place
+        const fn_newRole = () => {
+            const r = { count: 1 };
+            if (typeof p_vehicle === 'string' && p_vehicle !== '') r.vehicle = p_vehicle;
+            return r;
+        };
+        const fn_newMission = (p_first) => ({
+            trigger: p_first ? 'op.start' : 'manual',
+            steps: [{ id: 'wait', gate: { event: 'v1.0' }, timeout: 60, on_timeout: 'end' }],
+            end: 'hold',
+        });
+        if (this.m_operation === null) {
+            const c_op = {
+                fileType: 'de_operation', schema: 'de.operation/2',
+                op: c_name,
+                roles: { [c_role]: fn_newRole() },
+                missions: { [c_role]: { [c_name]: fn_newMission(true) } },
+            };
+            this.m_source = 'sensor editor';
+            this.m_cloudId = null;
+            return this.fn_commitEdit(c_op);
+        }
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        if (c_op.roles === undefined) c_op.roles = {};
+        if (c_op.roles[c_role] === undefined) c_op.roles[c_role] = fn_newRole();
+        if (c_op.missions === undefined) c_op.missions = {};
+        if (c_op.missions[c_role] === undefined) c_op.missions[c_role] = {};
+        if (c_op.missions[c_role][c_name] !== undefined) {
+            return this.fn_editError(`missions.${c_role}.${c_name}`,
+                `mission '${c_name}' already exists in role '${c_role}'`);
+        }
+        const c_hasMissions = Object.keys(c_op.missions[c_role]).length > 0;
+        c_op.missions[c_role][c_name] = fn_newMission(!c_hasMissions);
+        return this.fn_commitEdit(c_op);
+    }
+
+    /**
+     * Patch one step of a mission: keys in p_patch merge in (undefined
+     * deletes the key); 'id' renames the step and repoints payload_from
+     * references of later steps in the same mission.
+     */
+    fn_updateStep(p_role, p_id, p_stepIdx, p_patch) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const c_mis = c_op.missions?.[p_role]?.[p_id];
+        const c_step = c_mis?.steps?.[p_stepIdx];
+        if (c_mis === undefined || c_mis === null || !Array.isArray(c_mis.steps)) {
+            return this.fn_editError(`missions.${p_role}.${p_id}`, 'mission not found');
+        }
+        if (c_step === undefined || c_step === null) {
+            return this.fn_editError(`missions.${p_role}.${p_id}.steps[${p_stepIdx}]`, 'step not found');
+        }
+        const c_path = `missions.${p_role}.${p_id}.steps[${p_stepIdx}]`;
+        const c_ch = p_patch ?? {};
+        if (c_ch.id !== undefined && c_ch.id !== c_step.id) {
+            const nn = c_ch.id;
+            if (!RE_ID.test(nn)) {
+                return this.fn_editError(`${c_path}.id`, `step id '${nn}' must match ${RE_ID.source}`);
+            }
+            if (c_mis.steps.some((s, i) => i !== p_stepIdx && s.id === nn)) {
+                return this.fn_editError(`${c_path}.id`, `step id '${nn}' already used in this mission`);
+            }
+            for (const s of c_mis.steps) {
+                if (s !== c_step && s.payload_from === c_step.id) s.payload_from = nn;
+            }
+            c_step.id = nn;
+        }
+        for (const k of Object.keys(c_ch)) {
+            if (k === 'id') continue;
+            if (c_ch[k] === undefined) delete c_step[k];
+            else c_step[k] = c_ch[k];
+        }
+        return this.fn_commitEdit(c_op);
+    }
+
+    /** append a step object to a mission (validated like every edit) */
+    fn_addStep(p_role, p_id, p_step) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const c_mis = c_op.missions?.[p_role]?.[p_id];
+        if (c_mis === undefined || c_mis === null || !Array.isArray(c_mis.steps)) {
+            return this.fn_editError(`missions.${p_role}.${p_id}`, 'mission not found');
+        }
+        c_mis.steps.push(p_step);
+        return this.fn_commitEdit(c_op);
+    }
+
+    /** remove a step; validation refuses while another step still needs it */
+    fn_removeStep(p_role, p_id, p_stepIdx) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const c_mis = c_op.missions?.[p_role]?.[p_id];
+        if (c_mis === undefined || c_mis === null || !Array.isArray(c_mis.steps)
+            || p_stepIdx < 0 || p_stepIdx >= c_mis.steps.length) {
+            return this.fn_editError(`missions.${p_role}.${p_id}.steps[${p_stepIdx}]`, 'step not found');
+        }
+        c_mis.steps.splice(p_stepIdx, 1);
+        return this.fn_commitEdit(c_op);
+    }
+
+    /** move a step one position (p_dir = -1 up / +1 down) */
+    fn_moveStep(p_role, p_id, p_stepIdx, p_dir) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const c_mis = c_op.missions?.[p_role]?.[p_id];
+        const c_to = p_stepIdx + p_dir;
+        if (c_mis === undefined || c_mis === null || !Array.isArray(c_mis.steps)
+            || p_stepIdx < 0 || p_stepIdx >= c_mis.steps.length
+            || c_to < 0 || c_to >= c_mis.steps.length) {
+            return this.fn_editError(`missions.${p_role}.${p_id}.steps[${p_stepIdx}]`, 'step not found');
+        }
+        const t = c_mis.steps[p_stepIdx];
+        c_mis.steps[p_stepIdx] = c_mis.steps[c_to];
+        c_mis.steps[c_to] = t;
+        return this.fn_commitEdit(c_op);
     }
 
     /**
@@ -509,6 +666,21 @@ class ClssOperation {
                 return this.fn_editError(`missions.${p_role}.${p_id}.priority`, 'priority must be a whole number');
             }
             m.priority = pr;
+        }
+
+        // SU-05 — sensor-mission fields edited in the step editor: end
+        // (hold|repeat), repeat_min_s and on_exit. null removes the
+        // optional ones; end is required so null is refused.
+        if (ch.end !== undefined) {
+            if (ch.end === null) {
+                return this.fn_editError(`missions.${p_role}.${p_id}.end`, 'end is required');
+            }
+            m.end = ch.end;
+        }
+        for (const k of ['repeat_min_s', 'on_exit']) {
+            if (ch[k] === undefined) continue;
+            if (ch[k] === null) delete m[k];
+            else m[k] = ch[k];
         }
 
         if (ch.name !== undefined && ch.name !== p_id) {

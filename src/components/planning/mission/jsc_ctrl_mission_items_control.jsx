@@ -1,6 +1,7 @@
 import React from 'react';
 import * as js_andruavMessages from '../../../js/protocol/messages/js_andruavMessages';
 import * as js_common from '../../../js/helpers/js_common.js';
+import * as js_session from '../../../js/state/session.js';
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js';
 import {EVENTS as js_event} from '../../../js/events/js_eventList.js'
 import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
@@ -10,6 +11,7 @@ import { ClssSinglePlanContainer } from './jsc_ctrl_single_plan_container.jsx';
 import { setSelectedMissionFilePathToRead } from '../../../js/app/js_main.js';
 import ClssFence_Shape_Control from '../fence/jsc_fence_shape_control.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
+import { fn_classFromAndruav, fn_isStaticUnit } from '../../../js/core/mission/vehicleClass';
 
 const CONST_FENCE_TAB_ID = 'fences';
 
@@ -38,13 +40,37 @@ export default class ClssMission_Container extends React.Component {
 
         // Missions and fences now live in one combined list: enable all draw
         // tools together instead of gating them behind separate tabs.
-        js_leafletmap.fn_enableDrawMarker(true);
+        this.fn_applyDrawTools();
         js_leafletmap.fn_enableDrawLine(true);
         js_leafletmap.fn_enableDrawCircle(true);
         js_leafletmap.fn_enableDrawPolygon(true);
         js_leafletmap.fn_enableDrawRectangle(true);
 
         this.setState({ m_update: 1 });
+    }
+
+    /**
+     * SU-05 — the waypoint-marker draw tool follows the current tab's unit:
+     * a tab bound to a static (FC-less) unit has no nav tools — its
+     * missions are built in the operation panel's sensor editor instead.
+     * Fence shapes stay enabled (they are not flight items).
+     */
+    fn_applyDrawTools() {
+        js_leafletmap.fn_enableDrawMarker(this.fn_currentTabIsStatic() !== true);
+    }
+
+    /** true when the current plan tab is bound to a static unit */
+    fn_currentTabIsStatic() {
+        const c_plan = js_mapmission_planmanager.fn_getCurrentMission();
+        if (c_plan === null || c_plan === undefined) return false;
+        const c_unit = (c_plan.m_selectedUnit !== null && c_plan.m_selectedUnit !== undefined && c_plan.m_selectedUnit !== 0)
+            ? js_session.fn_getAndruavUnitList().fn_getUnit(c_plan.m_selectedUnit)
+            : null;
+        if (fn_isStaticUnit(c_unit) === true) return true;
+        // an unmapped type binds through the tab's class pick (op panel)
+        const c_auto = (c_unit !== null && c_unit !== undefined)
+            ? fn_classFromAndruav(c_unit.m_VehicleType).vehicle : undefined;
+        return (c_auto ?? c_plan.m_vehicleClass) === 'static';
     }
 
     fn_handleFileChange(e) {
@@ -73,6 +99,8 @@ export default class ClssMission_Container extends React.Component {
             this.m_active_id = c_mission.m_id;
         }
 
+        this.fn_applyDrawTools();   // SU-05: nav tools follow the tab's unit
+
         if (this.m_flag_mounted === false)return;
         this.setState({ m_update: this.state.m_update + 1 });
     }
@@ -84,6 +112,13 @@ export default class ClssMission_Container extends React.Component {
             // A fence shape was drawn: add it to the combined list and select it.
             this.setState({ p_fences: [...this.state.p_fences, p_shape] });
             this.m_active_id = CONST_FENCE_TAB_ID;
+            return;
+        }
+
+        if (this.fn_currentTabIsStatic() === true) {
+            // SU-05 — the draw control may still be on from a previous tab:
+            // a waypoint on a static tab is dropped, never added to a plan
+            js_leafletmap.fn_hideItem(p_shape);
             return;
         }
 
@@ -144,8 +179,17 @@ export default class ClssMission_Container extends React.Component {
         let v_missionPlan = js_mapmission_planmanager.fn_createNewMission(js_operation.fn_roles());
         js_mapmission_planmanager.fn_setCurrentMission(v_missionPlan.m_id);
         this.m_active_id = v_missionPlan.m_id;
-        js_leafletmap.fn_enableDrawMarker(true);
+        this.fn_applyDrawTools();
         this.setState({ p_plans: [...this.state.p_plans, v_missionPlan] });
+    }
+
+    /**
+     * A tab's unit pick (its header's Drone dropdown): recorded on the plan
+     * so the map tools and the op panel both see the binding (SU-05).
+     */
+    fn_onPlanUnitSelected(p_plan, p_partyID) {
+        p_plan.m_selectedUnit = p_partyID;
+        this.fn_applyDrawTools();
     }
 
     /**
@@ -154,6 +198,7 @@ export default class ClssMission_Container extends React.Component {
      * not part of the operation, else a new tab is created for it.
      */
     fn_onOperationUpdated() {
+        this.fn_applyDrawTools();   // SU-05: an op change or class pick can re-bind the tab
         const c_roles = js_operation.fn_roles();
         const c_new = [];
         for (const c_role of c_roles) {
@@ -235,6 +280,7 @@ export default class ClssMission_Container extends React.Component {
                             key={'umc' + v_plan.m_id}
                             p_missionPlan={v_plan}
                             p_isCurrent={v_plan.m_id === v_mission1.m_id}
+                            onSelectUnit={(partyID) => this.fn_onPlanUnitSelected(v_plan, partyID)}
                         />
                     </div>
                 );

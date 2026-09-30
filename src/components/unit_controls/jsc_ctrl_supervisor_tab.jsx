@@ -45,6 +45,13 @@ const SV_MISSION_BADGE = {
     CONTINGENCY: 'badge bg-danger',
 };
 
+// SU-05 — sensor lane slot states (de.package/2.1, SU-02)
+const SV_SENSOR_BADGE = {
+    RUNNING:     'badge bg-success',
+    SUSPENDED:   'badge bg-warning text-dark',
+    WAIT_REPEAT: 'badge bg-info text-dark',
+};
+
 class ClssCtrlSupervisor extends React.Component {
     constructor(props) {
         super(props);
@@ -234,6 +241,29 @@ class ClssCtrlSupervisor extends React.Component {
                                 {sv.step ? t('step') + ' ' + sv.step : ''}
                                 {sv.seq !== null && sv.seq !== undefined ? ' · ' + t('seq') + ' ' + sv.seq : ''}
                             </span>}
+                    </div>}
+
+                {/* SU-05 — a sensor-only run has no FC mission: the nav
+                    lane shows idle instead of the mission row */}
+                {(running || paused) && !sv.mis &&
+                    <div className="mb-1 text-muted" data-role="nav-idle">{t('navIdle')}</div>}
+
+                {/* SU-05 — sensor lane: one row per active slot
+                    (mission · step · state · remaining wait) */}
+                {Array.isArray(sv.sensors) && sv.sensors.length > 0 &&
+                    <div className="mb-1" data-role="sensor-lane">
+                        <span className="text-muted">{t('sensorLane')}:</span>
+                        <ul className="mb-0 ps-3">
+                            {sv.sensors.map((s, i) =>
+                                <li key={unit.getPartyID() + '_svsen' + i} data-role="sensor-slot">
+                                    <span className={SV_SENSOR_BADGE[s.st] || 'badge bg-secondary'}>{s.st || '?'}</span>
+                                    <span className="ms-2 txt-theme-aware">{s.m}</span>
+                                    {s.step &&
+                                        <span className="ms-2 text-muted">{t('step')} {s.step}</span>}
+                                    {s.st === 'WAIT_REPEAT' && typeof s.left_s === 'number' &&
+                                        <span className="ms-2 text-muted">{t('sensorWaitLeft', { left: s.left_s })}</span>}
+                                </li>)}
+                        </ul>
                     </div>}
 
                 {sv.wait &&

@@ -9,6 +9,7 @@ jest.mock('../../../js/app/js_main.js', () => ({
     fn_do_modal_confirmation: jest.fn(),
     fn_do_modal_cloud_missions: jest.fn(),
     fn_do_modal_apply_all: jest.fn(),
+    fn_do_modal_class_pick: jest.fn(),
 }));
 
 jest.mock('../../../js/protocol/server_comm/js_andruav_facade.js', () => ({
@@ -28,7 +29,7 @@ import { createRoot } from 'react-dom/client';
 import '../../../js/i18n.js';
 import * as js_session from '../../../js/state/session.js';
 import fixtureA from '../../../js/plan/__fixtures__/de_v1_A_legacy.json';
-import { fn_do_modal_alert, fn_do_modal_confirmation, fn_do_modal_apply_all } from '../../../js/app/js_main.js';
+import { fn_do_modal_alert, fn_do_modal_confirmation, fn_do_modal_apply_all, fn_do_modal_class_pick } from '../../../js/app/js_main.js';
 import { ClssOperationPanel } from './jsc_ctrl_operation_panel.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { AndruavClientFacade } from '../../../js/protocol/server_comm/js_andruav_facade.js';
@@ -408,6 +409,19 @@ describe('vehicle-class binding (SU-01)', () => {
             },
         },
     };
+    // a hybrid op: the sensor mission plus a flight one (for the map-open tests)
+    const c_op_fly = {
+        ...c_op,
+        missions: {
+            solo: {
+                ...c_op.missions.solo,
+                fly: {
+                    trigger: 'manual', end: 'hold',
+                    steps: [{ id: 't', nav: 'takeoff', alt: 10 }],
+                },
+            },
+        },
+    };
     const make = (unit) => {
         js_session.fn_getAndruavUnitList.mockReturnValue({ fn_getUnit: () => unit });
         const p = new ClssOperationPanel({ p_mission: { m_role: 'solo' }, m_selected_unit: 'U1' });
@@ -419,6 +433,8 @@ describe('vehicle-class binding (SU-01)', () => {
         js_operation.fn_clear();
         js_operation.fn_loadFromText(JSON.stringify(c_op));
         fn_do_modal_alert.mockClear();
+        fn_do_modal_class_pick.mockClear();
+        fn_do_modal_class_pick.mockImplementation(() => { });
     });
 
     test('a GIMBAL unit compiles with the static binding -> de.package/2.1, empty FC tables', () => {
@@ -432,24 +448,120 @@ describe('vehicle-class binding (SU-01)', () => {
         expect(res.package.manifest).toEqual([]);
     });
 
-    test('an UNKNOWN unit reports a binding error — never silently copter', () => {
+    test('an UNKNOWN unit opens the class modal — never silently copter (SU-05)', () => {
         const p = make({ m_unitName: 'brick', m_VehicleType: 0 });
         p.fn_onCompile();
-        const res = js_operation.m_compileResult;
-        expect(res.ok).toBe(false);
-        expect(res.errors[0].path).toBe('binding.vehicle');
-        expect(res.package).toBeUndefined();
+        expect(fn_do_modal_class_pick).toHaveBeenCalled();
+        // the modal always offers Static (no FC)
+        const c_opts = fn_do_modal_class_pick.mock.calls[0][2];
+        expect(c_opts.some((o) => o.id === 'static')).toBe(true);
+        // no pick yet -> nothing compiled
+        expect(js_operation.m_compileResult).toBeNull();
     });
 
-    test('opening a mission for an UNKNOWN unit warns instead of assuming copter', () => {
+    test('picking Static (no FC) in the class modal binds an UNKNOWN unit (SU-05)', () => {
         const p = make({ m_unitName: 'brick', m_VehicleType: 0 });
-        p.fn_onMissionShow('solo', 'watch');
-        expect(fn_do_modal_alert).toHaveBeenCalledWith('Open Mission', expect.stringMatching(/vehicle/));
+        fn_do_modal_class_pick.mockImplementation((t, m, o, s, cb) => cb('static'));
+        p.fn_onCompile();
+        const res = js_operation.m_compileResult;
+        expect(res.ok).toBe(true);
+        expect(res.package.vehicle.type).toBe('static');
+        expect(res.package.schema).toBe('de.package/2.1');
+        // the pick stays on the tab so upload/display use it too
+        expect(p.props.p_mission.m_vehicleClass).toBe('static');
+        expect(p.fn_isStaticTab()).toBe(true);
     });
 
-    test('opening a mission on a GIMBAL unit reports the static/no-v1 error', () => {
+    test('opening a sensor mission is refused — it has no flight plan (SU-05)', () => {
         const p = make({ m_unitName: 'mast', m_VehicleType: 15 });
         p.fn_onMissionShow('solo', 'watch');
+        expect(fn_do_modal_alert).toHaveBeenCalledWith('Open Mission', expect.stringMatching(/no flight plan/));
+    });
+
+    test('opening a flight mission for an UNKNOWN unit opens the class modal', () => {
+        js_operation.fn_loadFromText(JSON.stringify(c_op_fly));
+        const p = make({ m_unitName: 'brick', m_VehicleType: 0 });
+        p.fn_onMissionShow('solo', 'fly');
+        expect(fn_do_modal_class_pick).toHaveBeenCalled();
+    });
+
+    test('a flight mission on a GIMBAL unit reports the static/no-v1 error', () => {
+        js_operation.fn_loadFromText(JSON.stringify(c_op_fly));
+        const p = make({ m_unitName: 'mast', m_VehicleType: 15 });
+        p.fn_onMissionShow('solo', 'fly');
         expect(fn_do_modal_alert).toHaveBeenCalledWith('Open Mission', expect.stringMatching(/no v1 form/));
+    });
+});
+
+describe('sensor missions UI (SU-05)', () => {
+    let container; let root;
+    const fakeMap = {
+        m_all_mission_items_shaps: [],
+        m_role: 'solo', m_opMission: '', m_opMissionSig: null,
+        fn_exportToDE_V1: () => JSON.stringify(fixtureA),
+        fn_deleteAll: jest.fn(), fn_importAsDE_V1: jest.fn(), fn_updatePath: jest.fn(),
+    };
+    beforeEach(() => {
+        js_operation.fn_clear();
+        js_session.fn_getAndruavUnitList.mockReturnValue({ fn_getUnit: () => null });
+        fn_do_modal_alert.mockClear();
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+    afterEach(() => { act(() => root.unmount()); document.body.removeChild(container); });
+
+    const render = (plan) => act(() => {
+        root.render(<ClssOperationPanel p_mission={plan ?? fakeMap} m_selected_unit={null} />);
+    });
+    const typeName = (v) => {
+        const inp = container.querySelector('input[data-role="new-mission"]');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        act(() => { setter.call(inp, v); inp.dispatchEvent(new Event('input', { bubbles: true })); });
+    };
+    const btn = (label) => [...container.querySelectorAll('button')].find((b) => b.textContent === label);
+    const editor = () => container.querySelector('[data-role="sensor-editor"]');
+
+    test('"+ sensor" creates a sensor mission and opens its step editor', () => {
+        render();
+        typeName('watch');
+        act(() => { btn('+ sensor').click(); });
+        const row = container.querySelector('[data-mission="watch"]');
+        expect(row).not.toBeNull();
+        expect(row.querySelector('[data-role="sensor-mission"]')).not.toBeNull();
+        // a sensor row has Steps, never Map/Save map
+        const rowBtns = [...row.querySelectorAll('button')].map((b) => b.textContent);
+        expect(rowBtns).toContain('Steps ▾');   // auto-expanded on creation
+        expect(rowBtns).not.toContain('Map');
+        expect(rowBtns).not.toContain('Save map');
+        // the editor shows the seeded gate step
+        const steps = [...editor().querySelectorAll('[data-role="sensor-step"]')];
+        expect(steps.map((s) => s.getAttribute('data-kind'))).toEqual(['gate']);
+    });
+
+    test('the editor adds a do step through js_operation', () => {
+        render();
+        typeName('watch');
+        act(() => { btn('+ sensor').click(); });
+        act(() => { editor().querySelector('[data-role="add-do"]').click(); });
+        expect(editor().querySelectorAll('[data-role="sensor-step"]')).toHaveLength(2);
+        const m = js_operation.m_operation.missions.solo.watch;
+        expect(m.steps[1].do).toBe('camera.capture');
+        expect(m.steps[1].timeout).toBe(10);
+        expect(m.steps[1].on_error).toBe('end');
+    });
+
+    test('a static-picked tab hides the nav tools and notes the sensor flow', () => {
+        render({ ...fakeMap, m_vehicleClass: 'static' });
+        expect(container.querySelector('[data-role="static-tab"]')).not.toBeNull();
+        expect(container.querySelector('[data-role="static-note"]')).not.toBeNull();
+        expect(btn('Add from map')).toBeUndefined();
+        expect(btn('+ sensor')).toBeDefined();
+        for (const role of ['clear-map', 'read-fc', 'map-state']) {
+            expect(container.querySelector(`[data-role="${role}"]`)).toBeNull();
+        }
+        expect(container.querySelector('#op_btn_apply_all')).toBeNull();
+        // the class link reflects the pick
+        expect(container.querySelector('[data-role="vehicle-class"]').textContent).toContain('static');
     });
 });

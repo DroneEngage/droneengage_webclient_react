@@ -54,5 +54,8 @@
   "confirmUnloadTitle": "Descargar operación",
   "confirmUnloadMsg": "¿Quitar toda la operación - todas sus misiones - de este dron? Se rechaza mientras haya una ejecución activa. La misión del FC se mantiene.",
   "capsMissing": "caps faltantes",
-  "capsMissingTitle": "Un espacio de capacidad requerido no tiene acción anunciada ni módulo heredado que lo atienda"
+  "capsMissingTitle": "Un espacio de capacidad requerido no tiene acción anunciada ni módulo heredado que lo atienda",
+  "navIdle": "línea de navegación inactiva",
+  "sensorLane": "línea de sensores",
+  "sensorWaitLeft": "de nuevo en {{left}}s"
 }

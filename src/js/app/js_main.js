@@ -44,6 +44,7 @@ import { fn_initFacadeSubscriptions } from '../core/protocol/runtime.js'
 import { js_layout } from '../state/layoutStore.js'
 import { js_unitUiPrefs } from '../state/unitUiPrefs.js'
 import { js_unitLayerRegistry } from '../services/map/unitLayerRegistry.js'
+import { fn_isStaticUnit } from '../core/mission/vehicleClass'
 import { positionSmoother } from '../services/motion/positionSmoother.js'
 import { js_geoFenceRegistry } from '../services/geo/geoFenceRegistry.js'
 import { js_dialogs } from './dialogService.js'
@@ -466,6 +467,26 @@ export function fn_do_modal_apply_all(p_mission) {
 export function fn_do_modal_mission_load(p_missions, p_callback) {
 	js_dialogs.fn_showMissionLoadDialog({
 		p_missions: p_missions,
+		p_callback: p_callback
+	});
+}
+
+/**
+ * SU-05 — the vehicle-class pick ("class modal"). Offered when a unit's
+ * type has no v2 class (e.g. a de_comm-only unit reports UNKNOWN(0)) or
+ * when the operator re-picks; 'static' is always one of the options.
+ * @param {string}  p_title
+ * @param {string}  p_message  reason line (may be '')
+ * @param {Array}   p_options  [{id, label, desc}]
+ * @param {string}  p_selected currently effective class (or null)
+ * @param {function} p_callback fn(classId | null) — null on cancel
+ */
+export function fn_do_modal_class_pick(p_title, p_message, p_options, p_selected, p_callback) {
+	js_dialogs.fn_showClassDialog({
+		p_title: p_title,
+		p_message: p_message,
+		p_options: p_options,
+		p_selected: p_selected,
 		p_callback: p_callback
 	});
 }
@@ -2735,6 +2756,10 @@ export function getVehicleIcon(p_andruavUnit, applyBearing) {
 	}
 	if (p_andruavUnit.m_IsGCS === true) {
 		return '/images/map_gcs_3_32x32.png';
+	} else if (fn_isStaticUnit(p_andruavUnit) === true) {
+		// SU-05 — a static (FC-less) unit: mast/fixed sensor, own marker
+		p_andruavUnit.m_VehicleType_TXT = "Static";
+		return '/images/antenna.png';
 	} else {
 		switch (p_andruavUnit.m_VehicleType) {
 			case js_andruavUnit.VEHICLE_TRI:
@@ -2848,8 +2873,9 @@ function EVT_msgFromUnit_GPS(me, p_andruavUnit) {
 
 				});
 		}
-		else {
-			// DRAW path
+		else if (fn_isStaticUnit(p_andruavUnit) !== true) {
+			// DRAW path — SU-05: a static unit has no flight path; the marker
+			// stays pinned at its configured position (SU-03)
 			if (p_andruavUnit.m_Nav_Info.p_Location.oldlat !== null && p_andruavUnit.m_Nav_Info.p_Location.oldlat !== undefined) {
 				const v_distance = js_helpers.fn_calcDistance(
 					p_andruavUnit.m_Nav_Info.p_Location.oldlat,

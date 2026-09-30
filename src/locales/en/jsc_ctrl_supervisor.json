@@ -54,5 +54,8 @@
   "confirmUnloadTitle": "Unload operation",
   "confirmUnloadMsg": "Remove the whole operation - all its missions - from this drone? It is refused while a run is active. The FC mission stays as it is.",
   "capsMissing": "missing caps",
-  "capsMissingTitle": "A required capability namespace has no advertised action and no legacy module to serve it"
+  "capsMissingTitle": "A required capability namespace has no advertised action and no legacy module to serve it",
+  "navIdle": "nav lane idle",
+  "sensorLane": "sensor lane",
+  "sensorWaitLeft": "again in {{left}}s"
 }
