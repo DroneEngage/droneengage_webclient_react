@@ -140,3 +140,50 @@
 .css_mission_item_card button#btn { /* ID selector used in existing code, slightly risky but specific */
    width: 100%;
 }
+/* Survey (zigzag waypoints) map button, under the geoman toolbar. */
+.leaflet-survey-control a.leaflet-survey-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	font-size: 18px;
+	color: #e65100;
+}
+
+/* Survey parameters panel: floats over the side list (not the map) without
+   a backdrop, so the live preview stays visible and the border editable. */
+.css_survey_panel {
+	position: fixed;
+	top: 90px;
+	right: 16px;
+	width: 360px;
+	max-width: calc(100vw - 32px);
+	max-height: calc(100vh - 110px);
+	overflow-y: auto;
+	overflow-x: hidden;
+	z-index: 1055;
+	background-color: var(--bs-body-bg, #222);
+	border: 1px solid #198754;
+	/* bootstrap only defines these inside .modal */
+	--bs-modal-padding: 0.75rem;
+	--bs-modal-header-padding: 0.5rem 0.75rem;
+	--bs-modal-footer-gap: 0.5rem;
+	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.css_survey_panel .form-label {
+	margin-bottom: 0.1rem;
+	font-size: 0.85rem;
+}
+
+@media (max-width: 576px) {
+	.css_survey_panel {
+		left: 16px;
+		right: 16px;
+		width: auto;
+		top: auto;
+		bottom: 16px;
+		max-height: 60vh;
+	}
+}

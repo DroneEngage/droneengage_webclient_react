@@ -21,6 +21,7 @@ import ClssConfirmationDialog from './dialogs/jsc_confirmationDialog.jsx';
 import ClssApplyAllDialog from './dialogs/jsc_applyAllDialog.jsx';
 import ClssMissionLoadDialog from './dialogs/jsc_missionLoadDialog.jsx';
 import ClssCloudMissionDialog from './planning/cloud/jsc_cloud_mission_dialog.jsx';
+import ClssSurveyDialog from './planning/survey/jsc_survey_dialog.jsx';
 import ClssYawDialog from './dialogs/jsc_yawDialogControl.jsx';
 import ClssUnitInfoDialog from './dialogs/jsc_unitInfoDialog.jsx';
 import ClssAltitudeDialog from './dialogs/jsc_altitudeDialog.jsx';
@@ -43,6 +44,7 @@ const DIALOG_COMPONENTS = {
     applyAllDialog:      ClssApplyAllDialog,
     missionLoadDialog:   ClssMissionLoadDialog,
     cloudMissionDialog:  ClssCloudMissionDialog,
+    surveyDialog:        ClssSurveyDialog,
     yawDialog:           ClssYawDialog,
     unitInfoDialog:      ClssUnitInfoDialog,
     altitudeDialog:      ClssAltitudeDialog,

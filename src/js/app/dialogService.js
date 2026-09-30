@@ -106,6 +106,7 @@ export const js_dialogs = {
     fn_showApplyAllDialog(props) { fn_openDialog('applyAllDialog', props); },
     fn_showMissionLoadDialog(props) { fn_openDialog('missionLoadDialog', props); },
     fn_showCloudMissionDialog(props) { fn_openDialog('cloudMissionDialog', props); },
+    fn_showSurveyDialog(props) { fn_openDialog('surveyDialog', props); },
 
     // --- Unit-targeted dialogs ---
     fn_showYaw(unit, onApply) { fn_openDialog('yawDialog', { unit, onApply }); },

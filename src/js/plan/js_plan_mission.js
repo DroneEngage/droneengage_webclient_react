@@ -240,6 +240,79 @@ export class ClssAndruavMissionPlan {
   }
 
   /**
+   * Insert many markers in one go (e.g. a generated survey pattern) so the
+   * path is redrawn and listeners are notified once, not per marker.
+   * @param {number} p_index position in the mission; out of range = append
+   * @param {Array<{marker, item}>} p_entries leaflet marker + its m_missionItem
+   */
+  fn_insertMarkers(p_index, p_entries) {
+    if (!p_entries || p_entries.length === 0) return;
+    const c_len = this.m_all_mission_items_shaps.length;
+    const c_index = (p_index >= 0 && p_index <= c_len) ? p_index : c_len;
+
+    const c_markers = p_entries.map(({ marker, item }) => {
+      marker.m_main_de_mission = this;
+      marker.id = this.m_missionCounter;
+      marker.m_missionItem = item;
+      this.m_missionCounter += 1;
+      return marker;
+    });
+
+    this.m_all_mission_items_shaps.splice(c_index, 0, ...c_markers);
+    this.fn_renumberItems();
+    this.m_active_mission_item_id = c_index + c_markers.length - 1;
+    this.fn_updatePath(true);
+
+    js_eventEmitter.fn_dispatch(js_event.EE_mapMissionUpdate, {
+      mission: this,
+    });
+  }
+
+  /**
+   * Remove many markers in one go. Markers not in this mission are ignored.
+   * @returns {number} index of the first removed marker, -1 if none removed
+   */
+  fn_deleteMarkers(p_markers) {
+    const c_remove = new Set(p_markers || []);
+    let v_first = -1;
+    const v_keep = [];
+    this.m_all_mission_items_shaps.forEach((marker, i) => {
+      if (!c_remove.has(marker)) {
+        v_keep.push(marker);
+        return;
+      }
+      if (v_first === -1) v_first = i;
+      this.fn_disconnectMissionItem(marker);
+      marker.m_main_de_mission = null;
+      js_leafletmap.fn_hideItem(marker);
+    });
+    if (v_first === -1) return -1;
+
+    this.m_all_mission_items_shaps = v_keep;
+    this.fn_renumberItems();
+    this.m_active_mission_item_id = Math.min(v_first, v_keep.length - 1);
+    this.fn_updatePath(true);
+
+    js_eventEmitter.fn_dispatch(js_event.EE_mapMissionUpdate, {
+      mission: this,
+    });
+    return v_first;
+  }
+
+  /**
+   * Set order = array position (1-based) for every item. Cheaper than
+   * fn_orderItems when the array itself is already in mission order.
+   */
+  fn_renumberItems() {
+    this.m_all_mission_items_shaps.forEach((marker, i) => {
+      marker.order = i + 1;
+      if (marker.EVT_onShapeUpdated !== null && marker.EVT_onShapeUpdated !== undefined) {
+        marker.EVT_onShapeUpdated(marker);
+      }
+    });
+  }
+
+  /**
    *	removes a single marker.
    */
   fn_deleteMe(marker_id) {

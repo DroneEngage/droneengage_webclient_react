@@ -5,6 +5,7 @@ import * as js_common from '../../../js/helpers/js_common.js'
 import * as js_andruavMessages from '../../../js/protocol/messages/js_andruavMessages'
 import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 import { js_andruavAuth } from '../../../js/protocol/auth/js_andruav_auth.js'
+import { js_surveyManager } from '../../../js/plan/js_survey_manager.js'
 
 
 const DEFAULT_DISTANCE = 10;
@@ -149,6 +150,21 @@ class ClssShapeControl extends React.Component {
         this.props.shape.bindTooltip(this.props.shape.m_geofenceInfo.m_geoFenceName, {sticky: true, permanent: true, className: "bg-transparent fence_tooltip border-0 fs-6 txt-theme-aware", opacity: 0.5, ffset: [0, 0] });
      }
 
+     /**
+      * Use this fence as a survey border: opens the zigzag-waypoints dialog.
+      * The fence itself is left unchanged.
+      */
+     fn_renderSurveyButton ()
+     {
+        return (
+            <button className="button btn-success ms-2" id='btn_fence_survey'
+                title="Fill this area with zigzag (survey) waypoints"
+                onClick={ () => js_surveyManager.fn_openDialog(this.props.shape)}>
+                <i className="bi bi-grid-3x3-gap me-1"></i>Zigzag Waypoints
+            </button>
+        );
+     }
+
      fn_editShape ()
      {
             if (this.props.shape.m_geofenceInfo == null) {this.props.shape.m_geofenceInfo= {};}
@@ -232,6 +248,7 @@ class ClssPolygonControl extends ClssShapeControl {
                 </div>
                 <ClssFenceAction shape={this.props.shape} hardClssFenceAction={this.props.shape.m_geofenceInfo && this.props.shape.m_geofenceInfo.isHardFence!=null?this.props.shape.m_geofenceInfo.isHardFence:0}/>
                 <button className="button btn-primary" id='btn_fence_apply'  onClick={ (e) => this.fn_editShape()}>Apply</button>
+                {this.fn_renderSurveyButton()}
                 </div> 
             </div> 
             );
@@ -368,6 +385,7 @@ class ClssCircleControl extends ClssShapeControl {
                         </div>
                 </div>
 	            <button className="button btn-primary" id='btn'  onClick={ (e) => this.fn_editShape()}>Apply</button>
+                {this.fn_renderSurveyButton()}
                 </div> 
             </div> 
                     );
@@ -414,6 +432,7 @@ class ClssRectangleControl extends ClssShapeControl {
                 </div>
 		        <ClssFenceAction shape={this.props.shape} hardClssFenceAction={this.props.shape.m_geofenceInfo && this.props.shape.m_geofenceInfo.isHardFence!=null?this.props.shape.m_geofenceInfo.isHardFence:0}/>
                 <button className="button btn-primary" id='btn'  onClick={ (e) => this.fn_editShape()}>Apply</button>
+                {this.fn_renderSurveyButton()}
                 </div>
             </div>
  		

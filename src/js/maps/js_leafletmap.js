@@ -22,6 +22,7 @@ import {js_localStorage} from '../state/js_localStorage.js'
 import {js_windProvider} from '../weather/js_windProvider.js'
 
 import {fn_contextMenu} from '../app/js_main.js'
+import {js_surveyManager} from '../plan/js_survey_manager.js'
 
 // Fix Leaflet's default marker icon paths for CRA/webpack bundling.
 // This replaces the CSS `content: url(...)` hack which caused a white
@@ -625,7 +626,12 @@ class CLeafLetAndruavMap {
                 e.workingLayer.setIcon(L.icon({iconUrl:'/public/images/mode-portrait_b.png'}))
               });
               
+            // Survey button: draws a survey border (zigzag waypoints), not a fence.
+            js_surveyManager.fn_install(this.m_Map);
+
             this.m_Map.on('pm:create' , (x) => {
+                // survey borders are handled by js_surveyManager, they are not fences
+                if (js_surveyManager.fn_isSurveyBorder(x.layer)) return;
                 x.layer.pm.m_shape_type = x.shape;
                 js_eventEmitter.fn_dispatch(js_event.EE_onShapeCreated, x.layer)
                 // add to shapes list.
