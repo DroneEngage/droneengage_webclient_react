@@ -1190,6 +1190,16 @@ describe('P4A-02 condition gates', () => {
         expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.steps[1].gate.arrive_at');
     });
 
+    it('arrive_at rejects a gate/branch before its target nav item', () => {
+        const op = clone(FLEET_TINY);
+        fstep(op).push(
+            { id: 'g', gate: { arrive_at: { after_start_s: 600 } }, timeout: 7200, on_timeout: 'rtl' },
+            { id: 'g2', gate: { event: 'ev.one' }, timeout: 60, on_timeout: 'rtl' },
+            { id: 'w2', nav: 'wp', pos: [30.1, 31.1, 50] },
+        );
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.arrive_at');
+    });
+
     it('arrive_at needs a following positioned nav item', () => {
         const op = clone(FLEET_TINY);
         fstep(op).push({ id: 'g', gate: { arrive_at: { after_start_s: 600 } }, timeout: 7200, on_timeout: 'rtl' });
@@ -1292,6 +1302,22 @@ describe('P4A-02 phases, end and peer_lost', () => {
         expect(validateOperation(op).errors).toEqual([]);
         op.end.then.mast = 'rtl';
         expectErrAt(validateOperation(op), 'end.then.mast');
+    });
+
+    it("'*' may not give a non-hold end action to an unlisted sensor-only role", () => {
+        const op = clone(FLEET_TINY);
+        op.end = { on: 'ev.one', then: { '*': 'rtl' } };
+        expectErrAt(validateOperation(op), 'end.then.*');
+        op.end.then = { mast: 'hold', aux: 'hold', '*': 'rtl' };
+        expect(validateOperation(op).errors).toEqual([]);
+    });
+
+    it('warns when end.then leaves a role without an end action', () => {
+        const op = clone(FLEET_TINY);
+        op.end = { on: 'ev.one', then: { r: 'rtl' } };
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expect(res.warnings.some((w) => w.path === 'end.then')).toBe(true);
     });
 
     it('accepts peer_lost incl. hold_gates; hold_gates on other handlers is an error', () => {

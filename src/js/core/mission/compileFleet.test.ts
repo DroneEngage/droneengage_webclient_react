@@ -264,6 +264,31 @@ describe('P4A-02 condition gate compilation', () => {
         expect(row?.leg_speed).toBe(12);
     });
 
+    it('arrive_at leg_speed takes a set speed between the gate and its target nav', () => {
+        const op = JSON.parse(JSON.stringify(LEGACY_OP));
+        op.missions.r.m1.steps.push(
+            { id: 's1', set: 'speed', speed: 8 },
+            { id: 'g', gate: { arrive_at: { after_start_s: 600 } }, timeout: 7200, on_timeout: 'continue' },
+            { id: 's2', set: 'speed', speed: 20 },
+            { id: 'w2', nav: 'wp', pos: [30.1, 31.1, 50] },
+        );
+        const res = compile(op);
+        expect(res.ok).toBe(true);
+        expect(holdRow(res)?.leg_speed).toBe(20);
+    });
+
+    it('a sys.* fleet event reference alone makes the package fleet (2.2)', () => {
+        const op = JSON.parse(JSON.stringify(LEGACY_OP));
+        op.missions.r.m1.steps.push(
+            { id: 'g', gate: { event: 'sys.target_new' }, timeout: 600, on_timeout: 'rtl' },
+            { id: 'w2', nav: 'wp', pos: [30.1, 31.1, 50] },
+        );
+        const res = compile(op);
+        expect(res.ok).toBe(true);
+        expect(res.package?.schema).toBe('de.package/2.2');
+        expect(res.package?.fleet).toBeDefined();
+    });
+
     it('arrive_at leg_speed is null without a preceding set speed', () => {
         const op = JSON.parse(JSON.stringify(LEGACY_OP));
         op.missions.r.m1.steps.push(

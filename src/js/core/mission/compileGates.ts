@@ -117,10 +117,11 @@ function fn_stepHoldPos(p_pos: Pos | undefined, p_id: string, p_kind: string, p_
 }
 
 /**
- * p_nextPos — the pos of the next positioned nav item after this gate
- * (arrive_at's leg target); null when there is none (validator error).
+ * p_leg — arrive_at's timed leg: the next positioned nav item's pos and any
+ * `set speed` between the gate and it; null when there is none or a
+ * gate/branch intervenes (validator error).
  */
-export function fn_compileGateStep(p_step: GateStep, p_path: string, p_nextPos: Pos | null, ctx: WalkCtx, err: Diag, warn: Diag): void {
+export function fn_compileGateStep(p_step: GateStep, p_path: string, p_leg: { pos: Pos; speed?: number } | null, ctx: WalkCtx, err: Diag, warn: Diag): void {
     // re-assert every event the condition references (validator enforced it)
     for (const ev of fn_gateCondEvents(p_step.gate)) {
         if (!ctx.declaredEvents.has(ev) && !RE_V1_EVENT.test(ev) && !RE_RESERVED_EVENT.test(ev)) {
@@ -130,8 +131,8 @@ export function fn_compileGateStep(p_step: GateStep, p_path: string, p_nextPos: 
         if (ctx.declaredEvents.has(ev)) ctx.usedEvents.add(ev);
     }
     // P4A-02 — arrive_at needs a leg to time; the validator errors first.
-    if (p_step.gate.arrive_at !== undefined && p_nextPos === null) {
-        err(`${p_path}.gate.arrive_at`, `arrive_at needs a following positioned nav item — the leg it times (validator should have caught this)`);
+    if (p_step.gate.arrive_at !== undefined && p_leg === null) {
+        err(`${p_path}.gate.arrive_at`, `arrive_at needs a following positioned nav item with no gate/branch in between — the leg it times (validator should have caught this)`);
         return;
     }
 
@@ -169,11 +170,13 @@ export function fn_compileGateStep(p_step: GateStep, p_path: string, p_nextPos: 
         ...(gc.cond !== undefined ? { cond: gc.cond } : {}),
         timeout: p_step.timeout, on_timeout: p_step.on_timeout,
     };
-    if (p_step.gate.arrive_at !== undefined) {
-        // the leg the supervisor times: gate position -> next nav item.
-        // leg_speed null = the vehicle default (no set speed seen).
-        holdRow.leg_m = fn_distMeters(gatePos, p_nextPos as Pos);
-        holdRow.leg_speed = ctx.lastSpeed;
+    if (p_step.gate.arrive_at !== undefined && p_leg !== null) {
+        // the leg the supervisor times: gate position -> next nav item, at
+        // the speed in force on it (a set between gate and nav wins).
+        // leg_speed null = no set speed earlier in this mission: the
+        // vehicle's current speed.
+        holdRow.leg_m = fn_distMeters(gatePos, p_leg.pos);
+        holdRow.leg_speed = p_leg.speed ?? ctx.lastSpeed;
     }
     ctx.fc_items.push(fn_holdItem(ctx.vehicle, p_step.timeout, gatePos, radius, gateFt));
     ctx.manifest.push(holdRow);

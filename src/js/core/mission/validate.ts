@@ -770,11 +770,25 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
         case 'gate':
             fn_validateGateStep(step, path, ctx, err, warn);
             // P4A-02 — arrive_at times the leg to the NEXT positioned nav
-            // item; with none there is nothing to arrive at.
-            if (!ctx.sensor && fn_isObject(step.gate) && step.gate.arrive_at !== undefined
-                && !steps.slice(ctx.index + 1).some((s) => fn_isObject(s)
-                    && typeof s.nav === 'string' && s.nav !== 'rtl' && s.pos !== undefined)) {
-                err(`${path}.gate.arrive_at`, `arrive_at gate '${step.id}' has no following positioned nav item — the leg it times`);
+            // item; a gate/branch before it means that leg is not flown
+            // straight from this gate, so the release time would be wrong.
+            if (!ctx.sensor && fn_isObject(step.gate) && step.gate.arrive_at !== undefined) {
+                let found = false;
+                for (const s of steps.slice(ctx.index + 1)) {
+                    if (!fn_isObject(s)) continue;
+                    if (s.gate !== undefined || s.branch !== undefined) {
+                        err(`${path}.gate.arrive_at`, `arrive_at gate '${step.id}' must be followed by its target nav item with no gate/branch in between (found '${String(s.id)}')`);
+                        found = true;
+                        break;
+                    }
+                    if (typeof s.nav === 'string' && s.nav !== 'rtl' && s.pos !== undefined) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    err(`${path}.gate.arrive_at`, `arrive_at gate '${step.id}' has no following positioned nav item — the leg it times`);
+                }
             }
             break;
         case 'emit':   fn_validateEmitStep(step, path, ctx, err, warn); break;
@@ -1339,6 +1353,18 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                         err(tpath, `end.then action must be one of ${[...END_THEN_ACTIONS].join('|')}`);
                     } else if (k !== '*' && sensorOnlyRoles.has(k) && v !== 'hold') {
                         err(tpath, `end.then '${v}' is not allowed for sensor-only role '${k}' — use 'hold' (no flight lane to land/rtl)`);
+                    } else if (k === '*' && v !== 'hold') {
+                        // '*' covers every unlisted role — sensor-only ones too
+                        const covered = [...roleNames].filter((r) => !keys.includes(r) && sensorOnlyRoles.has(r));
+                        if (covered.length > 0) {
+                            err(tpath, `end.then '*': '${v}' would apply to sensor-only role(s) ${covered.map((r) => `'${r}'`).join(', ')} — list them with 'hold'`);
+                        }
+                    }
+                }
+                if (!keys.includes('*')) {
+                    const unlisted = [...roleNames].filter((r) => !keys.includes(r));
+                    if (unlisted.length > 0) {
+                        warn('end.then', `role(s) ${unlisted.map((r) => `'${r}'`).join(', ')} have no end action and fall back to rtl (hold if sensor-only) — add them or '*'`);
                     }
                 }
             }

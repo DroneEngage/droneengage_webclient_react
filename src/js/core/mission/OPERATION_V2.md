@@ -239,9 +239,11 @@ gate, not at run start).
 
 - `leg_m` — distance from the hold position to the **next positioned nav
   item**, so the vehicle can plan the arrival; an error if no such item
-  follows,
-- `leg_speed` — the last `set.speed` ahead of the gate, or `null` when the
-  vehicle default applies.
+  follows, or if a `gate`/`branch` comes before it (the leg would not be
+  flown straight from this gate),
+- `leg_speed` — the speed in force on that leg: the last `set.speed`
+  between the gate and the target nav item, else the last one earlier in
+  the mission, else `null` (the vehicle's current speed).
 
 **Sensor missions** accept every condition form **except** `arrive_at` —
 there is no positioned next nav item. The normalized `cond` is copied onto
@@ -338,9 +340,12 @@ phase without it enters in declaration order as before.
 ```
 
 `on` is one event name or a list (declared/reserved/`v1.<int>`) — the first
-firing ends the operation. `then` maps **each** role to `rtl` \| `land` \|
-`hold` (the fall-back is `rtl`; a static-only role may only use `hold` —
-it cannot fly home or land). The supervisor emits `sys.op_end` and tells
+firing ends the operation. `then` maps roles to `rtl` \| `land` \|
+`hold`; `"*"` covers every role not listed. A role neither listed nor
+covered by `"*"` falls back to `rtl` (`hold` for a sensor-only role) and
+the validator warns. A sensor-only role (static, or no flight mission) may
+only use `hold` — it cannot fly home or land — and that includes a `"*"`
+that would reach it: list it with `hold` or make `"*"` `hold`. The supervisor emits `sys.op_end` and tells
 each vehicle to run its role's action or its mission `end` state, whichever
 applies first.
 
@@ -1056,7 +1061,8 @@ Cloud Save stores it in the operation record as `meta.op_hash`.
 
 Emitted **iff** the op has more than one role, uses a Phase 4A feature
 (gate conditions, `ttl_s`/`target` event declarations, phase `enter_on`,
-the `end` rule, the `peer_lost` handler), or the caller passes
+the `end` rule, the `peer_lost` handler, or a reference to a fleet-produced
+`sys.*` event in a trigger, gate or branch), or the caller passes
 `opts.fleet` (P4A-09 forces it). Shape:
 
 ```jsonc
@@ -1100,7 +1106,7 @@ condition forms carry the normalized condition as `cond`:
 `cond` is schema-shaped: `all_of`/`any_of` terms keep `event`/`from`/`n`;
 `time_at`/`arrive_at` keep `after_start_s`/`at_ms`. `arrive_at` rows
 additionally carry `leg_m` (hold position → next positioned nav item) and
-`leg_speed` (last `set.speed`, or `null` = vehicle default). Release-seq
+`leg_speed` (the speed in force on the leg, or `null` = current speed). Release-seq
 backfilling and emit anchors work exactly as for `{event}` gates — they
 index rows by seq, not by event name.
 

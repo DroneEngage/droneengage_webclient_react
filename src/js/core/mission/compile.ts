@@ -27,6 +27,7 @@ import { fn_holdItem, fn_contingencyItem } from './fcHolds';
 import { MAV_CMD_NAV_LAST, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
 import {
     RESERVED_MISSION_TARGET,
+    SYS_EVENT_PAYLOADS,
     RESERVED_STEP_ID,
     type FleetMeta, type ManifestRow, type Mission, type MissionSegment, type NavStep, type OnExitAction,
     type Operation, type Package,
@@ -185,13 +186,19 @@ function fn_navPos(step: NavStep, prev: HoldPos | null): HoldPos | null {
 }
 
 /**
- * P4A-02 — the pos of the next positioned nav step after index `from`
- * (the arrive_at leg target); null when none follows.
+ * P4A-02 — the arrive_at leg after the gate at index `from`: the next
+ * positioned nav step's pos, and the last `set speed` between the gate and
+ * it (buffered sets are applied before that nav item, so they govern the
+ * timed leg). null when a gate/branch intervenes or no positioned nav
+ * follows — the leg would not be flown straight (validator error).
  */
-function fn_nextNavPos(steps: Step[], from: number): Pos | null {
+function fn_arriveLeg(steps: Step[], from: number): { pos: Pos; speed?: number } | null {
+    let speed: number | undefined;
     for (let j = from + 1; j < steps.length; ++j) {
         const s = steps[j];
-        if ('nav' in s && s.nav !== 'rtl' && s.pos !== undefined) return s.pos;
+        if ('gate' in s || 'branch' in s) return null;
+        if ('set' in s && s.set === 'speed' && typeof s.speed === 'number') speed = s.speed;
+        if ('nav' in s && s.nav !== 'rtl' && s.pos !== undefined) return { pos: s.pos, speed };
     }
     return null;
 }
@@ -221,14 +228,15 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
             fn_compileStepActions(step, firstSeq, spath, ctx, err);
         } else if ('set' in step) {
             ctx.pendingSets.push({ step, path: spath });
-            // P4A-02 — arrive_at legs time out at the last commanded speed
+            // P4A-02 — the speed in force for later arrive_at legs
             if (step.set === 'speed' && typeof step.speed === 'number') {
                 ctx.lastSpeed = step.speed;
             }
         } else if ('emit' in step) {
             fn_compileEmitStep(step, spath, ctx, err);
         } else if ('gate' in step) {
-            fn_compileGateStep(step, spath, fn_nextNavPos(mission.steps, i), ctx, err, warn);
+            fn_compileGateStep(step, spath,
+                step.gate.arrive_at !== undefined ? fn_arriveLeg(mission.steps, i) : null, ctx, err, warn);
         } else if ('branch' in step) {
             fn_compileBranchStep(step, spath, ctx, err, warn);
         }
@@ -323,7 +331,8 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
 
 /**
  * P4A-02 — the op uses a Phase 4A fleet feature (gate conditions, event
- * ttl_s/target, phase enter_on, the end rule or the peer_lost handler) —
+ * ttl_s/target, phase enter_on, the end rule, the peer_lost handler, or a
+ * reference to a fleet-produced sys.* event) —
  * the packages carry `fleet` and schema 'de.package/2.2'.
  */
 function fn_usesFleetFeature(op: Operation): boolean {
@@ -333,8 +342,13 @@ function fn_usesFleetFeature(op: Operation): boolean {
     for (const d of Object.values(op.events ?? {})) {
         if (d.ttl_s !== undefined || d.target !== undefined) return true;
     }
+    // sys.* events are produced only by the fleet runtime (roster, world
+    // model, phases, end rule); without fleet they would never fire.
+    const isSys = (ev: string): boolean => Object.prototype.hasOwnProperty.call(SYS_EVENT_PAYLOADS, ev);
     for (const lib of Object.values(op.missions ?? {})) {
         for (const m of Object.values(lib)) {
+            const trig = typeof m.trigger === 'string' ? m.trigger : m.trigger?.event;
+            if (trig !== undefined && isSys(trig)) return true;
             for (const s of m.steps) {
                 if ('gate' in s) {
                     const g = s.gate;
@@ -342,6 +356,9 @@ function fn_usesFleetFeature(op: Operation): boolean {
                         || g.time_at !== undefined || g.arrive_at !== undefined) {
                         return true;
                     }
+                    if (fn_gateCondEvents(g).some(isSys)) return true;
+                } else if ('branch' in s && isSys(s.branch.if_event)) {
+                    return true;
                 }
             }
         }
