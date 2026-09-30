@@ -69,6 +69,7 @@ const OUTBOUND_TYPES = new Set([
     js_andruavMessages.CONST_TYPE_AndruavMessage_Upload_DE_Mission,
     js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Package_Upload,
     js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Supervisor_Action,
+    js_andruavMessages.CONST_TYPE_AndruavMessage_DE_World,        // Phase-4A: GCS->units operator decisions (P4A-08)
     js_andruavMessages.CONST_TYPE_AndruavMessage_Viewlink_ACTION,
     js_andruavMessages.CONST_TYPE_AndruavMessage_SOUND_PLAY_FILE,
     js_andruavMessages.CONST_TYPE_AndruavMessage_SOUND_TEXT_TO_SPEECH,
@@ -112,6 +113,10 @@ const KNOWN_NOOP_TYPES = new Set([
     js_andruavMessages.CONST_TYPE_AndruavMessage_Capability_Invoke,     // de_comm->module intermodule, never on the GCS wire
     js_andruavMessages.CONST_TYPE_AndruavMessage_Capability_Result,     // module->de_comm intermodule, never on the GCS wire
     js_andruavMessages.CONST_TYPE_AndruavMessage_Module_State,          // module->de_comm intermodule, never on the GCS wire
+    js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Event,        // Phase-4A fleet event (via _GD_); consumed by P4A-04+
+    js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Event_Ack,    // unit->unit only; dropped by de_comm if GCS-sent
+    js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Roster,       // unit->all roster; GCS layer is P4A-07
+    js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Op_Control,   // GCS<->units; unit replies handled by P4A-09
 ]);
 
 export function fn_auditMessageTypes() {

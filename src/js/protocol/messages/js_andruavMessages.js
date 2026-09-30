@@ -187,6 +187,14 @@ export const CONST_TYPE_AndruavMessage_DE_Supervisor_Status = 1087;   // de_comm
 export const CONST_TYPE_AndruavMessage_DE_Supervisor_Journal = 1088;  // de_comm -> GCS: journal lines page
 export const CONST_TYPE_AndruavMessage_Unit_Capabilities = 1089;      // GCS <-> de_comm: per-unit capability registry request/report (Phase-3)
 
+// Phase-4A coordination fabric (TASK-P4A-01) — no handlers yet; wire
+// formats are normative in Tasks/mission_planner/Phase-4A-Tasks/PROTOCOL.md.
+export const CONST_TYPE_AndruavMessage_DE_Event = 1090;        // unit -> fleet (+GCS); GCS -> units (manual fire): reliable event envelope
+export const CONST_TYPE_AndruavMessage_DE_Event_Ack = 1091;    // unit -> unit: event ack batch (units only)
+export const CONST_TYPE_AndruavMessage_DE_Roster = 1092;       // unit -> all: roster heartbeat (latest_wins on the server)
+export const CONST_TYPE_AndruavMessage_DE_World = 1093;        // GCS -> units: world-model operator decisions
+export const CONST_TYPE_AndruavMessage_DE_Op_Control = 1094;   // GCS <-> units: two-phase deploy control (prepare/start/abort/status, ready/fail/started)
+
 // Binary Messages
 export const CONST_TYPE_AndruavMessage_LightTelemetry = 2022;
 
@@ -815,6 +823,11 @@ export const message_names = {
   1087: "DE Supervisor Status - 1087",
   1088: "DE Supervisor Journal - 1088",
   1089: "Unit Capabilities - 1089",
+  1090: "DE Event - 1090",
+  1091: "DE Event Ack - 1091",
+  1092: "DE Roster - 1092",
+  1093: "DE World - 1093",
+  1094: "DE Op Control - 1094",
 
 
   6001: "ServoChannel - 6001",
