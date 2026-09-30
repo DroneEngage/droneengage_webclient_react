@@ -11,7 +11,7 @@ import { createRoot } from 'react-dom/client';
 
 import '../../js/i18n.js';
 import { CAndruavUnitObject } from '../../js/model/js_andruavUnit.js';
-import { ClssCtrlSupervisor } from './jsc_ctrl_supervisor_tab.jsx';
+import { ClssCtrlSupervisor, SV_JOURNAL_PAGE_GAP_MS } from './jsc_ctrl_supervisor_tab.jsx';
 import * as js_session from '../../js/state/session.js';
 import { js_eventEmitter } from '../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../js/events/js_eventList.js';
@@ -253,4 +253,85 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         spyConfirm.mockRestore();
         spyFacade.mockRestore();
     });
+
+    describe('P2-12 journal download pacing', () => {
+        let sent;
+        let spyFacade;
+        const origCreate = URL.createObjectURL;
+        const origRevoke = URL.revokeObjectURL;
+
+        beforeEach(() => {
+            jest.useFakeTimers();
+            sent = [];
+            spyFacade = jest.spyOn(js_session, 'fn_getAndruavFacade')
+                .mockReturnValue({ API_supervisorAction: (u, a, x) => sent.push({ a, x }) });
+            URL.createObjectURL = jest.fn(() => 'blob:sv');
+            URL.revokeObjectURL = jest.fn();
+        });
+
+        afterEach(() => {
+            spyFacade.mockRestore();
+            URL.createObjectURL = origCreate;
+            URL.revokeObjectURL = origRevoke;
+            jest.useRealTimers();
+        });
+
+        function startDownload() {
+            const unit = makeUnit({ ...V2, st: 'READY' });
+            let ref = null;
+            act(() => { root.render(<ClssCtrlSupervisor ref={(r) => { ref = r; }} p_unit={unit} />); });
+            act(() => { ref.fn_downloadJournal(); });
+            return { unit, ref };
+        }
+
+        function page(unit, from, lines, more) {
+            act(() => {
+                js_eventEmitter.fn_dispatch(js_event.EE_unitSupervisorJournal,
+                    { unit, page: { from, lines, more, run: 'run-1' } });
+            });
+        }
+
+        const journalReqs = () => sent.filter((m) => m.a === 'journal').map((m) => m.x.from);
+
+        test('next page is requested only after the 200 ms gap', () => {
+            const { unit } = startDownload();
+            expect(journalReqs()).toEqual([0]);
+
+            page(unit, 0, ['a', 'b', 'c'], true);
+            expect(journalReqs()).toEqual([0]);          // not immediately
+            act(() => { jest.advanceTimersByTime(SV_JOURNAL_PAGE_GAP_MS - 1); });
+            expect(journalReqs()).toEqual([0]);
+            act(() => { jest.advanceTimersByTime(1); });
+            expect(journalReqs()).toEqual([0, 3]);
+
+            page(unit, 3, ['d'], true);
+            act(() => { jest.advanceTimersByTime(SV_JOURNAL_PAGE_GAP_MS); });
+            expect(journalReqs()).toEqual([0, 3, 4]);
+
+            page(unit, 4, ['e'], false);                  // final page saves, no request
+            act(() => { jest.advanceTimersByTime(SV_JOURNAL_PAGE_GAP_MS * 5); });
+            expect(journalReqs()).toEqual([0, 3, 4]);
+            expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+        });
+
+        test('unmount during the gap sends no further request', () => {
+            const { unit } = startDownload();
+            page(unit, 0, ['a'], true);
+            act(() => { root.unmount(); });
+            act(() => { jest.advanceTimersByTime(SV_JOURNAL_PAGE_GAP_MS * 2); });
+            expect(journalReqs()).toEqual([0]);
+            root = createRoot(container);                  // afterEach unmounts again
+        });
+
+        test('page timeout starts when the paced request is sent', () => {
+            const { unit, ref } = startDownload();
+            page(unit, 0, ['a'], true);
+            // 15 s after the page but before the paced request is 15 s old
+            act(() => { jest.advanceTimersByTime(15000); });
+            expect(ref.m_dl).not.toBeNull();
+            act(() => { jest.advanceTimersByTime(SV_JOURNAL_PAGE_GAP_MS); });
+            expect(ref.m_dl).toBeNull();                   // timed out 15 s after the request
+        });
+    });
 });
+

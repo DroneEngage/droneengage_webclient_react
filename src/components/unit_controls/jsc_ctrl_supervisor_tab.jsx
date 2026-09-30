@@ -19,6 +19,9 @@ import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadg
 
 // A page request that never gets its 1088 reply ends the download silently.
 const SV_JOURNAL_PAGE_TIMEOUT_MS = 15000;
+// Gap before requesting the next page (P2-12: <= 1 request / 200 ms) so a
+// long journal does not starve telemetry on the unit's link.
+export const SV_JOURNAL_PAGE_GAP_MS = 200;
 
 // One journal download at a time per unit — the tab can be mounted in both
 // the GCS list and the planning page, and parallel downloads would interleave
@@ -53,7 +56,7 @@ class ClssCtrlSupervisor extends React.Component {
         };
         this.m_flag_mounted = false;
         this.m_unsubs = [];
-        this.m_dl = null;   // {lines:[], timer} while a journal download is in flight
+        this.m_dl = null;   // {lines:[], timer, pace} while a journal download is in flight
         this.key = Math.random().toString();
     }
 
@@ -113,6 +116,7 @@ class ClssCtrlSupervisor extends React.Component {
         this.m_dl = {
             lines: [],
             timer: setTimeout(() => this.fn_journalTimeout(), SV_JOURNAL_PAGE_TIMEOUT_MS),
+            pace: null,
         };
         this.setState({ m_downloading: true });
         this.fn_svAction('journal', { from: 0 });
@@ -130,8 +134,16 @@ class ClssCtrlSupervisor extends React.Component {
         clearTimeout(this.m_dl.timer);
 
         if (page.more === true) {
-            this.m_dl.timer = setTimeout(() => this.fn_journalTimeout(), SV_JOURNAL_PAGE_TIMEOUT_MS);
-            this.fn_svAction('journal', { from: page.from + page.lines.length });
+            // paced: the next request goes out SV_JOURNAL_PAGE_GAP_MS later;
+            // the page timeout starts when it is actually sent
+            const dl = this.m_dl;
+            const from = page.from + page.lines.length;
+            dl.pace = setTimeout(() => {
+                dl.pace = null;
+                if (this.m_dl !== dl) return;   // aborted / timed out meanwhile
+                dl.timer = setTimeout(() => this.fn_journalTimeout(), SV_JOURNAL_PAGE_TIMEOUT_MS);
+                this.fn_svAction('journal', { from: from });
+            }, SV_JOURNAL_PAGE_GAP_MS);
             return;
         }
 
@@ -155,6 +167,7 @@ class ClssCtrlSupervisor extends React.Component {
 
     fn_journalDone() {
         if (this.m_dl !== null && this.m_dl.timer) clearTimeout(this.m_dl.timer);
+        if (this.m_dl !== null && this.m_dl.pace) clearTimeout(this.m_dl.pace);
         this.m_dl = null;
         s_journalOwners.delete(this.props.p_unit.getPartyID());
         if (this.m_flag_mounted === true) this.setState({ m_downloading: false });
