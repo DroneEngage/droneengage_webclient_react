@@ -17,7 +17,7 @@
 
 import { fn_encodeDEMissionV1 } from '../../plan/js_plan_de_v1_codec.js';
 import { fn_planHash } from '../../plan/js_plan_hash.js';
-import { validateOperation } from './validate';
+import { validateOperation, fn_missionIsSensor } from './validate';
 import type { RoleBinding } from './compile';
 import type {
     EmitStep, GateStep, Mission, NavStep, Operation, Pos, SetStep, StepAction,
@@ -162,19 +162,35 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
         errors.push(`binding role '${p_binding.role}' is not declared in op.roles`);
         return { warnings, errors };
     }
+    // SU-01 — a static unit has no FC at all; never let it degrade to a
+    // copter v1 upload.
+    if (p_binding.vehicle === 'static') {
+        errors.push('sensor missions have no v1 form');
+        return { warnings, errors };
+    }
     const lib = op.missions?.[p_binding.role] ?? {};
     const ids = Object.keys(lib);
     if (ids.length === 0) {
         errors.push(`role '${p_binding.role}' has no missions — nothing to export`);
         return { warnings, errors };
     }
-    const startId = ids.find((mid) => fn_isOpStart(lib[mid]));
-    const mid = startId ?? ids[0];
-    if (startId === undefined && ids.length > 1) {
+    // SU-01 — only flight missions export; sensor missions drop with a
+    // warning, and a sensor-only library is an error.
+    const flightIds = ids.filter((mid) => !fn_missionIsSensor(lib[mid]));
+    if (flightIds.length === 0) {
+        errors.push('sensor missions have no v1 form');
+        return { warnings, errors };
+    }
+    const startId = flightIds.find((mid) => fn_isOpStart(lib[mid]));
+    const mid = startId ?? flightIds[0];
+    if (startId === undefined && flightIds.length > 1) {
         warnings.push(`no trigger 'op.start' mission on role '${p_binding.role}' — exporting '${mid}'`);
     }
     for (const other of ids) {
-        if (other !== mid) warnings.push(`mission '${other}' dropped (v1 supports one mission)`);
+        if (other === mid) continue;
+        warnings.push(fn_missionIsSensor(lib[other])
+            ? `mission '${other}' dropped — sensor missions have no v1 form`
+            : `mission '${other}' dropped (v1 supports one mission)`);
     }
     for (const otherRole of Object.keys(op.roles ?? {})) {
         if (otherRole !== p_binding.role) {

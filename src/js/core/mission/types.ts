@@ -21,20 +21,23 @@ export type FrameKind = 'rel' | 'abs' | 'terrain';
 /** Waypoint action trigger points ($defs.actionOn). */
 export type ActionOn = 'start' | 'reached';
 
-/** Gate timeout policy ($defs.gateOnTimeout). */
-export type GateOnTimeout = 'rtl' | 'land' | 'continue' | 'hold';
+/** Gate timeout policy ($defs.gateOnTimeout). 'end' is sensor missions only. */
+export type GateOnTimeout = 'rtl' | 'land' | 'continue' | 'hold' | 'end';
 
 /** Branch timeout policy ($defs.branchOnTimeout). 'else' takes the else target. */
 export type BranchOnTimeout = 'else' | 'rtl' | 'land';
 
-/** What the supervisor does when a mission completes ($defs.missionEnd). */
-export type MissionEnd = 'hold' | 'rtl' | 'land';
+/** Sensor 'do' step failure policy ($defs.doOnError). */
+export type DoOnError = 'continue' | 'end';
+
+/** What the supervisor does when a mission completes ($defs.missionEnd). 'repeat' is sensor missions only. */
+export type MissionEnd = 'hold' | 'rtl' | 'land' | 'repeat';
 
 /** What the FC does on its own after end_backstop.timeout ($defs.backstopThen). */
 export type BackstopThen = 'rtl' | 'land';
 
-/** Role vehicle constraint ($defs.vehicleType). */
-export type VehicleType = 'copter' | 'plane' | 'rover' | 'any';
+/** Role vehicle constraint ($defs.vehicleType). 'static' = a unit with no FC. */
+export type VehicleType = 'copter' | 'plane' | 'rover' | 'any' | 'static';
 
 /** Contingency handler names ($defs.handlerKey). */
 export type HandlerKey = 'comm_lost' | 'battery_low' | 'geofence';
@@ -132,6 +135,12 @@ export interface GateStep extends StepBase {
 export interface EmitStep extends StepBase {
     emit: string;
     payload?: Record<string, unknown>;
+    /**
+     * Sensor missions only: '<step id>' copies the payload of an earlier
+     * gate/branch event; 'trigger' copies the activation event's payload.
+     * Literal `payload` keys override it.
+     */
+    payload_from?: string;
 }
 
 /** Gate with two exits; must be the last step of its mission. */
@@ -145,7 +154,20 @@ export interface BranchStep extends StepBase {
     radius?: number;
 }
 
-export type Step = NavStep | SetStep | GateStep | EmitStep | BranchStep;
+/**
+ * Sensor-mission step: run a capability action (SU-01). No FC item; the
+ * supervisor executes it on the unit's own step cursor.
+ */
+export interface DoStep extends StepBase {
+    /** capability action id, dotted namespace (e.g. "sdr.scan"). */
+    do: string;
+    with?: Record<string, unknown>;
+    /** seconds > 0; default 10. */
+    timeout?: number;
+    on_error?: DoOnError;
+}
+
+export type Step = NavStep | SetStep | GateStep | EmitStep | BranchStep | DoStep;
 
 export type RoleCount = number | { min: number; max: number };
 
@@ -171,6 +193,13 @@ export interface EndBackstop {
     then: BackstopThen;
 }
 
+/** One sensor mission `on_exit` entry — runs when the pass exits, before repeat/end. */
+export interface OnExitAction {
+    /** capability action id, dotted namespace. */
+    do: string;
+    with?: Record<string, unknown>;
+}
+
 export interface Mission {
     /** event name | {event: "..."} | "manual" | "op.start". */
     trigger: string | TriggerRef;
@@ -179,6 +208,10 @@ export interface Mission {
     steps: Step[];
     end: MissionEnd;
     end_backstop?: EndBackstop;
+    /** sensor missions only: actions run when the pass exits (before repeat/end). */
+    on_exit?: OnExitAction[];
+    /** sensor missions only: minimum seconds between repeat starts when end='repeat' (>= 1, default 5). */
+    repeat_min_s?: number;
 }
 
 export interface Phase {
@@ -204,7 +237,7 @@ export interface Operation {
  *  Package (TASK-02) — the compiler output the vehicle receives        *
  * ------------------------------------------------------------------ */
 
-export type VehicleClass = 'copter' | 'plane' | 'rover';
+export type VehicleClass = 'copter' | 'plane' | 'rover' | 'static';
 
 /** One ArduPilot mission item; its seq on the FC is (index + 1). */
 export interface FcItem {
@@ -254,6 +287,42 @@ export interface MissionSegment {
 }
 
 /**
+ * One sensor-mission step in a compiled SensorMissionSegment (SU-01): the
+ * supervisor walks it on the unit's own step cursor — there are no FC items.
+ * gate/branch hold the event latch like the FC hold items do on the nav lane.
+ */
+export type SensorStep =
+    | { id: string; k: 'do';     do: string; with?: Record<string, unknown>;
+        timeout: number; on_error: 'continue' | 'end' }
+    | { id: string; k: 'gate';   event: string; timeout: number;
+        on_timeout: 'continue' | 'end'; when?: unknown }
+    | { id: string; k: 'branch'; event: string; timeout: number; then: string; else: string }
+    | { id: string; k: 'emit';   event: string; payload?: Record<string, unknown>;
+        payload_from?: string };
+
+/**
+ * A sensor mission (no nav/set steps): never laid out on the FC, contributes
+ * no fc_items and no manifest rows. `then`/`else` name mission ids in the
+ * same package (flight or sensor — lanes are decided at runtime).
+ */
+export interface SensorMissionSegment {
+    trigger: Trigger;
+    priority: number;
+    /** always true — distinguishes the sensor lane from MissionSegment */
+    sensor: true;
+    /** supervisor policy on completion */
+    end_state: 'hold' | 'repeat';
+    /** minimum seconds between repeat starts (only when end_state='repeat') */
+    repeat_min_s?: number;
+    /** sorted unique capability namespaces of the do steps + on_exit */
+    claims: string[];
+    /** actions run when the pass exits, before repeat/end */
+    on_exit: OnExitAction[];
+    /** supervisor step list, authoring order */
+    steps: SensorStep[];
+}
+
+/**
  * Closed vocabulary of ManifestRow.kind — every task uses exactly these:
  *   seq rows:    'nav.takeoff' 'nav.wp' 'nav.loiter' 'nav.land' 'nav.rtl'
  *                'nav.guided' 'nav.guided_flag' 'set.speed' 'set.yaw'
@@ -266,16 +335,21 @@ export type ManifestKind = string;
 
 /** The compiled per-vehicle package, hashed with fn_packageHash. */
 export interface Package {
-    schema: 'de.package/2';
+    /**
+     * 'de.package/2'   — flight missions only (byte-identical to pre-SU-01).
+     * 'de.package/2.1' — at least one sensor mission present; de_comm must
+     *                    parse the sensor lane (SU-02).
+     */
+    schema: 'de.package/2' | 'de.package/2.1';
     op: string;
     role: string;
     vehicle: { type: VehicleClass };
     /** capabilities this vehicle must advertise */
     requires: string[];
-    /** concatenated segments, seq = index + 1 */
+    /** concatenated segments, seq = index + 1 — empty for a static binding */
     fc_items: FcItem[];
-    missions: Record<string, MissionSegment>;
-    /** one row per fc_items entry + anchored rows */
+    missions: Record<string, MissionSegment | SensorMissionSegment>;
+    /** one row per fc_items entry + anchored rows — empty for a static binding */
     manifest: ManifestRow[];
     /** declared events this role uses */
     events: Record<string, unknown>;

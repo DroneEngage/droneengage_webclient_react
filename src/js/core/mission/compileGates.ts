@@ -132,6 +132,11 @@ export function fn_compileGateStep(p_step: GateStep, p_path: string, ctx: WalkCt
             }
             fn_emit(ctx, [{ item: fn_holdItem(ctx.vehicle, null, gatePos, radius, gateFt), kind: 'gate.contingency' }], p_step.id);
             break;
+        case 'end':
+            // SU-01 sensor vocabulary on a flight gate (validator should
+            // have caught this) — no contingency item for a non-FC end.
+            err(`${p_path}.on_timeout`, `gate on_timeout 'end' is for sensor missions (validator should have caught this)`);
+            break;
         default:
             fn_emit(ctx, [{ item: fn_contingencyItem(p_step.on_timeout, gatePos), kind: 'gate.contingency' }], p_step.id);
     }

@@ -63,6 +63,12 @@ import handlers_phases_op from './__golden__/handlers_phases.op.json';
 import handlers_phases_pkg from './__golden__/handlers_phases.pkg.json';
 import op_reference_op from './__golden__/op_reference.op.json';
 import op_reference_pkg from './__golden__/op_reference.pkg.json';
+import sensor_sdr_mast_op from './__golden__/sensor_sdr_mast.op.json';
+import sensor_sdr_mast_pkg from './__golden__/sensor_sdr_mast.pkg.json';
+import sensor_camera_watch_op from './__golden__/sensor_camera_watch.op.json';
+import sensor_camera_watch_pkg from './__golden__/sensor_camera_watch.pkg.json';
+import hybrid_sector_with_rf_op from './__golden__/hybrid_sector_with_rf.op.json';
+import hybrid_sector_with_rf_pkg from './__golden__/hybrid_sector_with_rf.pkg.json';
 import hash_stability_op from './__golden__/hash_stability.op.json';
 import hash_stability_pkg from './__golden__/hash_stability.pkg.json';
 import hash_stability_b_op from './__golden__/hash_stability_b.op.json';
@@ -142,6 +148,9 @@ describe('golden packages — compile', () => {
         { name: 'branch', op: branch_op, pkg: branch_pkg },
         { name: 'handlers_phases', op: handlers_phases_op, pkg: handlers_phases_pkg },
         { name: 'op_reference', op: op_reference_op, pkg: op_reference_pkg },
+        { name: 'sensor_sdr_mast', op: sensor_sdr_mast_op, pkg: sensor_sdr_mast_pkg },
+        { name: 'sensor_camera_watch', op: sensor_camera_watch_op, pkg: sensor_camera_watch_pkg },
+        { name: 'hybrid_sector_with_rf', op: hybrid_sector_with_rf_op, pkg: hybrid_sector_with_rf_pkg },
         { name: 'hash_stability', op: hash_stability_op, pkg: hash_stability_pkg },
     ];
 

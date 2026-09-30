@@ -206,11 +206,17 @@ export class ClssOperationPanel extends React.Component {
     //                   starts fresh instead of joining the previous one
     // ------------------------------------------------------------------
 
+    /**
+     * The selected unit and its v2 vehicle class. SU-01: GIMBAL maps to
+     * 'static'; UNKNOWN(0)/GCS/etc. map to nothing - callers get
+     * vehicle:undefined plus the warn to show instead of silently
+     * assuming 'copter'.
+     */
     fn_unitAndVehicle() {
         const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
-        const c_cls = (v_andruavUnit !== null && v_andruavUnit !== undefined)
-            ? fn_classFromAndruav(v_andruavUnit.m_VehicleType).vehicle : undefined;
-        return { unit: v_andruavUnit, vehicle: c_cls ?? 'copter' };
+        const c_res = (v_andruavUnit !== null && v_andruavUnit !== undefined)
+            ? fn_classFromAndruav(v_andruavUnit.m_VehicleType) : {};
+        return { unit: v_andruavUnit, vehicle: c_res.vehicle, warn: c_res.warn };
     }
 
     fn_mapHasPlan() {
@@ -356,7 +362,12 @@ export class ClssOperationPanel extends React.Component {
     /** open one mission in the map editor (replacing what is drawn) */
     fn_onMissionShow(p_role, p_id) {
         const Me = this;
-        const { unit, vehicle } = this.fn_unitAndVehicle();
+        const { unit, vehicle, warn } = this.fn_unitAndVehicle();
+        if (unit !== null && unit !== undefined && vehicle === undefined) {
+            // an unmapped unit class is reported, never silently 'copter'
+            fn_do_modal_alert('Open Mission', warn ?? 'cannot map the unit vehicle type to a v2 vehicle class');
+            return;
+        }
         const c_res = js_operation.fn_missionAsV1Plan(p_role, p_id, vehicle);
         if (c_res.plan === undefined) {
             fn_do_modal_alert('Open Mission', (c_res.errors ?? []).join('\n') || 'cannot open this mission on the map');
@@ -711,8 +722,14 @@ export class ClssOperationPanel extends React.Component {
         const c_op = p_op ?? js_operation.m_operation;
         if (c_op === null || this.props.p_mission === null || this.props.p_mission === undefined) return;
         const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
-        const c_cls = (v_andruavUnit !== null && v_andruavUnit !== undefined)
-            ? fn_classFromAndruav(v_andruavUnit.m_VehicleType).vehicle : undefined;
+        const c_clsRes = (v_andruavUnit !== null && v_andruavUnit !== undefined)
+            ? fn_classFromAndruav(v_andruavUnit.m_VehicleType) : { vehicle: 'copter' };
+        if (c_clsRes.vehicle === undefined) {
+            // an unmapped unit class is reported, never silently 'copter'
+            fn_do_modal_alert('Load Operation', c_clsRes.warn ?? 'cannot map the unit vehicle type to a v2 vehicle class');
+            return;
+        }
+        const c_cls = c_clsRes.vehicle;
 
         // every role is drawn in its own tab (the container gave each role
         // one); a role without a tab falls back to this tab
@@ -724,13 +741,13 @@ export class ClssOperationPanel extends React.Component {
             const c_plan = (c_role === this.fn_currentRole()) ? this.props.p_mission
                 : js_mapmission_planmanager.fn_getPlanByRole(c_role);
             if (c_plan === null) continue;
-            const c_res = fn_exportPlanV1(c_op, { role: c_role, vehicle: c_cls ?? 'copter' });
+            const c_res = fn_exportPlanV1(c_op, { role: c_role, vehicle: c_cls });
             if (c_res.plan === undefined) { c_errors.push(`${c_role}: ` + c_res.errors.join(' ')); continue; }
             c_warnings.push(...c_res.warnings.map((w) => `${c_role}: ${w}`));
             c_draws.push({ role: c_role, plan: c_plan, v1: c_res.plan });
         }
         if (c_draws.length === 0 && c_roles.length > 0 && c_errors.length === 0) {
-            const c_res = fn_exportPlanV1(c_op, { role: c_roles[0], vehicle: c_cls ?? 'copter' });
+            const c_res = fn_exportPlanV1(c_op, { role: c_roles[0], vehicle: c_cls });
             if (c_res.plan !== undefined) {
                 c_warnings.push(...c_res.warnings);
                 c_draws.push({ role: c_roles[0], plan: this.props.p_mission, v1: c_res.plan });

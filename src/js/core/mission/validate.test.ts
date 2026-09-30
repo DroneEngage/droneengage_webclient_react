@@ -555,15 +555,24 @@ describe('schema enum sourcing', () => {
     it('the validator accepts every gateOnTimeout / branchOnTimeout / missionEnd enum value', () => {
         for (const v of defs.gateOnTimeout.enum as string[]) {
             const op = clone(TINY);
-            m1(op).steps = [{ id: 'g', gate: { event: 'ev.one' }, timeout: 5, on_timeout: v }];
+            // flight mission (a nav step supplies the hold position):
+            // every value passes but 'end', which is sensor-mission only
+            m1(op).steps = [
+                { id: 't', nav: 'takeoff', alt: 10 },
+                { id: 'g', gate: { event: 'ev.one' }, timeout: 5, on_timeout: v },
+            ];
             const res = validateOperation(op);
-            expect(res.errors.filter((e) => e.path.endsWith('.on_timeout'))).toEqual([]);
+            const errs = res.errors.filter((e) => e.path.endsWith('.on_timeout'));
+            expect(errs.length).toBe(v === 'end' ? 1 : 0);
         }
         for (const v of defs.branchOnTimeout.enum as string[]) {
             const op = clone(TINY);
             const branch: Record<string, unknown> = { if_event: 'ev.one', then: 'm2' };
             if (v === 'else') branch.else = 'm2';
-            m1(op).steps = [{ id: 'b', branch, timeout: 5, on_timeout: v }];
+            m1(op).steps = [
+                { id: 't', nav: 'takeoff', alt: 10 },
+                { id: 'b', branch, timeout: 5, on_timeout: v },
+            ];
             const res = validateOperation(op);
             expect(res.errors.filter((e) => e.path.endsWith('.on_timeout'))).toEqual([]);
         }
@@ -571,7 +580,9 @@ describe('schema enum sourcing', () => {
             const op = clone(TINY);
             m1(op).end = v;
             const res = validateOperation(op);
-            expect(res.errors.filter((e) => e.path.endsWith('.end'))).toEqual([]);
+            // 'repeat' is sensor-mission only; TINY.m1 is a flight mission
+            const errs = res.errors.filter((e) => e.path === 'missions.r.m1.end');
+            expect(errs.length).toBe(v === 'repeat' ? 1 : 0);
         }
     });
 });
@@ -651,7 +662,11 @@ describe('positions, radius and params', () => {
 
     it('rejects a gate or branch with no position (first step, or right after rtl)', () => {
         const first = clone(TINY);
-        m1(first).steps = [{ id: 'g', gate: { event: 'ev.one' }, timeout: 5, on_timeout: 'rtl' }];
+        // a leading gate in a FLIGHT mission — no positioned nav before it
+        m1(first).steps = [
+            { id: 'g', gate: { event: 'ev.one' }, timeout: 5, on_timeout: 'rtl' },
+            { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+        ];
         expectErrAt(validateOperation(first), 'missions.r.m1.steps[0].pos');
 
         const afterRtl = clone(TINY);
@@ -694,11 +709,11 @@ describe('types.ts stays in sync with the schema', () => {
         const set: SetKind[] = ['speed', 'yaw'];
         const frame: FrameKind[] = ['rel', 'abs', 'terrain'];
         const on: ActionOn[] = ['start', 'reached'];
-        const gate: GateOnTimeout[] = ['rtl', 'land', 'continue', 'hold'];
+        const gate: GateOnTimeout[] = ['rtl', 'land', 'continue', 'hold', 'end'];
         const branch: BranchOnTimeout[] = ['else', 'rtl', 'land'];
-        const end: MissionEnd[] = ['hold', 'rtl', 'land'];
+        const end: MissionEnd[] = ['hold', 'rtl', 'land', 'repeat'];
         const backstop: BackstopThen[] = ['rtl', 'land'];
-        const vehicle: VehicleType[] = ['copter', 'plane', 'rover', 'any'];
+        const vehicle: VehicleType[] = ['copter', 'plane', 'rover', 'any', 'static'];
         const hkey: HandlerKey[] = ['comm_lost', 'battery_low', 'geofence'];
         const hact: HandlerAction[] = ['continue', 'rtl', 'land'];
         const payload: PayloadType[] = ['geo', 'number', 'string', 'boolean'];
@@ -712,5 +727,260 @@ describe('types.ts stays in sync with the schema', () => {
         expect(RESERVED_MISSION_TARGET).toBe(defs.reservedMissionTarget.const);
         expect(MANUAL_TRIGGER).toBe(defs.manualTrigger.const);
         expect(RESERVED_STEP_ID).toBe(defs.reservedStepId.const);
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  SU-01 — sensor missions and the 'static' vehicle class              *
+ * ------------------------------------------------------------------ */
+
+/** A minimal valid sensor mission: an SDR mast that scans, waits, reports. */
+const SENSOR_OP = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'rf_watch',
+    roles: { sdr_mast: { count: 1, vehicle: 'static', requires: ['sdr'] } },
+    events: { 'phone.signal': { payload: { pos: 'geo' } }, 'sdr.signal': {} },
+    missions: {
+        sdr_mast: {
+            watch_rf: {
+                trigger: 'op.start',
+                steps: [
+                    { id: 'scan', do: 'sdr.scan', with: { f_start: 868000000, f_end: 870000000 }, on_error: 'end' },
+                    { id: 'listen', gate: { event: 'sdr.signal' }, timeout: 600, on_timeout: 'end' },
+                    { id: 'report', emit: 'phone.signal', payload_from: 'listen' },
+                ],
+                on_exit: [{ do: 'sdr.stop' }],
+                end: 'repeat',
+                repeat_min_s: 30,
+            },
+        },
+    },
+};
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function watch(op: any): any {
+    return op.missions.sdr_mast.watch_rf;
+}
+
+describe('sensor missions (SU-01)', () => {
+    it('a full sensor mission validates clean', () => {
+        const res = validateOperation(clone(SENSOR_OP));
+        expect(res.errors).toEqual([]);
+        expect(res.warnings).toEqual([]);
+    });
+
+    it('rule 1 — a do step in a flight mission is an error', () => {
+        const op = clone(TINY);
+        m1(op).steps.push({ id: 'd', do: 'sdr.scan' });
+        const res = validateOperation(op);
+        expectErrAt(res, 'missions.r.m1.steps[2]');
+        expect(res.errors.some((e) => e.path === 'missions.r.m1.steps[2]'
+            && e.message.includes('do steps are for sensor missions'))).toBe(true);
+    });
+
+    it('rule 1 — on_exit / repeat_min_s / end repeat / payload_from in a flight mission are errors', () => {
+        const op = clone(TINY);
+        m1(op).on_exit = [{ do: 'sdr.stop' }];
+        m1(op).repeat_min_s = 10;
+        m1(op).end = 'repeat';
+        m1(op).steps.push({ id: 'e', emit: 'ev.one', payload_from: 'trigger' });
+        const res = validateOperation(op);
+        expectErrAt(res, 'missions.r.m1.on_exit');
+        expectErrAt(res, 'missions.r.m1.repeat_min_s');
+        expectErrAt(res, 'missions.r.m1.end');
+        expectErrAt(res, 'missions.r.m1.steps[2].payload_from');
+    });
+
+    it('rule 1 — a flight gate on_timeout end is an error', () => {
+        const op = clone(TINY);
+        m1(op).steps = [
+            { id: 't', nav: 'takeoff', alt: 10 },
+            { id: 'g', gate: { event: 'ev.one' }, timeout: 5, on_timeout: 'end' },
+        ];
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[1].on_timeout');
+    });
+
+    it('rule 2 — sensor gate on_timeout is continue|end; rtl/land/hold are errors', () => {
+        for (const v of ['continue', 'end']) {
+            const op = clone(SENSOR_OP);
+            watch(op).steps[1].on_timeout = v;
+            const res = validateOperation(op);
+            expect(res.errors.filter((e) => e.path.endsWith('.on_timeout'))).toEqual([]);
+        }
+        for (const v of ['rtl', 'land', 'hold']) {
+            const op = clone(SENSOR_OP);
+            watch(op).steps[1].on_timeout = v;
+            expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.steps[1].on_timeout');
+        }
+    });
+
+    it('rule 2 — sensor branch on_timeout must be else', () => {
+        const op = clone(SENSOR_OP);
+        watch(op).steps = [
+            { id: 'g', gate: { event: 'sdr.signal' }, timeout: 5, on_timeout: 'continue' },
+            { id: 'b', branch: { if_event: 'sdr.signal', then: 'watch_rf', else: 'standby' }, timeout: 5, on_timeout: 'else' },
+        ];
+        watch(op).end = 'hold';
+        const ok = validateOperation(op);
+        expect(ok.errors).toEqual([]);
+        watch(op).steps[1].on_timeout = 'rtl';
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.steps[1].on_timeout');
+    });
+
+    it('rule 2 — sensor end is hold|repeat; rtl/land and end_backstop are errors', () => {
+        const op = clone(SENSOR_OP);
+        watch(op).end = 'rtl';
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.end');
+        watch(op).end = 'land';
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.end');
+        watch(op).end = 'hold';
+        watch(op).end_backstop = { timeout: 30, then: 'rtl' };
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.end_backstop');
+    });
+
+    it('rule 3 — payload_from <id> must name an earlier gate or branch', () => {
+        // pointing at the later step id 'report'-style forward reference
+        const fwd = clone(SENSOR_OP);
+        watch(fwd).steps = [
+            { id: 'e', emit: 'phone.signal', payload_from: 'listen' },
+            { id: 'listen', gate: { event: 'sdr.signal' }, timeout: 5, on_timeout: 'continue' },
+        ];
+        watch(fwd).end = 'hold';
+        expectErrAt(validateOperation(fwd), 'missions.sdr_mast.watch_rf.steps[0].payload_from');
+        // pointing at a do step (not a gate/branch)
+        const notGate = clone(SENSOR_OP);
+        watch(notGate).steps[2].payload_from = 'scan';
+        expectErrAt(validateOperation(notGate), 'missions.sdr_mast.watch_rf.steps[2].payload_from');
+        // a non-string value
+        const bad = clone(SENSOR_OP);
+        watch(bad).steps[2].payload_from = 7;
+        expectErrAt(validateOperation(bad), 'missions.sdr_mast.watch_rf.steps[2].payload_from');
+    });
+
+    it('rule 3 — payload_from trigger needs an event trigger or a branch target', () => {
+        // manual trigger, no branch targets this mission -> error
+        const op = clone(SENSOR_OP);
+        watch(op).trigger = 'manual';
+        watch(op).steps[2].payload_from = 'trigger';
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.steps[2].payload_from');
+        // event trigger -> clean
+        const ev = clone(SENSOR_OP);
+        watch(ev).trigger = 'sdr.signal';
+        watch(ev).steps[2].payload_from = 'trigger';
+        expect(validateOperation(ev).errors).toEqual([]);
+        // manual trigger but another mission branches into it -> warning, not error
+        const br = clone(SENSOR_OP);
+        watch(br).trigger = 'manual';
+        watch(br).steps[2].payload_from = 'trigger';
+        br.missions.sdr_mast.other = {
+            trigger: 'op.start',
+            steps: [{ id: 'b', branch: { if_event: 'sdr.signal', then: 'watch_rf', else: 'standby' }, timeout: 5, on_timeout: 'else' }],
+            end: 'hold',
+        };
+        const res = validateOperation(br);
+        expect(res.errors.filter((e) => e.path.endsWith('.payload_from'))).toEqual([]);
+        expectWarnAt(res, 'missions.sdr_mast.watch_rf.steps[2].payload_from');
+    });
+
+    it('rule 4 — end repeat needs at least one gate or branch', () => {
+        const op = clone(SENSOR_OP);
+        watch(op).steps = [{ id: 'scan', do: 'sdr.scan' }];
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.end');
+        watch(op).steps.push({ id: 'g', gate: { event: 'sdr.signal' }, timeout: 5, on_timeout: 'continue' });
+        const res = validateOperation(op);
+        expect(res.errors.filter((e) => e.path === 'missions.sdr_mast.watch_rf.end')).toEqual([]);
+    });
+
+    it('rule 5 — do names are checked against the capability registry', () => {
+        const op = clone(SENSOR_OP);
+        watch(op).steps[0].do = 'nope.nothing';
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.steps[0].do');
+        watch(op).steps[0].do = 'sdr.scan';
+        watch(op).steps[0].with = 42;
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.steps[0].with');
+    });
+
+    it('rule 5 — do timeout must be > 0 and on_error is continue|end', () => {
+        const op = clone(SENSOR_OP);
+        watch(op).steps[0].timeout = 0;
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.steps[0].timeout');
+        watch(op).steps[0].timeout = 5;
+        watch(op).steps[0].on_error = 'retry';
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.steps[0].on_error');
+        watch(op).steps[0].on_error = 'continue';
+        const res = validateOperation(op);
+        expect(res.errors.filter((e) => e.path.startsWith('missions.sdr_mast.watch_rf.steps[0]'))).toEqual([]);
+    });
+
+    it('rule 5 — on_exit entries are checked like do steps', () => {
+        const op = clone(SENSOR_OP);
+        watch(op).on_exit = [{ do: 'nope.nothing' }];
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.on_exit[0].do');
+        watch(op).on_exit = 'sdr.stop';
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.on_exit');
+    });
+
+    it('rule 4 — repeat_min_s must be >= 1', () => {
+        const op = clone(SENSOR_OP);
+        watch(op).repeat_min_s = 0;
+        expectErrAt(validateOperation(op), 'missions.sdr_mast.watch_rf.repeat_min_s');
+        watch(op).repeat_min_s = 1;
+        const res = validateOperation(op);
+        expect(res.errors.filter((e) => e.path === 'missions.sdr_mast.watch_rf.repeat_min_s')).toEqual([]);
+    });
+
+    it('rule 6 — a namespace used by flight actions and sensor do warns', () => {
+        const op = clone(SENSOR_OP);
+        delete op.roles.sdr_mast.vehicle;   // same role now also flies
+        watch(op).end = 'hold';
+        op.missions.sdr_mast.sector = {
+            trigger: 'op.start',
+            steps: [
+                { id: 't', nav: 'takeoff', alt: 10 },
+                { id: 'w', nav: 'wp', pos: [30, 31, 50], actions: [{ on: 'reached', do: 'sdr.scan' }] },
+            ],
+            end: 'hold',
+        };
+        const res = validateOperation(op);
+        expect(res.warnings.some((w) => w.path === 'missions.sdr_mast'
+            && w.message.includes("namespace 'sdr' used by flight and sensor missions"))).toBe(true);
+    });
+
+    it('rule 6 — no overlap, no claims warning', () => {
+        const op = clone(SENSOR_OP);
+        watch(op).end = 'hold';
+        op.missions.sdr_mast.sector = {
+            trigger: 'op.start',
+            steps: [
+                { id: 't', nav: 'takeoff', alt: 10 },
+                { id: 'w', nav: 'wp', pos: [30, 31, 50], actions: [{ on: 'reached', do: 'camera.capture' }] },
+            ],
+            end: 'hold',
+        };
+        const res = validateOperation(op);
+        expect(res.warnings.some((w) => w.message.includes('used by flight and sensor missions'))).toBe(false);
+    });
+
+    it('sensor step kind recognition: do counts toward the exactly-one-kind check', () => {
+        const op = clone(SENSOR_OP);
+        watch(op).steps[0].emit = 'phone.signal';   // do + emit on one step
+        const res = validateOperation(op);
+        expect(res.errors.some((e) => e.path === 'missions.sdr_mast.watch_rf.steps[0]'
+            && e.message.includes('exactly one of'))).toBe(true);
+    });
+
+    it('branch targets resolve across lanes (sensor -> sensor)', () => {
+        const op = clone(SENSOR_OP);
+        op.missions.sdr_mast.detail = {
+            trigger: 'manual',
+            steps: [{ id: 'e', emit: 'phone.signal' }],
+            end: 'hold',
+        };
+        watch(op).steps = [
+            { id: 'b', branch: { if_event: 'sdr.signal', then: 'detail', else: 'standby' }, timeout: 5, on_timeout: 'else' },
+        ];
+        watch(op).end = 'hold';
+        expect(validateOperation(op).errors).toEqual([]);
     });
 });

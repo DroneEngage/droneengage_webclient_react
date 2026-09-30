@@ -266,3 +266,46 @@ describe('fn_exportPlanV1 — lossy warnings', () => {
         expect(bad.errors.length > 0).toBe(true);
     });
 });
+
+describe('fn_exportPlanV1 — sensor missions and the static binding (SU-01)', () => {
+    it('a static binding is an error — never degrades to a copter upload', () => {
+        const op = opWith({
+            m1: {
+                trigger: 'op.start', end: 'hold',
+                steps: [{ id: 's1', nav: 'wp', pos: [30.0, 31.0, 30] }],
+            },
+        });
+        const res = fn_exportPlanV1(op, { role: 'solo', vehicle: 'static' });
+        expect(res.plan).toBeUndefined();
+        expect(res.errors).toEqual(['sensor missions have no v1 form']);
+    });
+
+    it('a sensor-only library is an error on any binding', () => {
+        const op = opWith({
+            watch: {
+                trigger: 'manual', end: 'hold',
+                steps: [{ id: 'a', do: 'camera.capture' }],
+            },
+        });
+        const res = fn_exportPlanV1(op, BIND);
+        expect(res.plan).toBeUndefined();
+        expect(res.errors).toEqual(['sensor missions have no v1 form']);
+    });
+
+    it('a hybrid library exports its flight mission and warns the sensor one dropped', () => {
+        const op = opWith({
+            m1: {
+                trigger: 'op.start', end: 'hold',
+                steps: [{ id: 's1', nav: 'wp', pos: [30.0, 31.0, 30] }],
+            },
+            watch: {
+                trigger: 'manual', end: 'hold',
+                steps: [{ id: 'a', do: 'camera.capture' }],
+            },
+        });
+        const res = fn_exportPlanV1(op, BIND);
+        expect(res.plan).not.toBeUndefined();
+        expect(res.warnings.some((w) => w.includes("mission 'watch' dropped")
+            && w.includes('sensor missions have no v1 form'))).toBe(true);
+    });
+});

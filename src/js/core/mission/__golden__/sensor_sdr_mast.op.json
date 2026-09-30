@@ -1,0 +1,31 @@
+{
+    "_note": "SU-01 — the Static-Units README example verbatim: an SDR mast that scans, waits for a signal, reports it and repeats. Bound to a static unit — the package has no fc_items and no manifest rows.",
+    "_test": { "role": "sdr_mast", "vehicle": "static" },
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "rf_watch",
+    "roles": { "sdr_mast": { "count": 1, "vehicle": "static", "requires": ["sdr"] } },
+    "events": {
+        "phone.signal": { "payload": { "pos": "geo", "rssi_dbm": "number" } },
+        "sdr.signal": {}
+    },
+    "missions": {
+        "sdr_mast": {
+            "watch_rf": {
+                "trigger": "op.start",
+                "steps": [
+                    {
+                        "id": "scan", "do": "sdr.scan",
+                        "with": { "f_start": 868000000, "f_end": 870000000 },
+                        "on_error": "end"
+                    },
+                    { "id": "listen", "gate": { "event": "sdr.signal" }, "timeout": 600, "on_timeout": "end" },
+                    { "id": "report", "emit": "phone.signal", "payload_from": "listen" }
+                ],
+                "on_exit": [ { "do": "sdr.stop" } ],
+                "end": "repeat",
+                "repeat_min_s": 30
+            }
+        }
+    }
+}

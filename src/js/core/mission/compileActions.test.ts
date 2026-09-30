@@ -364,10 +364,12 @@ describe('v1 events and navigable steps', () => {
         expect(res.package?.missions.m1.trigger).toEqual({ type: 'event', event: 'v1.5' });
     });
 
-    it('emit-only mission: "has no navigable steps"', () => {
+    it('emit-only mission is a sensor mission (SU-01) — de.package/2.1, no FC items', () => {
         const res = compile(opWith([{ id: 'e', emit: 'search.done' }]));
-        expect(res.ok).toBe(false);
-        expect(res.errors.some((e) => e.path === 'missions.r.m1'
-            && e.message.includes("mission 'm1' has no navigable steps"))).toBe(true);
+        expect(res.ok).toBe(true);
+        expect(res.package?.schema).toBe('de.package/2.1');
+        expect(res.package?.fc_items).toEqual([]);
+        const m = res.package?.missions.m1;
+        expect(m !== undefined && 'sensor' in m && m.sensor === true).toBe(true);
     });
 });

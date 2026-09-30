@@ -28,7 +28,7 @@
  * Pure module — no DOM/session imports.
  */
 
-import { fn_checkParams } from './capRegistry';
+import { fn_checkParams, type CapRegistryAction } from './capRegistry';
 import type { Diag } from './errors';
 import { MANUAL_TRIGGER, type EmitStep, type ManifestRow, type Mission, type NavStep, type Trigger } from './types';
 import type { WalkCtx } from './compile';
@@ -62,6 +62,33 @@ export function fn_compileEmitStep(p_step: EmitStep, p_path: string, ctx: WalkCt
 }
 
 /**
+ * Resolve a capability action's `with` against the registry (shared by nav
+ * actions and SU-01 sensor do/on_exit entries): a typed advert fills
+ * missing defaults so the vehicle gets complete params; bridge/stub
+ * entries pass `with` through untyped. `action` is undefined when the
+ * registry does not know the name (an error is also emitted).
+ */
+export function fn_capWithArgs(p_do: string, p_with: Record<string, unknown> | undefined, p_path: string,
+    ctx: WalkCtx, err: Diag): { action: CapRegistryAction | undefined; with?: Record<string, unknown> } {
+    const action = ctx.registry.action(p_do);
+    if (action === undefined) {
+        err(`${p_path}.do`, ctx.registry.source === 'unit'
+            ? `unknown action '${p_do}' on unit ${ctx.registry.unit ?? 'unit'}`
+            : `unknown action '${p_do}' (Phase 1 stub)`);
+        return { action };
+    }
+    let withArgs = p_with;
+    if (ctx.registry.source === 'unit' && action.src !== 'bridge') {
+        const chk = fn_checkParams(action, p_with);
+        for (const e of chk.errors) {
+            err(`${p_path}.with.${e.path}`, e.message);
+        }
+        if (p_with !== undefined || Object.keys(chk.filled).length > 0) withArgs = chk.filled;
+    }
+    return { action, with: withArgs };
+}
+
+/**
  * Nav-step `actions[]` -> 'action' manifest rows anchored to the step's
  * primary seq. Validator already enforced membership/on values; the
  * checks here are the belt (same convention as compileNav).
@@ -76,30 +103,14 @@ export function fn_compileStepActions(p_step: NavStep, p_firstSeq: number, p_pat
             err(`${apath}.on`, `'reached' is never reliable on ${p_step.nav}${p_step.nav === 'loiter' ? ' with unlim:true' : ''}`);
             continue;
         }
-        const action = ctx.registry.action(a.do);
-        if (action === undefined) {
-            err(`${apath}.do`, ctx.registry.source === 'unit'
-                ? `unknown action '${a.do}' on unit ${ctx.registry.unit ?? 'unit'}`
-                : `unknown action '${a.do}' (Phase 1 stub)`);
-            continue;
-        }
-        // TASK-P3-04: a typed advert fills missing defaults into the row's
-        // `with` so the vehicle gets complete params (bridge/stub entries
-        // pass `with` through untyped)
-        let withArgs = a.with;
-        if (ctx.registry.source === 'unit' && action.src !== 'bridge') {
-            const chk = fn_checkParams(action, a.with);
-            for (const e of chk.errors) {
-                err(`${apath}.with.${e.path}`, e.message);
-            }
-            if (a.with !== undefined || Object.keys(chk.filled).length > 0) withArgs = chk.filled;
-        }
+        const resolved = fn_capWithArgs(a.do, a.with, apath, ctx, err);
+        if (resolved.action === undefined) continue;
         const row: ManifestRow = {
             at_seq: p_firstSeq, on: a.on,
             mission: ctx.missionId, step: p_step.id, kind: 'action',
             do: a.do,
         };
-        if (withArgs !== undefined) row.with = withArgs;
+        if (resolved.with !== undefined) row.with = resolved.with;
         ctx.manifest.push(row);
     }
 }

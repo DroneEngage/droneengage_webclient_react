@@ -8,7 +8,7 @@
  */
 import { compileOperation, CompileResult } from './compile';
 import * as M from './mavConst';
-import type { ManifestRow } from './types';
+import type { ManifestRow, MissionSegment } from './types';
 
 /* eslint-disable no-unused-vars -- declaration signatures only */
 declare function describe(name: string, fn: () => void): void;
@@ -89,7 +89,7 @@ function row(res: CompileResult, kind: string, mission?: string): ManifestRow | 
 function deadWalk(res: CompileResult, mid: string): string {
     const pkg = res.package;
     if (pkg === undefined) return 'no package';
-    const seg = pkg.missions[mid].segment;
+    const seg = (pkg.missions[mid] as MissionSegment).segment;
     let seq = seg.start;
     for (let i = 0; i < 10000; ++i) {
         if (seq > seg.end) return `escaped segment at seq ${seq}`;
@@ -114,8 +114,8 @@ describe('segment layout', () => {
         const pkg = res.package;
         const segs = Object.keys(pkg?.missions ?? {}).map((id) => ({
             id,
-            start: pkg?.missions[id].segment.start ?? -1,
-            end: pkg?.missions[id].segment.end ?? -1,
+            start: (pkg?.missions[id] as MissionSegment).segment.start ?? -1,
+            end: (pkg?.missions[id] as MissionSegment).segment.end ?? -1,
         }));
         expect(segs.map((s) => [s.id, s.start, s.end])).toEqual([
             ['a', 1, 6], ['b', 7, 12], ['c', 13, 17],
@@ -135,12 +135,12 @@ describe('segment layout', () => {
         const res = compile(opSeg());
         const pkg = res.package;
         expect(pkg?.missions.a.end_state).toBe('hold');
-        expect(pkg?.missions.a.end_backstop).toEqual({ timeout: 300, then: 'rtl' });
+        expect((pkg?.missions.a as MissionSegment).end_backstop).toEqual({ timeout: 300, then: 'rtl' });
         expect(pkg?.missions.c.end_state).toBe('rtl');
-        expect(pkg?.missions.c.end_backstop).toEqual({ timeout: 60, then: 'land' });
+        expect((pkg?.missions.c as MissionSegment).end_backstop).toEqual({ timeout: 60, then: 'land' });
         // c's end.contingency is a LAND (its backstop.then), a's is RTL
-        expect(pkg?.fc_items[pkg.missions.c.segment.end - 2].c).toBe(M.MAV_CMD_NAV_LAND);
-        expect(pkg?.fc_items[pkg.missions.a.segment.end - 2].c).toBe(M.MAV_CMD_NAV_RETURN_TO_LAUNCH);
+        expect(pkg?.fc_items[(pkg.missions.c as MissionSegment).segment.end - 2].c).toBe(M.MAV_CMD_NAV_LAND);
+        expect(pkg?.fc_items[(pkg.missions.a as MissionSegment).segment.end - 2].c).toBe(M.MAV_CMD_NAV_RETURN_TO_LAUNCH);
     });
 
     it('emit as a later mission\'s first step anchors inside its own segment', () => {
@@ -152,7 +152,7 @@ describe('segment layout', () => {
         const res = compile(op);
         expect(res.ok).toBe(true);
         const emit = row(res, 'emit', 'd');
-        expect(emit?.at_seq).toBe(res.package?.missions.d.segment.start);
+        expect(emit?.at_seq).toBe((res.package?.missions.d as MissionSegment).segment.start);
         expect(emit?.on).toBe('start');
     });
 });
@@ -242,7 +242,7 @@ describe('branch compilation', () => {
             { id: 'g', gate: { event: 'person.candidate' }, timeout: 30, on_timeout: 'rtl' },
         ];
         const res = compile(op);
-        const segC = res.package?.missions.c.segment;
+        const segC = (res.package?.missions.c as MissionSegment).segment;
         const hold = res.package?.manifest.find((r) => r.kind === 'gate.hold' && r.mission === 'c');
         const rv = hold?.release;
         const release = typeof rv === 'number' ? rv : -1;

@@ -391,3 +391,65 @@ describe('Read FC (mission uploaded by another GCS -> map -> v2 mission)', () =>
         expect(AndruavClientFacade.API_requestWayPoints).not.toHaveBeenCalled();
     });
 });
+
+
+describe('vehicle-class binding (SU-01)', () => {
+    // a static unit's op: sensor mission only (a do step — no nav lane)
+    const c_op = {
+        fileType: 'de_operation', schema: 'de.operation/2', op: 't',
+        roles: { solo: { count: 1, vehicle: 'static' } },
+        events: {},
+        missions: {
+            solo: {
+                watch: {
+                    trigger: 'op.start', end: 'hold',
+                    steps: [{ id: 'a', do: 'camera.capture' }],
+                },
+            },
+        },
+    };
+    const make = (unit) => {
+        js_session.fn_getAndruavUnitList.mockReturnValue({ fn_getUnit: () => unit });
+        const p = new ClssOperationPanel({ p_mission: { m_role: 'solo' }, m_selected_unit: 'U1' });
+        p.setState = function (s) { this.state = { ...this.state, ...s }; };
+        return p;
+    };
+
+    beforeEach(() => {
+        js_operation.fn_clear();
+        js_operation.fn_loadFromText(JSON.stringify(c_op));
+        fn_do_modal_alert.mockClear();
+    });
+
+    test('a GIMBAL unit compiles with the static binding -> de.package/2.1, empty FC tables', () => {
+        const p = make({ m_unitName: 'mast', m_VehicleType: 15 });
+        p.fn_onCompile();
+        const res = js_operation.m_compileResult;
+        expect(res.ok).toBe(true);
+        expect(res.package.vehicle.type).toBe('static');
+        expect(res.package.schema).toBe('de.package/2.1');
+        expect(res.package.fc_items).toEqual([]);
+        expect(res.package.manifest).toEqual([]);
+    });
+
+    test('an UNKNOWN unit reports a binding error — never silently copter', () => {
+        const p = make({ m_unitName: 'brick', m_VehicleType: 0 });
+        p.fn_onCompile();
+        const res = js_operation.m_compileResult;
+        expect(res.ok).toBe(false);
+        expect(res.errors[0].path).toBe('binding.vehicle');
+        expect(res.package).toBeUndefined();
+    });
+
+    test('opening a mission for an UNKNOWN unit warns instead of assuming copter', () => {
+        const p = make({ m_unitName: 'brick', m_VehicleType: 0 });
+        p.fn_onMissionShow('solo', 'watch');
+        expect(fn_do_modal_alert).toHaveBeenCalledWith('Open Mission', expect.stringMatching(/vehicle/));
+    });
+
+    test('opening a mission on a GIMBAL unit reports the static/no-v1 error', () => {
+        const p = make({ m_unitName: 'mast', m_VehicleType: 15 });
+        p.fn_onMissionShow('solo', 'watch');
+        expect(fn_do_modal_alert).toHaveBeenCalledWith('Open Mission', expect.stringMatching(/no v1 form/));
+    });
+});

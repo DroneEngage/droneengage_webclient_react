@@ -1,0 +1,40 @@
+{
+    "_note": "SU-01 — a fixed camera mast (static): it waits for the shared detect.detected event, shoots a frame, then branches into the 'report' sensor mission, which re-emits the activation payload (payload_from 'trigger'). Bound to a static unit.",
+    "_test": { "role": "cam_mast", "vehicle": "static" },
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cam_watch",
+    "roles": { "cam_mast": { "count": 1, "vehicle": "static", "requires": ["camera"] } },
+    "events": {
+        "detect.detected": { "payload": { "pos": "geo", "conf": "number" } },
+        "detect.confirm": {},
+        "watch.report": {}
+    },
+    "missions": {
+        "cam_mast": {
+            "watch": {
+                "trigger": "op.start",
+                "steps": [
+                    { "id": "seen", "gate": { "event": "detect.detected" }, "timeout": 900, "on_timeout": "end" },
+                    { "id": "shot", "do": "camera.capture" },
+                    {
+                        "id": "route",
+                        "branch": { "if_event": "detect.confirm", "then": "report", "else": "standby" },
+                        "timeout": 30,
+                        "on_timeout": "else"
+                    }
+                ],
+                "on_exit": [ { "do": "camera.record", "with": { "on": false } } ],
+                "end": "repeat",
+                "repeat_min_s": 10
+            },
+            "report": {
+                "trigger": "manual",
+                "steps": [
+                    { "id": "tell", "emit": "watch.report", "payload_from": "trigger" }
+                ],
+                "end": "hold"
+            }
+        }
+    }
+}

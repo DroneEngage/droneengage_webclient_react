@@ -1,0 +1,48 @@
+{
+    "_note": "SU-01 — a copter with both lanes: 'sector' is a normal flight mission while 'rf_watch' runs concurrently on the sensor lane. Its emit 'rf.hit' triggers the flight mission 'investigate'. The camera namespace is used by a flight action AND the sensor lane — the claims overlap warning case.",
+    "_test": { "role": "scout", "vehicle": "copter" },
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "sector_rf",
+    "roles": { "scout": { "count": 1, "requires": ["camera", "sdr"] } },
+    "events": {
+        "rf.hit": { "payload": { "pos": "geo", "rssi_dbm": "number" } },
+        "sdr.signal": { "payload": { "pos": "geo", "rssi_dbm": "number" } }
+    },
+    "missions": {
+        "scout": {
+            "sector": {
+                "trigger": "op.start",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    {
+                        "id": "w1", "nav": "wp", "pos": [30.1, 31.1, 50],
+                        "actions": [ { "on": "reached", "do": "camera.capture" } ]
+                    },
+                    { "id": "w2", "nav": "wp", "pos": [30.2, 31.2, 50] },
+                    { "id": "l", "nav": "land", "pos": [30.0, 31.0] }
+                ],
+                "end": "hold"
+            },
+            "rf_watch": {
+                "trigger": "manual",
+                "steps": [
+                    { "id": "scan", "do": "sdr.scan", "with": { "f_start": 868000000, "f_end": 870000000 } },
+                    { "id": "hear", "gate": { "event": "sdr.signal" }, "timeout": 600, "on_timeout": "end" },
+                    { "id": "tell", "emit": "rf.hit", "payload_from": "hear" }
+                ],
+                "on_exit": [ { "do": "camera.record", "with": { "on": false } }, { "do": "sdr.stop" } ],
+                "end": "repeat",
+                "repeat_min_s": 20
+            },
+            "investigate": {
+                "trigger": "rf.hit",
+                "steps": [
+                    { "id": "g", "nav": "guided", "pos": [30.15, 31.15, 50] },
+                    { "id": "l", "nav": "loiter", "pos": [30.15, 31.15, 50], "time": 60 }
+                ],
+                "end": "hold"
+            }
+        }
+    }
+}

@@ -1,0 +1,370 @@
+{
+  "schema": "de.package/2.1",
+  "op": "sector_rf",
+  "role": "scout",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [
+    "camera",
+    "sdr"
+  ],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        30
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.1,
+        31.1,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.2,
+        31.2,
+        50
+      ]
+    },
+    {
+      "c": 21,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30,
+        31,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30,
+        31,
+        0
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30,
+        31,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.15,
+        31.15,
+        50
+      ]
+    },
+    {
+      "c": 92,
+      "ft": 2,
+      "mv": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        60,
+        0,
+        0,
+        0,
+        30.15,
+        31.15,
+        50
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.15,
+        31.15,
+        50
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.15,
+        31.15,
+        50
+      ]
+    }
+  ],
+  "missions": {
+    "sector": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 7
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    },
+    "rf_watch": {
+      "trigger": {
+        "type": "manual"
+      },
+      "priority": 0,
+      "sensor": true,
+      "end_state": "repeat",
+      "repeat_min_s": 20,
+      "claims": [
+        "camera",
+        "sdr"
+      ],
+      "on_exit": [
+        {
+          "do": "camera.record",
+          "with": {
+            "on": false
+          }
+        },
+        {
+          "do": "sdr.stop"
+        }
+      ],
+      "steps": [
+        {
+          "id": "scan",
+          "k": "do",
+          "do": "sdr.scan",
+          "with": {
+            "f_start": 868000000,
+            "f_end": 870000000
+          },
+          "timeout": 10,
+          "on_error": "end"
+        },
+        {
+          "id": "hear",
+          "k": "gate",
+          "event": "sdr.signal",
+          "timeout": 600,
+          "on_timeout": "end"
+        },
+        {
+          "id": "tell",
+          "k": "emit",
+          "event": "rf.hit",
+          "payload_from": "hear"
+        }
+      ]
+    },
+    "investigate": {
+      "trigger": {
+        "type": "event",
+        "event": "rf.hit"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 8,
+        "end": 13
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "sector",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "sector",
+      "step": "w1",
+      "kind": "nav.wp"
+    },
+    {
+      "at_seq": 2,
+      "on": "reached",
+      "mission": "sector",
+      "step": "w1",
+      "kind": "action",
+      "do": "camera.capture"
+    },
+    {
+      "seq": 3,
+      "mission": "sector",
+      "step": "w2",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 4,
+      "mission": "sector",
+      "step": "l",
+      "kind": "nav.land"
+    },
+    {
+      "seq": 5,
+      "mission": "sector",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 6,
+      "mission": "sector",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 7,
+      "mission": "sector",
+      "step": "end",
+      "kind": "end.guard"
+    },
+    {
+      "seq": 8,
+      "mission": "investigate",
+      "step": "g",
+      "kind": "nav.guided"
+    },
+    {
+      "seq": 9,
+      "mission": "investigate",
+      "step": "g",
+      "kind": "nav.guided_flag"
+    },
+    {
+      "seq": 10,
+      "mission": "investigate",
+      "step": "l",
+      "kind": "nav.loiter"
+    },
+    {
+      "seq": 11,
+      "mission": "investigate",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 12,
+      "mission": "investigate",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 13,
+      "mission": "investigate",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {
+    "sdr.signal": {
+      "payload": {
+        "pos": "geo",
+        "rssi_dbm": "number"
+      }
+    },
+    "rf.hit": {
+      "payload": {
+        "pos": "geo",
+        "rssi_dbm": "number"
+      }
+    }
+  },
+  "handlers": {},
+  "hash": "sha256:1b818c54bcb9453b883bbcad83a348f3da836dfbc02f9b5c218385984304fb90"
+}

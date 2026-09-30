@@ -11,6 +11,7 @@ import { compileOperation, CompileResult } from './compile';
 import * as M from './mavConst';
 import { mavlink20 } from '../../js_mavlink_v2.js';
 import { fn_encodeDEMissionV1 } from '../../plan/js_plan_de_v1_codec.js';
+import type { MissionSegment } from './types';
 
 // jest injects describe/it/expect at runtime; no @types/jest is installed
 // and @jest/globals drags in the broken @types/node (see tsconfig "types": []).
@@ -205,7 +206,7 @@ describe('set steps (DO items)', () => {
         ]));
         // validator requires a later positioned nav — takeoff fills it; the
         // DO lands at seq 2, so the segment still starts on a NAV item.
-        const start = res.package?.missions.m1.segment.start;
+        const start = (res.package?.missions.m1 as MissionSegment).segment.start;
         expect(start).toBe(1);
         expect(res.package?.fc_items[(start ?? 1) - 1].c).toBe(M.MAV_CMD_NAV_TAKEOFF);
     });
@@ -232,10 +233,14 @@ describe('emit anchoring', () => {
         expect(res.package?.events).toEqual({ 'search.done': { payload: { conf: 'number' } } });
     });
 
-    it('emit-only mission -> "has no navigable steps" (TASK-05)', () => {
+    it('emit-only mission is a sensor mission (SU-01) — no FC items', () => {
         const res = compile(opWith([{ id: 'e', emit: 'search.done' }]));
-        expect(res.ok).toBe(false);
-        expect(res.errors.some((e) => e.path === 'missions.r.m1' && e.message.includes('no navigable steps'))).toBe(true);
+        expect(res.ok).toBe(true);
+        expect(res.package?.schema).toBe('de.package/2.1');
+        expect(res.package?.fc_items).toEqual([]);
+        expect(res.package?.manifest).toEqual([]);
+        const m = res.package?.missions.m1;
+        expect(m !== undefined && 'sensor' in m && m.sensor === true).toBe(true);
     });
 });
 

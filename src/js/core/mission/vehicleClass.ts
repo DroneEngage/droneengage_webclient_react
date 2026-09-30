@@ -36,12 +36,14 @@ const ANDRUAV_VEHICLE_PLANE = 3;
 const ANDRUAV_VEHICLE_ROVER = 4;
 const ANDRUAV_VEHICLE_HELI = 5;
 const ANDRUAV_VEHICLE_BOAT = 6;
+const ANDRUAV_VEHICLE_GIMBAL = 15;
 const ANDRUAV_VEHICLE_VTOL = 16;
 
 /**
  * AndruavUnit.m_VehicleType -> v2 vehicle class.
- * `vehicle` is undefined for non-flyable entries (GCS/control/gimbal/…)
- * — the caller decides whether that is an error.
+ * GIMBAL(15) is a static unit — a sensor-mission vehicle with no FC
+ * (SU-01). `vehicle` is undefined for other non-flyable entries
+ * (UNKNOWN(0)/GCS/control/…) — the caller decides whether that is an error.
  */
 export function fn_classFromAndruav(v: unknown): { vehicle?: VehicleClass; warn?: string } {
     if (typeof v !== 'number' || !isFinite(v)) {
@@ -52,5 +54,6 @@ export function fn_classFromAndruav(v: unknown): { vehicle?: VehicleClass; warn?
     }
     if (v === ANDRUAV_VEHICLE_PLANE || v === ANDRUAV_VEHICLE_VTOL) return { vehicle: 'plane' };
     if (v === ANDRUAV_VEHICLE_ROVER || v === ANDRUAV_VEHICLE_BOAT) return { vehicle: 'rover' };
+    if (v === ANDRUAV_VEHICLE_GIMBAL) return { vehicle: 'static' };
     return { warn: `unit.m_VehicleType ${v} has no v2 vehicle class` };
 }

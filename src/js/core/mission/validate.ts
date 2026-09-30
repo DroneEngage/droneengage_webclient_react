@@ -110,6 +110,7 @@ const FRAME_KINDS = fn_enumSet('frameKind');
 const ACTION_ON = fn_enumSet('actionOn');
 const GATE_ON_TIMEOUT = fn_enumSet('gateOnTimeout');
 const BRANCH_ON_TIMEOUT = fn_enumSet('branchOnTimeout');
+const DO_ON_ERROR = fn_enumSet('doOnError');
 const MISSION_ENDS = fn_enumSet('missionEnd');
 const BACKSTOP_THENS = fn_enumSet('backstopThen');
 const VEHICLE_TYPES = fn_enumSet('vehicleType');
@@ -128,6 +129,7 @@ const STEP_KEYS = fn_allowedKeys('step');
 const ACTION_KEYS = fn_allowedKeys('stepAction');
 const GATE_KEYS = fn_allowedKeys('gateSpec');
 const BRANCH_KEYS = fn_allowedKeys('branchSpec');
+const ON_EXIT_KEYS = fn_allowedKeys('onExitAction');
 const PHASE_KEYS = fn_allowedKeys('phase');
 
 /** Nav kinds that carry a position leg a `set` step can apply to. */
@@ -266,10 +268,18 @@ function fn_isTriggerEvent(name: string, ctx: EventCtx): boolean {
 interface StepCtx extends EventCtx {
     /** step ids seen so far in this mission (uniqueness). */
     stepIds: Set<string>;
+    /** ids of gate/branch steps seen so far (emit payload_from '<step id>'). */
+    gateBranchIds: Set<string>;
     /** mission ids of the role library this step belongs to (branch targets). */
     missionIds: ReadonlySet<string>;
     /** id of the mission being validated (self-branch warning). */
     missionId: string;
+    /** true when the mission has no nav/set step — a SU-01 sensor mission. */
+    sensor: boolean;
+    /** normalized trigger name of the enclosing mission ('manual', 'op.start', an event name, or '' when invalid). */
+    missionTrigger: string;
+    /** mission ids some branch in this library jumps to (payload_from 'trigger'). */
+    branchTargets: ReadonlySet<string>;
     /** index of this step inside steps[]. */
     index: number;
     /** steps.length. */
@@ -281,6 +291,33 @@ interface StepCtx extends EventCtx {
      * without its own pos needs it (TASK-04 "has no position").
      */
     hasPos: boolean;
+}
+
+/**
+ * The shared `{do, with?}` check for nav actions, sensor `do` steps and
+ * `on_exit` entries (SU-01): the name is a capability action id checked
+ * against the registry exactly like actions[].do.
+ */
+function fn_checkCapDo(p_do: unknown, p_with: unknown, path: string, ctx: EventCtx, err: Sink, warn: Sink): void {
+    const action = (typeof p_do === 'string' && RE_EVENT.test(p_do))
+        ? ctx.registry.action(p_do) : undefined;
+    if (typeof p_do !== 'string' || !RE_EVENT.test(p_do)) {
+        err(`${path}.do`, `action id '${JSON.stringify(p_do)}' must match ${RE_EVENT.source} (capability namespace, e.g. camera.capture)`);
+    } else if (action === undefined) {
+        err(`${path}.do`, ctx.registry.source === 'unit'
+            ? `unknown action '${p_do}' on unit ${ctx.registry.unit ?? 'unit'}`
+            : `unknown action '${p_do}' (Phase 1 stub)`);
+    } else if (ctx.roleRequires !== undefined && !ctx.roleRequires.has(p_do.split('.')[0])) {
+        warn(`${path}.do`, `action '${p_do}' uses capability '${p_do.split('.')[0]}' — the role does not list it in requires`);
+    }
+    if (p_with !== undefined && !fn_isObject(p_with)) {
+        err(`${path}.with`, "'with' must be an object");
+    } else if (action !== undefined && ctx.registry.source === 'unit' && action.src !== 'bridge') {
+        // typed advert: check `with` params (bridge/stub entries stay untyped)
+        for (const e of fn_checkParams(action, p_with).errors) {
+            err(`${path}.with.${e.path}`, e.message);
+        }
+    }
 }
 
 function fn_validateActions(step: Record<string, unknown>, nav: string | null, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
@@ -308,25 +345,7 @@ function fn_validateActions(step: Record<string, unknown>, nav: string | null, p
         } else if (a.on === 'reached' && reachedUnreliable) {
             err(`${apath}.on`, `'reached' is never reliable on ${nav}${nav === 'loiter' ? ' with unlim:true' : ''}`);
         }
-        const action = (typeof a.do === 'string' && RE_EVENT.test(a.do))
-            ? ctx.registry.action(a.do) : undefined;
-        if (typeof a.do !== 'string' || !RE_EVENT.test(a.do)) {
-            err(`${apath}.do`, `action id '${JSON.stringify(a.do)}' must match ${RE_EVENT.source} (capability namespace, e.g. camera.capture)`);
-        } else if (action === undefined) {
-            err(`${apath}.do`, ctx.registry.source === 'unit'
-                ? `unknown action '${a.do}' on unit ${ctx.registry.unit ?? 'unit'}`
-                : `unknown action '${a.do}' (Phase 1 stub)`);
-        } else if (ctx.roleRequires !== undefined && !ctx.roleRequires.has(a.do.split('.')[0])) {
-            warn(`${apath}.do`, `action '${a.do}' uses capability '${a.do.split('.')[0]}' — the role does not list it in requires`);
-        }
-        if (a.with !== undefined && !fn_isObject(a.with)) {
-            err(`${apath}.with`, "'with' must be an object");
-        } else if (action !== undefined && ctx.registry.source === 'unit' && action.src !== 'bridge') {
-            // typed advert: check `with` params (bridge/stub entries stay untyped)
-            for (const e of fn_checkParams(action, a.with).errors) {
-                err(`${apath}.with.${e.path}`, e.message);
-            }
-        }
+        fn_checkCapDo(a.do, a.with, apath, ctx, err, warn);
     }
 }
 
@@ -436,6 +455,19 @@ function fn_validateGateStep(step: Record<string, unknown>, path: string, ctx: S
     }
     if (typeof step.on_timeout !== 'string' || !GATE_ON_TIMEOUT.has(step.on_timeout)) {
         err(`${path}.on_timeout`, `gate requires on_timeout ∈ ${[...GATE_ON_TIMEOUT].join('|')}`);
+    } else if (ctx.sensor) {
+        // SU-01 — the sensor lane holds no FC item: continue or end the pass.
+        if (step.on_timeout !== 'continue' && step.on_timeout !== 'end') {
+            err(`${path}.on_timeout`, `gate '${step.id}' on_timeout '${step.on_timeout}' is not allowed in a sensor mission (use 'continue' or 'end')`);
+        }
+    } else if (step.on_timeout === 'end') {
+        err(`${path}.on_timeout`, `gate on_timeout 'end' is for sensor missions only`);
+    }
+    if (ctx.sensor) {
+        // no FC hold to place — but a stray pos/radius must still be well-formed
+        if (step.pos !== undefined) fn_validatePos(step.pos, `${path}.pos`, err);
+        fn_validateRadius(step, path, err);
+        return;
     }
     fn_validateHoldPos(step, 'gate', path, ctx, err);
 }
@@ -455,7 +487,7 @@ function fn_validateHoldPos(step: Record<string, unknown>, kind: string, path: s
     fn_validateRadius(step, path, err);
 }
 
-function fn_validateEmitStep(step: Record<string, unknown>, path: string, ctx: StepCtx, err: Sink): void {
+function fn_validateEmitStep(step: Record<string, unknown>, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
     const emit = step.emit;
     if (typeof emit !== 'string' || emit.length === 0) {
         err(`${path}.emit`, 'emit must be a non-empty event name');
@@ -466,6 +498,43 @@ function fn_validateEmitStep(step: Record<string, unknown>, path: string, ctx: S
     }
     if (step.payload !== undefined && !fn_isObject(step.payload)) {
         err(`${path}.payload`, 'emit payload must be an object');
+    }
+    if (step.payload_from !== undefined) {
+        if (!ctx.sensor) {
+            err(`${path}.payload_from`, 'payload_from is for sensor missions only');
+        } else if (typeof step.payload_from !== 'string' || step.payload_from.length === 0) {
+            err(`${path}.payload_from`, `payload_from must be '<step id>' or 'trigger'`);
+        } else if (step.payload_from === 'trigger') {
+            // The activation carries a payload only for event triggers and
+            // branch activations — not manual/op.start (the supervisor
+            // sends {} there, S8).
+            const carries = ctx.missionTrigger !== MANUAL && ctx.missionTrigger !== 'op.start';
+            if (!carries && !ctx.branchTargets.has(ctx.missionId)) {
+                err(`${path}.payload_from`, `payload_from 'trigger' needs an event trigger or a branch that targets this mission`);
+            } else if (!carries) {
+                warn(`${path}.payload_from`, `payload_from 'trigger': activations by trigger '${ctx.missionTrigger}' carry no payload — the supervisor sends {}`);
+            }
+        } else if (!ctx.gateBranchIds.has(step.payload_from)) {
+            err(`${path}.payload_from`, `payload_from '${step.payload_from}' must name an earlier gate or branch step of this mission`);
+        }
+    }
+}
+
+/**
+ * SU-01 — a `do` step: a sensor-mission step kind that runs a capability
+ * action ({do, with?, timeout?, on_error?}).
+ */
+function fn_validateDoStep(step: Record<string, unknown>, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
+    if (!ctx.sensor) {
+        err(path, 'do steps are for sensor missions; use actions on a nav step');
+        return;
+    }
+    fn_checkCapDo(step.do, step.with, path, ctx, err, warn);
+    if (step.timeout !== undefined && (!fn_isNum(step.timeout) || step.timeout <= 0)) {
+        err(`${path}.timeout`, 'do timeout must be a number > 0 (seconds; default 10)');
+    }
+    if (step.on_error !== undefined && (typeof step.on_error !== 'string' || !DO_ON_ERROR.has(step.on_error))) {
+        err(`${path}.on_error`, `on_error must be one of ${[...DO_ON_ERROR].join('|')}`);
     }
 }
 
@@ -507,11 +576,26 @@ function fn_validateBranchStep(step: Record<string, unknown>, path: string, ctx:
     }
     if (typeof step.on_timeout !== 'string' || !BRANCH_ON_TIMEOUT.has(step.on_timeout)) {
         err(`${path}.on_timeout`, `branch requires on_timeout ∈ ${[...BRANCH_ON_TIMEOUT].join('|')}`);
-    } else if (step.on_timeout === 'else' && (!fn_isObject(step.branch) || step.branch.else === undefined)) {
-        err(`${path}.on_timeout`, `on_timeout 'else' requires branch.else to be present`);
+    } else if (ctx.sensor) {
+        // SU-01 — a sensor branch times out into its else leg.
+        if (step.on_timeout !== 'else') {
+            err(`${path}.on_timeout`, `branch '${step.id}' on_timeout must be 'else' in a sensor mission`);
+        }
+    }
+    if (step.on_timeout === 'else' && (!fn_isObject(step.branch) || step.branch.else === undefined)) {
+        // SU-01 — a sensor branch's else defaults to 'standby' (end this pass);
+        // flight branches keep the explicit-else requirement.
+        if (!ctx.sensor) {
+            err(`${path}.on_timeout`, `on_timeout 'else' requires branch.else to be present`);
+        }
     }
     if (ctx.index !== ctx.count - 1) {
         err(path, `branch step '${step.id}' must be the last step of its mission — anything after it is unreachable`);
+    }
+    if (ctx.sensor) {
+        if (step.pos !== undefined) fn_validatePos(step.pos, `${path}.pos`, err);
+        fn_validateRadius(step, path, err);
+        return;
     }
     fn_validateHoldPos(step, 'branch', path, ctx, err);
 }
@@ -534,12 +618,22 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
         ctx.stepIds.add(id);
     }
 
-    const kinds = ['nav', 'set', 'gate', 'emit', 'branch'].filter((k) => step[k] !== undefined);
+    const kinds = ['nav', 'set', 'gate', 'emit', 'branch', 'do'].filter((k) => step[k] !== undefined);
     if (kinds.length !== 1) {
-        err(path, `step '${JSON.stringify(id)}' must have exactly one of nav|set|gate|emit|branch (found ${kinds.length === 0 ? 'none' : kinds.join('+')})`);
+        err(path, `step '${JSON.stringify(id)}' must have exactly one of nav|set|gate|emit|branch|do (found ${kinds.length === 0 ? 'none' : kinds.join('+')})`);
     }
     if (step.actions !== undefined && step.nav === undefined) {
         err(`${path}.actions`, 'actions are allowed on nav steps only');
+    }
+    // known-but-misplaced keys (SU-01 fields apply to one step kind each)
+    if (step.payload_from !== undefined && kinds[0] !== 'emit') {
+        warn(`${path}.payload_from`, 'payload_from applies to emit steps only — ignored');
+    }
+    if (step.on_error !== undefined && kinds[0] !== 'do') {
+        warn(`${path}.on_error`, 'on_error applies to do steps only — ignored');
+    }
+    if (step.with !== undefined && kinds[0] !== 'do') {
+        warn(`${path}.with`, 'with applies to do steps only — ignored');
     }
     if (kinds.length === 0) return;
 
@@ -547,8 +641,9 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
         case 'nav':    fn_validateNavStep(step, path, ctx, err, warn); break;
         case 'set':    fn_validateSetStep(step, path, steps, ctx, err); break;
         case 'gate':   fn_validateGateStep(step, path, ctx, err, warn); break;
-        case 'emit':   fn_validateEmitStep(step, path, ctx, err); break;
+        case 'emit':   fn_validateEmitStep(step, path, ctx, err, warn); break;
         case 'branch': fn_validateBranchStep(step, path, ctx, err, warn); break;
+        case 'do':     fn_validateDoStep(step, path, ctx, err, warn); break;
     }
 }
 
@@ -575,7 +670,18 @@ function fn_validateTrigger(trigger: unknown, path: string, ctx: EventCtx, err: 
     }
 }
 
-function fn_validateMission(mission: unknown, path: string, missionId: string, roleMissions: Record<string, unknown>, ctx: EventCtx, err: Sink, warn: Sink): void {
+/**
+ * SU-01 (S1) — a mission with no nav/set step is a SENSOR mission: the
+ * supervisor walks its steps on the unit's own cursor and it contributes
+ * no FC items. Everything else is a flight mission.
+ */
+export function fn_missionIsSensor(mission: { steps?: unknown }): boolean {
+    return !Array.isArray(mission.steps)
+        ? false
+        : !mission.steps.some((s) => fn_isObject(s) && (s.nav !== undefined || s.set !== undefined));
+}
+
+function fn_validateMission(mission: unknown, path: string, missionId: string, roleMissions: Record<string, unknown>, branchTargets: ReadonlySet<string>, ctx: EventCtx, err: Sink, warn: Sink): void {
     if (!fn_isObject(mission)) {
         err(path, 'mission must be an object');
         return;
@@ -617,18 +723,73 @@ function fn_validateMission(mission: unknown, path: string, missionId: string, r
         err(`${path}.steps`, 'mission must contain at least one step');
         return;
     }
+    const sensor = fn_missionIsSensor(mission);
+    const triggerName = typeof mission.trigger === 'string'
+        ? mission.trigger
+        : (fn_isObject(mission.trigger) && typeof mission.trigger.event === 'string')
+            ? mission.trigger.event : '';
     const sctx: StepCtx = {
         ...ctx,
         stepIds: new Set<string>(),
+        gateBranchIds: new Set<string>(),
         missionIds: new Set<string>(Object.keys(roleMissions)),
         missionId,
         index: 0,
         count: steps.length,
         hasPos: false,
+        sensor,
+        missionTrigger: triggerName,
+        branchTargets,
     };
     for (let i = 0; i < steps.length; ++i) {
         sctx.index = i;
         fn_validateStep(steps[i], `${path}.steps[${i}]`, steps, sctx, err, warn);
+        const s = steps[i];
+        if (fn_isObject(s) && typeof s.id === 'string' && (s.gate !== undefined || s.branch !== undefined)) {
+            sctx.gateBranchIds.add(s.id);
+        }
+    }
+
+    // SU-01 — sensor-mission rules (S7/S7a/S9); flight-only fields fail here.
+    if (sensor) {
+        if (mission.end === 'rtl' || mission.end === 'land') {
+            err(`${path}.end`, `sensor mission '${missionId}' cannot use end '${mission.end}' — use 'hold' or 'repeat'`);
+        } else if (mission.end === 'repeat'
+            && !steps.some((s) => fn_isObject(s) && (s.gate !== undefined || s.branch !== undefined))) {
+            err(`${path}.end`, `end 'repeat' needs at least one gate or branch step`);
+        }
+        if (mission.end_backstop !== undefined) {
+            err(`${path}.end_backstop`, 'end_backstop is not allowed in a sensor mission — there is no FC to police it');
+        }
+        if (mission.on_exit !== undefined) {
+            if (!Array.isArray(mission.on_exit)) {
+                err(`${path}.on_exit`, 'on_exit must be an array of {do, with?}');
+            } else {
+                for (let i = 0; i < mission.on_exit.length; ++i) {
+                    const x = mission.on_exit[i];
+                    const xpath = `${path}.on_exit[${i}]`;
+                    if (!fn_isObject(x)) {
+                        err(xpath, 'on_exit entries must be objects {do, with?}');
+                        continue;
+                    }
+                    fn_warnUnknownKeys(x, ON_EXIT_KEYS, xpath, warn);
+                    fn_checkCapDo(x.do, x.with, xpath, ctx, err, warn);
+                }
+            }
+        }
+        if (mission.repeat_min_s !== undefined && (!fn_isNum(mission.repeat_min_s) || mission.repeat_min_s < 1)) {
+            err(`${path}.repeat_min_s`, 'repeat_min_s must be a number >= 1 (seconds; default 5)');
+        }
+    } else {
+        if (mission.on_exit !== undefined) {
+            err(`${path}.on_exit`, 'on_exit is for sensor missions only');
+        }
+        if (mission.repeat_min_s !== undefined) {
+            err(`${path}.repeat_min_s`, 'repeat_min_s is for sensor missions only');
+        }
+        if (mission.end === 'repeat') {
+            err(`${path}.end`, `end 'repeat' is for sensor missions only`);
+        }
     }
 }
 
@@ -852,6 +1013,55 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                             .filter((r): r is string => typeof r === 'string'))
                         : undefined,
                 };
+                // SU-01: missions some branch in this library activates —
+                // emit payload_from 'trigger' needs it (a branch activation
+                // carries the branch's event payload).
+                const branchTargets = new Set<string>();
+                for (const mid of Object.keys(lib)) {
+                    const m: unknown = lib[mid];
+                    if (!fn_isObject(m) || !Array.isArray(m.steps)) continue;
+                    for (const s of m.steps as unknown[]) {
+                        if (!fn_isObject(s) || !fn_isObject(s.branch)) continue;
+                        for (const key of ['then', 'else'] as const) {
+                            const t: unknown = s.branch[key];
+                            if (typeof t === 'string' && t !== STANDBY && lib[t] !== undefined) {
+                                branchTargets.add(t);
+                            }
+                        }
+                    }
+                }
+                // SU-01 claims overlap: flight nav actions and sensor
+                // do/on_exit calls claim namespaces — same ns on both lanes
+                // warns (flight actions satisfy the claim at runtime).
+                const flightNs = new Set<string>();
+                const sensorNs = new Set<string>();
+                for (const mid of Object.keys(lib)) {
+                    const m: unknown = lib[mid];
+                    if (!fn_isObject(m) || !Array.isArray(m.steps)) continue;
+                    if (fn_missionIsSensor(m)) {
+                        for (const s of m.steps as unknown[]) {
+                            if (fn_isObject(s) && typeof s.do === 'string') {
+                                sensorNs.add(s.do.split('.')[0]);
+                            }
+                        }
+                        if (Array.isArray(m.on_exit)) {
+                            for (const x of m.on_exit as unknown[]) {
+                                if (fn_isObject(x) && typeof x.do === 'string') {
+                                    sensorNs.add(x.do.split('.')[0]);
+                                }
+                            }
+                        }
+                    } else {
+                        for (const s of m.steps as unknown[]) {
+                            if (!fn_isObject(s) || !Array.isArray(s.actions)) continue;
+                            for (const a of s.actions as unknown[]) {
+                                if (fn_isObject(a) && typeof a.do === 'string') {
+                                    flightNs.add(a.do.split('.')[0]);
+                                }
+                            }
+                        }
+                    }
+                }
                 for (const mid of Object.keys(lib)) {
                     const mpath = `${libPath}.${mid}`;
                     if (!RE_ID.test(mid)) {
@@ -860,7 +1070,12 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                         err(mpath, `mission id '${STANDBY}' is reserved (branch target "park at this mission's end hold")`);
                     }
                     allMissionIds.add(mid);
-                    fn_validateMission(lib[mid], mpath, mid, lib, libCtx, err, warn);
+                    fn_validateMission(lib[mid], mpath, mid, lib, branchTargets, libCtx, err, warn);
+                }
+                for (const ns of sensorNs) {
+                    if (flightNs.has(ns)) {
+                        warn(libPath, `namespace '${ns}' used by flight and sensor missions; flight actions override claims`);
+                    }
                 }
             }
         }

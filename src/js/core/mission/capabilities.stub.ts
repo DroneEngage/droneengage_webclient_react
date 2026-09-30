@@ -18,6 +18,7 @@ export const PHASE1_ACTIONS: Record<string, { params?: string[] }> = {
     'visual_tracker.start':  { params: ['class'] },   // used by OPERATION_V2.md §9 / golden op_reference_sar
     'visual_tracker.stop':   {},
     'sdr.scan':              { params: ['f_start', 'f_end'] },
+    'sdr.stop':              {},                          // SU-01 — sensor mission on_exit / scan-off
     'gpio.write':            { params: ['pin', 'value'] },
     'payload.release':       {},
     'sound.say':             { params: ['text'] },

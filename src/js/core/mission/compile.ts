@@ -12,21 +12,22 @@
  * Pure module — no DOM/session imports, no generated MAVLink bundle.
  */
 
-import { validateOperation, ValidationError } from './validate';
+import { validateOperation, ValidationError, fn_missionIsSensor } from './validate';
 import { fn_registryFromStub, type CapRegistry } from './capRegistry';
 import { fn_packageHash } from './packageHash';
 import { fn_makeDiag, Diag } from './errors';
 import { fn_compileNavStep, fn_compileSetStep, fn_frame, Emitted } from './compileNav';
 import { fn_compileBranchStep, fn_compileGateStep } from './compileGates';
 import {
-    fn_checkOpStart, fn_compileEmitStep, fn_compileStepActions, fn_normalizeTrigger,
+    fn_capWithArgs, fn_checkOpStart, fn_compileEmitStep, fn_compileStepActions, fn_normalizeTrigger,
 } from './compileActions';
 import { fn_holdItem, fn_contingencyItem } from './fcHolds';
 import { MAV_CMD_NAV_LAST, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
 import {
     RESERVED_MISSION_TARGET,
     RESERVED_STEP_ID,
-    type ManifestRow, type Mission, type NavStep, type Package, type Pos, type SetStep,
+    type ManifestRow, type Mission, type MissionSegment, type NavStep, type OnExitAction, type Package,
+    type Pos, type SensorMissionSegment, type SensorStep, type SetStep,
     type Step, type VehicleClass,
 } from './types';
 
@@ -51,7 +52,7 @@ export interface CompileResult {
     registry_unit?: string;
 }
 
-const VEHICLE_CLASSES: readonly string[] = ['copter', 'plane', 'rover'];
+const VEHICLE_CLASSES: readonly string[] = ['copter', 'plane', 'rover', 'static'];
 
 /**
  * ArduPilot boards hold on the order of ~700 mission items — a package
@@ -213,6 +214,83 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
     }
 }
 
+/**
+ * SU-01 — a sensor mission compiles to a supervisor step list, never to FC
+ * items: do/gate/emit/branch in authoring order. then/else keep mission
+ * names (the supervisor activates the target in whichever lane it lives;
+ * 'standby' ends this pass). Declared events feed pkg.events, capability
+ * namespaces feed `claims`, and `with` fills from typed adverts exactly
+ * like nav actions (TASK-P3-04).
+ */
+function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, err: Diag): SensorMissionSegment {
+    const claims = new Set<string>();
+    const steps: SensorStep[] = [];
+    const markEvent = (name: string): void => {
+        if (ctx.declaredEvents.has(name)) ctx.usedEvents.add(name);
+    };
+    for (let i = 0; i < mission.steps.length; ++i) {
+        const step = mission.steps[i];
+        const spath = `${mpath}.steps[${i}]`;
+        if ('do' in step) {
+            const resolved = fn_capWithArgs(step.do, step.with, spath, ctx, err);
+            steps.push({
+                id: step.id, k: 'do', do: step.do,
+                ...(resolved.with !== undefined ? { with: resolved.with } : {}),
+                timeout: step.timeout ?? 10,
+                on_error: step.on_error ?? 'end',
+            });
+            claims.add(step.do.split('.')[0]);
+        } else if ('gate' in step) {
+            markEvent(step.gate.event);
+            // `when` (Phase 4A condition) is copied as-is when present
+            const when = (step.gate as unknown as { when?: unknown }).when;
+            steps.push({
+                id: step.id, k: 'gate', event: step.gate.event,
+                timeout: step.timeout,
+                on_timeout: step.on_timeout === 'end' ? 'end' : 'continue',
+                ...(when !== undefined ? { when } : {}),
+            });
+        } else if ('branch' in step) {
+            markEvent(step.branch.if_event);
+            steps.push({
+                id: step.id, k: 'branch', event: step.branch.if_event,
+                timeout: step.timeout,
+                then: step.branch.then,
+                else: step.branch.else ?? RESERVED_MISSION_TARGET,
+            });
+        } else if ('emit' in step) {
+            markEvent(step.emit);
+            steps.push({
+                id: step.id, k: 'emit', event: step.emit,
+                ...(step.payload !== undefined ? { payload: step.payload } : {}),
+                ...(step.payload_from !== undefined ? { payload_from: step.payload_from } : {}),
+            });
+        }
+    }
+    const on_exit: OnExitAction[] = [];
+    for (let i = 0; i < (mission.on_exit ?? []).length; ++i) {
+        const x = (mission.on_exit ?? [])[i];
+        const resolved = fn_capWithArgs(x.do, x.with, `${mpath}.on_exit[${i}]`, ctx, err);
+        claims.add(x.do.split('.')[0]);
+        on_exit.push({
+            do: x.do,
+            ...(resolved.with !== undefined ? { with: resolved.with } : {}),
+        });
+    }
+    const trigName = typeof mission.trigger === 'string' ? mission.trigger : mission.trigger.event;
+    markEvent(trigName);
+    return {
+        trigger: fn_normalizeTrigger(mission.trigger),
+        priority: mission.priority ?? 0,
+        sensor: true,
+        end_state: mission.end === 'repeat' ? 'repeat' : 'hold',
+        ...(mission.end === 'repeat' ? { repeat_min_s: mission.repeat_min_s ?? 5 } : {}),
+        claims: [...claims].sort(),
+        on_exit,
+        steps,
+    };
+}
+
 export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?: { registry?: CapRegistry }): CompileResult {
     const errors: ValidationError[] = [];
     const warnings: ValidationError[] = [];
@@ -266,6 +344,7 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?:
     // 'standby' parks at the owning mission's end.hold — recorded per mission
     const pendingTargets: PendingTarget[] = [];
     const endHoldSeqOf = new Map<string, number>();
+    let hasSensor = false;
     for (const mid of Object.keys(lib)) {
         const mission = lib[mid];
         const mpath = `missions.${p_binding.role}.${mid}`;
@@ -287,6 +366,18 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?:
             declaredEvents,
             registry,
         };
+        // SU-01 — sensor missions skip the FC layout entirely: no fc_items,
+        // no manifest rows, and the flight seq numbers are unaffected.
+        if (fn_missionIsSensor(mission)) {
+            hasSensor = true;
+            pkg.missions[mid] = fn_compileSensorMission(mission, mpath, ctx, err);
+            continue;
+        }
+        // SU-01 — a static binding has no FC; flight missions cannot run on it.
+        if (p_binding.vehicle === 'static') {
+            err(mpath, `static unit cannot fly: mission '${mid}' has nav/set steps`);
+            continue;
+        }
         const startSeq = pkg.fc_items.length + 1;
         fn_compileMission(mission, mpath, ctx, err, warn);
 
@@ -326,18 +417,29 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?:
             trigger: fn_normalizeTrigger(mission.trigger),
             priority: mission.priority ?? 0,
             segment: { start: startSeq, end: pkg.fc_items.length },
-            end_state: mission.end,
+            end_state: mission.end as MissionSegment['end_state'],
             end_backstop: bs,
         };
     }
 
+    if (hasSensor) {
+        pkg.schema = 'de.package/2.1';
+    }
+
     // ---- pass 2: resolve branch exits -----------------------------------
-    // then_seq/else_seq are always NAV items: a mission id resolves to its
-    // segment.start, 'standby' to the owning mission's end.hold.
+    // then_seq/else_seq are always NAV items: a flight mission id resolves
+    // to its segment.start, 'standby' to the owning mission's end.hold. A
+    // SENSOR mission target (SU-01) has no segment — the row keeps the
+    // mission name for the supervisor's sensor lane while the FC parks at
+    // this mission's end.hold.
     for (const t of pendingTargets) {
-        const seq = t.target === RESERVED_MISSION_TARGET
-            ? endHoldSeqOf.get(t.missionId)
-            : pkg.missions[t.target]?.segment.start;
+        const target = pkg.missions[t.target];
+        let seq: number | undefined;
+        if (t.target === RESERVED_MISSION_TARGET || (target !== undefined && !('segment' in target))) {
+            seq = endHoldSeqOf.get(t.missionId);
+        } else if (target !== undefined) {
+            seq = target.segment.start;
+        }
         if (seq === undefined) {
             err(t.path, `branch target '${t.target}' did not resolve to a mission segment (compiler bug — the validator should have caught this)`);
         } else {
@@ -353,6 +455,15 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding, p_opts?:
     // events this role uses (declared names only — v1.<int> needs none)
     for (const name of usedEvents) {
         pkg.events[name] = (op.events as Record<string, unknown>)[name];
+    }
+
+    // SU-01 — sensor mission namespaces join `requires`: the bound unit
+    // must advertise them like any role capability.
+    for (const m of Object.values(pkg.missions)) {
+        if (!('sensor' in m)) continue;
+        for (const ns of m.claims) {
+            if (!pkg.requires.includes(ns)) pkg.requires.push(ns);
+        }
     }
 
     // invariant the Phase 2 supervisor relies on: one manifest row per item

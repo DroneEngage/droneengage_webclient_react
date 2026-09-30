@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "de.operation/2",
     "title": "DroneEngage Operation v2",
-    "description": "Normative schema for a de.operation/2 document: named roles, a declared event vocabulary, a per-role mission library of typed steps (nav / set / gate / emit / branch), contingency handlers and optional phases. additionalProperties is true everywhere for forward compatibility — the validator (validate.ts) emits unknown-key warnings, not JSON Schema. The '${...}' expression syntax is reserved for Phase 4B; Phase 1 accepts literals only.",
+    "description": "Normative schema for a de.operation/2 document: named roles, a declared event vocabulary, a per-role mission library of typed steps (nav / set / gate / emit / branch / do), contingency handlers and optional phases. additionalProperties is true everywhere for forward compatibility — the validator (validate.ts) emits unknown-key warnings, not JSON Schema. The '${...}' expression syntax is reserved for Phase 4B; Phase 1 accepts literals only. SU-01: a mission with no nav/set step is a SENSOR mission (do/gate/emit/branch only, no FC items); the 'static' vehicle class may hold only sensor missions.",
     "type": "object",
     "additionalProperties": true,
     "required": ["fileType", "schema", "op"],
@@ -110,21 +110,27 @@
             "enum": ["start", "reached"]
         },
         "gateOnTimeout": {
-            "enum": ["rtl", "land", "continue", "hold"]
+            "enum": ["rtl", "land", "continue", "hold", "end"],
+            "description": "'end' (end this pass) is valid in sensor missions only; 'hold' is flight only."
         },
         "branchOnTimeout": {
             "enum": ["else", "rtl", "land"]
         },
+        "doOnError": {
+            "enum": ["continue", "end"],
+            "description": "A sensor 'do' step's failure policy: 'continue' keeps stepping, 'end' (default) ends the pass. Sensor missions only."
+        },
         "missionEnd": {
-            "enum": ["hold", "rtl", "land"],
-            "description": "What the SUPERVISOR does when the mission completes."
+            "enum": ["hold", "rtl", "land", "repeat"],
+            "description": "What the SUPERVISOR does when the mission completes. 'repeat' (loop a sensor mission) is valid in sensor missions only."
         },
         "backstopThen": {
             "enum": ["rtl", "land"],
             "description": "What the FC does on its own if the companion never acts after completion."
         },
         "vehicleType": {
-            "enum": ["copter", "plane", "rover", "any"]
+            "enum": ["copter", "plane", "rover", "any", "static"],
+            "description": "'static' = a unit with no flight controller (fixed SDR, mast camera); it may hold sensor missions only."
         },
         "handlerKey": {
             "enum": ["comm_lost", "battery_low", "geofence"]
@@ -207,6 +213,15 @@
                 "with": { "type": "object" }
             }
         },
+        "onExitAction": {
+            "type": "object",
+            "required": ["do"],
+            "additionalProperties": true,
+            "properties": {
+                "do":   { "$ref": "#/$defs/eventName", "description": "Capability action id run when a sensor mission's pass exits (before repeat/end)." },
+                "with": { "type": "object" }
+            }
+        },
         "gateSpec": {
             "type": "object",
             "required": ["event"],
@@ -245,7 +260,7 @@
             "type": "object",
             "required": ["id"],
             "additionalProperties": true,
-            "description": "Exactly one of nav | set | gate | emit | branch discriminates the step kind (enforced by the validator).",
+            "description": "Exactly one of nav | set | gate | emit | branch | do discriminates the step kind (enforced by the validator). 'do' runs a capability action and is sensor-mission only.",
             "properties": {
                 "id":            { "$ref": "#/$defs/stepId" },
                 "nav":           { "$ref": "#/$defs/navKind" },
@@ -253,6 +268,9 @@
                 "gate":          { "$ref": "#/$defs/gateSpec" },
                 "emit":          { "type": "string" },
                 "branch":        { "$ref": "#/$defs/branchSpec" },
+                "do":            { "$ref": "#/$defs/eventName", "description": "Capability action id — a sensor-mission step kind (no FC item)." },
+                "with":          { "type": "object" },
+                "on_error":      { "$ref": "#/$defs/doOnError" },
                 "pos":           { "$ref": "#/$defs/pos" },
                 "alt":           { "type": "number", "exclusiveMinimum": 0 },
                 "frame":         { "$ref": "#/$defs/frameKind", "default": "rel" },
@@ -267,7 +285,8 @@
                 "rate":          { "type": "number" },
                 "timeout":       { "type": "number", "exclusiveMinimum": 0 },
                 "on_timeout":    { "anyOf": [ { "$ref": "#/$defs/gateOnTimeout" }, { "$ref": "#/$defs/branchOnTimeout" } ] },
-                "payload":       { "type": "object" }
+                "payload":       { "type": "object" },
+                "payload_from":  { "type": "string", "description": "Sensor emit only: '<step id>' copies the payload of an earlier gate/branch event; 'trigger' copies the activation event's payload." }
             }
         },
         "mission": {
@@ -280,7 +299,18 @@
                 "params":   { "$ref": "#/$defs/params" },
                 "steps":    { "type": "array", "items": { "$ref": "#/$defs/step" }, "minItems": 1 },
                 "end":      { "$ref": "#/$defs/missionEnd" },
-                "end_backstop": { "$ref": "#/$defs/endBackstop" }
+                "end_backstop": { "$ref": "#/$defs/endBackstop" },
+                "on_exit": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/onExitAction" },
+                    "description": "Sensor missions only: capability actions the supervisor runs when the pass exits — before repeat/end."
+                },
+                "repeat_min_s": {
+                    "type": "number",
+                    "minimum": 1,
+                    "default": 5,
+                    "description": "Sensor missions only: minimum seconds between repeat starts when end='repeat'."
+                }
             }
         },
         "phase": {

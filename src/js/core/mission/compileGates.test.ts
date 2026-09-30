@@ -196,7 +196,10 @@ describe('edge cases', () => {
 
     it('gate with no position anywhere: compile error', () => {
         const res = compile(opWith([
+            // a leading gate in a FLIGHT mission: no nav step before it, so
+            // the vehicle has no hold position — the validator rejects it
             { id: 'g1', gate: { event: 'ev.one' }, timeout: 60, on_timeout: 'rtl' },
+            WP('w1', 30, 31, 50),
         ]));
         expect(res.ok).toBe(false);
         // the validator rejects this statically

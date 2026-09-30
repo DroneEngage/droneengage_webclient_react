@@ -125,13 +125,20 @@ Where an event name is expected (`gate.event`, `branch.if_event`,
 | `priority` | int | — | default 0; used by the supervisor for preemption |
 | `params` | object | — | per-mission literal constants |
 | `steps` | array | yes | ≥ 1 step |
-| `end` | `hold` \| `rtl` \| `land` | yes | what the **supervisor** does on completion |
-| `end_backstop` | `{timeout: s>0, then: rtl\|land}` | — | what the **FC** does if the companion never acts; default `{timeout:300, then:"rtl"}` |
+| `end` | `hold` \| `rtl` \| `land` \| `repeat` | yes | what the **supervisor** does on completion; `repeat` is sensor missions only (Appendix G) |
+| `end_backstop` | `{timeout: s>0, then: rtl\|land}` | — | what the **FC** does if the companion never acts; default `{timeout:300, then:"rtl"}`; illegal in sensor missions |
+| `on_exit` | `[{do, with?}]` | — | **sensor missions only**: capability actions run best-effort when the pass exits (before repeat/end) |
+| `repeat_min_s` | number ≥ 1 | — | **sensor missions only**: minimum seconds between repeat starts when `end:"repeat"`; default 5 |
 
 ## 5. Steps
 
 Every step has an `id` unique within its mission (`^[a-z][a-z0-9_]*$`) and
-**exactly one** discriminator key: `nav` \| `set` \| `gate` \| `emit` \| `branch`.
+**exactly one** discriminator key: `nav` \| `set` \| `gate` \| `emit` \| `branch` \| `do`.
+A mission with **no `nav` and no `set`** step is a **sensor mission** —
+its steps are executed on the unit's own cursor, never on the FC
+(Appendix G). `do` steps, `on_exit`, `repeat_min_s`, `end:"repeat"`,
+`on_timeout:"end"` and `emit.payload_from` are valid in sensor missions
+only.
 
 ### `nav` — navigation item (closed enum)
 
@@ -180,8 +187,8 @@ step — any nav kind except `rtl` counts.
 |---|---|---|
 | `gate.event` | yes | event that releases the gate |
 | `timeout` | yes | seconds > 0 |
-| `on_timeout` | yes | `rtl` \| `land` \| `continue` \| `hold` |
-| `pos` | — | hold position; default = previous positioned nav pos |
+| `on_timeout` | yes | `rtl` \| `land` \| `continue` \| `hold`; sensor missions: `continue` \| `end` |
+| `pos` | — | hold position; default = previous positioned nav pos (flight lane only — sensor gates hold nothing) |
 | `radius` | — | hold loiter radius, m > 0 (plane); omitted = vehicle default |
 
 **Position rule (gate and branch).** Without its own `pos`, a gate or
@@ -198,7 +205,12 @@ gate or branch.
 ```
 
 `emit` names a declared event (or `v1.<int>`); `payload` is a free-form
-object.
+object. **Sensor missions only**: `payload_from:"<step id>"` copies the
+payload of an **earlier** `gate`/`branch` step's event; `payload_from:"trigger"`
+copies the activation event's payload (an event trigger, or a branch that
+jumped here — `manual`/`op.start` activations carry `{}`, which the
+validator warns about when only some activations carry a payload).
+Literal `payload` keys override the copied ones.
 
 ### `branch` — a gate with two exits
 
@@ -216,7 +228,23 @@ Branching to the mission itself is allowed (a loop) and produces a
 **warning**. `on_timeout` ∈ `else` \| `rtl` \| `land`; `"else"` requires
 `else` to be present. A `branch` must be the **last step** of its mission —
 anything after it is unreachable. `pos` and `radius` work as for `gate`,
-including the position rule.
+including the position rule. **Sensor missions**: `on_timeout` is `else`
+only; `else` itself may be omitted and defaults to `standby` (end this
+pass).
+
+### `do` — run a capability action (sensor missions only)
+
+```jsonc
+{"id":"scan", "do":"sdr.scan", "with":{"f_start":868000000,"f_end":870000000},
+ "timeout":10, "on_error":"end"}
+```
+
+The supervisor invokes the capability on its own step cursor and **waits
+for the result** — there is no FC item. `timeout` (s > 0) defaults to 10;
+`on_error` is `continue` \| `end` (default `end`: a failed action ends
+this pass). `do`/`with` are checked against the capability registry
+exactly like `actions[].do` on nav steps. A `do` step in a mission that
+has `nav`/`set` steps is an **error** — use `actions` there.
 
 ---
 
@@ -796,3 +824,126 @@ the order `gate → emit → set speed → set yaw → nav`:
   wire bytes round-trip a legacy plan's empty module rows.
 - Output: `{fileType:'de_plan', version:1, unit, de_geoFence:{},
   de_mission, plan_hash}` with `plan_hash` from `fn_planHash`.
+
+## Appendix G — Sensor missions and static units (SU-01)
+
+Static units — an SDR mast, a fixed camera — have **no flight controller**.
+They still participate in an operation: they scan, listen, detect and
+report. SU-01 teaches the schema, validator and compiler about them;
+executing the sensor lane is SU-02 (de_comm supervisor).
+
+### Definitions
+
+- **Sensor mission** — a mission with **no `nav` and no `set` step**
+  (derived, never a flag). It compiles to a supervisor step list, never
+  to FC items.
+- **Flight mission** — every other mission; compiles exactly as before.
+- **`static` vehicle class** — `roles.<r>.vehicle: "static"` and the
+  `VehicleClass` used in the package `vehicle.type`. A role bound to a
+  static unit may hold **only** sensor missions; any flight mission is
+  the compile error `static unit cannot fly: mission '<id>' has
+  nav/set steps`. `fn_classFromAndruav` maps Andruav `GIMBAL(15)` to
+  `static`; `UNKNOWN(0)` and other non-flyable values map to `undefined`
+  and surface as a binding error — never a silent `copter`.
+
+### The two lanes
+
+The **nav lane** is unchanged: at most one active flight mission per
+vehicle, preemption, FC ownership, all Phase 2 rules. The **sensor lane**
+(SU-02) runs sensor missions concurrently on their own step cursors and
+never sends an FC command. A copter can therefore fly a sector *and*
+listen on the same operation; a static unit simply has an empty nav lane.
+
+### Sensor-mission vocabulary
+
+| construct | rule |
+|---|---|
+| `do` step | `{do:"<ns.action>", with?, timeout? (s>0, default 10), on_error?: continue\|end (default end)}`; waits for the capability result |
+| `gate` | `on_timeout` ∈ `continue` \| `end` (`end` = end this pass; the mission's `end` then applies); no `pos` hold is needed |
+| `branch` | `on_timeout` is `else`; `else` defaults to `standby`; targets may be flight **or** sensor missions |
+| `emit` | gains `payload_from:"<earlier gate/branch step id>" \| "trigger"` |
+| `end` | ∈ `hold` \| `repeat`; `repeat` needs ≥ 1 `gate`/`branch` step |
+| `repeat_min_s` | ≥ 1 s, default 5 — minimum time between two repeat loop starts (bursty detectors must not storm) |
+| `on_exit` | `[{do, with?}]` run best-effort when the pass exits — ends, suspends, stops or faults |
+| `end_backstop`, `end: rtl\|land` | **illegal** — there is no FC to police a contingency |
+
+Sensor `gate`/`branch` releases are **edge-triggered**: only an event
+received *after* the step was entered releases them (the Phase 2 D5 run
+latch stays for the nav lane). Without this, `end:"repeat"` would release
+every loop instantly after the first event — an endless report storm.
+
+### Claims
+
+An active sensor mission **claims** the capability namespaces of its `do`
+steps and `on_exit` (computed by the compiler into `claims`). At runtime
+(SU-02) a higher-priority sensor mission suspends a claim holder to take
+its namespace; flight-mission `actions` are never blocked by claims
+(journal `claim_overridden`). The validator **warns** when one role uses
+the same namespace in a flight action and a sensor mission:
+`namespace '<ns>' used by flight and sensor missions; flight actions
+override claims`.
+
+### The package
+
+A sensor mission's `missions.<id>` entry:
+
+```ts
+{ trigger, priority, sensor: true,
+  end_state: 'hold' | 'repeat', repeat_min_s?,
+  claims: string[],            // sorted unique namespaces
+  on_exit: { do, with? }[],
+  steps: SensorStep[] }        // {k:'do'|'gate'|'branch'|'emit', ...}
+```
+
+No `segment`, no `end_backstop`, no `fc_items`/`manifest` rows — sensor
+missions are **skipped by the FC layout walk**, so flight seqs do not
+change. Branch `then`/`else` in sensor steps keep **mission names** (the
+supervisor activates the target in whichever lane it lives). A flight
+`branch.hold` row into a sensor mission keeps the name in `then`/`else`
+while `then_seq`/`else_seq` park the FC at the owning mission's
+`end.hold`.
+
+- `schema` = `de.package/2.1` **iff** ≥ 1 sensor mission is present —
+  flight-only packages stay `de.package/2` byte-identically (all Phase 1
+  goldens unchanged). An old de_comm's exact-match check rejects `2.1`
+  rather than half-running it.
+- `requires` gains the sensor missions' claimed namespaces.
+- A `static` package has `fc_items: []` and `manifest: []`.
+- `handlers` are unaffected — they apply to the nav lane only.
+
+### The v1 exporter
+
+`fn_exportPlanV1` errors `sensor missions have no v1 form` for a static
+binding or a sensor-only library, and warns `mission '<id>' dropped —
+sensor missions have no v1 form` when exporting a hybrid role's flight
+mission.
+
+### Worked example — the SDR mast
+
+```jsonc
+"roles":   { "sdr_mast": { "count": 1, "vehicle": "static", "requires": ["sdr"] } },
+"events":  { "phone.signal": { "payload": { "pos": "geo", "rssi_dbm": "number" } } },
+"missions": { "sdr_mast": { "watch_rf": {
+    "trigger": "op.start",
+    "steps": [
+      { "id": "scan",   "do": "sdr.scan", "with": { "f_start": 868000000, "f_end": 870000000 }, "on_error": "end" },
+      { "id": "listen", "gate": { "event": "sdr.signal" }, "timeout": 600, "on_timeout": "end" },
+      { "id": "report", "emit": "phone.signal", "payload_from": "listen" }
+    ],
+    "on_exit": [ { "do": "sdr.stop" } ],
+    "end": "repeat", "repeat_min_s": 30
+} } }
+```
+
+It scans (ending the pass if the SDR refuses), waits up to 600 s for a
+signal that arrives *after* it started waiting, reports with the gate
+event's payload, and loops — at most once per 30 s. `sdr.stop` runs
+whenever the mission exits. Golden: `__golden__/sensor_sdr_mast.*`;
+also `sensor_camera_watch.*` (edge gate + branch to a report mission +
+`payload_from:"trigger"`) and `hybrid_sector_with_rf.*` (both lanes, one
+copter, claims-overlap warning).
+
+**Note (SU-02 input):** a de_comm-only unit currently reports
+`m_VehicleType = VEHICLE_UNKNOWN(0)` — the Andruav type is only known
+once de_mavlink reports it. SU-02 decides what vehicle side a static
+unit reports; GIMBAL(15) already maps to `static` on the GCS side.

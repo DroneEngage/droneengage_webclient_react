@@ -1,0 +1,89 @@
+{
+  "schema": "de.package/2.1",
+  "op": "cam_watch",
+  "role": "cam_mast",
+  "vehicle": {
+    "type": "static"
+  },
+  "requires": [
+    "camera"
+  ],
+  "fc_items": [],
+  "missions": {
+    "watch": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "sensor": true,
+      "end_state": "repeat",
+      "repeat_min_s": 10,
+      "claims": [
+        "camera"
+      ],
+      "on_exit": [
+        {
+          "do": "camera.record",
+          "with": {
+            "on": false
+          }
+        }
+      ],
+      "steps": [
+        {
+          "id": "seen",
+          "k": "gate",
+          "event": "detect.detected",
+          "timeout": 900,
+          "on_timeout": "end"
+        },
+        {
+          "id": "shot",
+          "k": "do",
+          "do": "camera.capture",
+          "timeout": 10,
+          "on_error": "end"
+        },
+        {
+          "id": "route",
+          "k": "branch",
+          "event": "detect.confirm",
+          "timeout": 30,
+          "then": "report",
+          "else": "standby"
+        }
+      ]
+    },
+    "report": {
+      "trigger": {
+        "type": "manual"
+      },
+      "priority": 0,
+      "sensor": true,
+      "end_state": "hold",
+      "claims": [],
+      "on_exit": [],
+      "steps": [
+        {
+          "id": "tell",
+          "k": "emit",
+          "event": "watch.report",
+          "payload_from": "trigger"
+        }
+      ]
+    }
+  },
+  "manifest": [],
+  "events": {
+    "detect.detected": {
+      "payload": {
+        "pos": "geo",
+        "conf": "number"
+      }
+    },
+    "detect.confirm": {},
+    "watch.report": {}
+  },
+  "handlers": {},
+  "hash": "sha256:6035832b68d5dc6222f7980610ea1216867a142c9d0e0e900c9f151ee50a1819"
+}
