@@ -4,6 +4,7 @@ import { useMapPopup } from '../../js/hooks/useMapPopup.js';
 import { ClssMainContextMenu } from './jsc_main_context_menu.jsx';
 import { ClssWaypointStepContextMenu } from './jsc_waypoint_step_content_menu.jsx';
 import ClssMainUnitPopup from './jsc_main_unit_popup.jsx';
+import ClssTargetPopup from './jsc_target_popup.jsx';
 
 /**
  * Renders the active map popup through `createPortal` into the DOM node
@@ -25,6 +26,8 @@ function MapPopupContent({ kind, ...props }) {
             return <ClssWaypointStepContextMenu {...props} />;
         case 'unit-popup':
             return <ClssMainUnitPopup {...props} />;
+        case 'target':
+            return <ClssTargetPopup {...props} />;
         default:
             return null;
     }

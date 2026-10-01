@@ -539,6 +539,15 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         for (const name of Object.keys(op.events ?? {})) {
             const decl = (op.events as NonNullable<Operation['events']>)[name];
             fleet.event_ttl[name] = decl.ttl_s ?? 300;
+            // P4A-08 — target declarations ride the fleet block (op-wide)
+            // so every vehicle can classify any peer's detection
+            if (decl.target !== undefined) {
+                (fleet.event_targets ??= {})[name] = decl.target;
+            }
+        }
+        if (op.world_model !== undefined) {
+            if (op.world_model.merge_min_m !== undefined) fleet.wm_merge_min_m = op.world_model.merge_min_m;
+            if (op.world_model.min_unc_m !== undefined) fleet.wm_min_unc_m = op.world_model.min_unc_m;
         }
         pkg.fleet = fleet;
         pkg.schema = 'de.package/2.2';

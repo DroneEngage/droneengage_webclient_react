@@ -345,3 +345,63 @@ describe('P4A-02 sensor condition gates', () => {
         expect(cond.package?.events).toEqual({ 'ev.one': {}, 'ev.two': {} });
     });
 });
+/* ------------------------------------------------------------------ *
+ *  P4A-08 — event_targets + world_model ride the fleet block           *
+ * ------------------------------------------------------------------ */
+
+describe('P4A-08 fleet event_targets / world_model', () => {
+    function detectOp(): unknown {
+        return {
+            fileType: 'de_operation',
+            schema: 'de.operation/2',
+            op: 'detect_t',
+            roles: { spotter: { count: 1 }, striker: { count: 1 } },
+            world_model: { merge_min_m: 40, min_unc_m: 5 },
+            events: {
+                'detect.hit': { target: 'veh', payload: { pos: 'geo', conf: 'number' } },
+                'ev.ping': {},
+            },
+            missions: {
+                spotter: {
+                    scan: {
+                        trigger: 'op.start',
+                        steps: [{ id: 'e', emit: 'detect.hit' }],
+                        end: 'hold',
+                    },
+                },
+                striker: {
+                    hit: {
+                        trigger: 'op.start',
+                        steps: [{ id: 't', nav: 'takeoff', alt: 10 },
+                                { id: 'w', nav: 'wp', pos: [30, 31, 50] }],
+                        end: 'hold',
+                    },
+                },
+            },
+        };
+    }
+
+    it('every target decl lands in fleet.event_targets on every role, not pkg.events', () => {
+        // the striker never references detect.hit - it must still learn
+        // its class to fuse the spotter's detections
+        const res = compile(detectOp(), 'striker');
+        expect(res.ok).toBe(true);
+        expect(res.package?.schema).toBe('de.package/2.2');
+        expect(res.package?.fleet?.event_targets).toEqual({ 'detect.hit': 'veh' });
+        expect(res.package?.fleet?.wm_merge_min_m).toBe(40);
+        expect(res.package?.fleet?.wm_min_unc_m).toBe(5);
+        expect(res.package?.events['detect.hit']).toBeUndefined();
+
+        const spot = compile(detectOp(), 'spotter');
+        expect(spot.package?.fleet?.event_targets).toEqual({ 'detect.hit': 'veh' });
+        expect(spot.package?.events['detect.hit']).toBeDefined();
+    });
+
+    it('no world_model -> no wm keys; no targets -> no event_targets', () => {
+        const res = compile(FLEET_OP);
+        expect(res.ok).toBe(true);
+        expect(res.package?.fleet?.event_targets).toBeUndefined();
+        expect(res.package?.fleet?.wm_merge_min_m).toBeUndefined();
+        expect(res.package?.fleet?.wm_min_unc_m).toBeUndefined();
+    });
+});

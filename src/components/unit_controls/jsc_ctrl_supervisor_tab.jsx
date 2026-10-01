@@ -16,6 +16,7 @@ import { subscribeUnitField } from '../../js/store/unitStore.js';
 import { EventBridge } from '../../js/hooks/EventBridge.jsx';
 import { fn_do_modal_confirmation } from '../../js/app/js_main.js';
 import { js_fleetRoster } from '../../js/fleet/js_fleetRoster.js';
+import { js_worldModel } from '../../js/fleet/js_worldModel.js';
 import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadgets/jsc_ctrl_supervisor_mission_map.jsx';
 
 // A page request that never gets its 1088 reply ends the download silently.
@@ -203,6 +204,9 @@ class ClssCtrlSupervisor extends React.Component {
     fn_renderFleet(t, sv) {
         const peers = js_fleetRoster.fn_getPeers(sv.run || '', sv.op || '');
         if (peers.length === 0) return null;
+        // P4A-08: a peer whose roster "wm" digest differs from our own
+        // world-model table is diverging (a delivery problem) - flag it
+        const diverged = new Set(sv.run ? js_worldModel.fn_divergedPeers(sv.run) : []);
         return (
             <div className="mb-1" data-role="fleet">
                 <span className="text-muted">{t('fleet')}:</span>
@@ -223,7 +227,10 @@ class ClssCtrlSupervisor extends React.Component {
                             <tr key={e.party}
                                 data-role="fleet-row"
                                 className={e.state === 'stale' ? 'table-warning' : (e.state === 'lost' ? 'table-danger' : '')}>
-                                <td className="txt-theme-aware">{js_fleetRoster.fn_unitName(e.party)}</td>
+                                <td className="txt-theme-aware">{js_fleetRoster.fn_unitName(e.party)}
+                                    {diverged.has(e.party) &&
+                                        <span className="text-warning ms-1" title={t('fleetWmDiverged')}>⚠</span>}
+                                </td>
                                 <td>{e.role || ''}</td>
                                 <td><span className={SV_ENGINE_BADGE[e.st] || 'badge bg-secondary'}>{e.st || '?'}</span></td>
                                 <td>{e.mis || ''}</td>
@@ -272,6 +279,8 @@ class ClssCtrlSupervisor extends React.Component {
             <div key={unit.getPartyID() + '_sv'} className="sv_panel si-09x">
                 <EventBridge eventName={js_event.EE_unitSupervisorJournal} onEvent={(d) => this.fn_onJournalPage(d)} />
                 <EventBridge eventName={js_event.EE_fleetRosterUpdated} onEvent={() => this.fn_update()} />
+                {/* P4A-08: the digest-warning icon tracks our own table too */}
+                <EventBridge eventName={js_event.EE_worldModelChanged} onEvent={() => this.fn_update()} />
                 <div className="d-flex align-items-center flex-wrap mb-1">
                     <span className={badge}>{st}</span>
                     {(sv.op || sv.role) &&

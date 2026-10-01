@@ -1,0 +1,457 @@
+/**
+ * P4A-08 — world model core: targets from detections (pure, deterministic).
+ *
+ * Every vehicle (and the GCS) builds the same target table from the same
+ * sets: D = detection events (a fleet event whose declaration carries
+ * "target": "<class>", payload pos + optional unc_m/radius_m/conf) and
+ * O = operator decisions (1093 DE_WORLD ops). A target is a cluster of
+ * detections of one class; its id, fused position, uncertainty and
+ * confidence are a pure, order-independent function of those sets — so
+ * every copy converges without replicating the table itself.
+ *
+ * C++ twin: droneengage_communication
+ *   src/de_mission_supervisor/world/wm_core.{hpp,cpp}
+ * Both are pinned by the shared conformance vectors
+ *   src/js/core/mission/__fixtures__/wm_vectors.json
+ * (synced to de_comm src/test/fixtures/ by sync_fixtures.sh).
+ *
+ * No imports, no DOM, no globals — the callers feed it plain data.
+ */
+
+/** Earth radius for the local ENU projection (WGS84 equatorial). */
+export const WM_EARTH_R_M = 6378137.0;
+
+/** Default / floor values (config keys wm_merge_min_m / wm_min_unc_m). */
+export const WM_MERGE_MIN_M = 25;
+export const WM_MIN_UNC_M = 3;
+/** Cap on the detection set per run. Clustering runs on a spatial grid
+ *  (near linear), so the spec's 2000 is raised; past the cap the OLDEST by
+ *  (t, id) go — a total order, so every node keeps the same set whatever
+ *  the arrival order ("dismissed first" depends on each node's current
+ *  table and would split the fleet — owner decision 2026-10-01). */
+export const WM_MAX_DETECTIONS = 20000;
+/** Capped-away ids kept as tombstones (resend rejection + decision anchors). */
+export const WM_MAX_TOMBSTONES = 50000;
+/** Fused confidence cap. */
+export const WM_CONF_MAX = 0.999;
+/** A cluster reports target_update when its fused position moved by more
+ *  than unc_m/2 (or its membership changed). */
+export const WM_UPDATE_FACTOR = 0.5;
+/** Detection defaults when the payload omits them (review A12: unc_m,
+ *  else radius_m, else 50; conf else 0.5). */
+export const WM_DEFAULT_UNC_M = 50;
+export const WM_DEFAULT_CONF = 0.5;
+
+/** Output rounding (README G3): positions 1e-7 deg, metres 0.01, conf 1e-6. */
+const WM_POS_DIGITS = 7;
+const WM_M_DIGITS = 2;
+const WM_CONF_DIGITS = 6;
+
+export type WmState = 'candidate' | 'confirmed' | 'dismissed';
+
+/** One detection = one accepted target-declared fleet event. */
+export interface WmDetection {
+    /** envelope id — the dedupe key; the target id is one of these. */
+    id: string;
+    /** target class from the event declaration ("target": "<cls>"). */
+    cls: string;
+    /** event fleet ms — data only, never expiry (CLOCK.md T1). 0 (the
+     *  sender had no fleet time) orders LAST, so an unsynced unit never
+     *  takes over a target id. */
+    t: number;
+    /** [lat, lng] degrees. */
+    pos: [number, number];
+    /** metres — unc_m, else radius_m, else WM_DEFAULT_UNC_M. */
+    unc_m: number;
+    /** 0..1 — payload conf, else WM_DEFAULT_CONF. */
+    conf: number;
+    /** envelope src (party id of the detecting unit). */
+    src: string;
+}
+
+/** One operator decision (1093 op "state"; st 'candidate' un-confirms). */
+export interface WmDecision {
+    /** the target id OR a member detection id (survives merges). */
+    tid_ref: string;
+    st: WmState;
+    /** decision fleet ms; the latest t wins. */
+    t: number;
+    /** the GCS party that sent it (journal context). */
+    by: string;
+}
+
+/** One fused cluster in the world-model table. */
+export interface WmTarget {
+    /** the earliest member's (t, id) — stable while members join. */
+    tid: string;
+    cls: string;
+    /** fused position [lat, lng] (inverse-variance weighted, ENU). */
+    pos: [number, number];
+    /** fused uncertainty, metres (>= WM_MIN_UNC_M). */
+    unc_m: number;
+    /** fused confidence (<= WM_CONF_MAX). */
+    conf: number;
+    st: WmState;
+    /** member detection ids, sorted by (t, id). */
+    members: string[];
+    /** distinct member sources (party ids), sorted. */
+    srcs: string[];
+}
+
+export interface WmConfig {
+    merge_min_m: number;
+    min_unc_m: number;
+}
+
+export const WM_DEFAULT_CONFIG: WmConfig = {
+    merge_min_m: WM_MERGE_MIN_M,
+    min_unc_m: WM_MIN_UNC_M,
+};
+
+/** The diff two consecutive tables produce (P4A-08 outputs). Clusters are
+ *  matched old -> new by shared MEMBERS, not by tid: a late detection with
+ *  an earlier (t, id) re-keys a target and a merge absorbs one — both are
+ *  updates (prev_tids names the old ids), never a second target_new. */
+export interface WmDiff {
+    /** brand-new clusters -> sys.target_new */
+    added: WmTarget[];
+    /** moved (> unc_m/2) or membership-changed clusters -> sys.target_update */
+    updated: WmTarget[];
+    /** state flips -> sys.target_state {from, to} */
+    stateChanged: { target: WmTarget; from: WmState; to: WmState }[];
+    /** tids gone from the table (merged / re-keyed / capped) -> display cleanup */
+    removed: string[];
+    /** updated tid -> the previous tids it continues (re-key or merge) */
+    prev_tids: Record<string, string[]>;
+}
+
+
+function fn_round(v: number, digits: number): number {
+    const f = Math.pow(10, digits);
+    return Math.round(v * f) / f;
+}
+
+function fn_deg2rad(d: number): number { return d * Math.PI / 180; }
+
+/**
+ * Equirectangular distance in metres — symmetric (uses the mean latitude),
+ * cheap, and identical in the C++ twin (same operation order).
+ */
+export function fn_wmDistM(a: [number, number], b: [number, number]): number {
+    const mid_lat = fn_deg2rad((a[0] + b[0]) * 0.5);
+    const dx = fn_deg2rad(b[1] - a[1]) * Math.cos(mid_lat) * WM_EARTH_R_M;
+    const dy = fn_deg2rad(b[0] - a[0]) * WM_EARTH_R_M;
+    return Math.sqrt(dx * dx + dy * dy);
+}
+
+/** Build a detection from a delivered fleet envelope + its declaration
+ *  class. Returns null when the payload is not a usable detection. */
+export function fn_wmDetectionFromEvent(p_fields: {
+        id: string; src: string; t: number; n: string; p: unknown;
+    }, p_cls: string): WmDetection | null {
+    const p = p_fields.p;
+    if (p === null || typeof p !== 'object') return null;
+    const po: Record<string, unknown> = p as Record<string, unknown>;
+    const pos = po.pos;
+    if (!Array.isArray(pos) || pos.length < 2 ||
+        typeof pos[0] !== 'number' || typeof pos[1] !== 'number' ||
+        !isFinite(pos[0]) || !isFinite(pos[1])) return null;
+    let unc = WM_DEFAULT_UNC_M;
+    if (typeof po.unc_m === 'number' && isFinite(po.unc_m) && po.unc_m > 0) unc = po.unc_m;
+    else if (typeof po.radius_m === 'number' && isFinite(po.radius_m) && po.radius_m > 0) unc = po.radius_m;
+    let conf = WM_DEFAULT_CONF;
+    if (typeof po.conf === 'number' && isFinite(po.conf)) {
+        conf = Math.min(1, Math.max(0, po.conf));
+    }
+    return {
+        id: p_fields.id,
+        cls: p_cls,
+        t: (typeof p_fields.t === 'number' && isFinite(p_fields.t)) ? p_fields.t : 0,
+        pos: [pos[0], pos[1]],
+        unc_m: unc,
+        conf: conf,
+        src: typeof p_fields.src === 'string' ? p_fields.src : '',
+    };
+}
+
+/** (t, id) ordering — the "earliest" member is a cluster's identity. A t
+ *  of 0 (no fleet time) sorts after every real time. */
+function fn_detT(d: WmDetection): number { return d.t > 0 ? d.t : Infinity; }
+
+export function fn_wmDetLess(a: WmDetection, b: WmDetection): number {
+    const ta = fn_detT(a), tb = fn_detT(b);
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+}
+const fn_detLess = fn_wmDetLess;
+
+/** Union-find over one class's detections. */
+class WmUnion {
+    private m_parent: number[];
+    constructor(n: number) {
+        this.m_parent = [];
+        for (let i = 0; i < n; ++i) this.m_parent.push(i);
+    }
+    find(i: number): number {
+        let r = i;
+        while (this.m_parent[r] !== r) r = this.m_parent[r];
+        while (this.m_parent[i] !== r) { const n = this.m_parent[i]; this.m_parent[i] = r; i = n; }
+        return r;
+    }
+    union(a: number, b: number): void {
+        const ra = this.find(a), rb = this.find(b);
+        if (ra !== rb) this.m_parent[ra] = rb;
+    }
+}
+
+function fn_reach(a: WmDetection, b: WmDetection, cfg: WmConfig): number {
+    return Math.max(cfg.merge_min_m, a.unc_m + b.unc_m);
+}
+
+/**
+ * Link every pair of one class within reach — the same edge set as the
+ * all-pairs loop, found through a spatial grid (twin of de_comm
+ * linkClass). Pruning is conservative so the table is identical:
+ *  - a pair is searched from its larger-unc member, whose radius
+ *    max(m, 2·unc) covers the pair's reach;
+ *  - the grid projects with cos(lat_ref), lat_ref = the class's largest
+ *    |lat|, so projected east-west spans never exceed the fn_wmDistM ones;
+ *  - the final test is the exact fn_wmDistM <= reach.
+ */
+function fn_linkClass(dets: WmDetection[], cfg: WmConfig, u: WmUnion): void {
+    const n = dets.length;
+    if (n < 2) return;
+    let latRef = 0;
+    for (const d of dets) latRef = Math.max(latRef, Math.abs(d.pos[0]));
+    const cosRef = Math.cos(fn_deg2rad(Math.min(latRef, 89.9)));
+    const cell = Math.max(cfg.merge_min_m, 50);
+    const cx: number[] = [], cy: number[] = [];
+    const grid = new Map<string, number[]>();
+    for (let i = 0; i < n; ++i) {
+        const x = fn_deg2rad(dets[i].pos[1]) * cosRef * WM_EARTH_R_M;
+        const y = fn_deg2rad(dets[i].pos[0]) * WM_EARTH_R_M;
+        cx.push(Math.floor(x / cell));
+        cy.push(Math.floor(y / cell));
+        const k = cx[i] + ',' + cy[i];
+        let l = grid.get(k);
+        if (l === undefined) { l = []; grid.set(k, l); }
+        l.push(i);
+    }
+    const test = (i: number, j: number): void => {
+        if (dets[j].unc_m > dets[i].unc_m) return;     // the larger side looks
+        if (u.find(i) === u.find(j)) return;
+        if (fn_wmDistM(dets[i].pos, dets[j].pos) <= fn_reach(dets[i], dets[j], cfg)) u.union(i, j);
+    };
+    for (let i = 0; i < n; ++i) {
+        const r = Math.max(cfg.merge_min_m, 2 * dets[i].unc_m);
+        // floor + 1: a span of exactly r can straddle one extra boundary
+        const span = Math.floor(r / cell) + 1;
+        if ((2 * span + 1) * (2 * span + 1) > grid.size) {
+            for (const l of grid.values()) for (const j of l) if (j !== i) test(i, j);
+            continue;
+        }
+        for (let gx = cx[i] - span; gx <= cx[i] + span; ++gx) {
+            for (let gy = cy[i] - span; gy <= cy[i] + span; ++gy) {
+                const l = grid.get(gx + ',' + gy);
+                if (l === undefined) continue;
+                for (const j of l) if (j !== i) test(i, j);
+            }
+        }
+    }
+}
+
+interface WmCluster {
+    cls: string;
+    members: WmDetection[];   // sorted by (t, id)
+    idDet: WmDetection;       // the earliest member
+    pos: [number, number];
+    unc_m: number;
+    conf: number;
+}
+
+/** Fuse one cluster: ENU around the id member, weights 1/unc^2. */
+function fn_fuseCluster(cls: string, members: WmDetection[], cfg: WmConfig): WmCluster {
+    members.sort(fn_detLess);
+    const idDet = members[0];
+    const lat0 = idDet.pos[0];
+    const lng0 = idDet.pos[1];
+    const cos0 = Math.cos(fn_deg2rad(lat0));
+    let sw = 0, sx = 0, sy = 0, prod = 1;
+    for (const d of members) {
+        const w = 1 / (d.unc_m * d.unc_m);
+        const dx = fn_deg2rad(d.pos[1] - lng0) * cos0 * WM_EARTH_R_M;
+        const dy = fn_deg2rad(d.pos[0] - lat0) * WM_EARTH_R_M;
+        sw += w; sx += w * dx; sy += w * dy;
+        prod *= (1 - d.conf);
+    }
+    const fx = sx / sw, fy = sy / sw;
+    const lat = lat0 + (fy / WM_EARTH_R_M) * 180 / Math.PI;
+    const lng = lng0 + (fx / (WM_EARTH_R_M * cos0)) * 180 / Math.PI;
+    const unc = Math.max(cfg.min_unc_m, Math.sqrt(1 / sw));
+    return {
+        cls: cls,
+        members: members,
+        idDet: idDet,
+        pos: [fn_round(lat, WM_POS_DIGITS), fn_round(lng, WM_POS_DIGITS)],
+        unc_m: fn_round(unc, WM_M_DIGITS),
+        conf: fn_round(Math.min(WM_CONF_MAX, 1 - prod), WM_CONF_DIGITS),
+    };
+}
+
+/**
+ * Cluster `detections` (pure — the input arrays are not mutated) and
+ * apply `decisions`. Order-independent by construction: clusters are
+ * connected components, the id is the earliest (t, id) member, and the
+ * winning decision is the latest (t, tid_ref, by).
+ */
+export function fn_wmCompute(p_detections: WmDetection[],
+                             p_decisions: WmDecision[],
+                             p_cfg?: Partial<WmConfig>,
+                             p_tombstones?: Map<string, WmDetection>): WmTarget[] {
+    const cfg: WmConfig = { ...WM_DEFAULT_CONFIG, ...(p_cfg ?? {}) };
+
+    // 1. per-class connected components of the merge graph
+    const byClass = new Map<string, WmDetection[]>();
+    for (const d of p_detections) {
+        let l = byClass.get(d.cls);
+        if (l === undefined) { l = []; byClass.set(d.cls, l); }
+        l.push(d);
+    }
+    const clusters: WmCluster[] = [];
+    for (const [cls, dets] of byClass) {
+        const u = new WmUnion(dets.length);
+        fn_linkClass(dets, cfg, u);
+        const comp = new Map<number, WmDetection[]>();
+        for (let i = 0; i < dets.length; ++i) {
+            const r = u.find(i);
+            let l = comp.get(r);
+            if (l === undefined) { l = []; comp.set(r, l); }
+            l.push(dets[i]);
+        }
+        for (const members of comp.values()) clusters.push(fn_fuseCluster(cls, members, cfg));
+    }
+
+    // 2. decisions attach to the cluster holding tid_ref as a member;
+    //    the latest (t, tid_ref, by) wins
+    const sortedDec = [...p_decisions].sort((a, b) => {
+        if (a.t !== b.t) return a.t - b.t;
+        if (a.tid_ref !== b.tid_ref) return a.tid_ref < b.tid_ref ? -1 : 1;
+        if (a.by !== b.by) return a.by < b.by ? -1 : 1;
+        // st in the key: two same-(t,ref,by) decisions resolve the same
+        // way on every node regardless of their arrival order
+        return a.st < b.st ? -1 : (a.st > b.st ? 1 : 0);
+    });
+    const clusterOf = new Map<string, WmCluster>();
+    for (const c of clusters) for (const m of c.members) clusterOf.set(m.id, c);
+    // a capped-away tid_ref: the cluster its tombstone would join — the
+    // nearest member of its class in reach, ties by the cluster's tid
+    const anchorTombstone = (tomb: WmDetection): WmCluster | undefined => {
+        let best: WmCluster | undefined;
+        let bestD = 0;
+        for (const c of clusters) {
+            if (c.cls !== tomb.cls) continue;
+            for (const m of c.members) {
+                const dist = fn_wmDistM(tomb.pos, m.pos);
+                if (dist > fn_reach(tomb, m, cfg)) continue;
+                if (best === undefined || dist < bestD ||
+                    (dist === bestD && c.idDet.id < best.idDet.id)) {
+                    best = c;
+                    bestD = dist;
+                }
+            }
+        }
+        return best;
+    };
+    const decisionOf = new Map<WmCluster, WmDecision>();
+    for (const dec of sortedDec) {
+        let c = clusterOf.get(dec.tid_ref);
+        if (c === undefined && p_tombstones !== undefined) {
+            const tomb = p_tombstones.get(dec.tid_ref);
+            if (tomb !== undefined) c = anchorTombstone(tomb);
+        }
+        if (c !== undefined) decisionOf.set(c, dec);   // sorted -> last write is latest
+    }
+
+    // 3. the table, sorted by tid
+    const out: WmTarget[] = clusters.map((c) => {
+        const dec = decisionOf.get(c);
+        return {
+            tid: c.idDet.id,
+            cls: c.cls,
+            pos: c.pos,
+            unc_m: c.unc_m,
+            conf: c.conf,
+            st: dec !== undefined ? dec.st : 'candidate',
+            members: c.members.map((m) => m.id),
+            srcs: [...new Set(c.members.map((m) => m.src))].sort(),
+        };
+    });
+    out.sort((a, b) => (a.tid < b.tid ? -1 : (a.tid > b.tid ? 1 : 0)));
+    return out;
+}
+
+/** Diff two tables (old -> new). See WmDiff for the event mapping. */
+export function fn_wmDiff(p_prev: WmTarget[], p_next: WmTarget[]): WmDiff {
+    const prevByTid = new Map(p_prev.map((t) => [t.tid, t]));
+    const prevOfMember = new Map<string, WmTarget>();
+    for (const t of p_prev) for (const m of t.members) prevOfMember.set(m, t);
+    const nextTids = new Set(p_next.map((t) => t.tid));
+    const diff: WmDiff = { added: [], updated: [], stateChanged: [], removed: [], prev_tids: {} };
+    for (const t of p_next) {
+        // the previous clusters this one continues = those sharing a member
+        const overlap = new Set<string>();
+        for (const m of t.members) {
+            const p = prevOfMember.get(m);
+            if (p !== undefined) overlap.add(p.tid);
+        }
+        if (overlap.size === 0) {
+            diff.added.push(t);
+            continue;
+        }
+        // the reference: the same tid if it survived, else the largest
+        // continued cluster (ties: smallest tid)
+        const sorted = [...overlap].sort();
+        let prev: WmTarget | undefined = overlap.has(t.tid) ? prevByTid.get(t.tid) : undefined;
+        if (prev === undefined) {
+            for (const tid of sorted) {
+                const c = prevByTid.get(tid) as WmTarget;
+                if (prev === undefined || c.members.length > prev.members.length) prev = c;
+            }
+        }
+        const p = prev as WmTarget;
+        const prevTids = sorted.filter((x) => x !== t.tid);
+        const moved = fn_wmDistM(p.pos, t.pos) > t.unc_m * WM_UPDATE_FACTOR;
+        const membersChanged = p.members.length !== t.members.length ||
+            p.members.some((m, i) => t.members[i] !== m);
+        if (moved || membersChanged || prevTids.length > 0) diff.updated.push(t);
+        if (prevTids.length > 0) diff.prev_tids[t.tid] = prevTids;
+        if (p.st !== t.st) diff.stateChanged.push({ target: t, from: p.st, to: t.st });
+    }
+    for (const t of p_prev) {
+        if (!nextTids.has(t.tid)) diff.removed.push(t.tid);
+    }
+    return diff;
+}
+
+/**
+ * The roster "wm" digest input: the sorted list of tid:state:member_count
+ * lines joined by ';' — both sides hash this exact string (SHA-256,
+ * first 16 hex chars).
+ */
+export function fn_wmDigestInput(p_targets: WmTarget[]): string {
+    return p_targets
+        .map((t) => `${t.tid}:${t.st}:${t.members.length}`)
+        .sort()
+        .join(';');
+}
+
+/**
+ * The detection-cap policy: beyond max, drop the oldest by (t, id) (t 0
+ * last). A function of the set alone, so the kept set is the same on
+ * every node. Returns the detection ids to remove.
+ */
+export function fn_wmCapDropIds(p_detections: WmDetection[], p_max: number): string[] {
+    const excess = p_detections.length - p_max;
+    if (excess <= 0) return [];
+    return [...p_detections].sort(fn_detLess).slice(0, excess).map((d) => d.id);
+}

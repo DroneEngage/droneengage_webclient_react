@@ -32,6 +32,7 @@ import { js_waypointCache } from '../../services/waypoint/waypointCache.js';
 import { js_callbackRegistry } from '../../protocol/callbackRegistry.js';
 import { fn_auditMessageTypes } from '../../protocol/parserAudit.js';
 import { js_fleetRoster } from '../../fleet/js_fleetRoster.js';
+import { js_worldModel } from '../../fleet/js_worldModel.js';
 import { CONST_TYPE_AndruavMessage_CommSignalsStatus,
          CONST_TYPE_AndruavMessage_ExternalGeoFence,
          CONST_TYPE_AndruavMessage_SearchTargetList,
@@ -145,6 +146,14 @@ export function fn_handleFrame(p_frame, evt) {
             }
             if (ev.name === '__fleetRoster') {
                 js_fleetRoster.fn_noteRoster(ev.payload);
+                continue;
+            }
+            if (ev.name === '__fleetEvent') {
+                js_worldModel.fn_noteEvent(ev.payload);
+                continue;
+            }
+            if (ev.name === '__fleetWorld') {
+                js_worldModel.fn_noteDecisions(ev.payload);
                 continue;
             }
             js_eventEmitter.fn_dispatch(ev.name, ev.payload);

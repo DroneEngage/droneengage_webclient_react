@@ -290,6 +290,11 @@ export interface Operation {
     comment?: string;
     params?: Record<string, ParamValue>;
     roles?: Record<string, Role>;
+    /**
+     * P4A-08 — world-model tuning for the whole fleet. Compiles to
+     * fleet.wm_merge_min_m / fleet.wm_min_unc_m on every 2.2 package.
+     */
+    world_model?: { merge_min_m?: number; min_unc_m?: number };
     events?: Record<string, EventDecl>;
     /** role name -> mission id -> mission. missions.<role> requires roles.<role>. */
     missions?: Record<string, Record<string, Mission>>;
@@ -448,6 +453,17 @@ export interface FleetMeta {
     end?: { on: string[]; then: Record<string, EndThenAction> };
     /** declared event -> its ttl_s (default 300). */
     event_ttl: Record<string, number>;
+    /**
+     * P4A-08 — every target-declared event name -> its class. Unlike
+     * pkg.events (role-scoped) this is the full op map: a vehicle must
+     * classify a peer's detection even when its own role never
+     * references that event name.
+     */
+    event_targets?: Record<string, string>;
+    /** P4A-08 — detection merge floor, metres (default 25). */
+    wm_merge_min_m?: number;
+    /** P4A-08 — fused-uncertainty floor, metres (default 3). */
+    wm_min_unc_m?: number;
 }
 
 /** The compiled per-vehicle package, hashed with fn_packageHash. */

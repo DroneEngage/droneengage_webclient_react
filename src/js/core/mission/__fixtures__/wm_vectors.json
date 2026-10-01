@@ -1,0 +1,1084 @@
+{
+  "v": 1,
+  "comment": "P4A-08 world-model conformance vectors. Expected values are produced by the TS reference (worldModel.ts); the C++ twin must agree. digest = sha256(digest_input)[0:16].",
+  "config": {
+    "merge_min_m": 25,
+    "min_unc_m": 3
+  },
+  "cases": [
+    {
+      "name": "single detection -> one candidate",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u1"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.8,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1",
+        "digest": "eb53f831d8f5fc15"
+      }
+    },
+    {
+      "name": "two sources 10m apart merge",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.7,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 2000,
+          "pos": [
+            31,
+            35.0001
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u2"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.00005
+            ],
+            "unc_m": 7.07,
+            "conf": 0.88,
+            "st": "candidate",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "u1",
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:2",
+        "digest": "13f0675d461e7bb8"
+      }
+    },
+    {
+      "name": "two far apart stay split",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.7,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 2000,
+          "pos": [
+            31,
+            35.01
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u2"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.7,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          },
+          {
+            "tid": "d2",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.01
+            ],
+            "unc_m": 10,
+            "conf": 0.6,
+            "st": "candidate",
+            "members": [
+              "d2"
+            ],
+            "srcs": [
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1;d2:candidate:1",
+        "digest": "a306274c9266a44e"
+      }
+    },
+    {
+      "name": "chain: a-c out of reach, b bridges",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 2000,
+          "pos": [
+            31,
+            35.0002
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        },
+        {
+          "id": "d3",
+          "cls": "fire",
+          "t": 3000,
+          "pos": [
+            31,
+            35.0004
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u2"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.0002
+            ],
+            "unc_m": 5.77,
+            "conf": 0.875,
+            "st": "candidate",
+            "members": [
+              "d1",
+              "d2",
+              "d3"
+            ],
+            "srcs": [
+              "u1",
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:3",
+        "digest": "b0a4863f5e37a73e"
+      }
+    },
+    {
+      "name": "uncertainty reach merges distant pair",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 40,
+          "conf": 0.5,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 2000,
+          "pos": [
+            31,
+            35.0006
+          ],
+          "unc_m": 40,
+          "conf": 0.5,
+          "src": "u2"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.0003
+            ],
+            "unc_m": 28.28,
+            "conf": 0.75,
+            "st": "candidate",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "u1",
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:2",
+        "digest": "13f0675d461e7bb8"
+      }
+    },
+    {
+      "name": "same spot, different classes do not merge",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "person",
+          "t": 2000,
+          "pos": [
+            31,
+            35.00002
+          ],
+          "unc_m": 10,
+          "conf": 0.9,
+          "src": "u1"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.8,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          },
+          {
+            "tid": "d2",
+            "cls": "person",
+            "pos": [
+              31,
+              35.00002
+            ],
+            "unc_m": 10,
+            "conf": 0.9,
+            "st": "candidate",
+            "members": [
+              "d2"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1;d2:candidate:1",
+        "digest": "a306274c9266a44e"
+      }
+    },
+    {
+      "name": "operator confirm sets state",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d1",
+          "st": "confirmed",
+          "t": 5000,
+          "by": "gcs1"
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.8,
+            "st": "confirmed",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:confirmed:1",
+        "digest": "9fe6e43939f035df"
+      }
+    },
+    {
+      "name": "decision on a member id applies after merge",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.7,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 2000,
+          "pos": [
+            31,
+            35.0001
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u2"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d2",
+          "st": "dismissed",
+          "t": 6000,
+          "by": "gcs1"
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.00005
+            ],
+            "unc_m": 7.07,
+            "conf": 0.88,
+            "st": "dismissed",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "u1",
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d1:dismissed:2",
+        "digest": "65493f0ae6af2933"
+      }
+    },
+    {
+      "name": "latest decision wins: confirm then dismiss",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d1",
+          "st": "confirmed",
+          "t": 5000,
+          "by": "gcs1"
+        },
+        {
+          "tid_ref": "d1",
+          "st": "dismissed",
+          "t": 9000,
+          "by": "gcs1"
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.8,
+            "st": "dismissed",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:dismissed:1",
+        "digest": "da92f760e35a9b74"
+      }
+    },
+    {
+      "name": "latest decision wins: dismiss then confirm",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d1",
+          "st": "dismissed",
+          "t": 5000,
+          "by": "gcs1"
+        },
+        {
+          "tid_ref": "d1",
+          "st": "confirmed",
+          "t": 9000,
+          "by": "gcs2"
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.8,
+            "st": "confirmed",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:confirmed:1",
+        "digest": "9fe6e43939f035df"
+      }
+    },
+    {
+      "name": "candidate decision un-confirms",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d1",
+          "st": "confirmed",
+          "t": 5000,
+          "by": "gcs1"
+        },
+        {
+          "tid_ref": "d1",
+          "st": "candidate",
+          "t": 7000,
+          "by": "gcs1"
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.8,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1",
+        "digest": "eb53f831d8f5fc15"
+      }
+    },
+    {
+      "name": "uncertainty floors at 3m",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 5,
+          "conf": 0.9,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 2000,
+          "pos": [
+            31,
+            35.00003
+          ],
+          "unc_m": 5,
+          "conf": 0.9,
+          "src": "u1"
+        },
+        {
+          "id": "d3",
+          "cls": "fire",
+          "t": 3000,
+          "pos": [
+            31,
+            35.00005
+          ],
+          "unc_m": 5,
+          "conf": 0.9,
+          "src": "u2"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.0000267
+            ],
+            "unc_m": 3,
+            "conf": 0.999,
+            "st": "candidate",
+            "members": [
+              "d1",
+              "d2",
+              "d3"
+            ],
+            "srcs": [
+              "u1",
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:3",
+        "digest": "b0a4863f5e37a73e"
+      }
+    },
+    {
+      "name": "confidence caps at 0.999",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.9999,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 2000,
+          "pos": [
+            31,
+            35.00005
+          ],
+          "unc_m": 10,
+          "conf": 0.95,
+          "src": "u2"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.000025
+            ],
+            "unc_m": 7.07,
+            "conf": 0.999,
+            "st": "candidate",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "u1",
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:2",
+        "digest": "13f0675d461e7bb8"
+      }
+    },
+    {
+      "name": "tid follows the earliest member (t, id)",
+      "detections": [
+        {
+          "id": "d9",
+          "cls": "fire",
+          "t": 500,
+          "pos": [
+            31,
+            35.0001
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u2"
+        },
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d9",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.00005
+            ],
+            "unc_m": 7.07,
+            "conf": 0.75,
+            "st": "candidate",
+            "members": [
+              "d9",
+              "d1"
+            ],
+            "srcs": [
+              "u1",
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d9:candidate:2",
+        "digest": "a52c631aba539ca6"
+      }
+    },
+    {
+      "name": "three classes, mixed merge",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.7,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 2000,
+          "pos": [
+            31,
+            35.0001
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u2"
+        },
+        {
+          "id": "d3",
+          "cls": "smoke",
+          "t": 1500,
+          "pos": [
+            31,
+            35.00005
+          ],
+          "unc_m": 10,
+          "conf": 0.9,
+          "src": "u1"
+        },
+        {
+          "id": "d4",
+          "cls": "person",
+          "t": 3000,
+          "pos": [
+            31,
+            35.02
+          ],
+          "unc_m": 10,
+          "conf": 0.4,
+          "src": "u3"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d4",
+          "st": "confirmed",
+          "t": 4000,
+          "by": "gcs1"
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.00005
+            ],
+            "unc_m": 7.07,
+            "conf": 0.88,
+            "st": "candidate",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "u1",
+              "u2"
+            ]
+          },
+          {
+            "tid": "d3",
+            "cls": "smoke",
+            "pos": [
+              31,
+              35.00005
+            ],
+            "unc_m": 10,
+            "conf": 0.9,
+            "st": "candidate",
+            "members": [
+              "d3"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          },
+          {
+            "tid": "d4",
+            "cls": "person",
+            "pos": [
+              31,
+              35.02
+            ],
+            "unc_m": 10,
+            "conf": 0.4,
+            "st": "confirmed",
+            "members": [
+              "d4"
+            ],
+            "srcs": [
+              "u3"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:2;d3:candidate:1;d4:confirmed:1",
+        "digest": "12e8b4f4d09683f7"
+      }
+    },
+    {
+      "name": "t=0 (no fleet time) orders last - never the tid",
+      "detections": [
+        {
+          "id": "z9",
+          "cls": "fire",
+          "t": 0,
+          "pos": [
+            31,
+            35.00005
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u3"
+        },
+        {
+          "id": "m5",
+          "cls": "fire",
+          "t": 2000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u1"
+        },
+        {
+          "id": "a1",
+          "cls": "fire",
+          "t": 0,
+          "pos": [
+            31,
+            35.0001
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u2"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "m5",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.00005
+            ],
+            "unc_m": 5.77,
+            "conf": 0.936,
+            "st": "candidate",
+            "members": [
+              "m5",
+              "a1",
+              "z9"
+            ],
+            "srcs": [
+              "u1",
+              "u2",
+              "u3"
+            ]
+          }
+        ],
+        "digest_input": "m5:candidate:3",
+        "digest": "8ba712b7d0eb50bd"
+      }
+    },
+    {
+      "name": "decision on a capped tid anchors via its tombstone",
+      "detections": [
+        {
+          "id": "n1",
+          "cls": "fire",
+          "t": 3000,
+          "pos": [
+            31,
+            35.00002
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u1"
+        },
+        {
+          "id": "n2",
+          "cls": "fire",
+          "t": 4000,
+          "pos": [
+            31,
+            35.00004
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u2"
+        }
+      ],
+      "tombstones": [
+        {
+          "id": "gone",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "gone",
+          "st": "dismissed",
+          "t": 9,
+          "by": "g"
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "n1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.00003
+            ],
+            "unc_m": 7.07,
+            "conf": 0.84,
+            "st": "dismissed",
+            "members": [
+              "n1",
+              "n2"
+            ],
+            "srcs": [
+              "u1",
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "n1:dismissed:2",
+        "digest": "8e00e95a470818cf"
+      }
+    }
+  ]
+}

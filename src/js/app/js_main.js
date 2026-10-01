@@ -41,6 +41,7 @@ import { js_windProvider } from '../weather/js_windProvider.js'
 import { mavlink20 } from '../js_mavlink_v2.js'
 import { notifyUnitFieldChanged } from '../store/unitStore.js'
 import { fn_initFacadeSubscriptions } from '../core/protocol/runtime.js'
+import { js_targetLayer } from '../fleet/js_targetLayer.js'
 import { js_layout } from '../state/layoutStore.js'
 import { js_unitUiPrefs } from '../state/unitUiPrefs.js'
 import { js_unitLayerRegistry } from '../services/map/unitLayerRegistry.js'
@@ -71,6 +72,8 @@ $.fn.append = function ($el) {
 // imports the facade — its remaining facade calls are event dispatches that
 // runtime handles here).
 fn_initFacadeSubscriptions();
+// P4A-08: world-model target layer (repaints on EE_worldModelChanged)
+js_targetLayer.fn_init();
 
 // ---------------------------------------------------------------------------
 // MAVLink FCB field notification (temporary — until #prv_parseUnitMavlinkMessage

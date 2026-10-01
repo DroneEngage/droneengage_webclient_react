@@ -166,6 +166,16 @@ class CAndruavClientFacade {
     }
 
     /**
+     * P4A-08: DE_WORLD (1093) operator-decision batch.
+     * p_target '_GD_' reaches every unit AND the other GCSs.
+     * p_ms = {v:1, run, ops:[{o:"state", tid, st, t, by}]}
+     */
+    API_sendWorldDecision(p_target, p_ms) {
+        if (js_session.fn_getAndruavWS() === null || js_session.fn_getAndruavWS() === undefined) return;
+        js_session.fn_getAndruavWS().API_sendCMD(p_target, js_andruavMessages.CONST_TYPE_AndruavMessage_DE_World, p_ms);
+    }
+
+    /**
     * 
     * @param {*} p_target is partyID or special target (e.g. _GCS_). Null/undefined broadcasts to group.
     * @param {*} p_text chat text message.

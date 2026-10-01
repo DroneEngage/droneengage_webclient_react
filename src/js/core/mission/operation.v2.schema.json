@@ -17,6 +17,15 @@
             "propertyNames": { "$ref": "#/$defs/stepId" },
             "additionalProperties": { "$ref": "#/$defs/role" }
         },
+        "world_model": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "P4A-08 — world-model tuning for the whole fleet: merge_min_m (detection merge floor, metres, default 25) and min_unc_m (fused-uncertainty floor, metres, default 3). Compiles to fleet.wm_merge_min_m / fleet.wm_min_unc_m.",
+            "properties": {
+                "merge_min_m": { "type": "number", "exclusiveMinimum": 0 },
+                "min_unc_m":   { "type": "number", "exclusiveMinimum": 0 }
+            }
+        },
         "events": {
             "type": "object",
             "propertyNames": { "anyOf": [ { "$ref": "#/$defs/eventName" }, { "$ref": "#/$defs/v1EventName" } ] },

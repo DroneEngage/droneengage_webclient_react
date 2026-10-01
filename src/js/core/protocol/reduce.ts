@@ -30,6 +30,8 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_DE_Supervisor_Status,
          CONST_TYPE_AndruavMessage_DE_Supervisor_Journal,
          CONST_TYPE_AndruavMessage_DE_Roster,
+         CONST_TYPE_AndruavMessage_DE_Event,
+         CONST_TYPE_AndruavMessage_DE_World,
          CONST_TYPE_AndruavMessage_Unit_Capabilities,
          CONST_TYPE_AndruavMessage_GPIO_STATUS,
          CONST_TYPE_AndruavMessage_TELNET_STATUS,
@@ -156,6 +158,10 @@ export function fn_reduce(unit: CAndruavUnit, msg: Message): ReduceResult | null
             return reduceSupervisorJournal(unit, msg);
         case CONST_TYPE_AndruavMessage_DE_Roster:
             return reduceDERoster(unit, msg);
+        case CONST_TYPE_AndruavMessage_DE_Event:
+            return reduceDEEvent(unit, msg);
+        case CONST_TYPE_AndruavMessage_DE_World:
+            return reduceDEWorld(unit, msg);
         case CONST_TYPE_AndruavMessage_Unit_Capabilities:
             return reduceUnitCapabilities(unit, msg);
         case CONST_TYPE_AndruavMessage_GPIO_STATUS:
@@ -233,6 +239,8 @@ export function fn_isMigrated(type: number): boolean {
         || type === CONST_TYPE_AndruavMessage_DE_Supervisor_Status
         || type === CONST_TYPE_AndruavMessage_DE_Supervisor_Journal
         || type === CONST_TYPE_AndruavMessage_DE_Roster
+        || type === CONST_TYPE_AndruavMessage_DE_Event
+        || type === CONST_TYPE_AndruavMessage_DE_World
         || type === CONST_TYPE_AndruavMessage_Unit_Capabilities
         || type === CONST_TYPE_AndruavMessage_GPIO_STATUS
         || type === CONST_TYPE_AndruavMessage_TELNET_STATUS
@@ -828,6 +836,35 @@ function reduceDERoster(unit: CAndruavUnit, msg: Message): ReduceResult {
     return {
         patches: [],
         events: [{ name: '__fleetRoster',
+                   payload: { unit, senderID: msg.senderID, entry: p, receivedAt: msg.receivedAt } }],
+    };
+}
+
+// ---------------------------------------------------------------------------
+// DE_Event (1090) / DE_World (1093) — P4A-08. Fleet envelopes and operator
+// decisions are fleet-level state, not unit state: hand the decoded
+// payloads to the runtime via pseudo-events (runtime feeds js_worldModel).
+// ---------------------------------------------------------------------------
+function reduceDEEvent(unit: CAndruavUnit, msg: Message): ReduceResult {
+    const p = msg.payload as { v?: number };
+    if (p === null || typeof p !== 'object' || p.v !== 1) {
+        return { patches: [], events: [] };
+    }
+    return {
+        patches: [],
+        events: [{ name: '__fleetEvent',
+                   payload: { unit, senderID: msg.senderID, entry: p, receivedAt: msg.receivedAt } }],
+    };
+}
+
+function reduceDEWorld(unit: CAndruavUnit, msg: Message): ReduceResult {
+    const p = msg.payload as { v?: number };
+    if (p === null || typeof p !== 'object' || p.v !== 1) {
+        return { patches: [], events: [] };
+    }
+    return {
+        patches: [],
+        events: [{ name: '__fleetWorld',
                    payload: { unit, senderID: msg.senderID, entry: p, receivedAt: msg.receivedAt } }],
     };
 }

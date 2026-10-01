@@ -109,7 +109,10 @@
         "strike": "rtl",
         "overwatch": "hold"
       }
+    },
+    "event_targets": {
+      "target.vehicle": "vehicle"
     }
   },
-  "hash": "sha256:ac5f5cf6d6c3e7d1f7de6c132ccb3cd36b79f273c7761ae9944ec43a645b6a3e"
+  "hash": "sha256:5a17c1c12026478765220f5fc4f125179a9c495f59489adde39039710793942a"
 }
