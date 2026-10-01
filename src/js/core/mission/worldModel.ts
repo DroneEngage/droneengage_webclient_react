@@ -69,15 +69,20 @@ export interface WmDetection {
     src: string;
 }
 
-/** One operator decision (1093 op "state"; st 'candidate' un-confirms). */
+/** One operator decision (1093 op "state"; st 'candidate' un-confirms).
+ *  Order: latest t wins; equal t (incl. 0 = the GCS had no fleet time)
+ *  falls back to the author's own sequence q. */
 export interface WmDecision {
     /** the target id OR a member detection id (survives merges). */
     tid_ref: string;
     st: WmState;
-    /** decision fleet ms; the latest t wins. */
+    /** decision fleet ms (0 = none); the latest t wins. */
     t: number;
-    /** the GCS party that sent it (journal context). */
+    /** the authoring GCS party (kept when another GCS resends it — the
+     *  permission gate is the trust boundary, owner decision 2026-10-01). */
     by: string;
+    /** per-author sequence (tie-break); absent = 0. */
+    q?: number;
 }
 
 /** One fused cluster in the world-model table. */
@@ -145,13 +150,17 @@ export function fn_wmDistM(a: [number, number], b: [number, number]): number {
 }
 
 /** Build a detection from a delivered fleet envelope + its declaration
- *  class. Returns null when the payload is not a usable detection. */
+ *  class. Returns null when the payload is not a usable detection — or
+ *  when it names its own string "class" (e.g. detect.detected) that
+ *  differs from the declared one: a "person" target never fuses a car
+ *  (owner decision 2026-10-01). No "class" (sdr.signal) counts as before. */
 export function fn_wmDetectionFromEvent(p_fields: {
         id: string; src: string; t: number; n: string; p: unknown;
     }, p_cls: string): WmDetection | null {
     const p = p_fields.p;
     if (p === null || typeof p !== 'object') return null;
     const po: Record<string, unknown> = p as Record<string, unknown>;
+    if (typeof po.class === 'string' && po.class !== p_cls) return null;
     const pos = po.pos;
     if (!Array.isArray(pos) || pos.length < 2 ||
         typeof pos[0] !== 'number' || typeof pos[1] !== 'number' ||
@@ -333,10 +342,14 @@ export function fn_wmCompute(p_detections: WmDetection[],
 
     // 2. decisions attach to the cluster holding tid_ref as a member;
     //    the latest (t, tid_ref, by) wins
+    // the latest (t, by, q, tid_ref) wins — q orders one author's
+    // decisions when t ties (e.g. t 0: that GCS had no fleet time)
     const sortedDec = [...p_decisions].sort((a, b) => {
         if (a.t !== b.t) return a.t - b.t;
-        if (a.tid_ref !== b.tid_ref) return a.tid_ref < b.tid_ref ? -1 : 1;
         if (a.by !== b.by) return a.by < b.by ? -1 : 1;
+        const qa = a.q ?? 0, qb = b.q ?? 0;
+        if (qa !== qb) return qa - qb;
+        if (a.tid_ref !== b.tid_ref) return a.tid_ref < b.tid_ref ? -1 : 1;
         // st in the key: two same-(t,ref,by) decisions resolve the same
         // way on every node regardless of their arrival order
         return a.st < b.st ? -1 : (a.st > b.st ? 1 : 0);

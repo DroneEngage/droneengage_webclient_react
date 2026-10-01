@@ -204,9 +204,13 @@ class ClssCtrlSupervisor extends React.Component {
     fn_renderFleet(t, sv) {
         const peers = js_fleetRoster.fn_getPeers(sv.run || '', sv.op || '');
         if (peers.length === 0) return null;
-        // P4A-08: a peer whose roster "wm" digest differs from our own
-        // world-model table is diverging (a delivery problem) - flag it
+        // P4A-08: flag a peer whose world-model table diverges - as this
+        // vehicle reports it (1087 wm.div: vehicle vs vehicle, > 10 s) and
+        // as the GCS sees it (its roster "wm" vs our own table)
         const diverged = new Set(sv.run ? js_worldModel.fn_divergedPeers(sv.run) : []);
+        if (sv.wm !== null && typeof sv.wm === 'object' && Array.isArray(sv.wm.div)) {
+            for (const p of sv.wm.div) diverged.add(p);
+        }
         return (
             <div className="mb-1" data-role="fleet">
                 <span className="text-muted">{t('fleet')}:</span>

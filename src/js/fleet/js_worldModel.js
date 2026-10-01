@@ -144,8 +144,9 @@ class CWorldModelStore {
                 st: op.st,
                 t: typeof op.t === 'number' ? op.t : 0,
                 by: typeof op.by === 'string' ? op.by : (p_data.senderID ?? ''),
+                q: typeof op.q === 'number' ? Math.trunc(op.q) : 0,
             };
-            const key = dec.tid_ref + '|' + dec.st + '|' + Math.trunc(dec.t) + '|' + dec.by;
+            const key = dec.tid_ref + '|' + dec.st + '|' + Math.trunc(dec.t) + '|' + dec.by + '|' + dec.q;
             if (m.decisionKeys.has(key)) continue;
             m.decisionKeys.add(key);
             m.decisions.push(dec);
@@ -196,9 +197,12 @@ class CWorldModelStore {
         if (typeof p_run !== 'string' || p_run === '') return;
         const fleet = js_fleetClock.fn_nowFleet();
         const own = this.fn_ownParty();
+        // t is fleet time or 0 — never the browser's wall clock (it can be
+        // hours off fleet time in a closed network); q orders this GCS's
+        // own decisions when t ties
         const op = { o: 'state', tid: p_tid, st: p_st,
-                     t: fleet.tq >= 1 ? Math.round(fleet.ms) : Date.now(),
-                     by: own };
+                     t: fleet.tq >= 1 ? Math.round(fleet.ms) : 0,
+                     by: own, q: this.fn_nextSeq() };
         this.fn_noteDecisions({ entry: { v: 1, run: p_run, ops: [op] },
                                 senderID: own, receivedAt: Date.now() });
         this.fn_sendDecisions(p_run, [op]);
@@ -217,7 +221,15 @@ class CWorldModelStore {
     /** every decision of the run as 1093 ops (ours and other GCSs' — the
      *  vehicles dedupe; "by" keeps the author) */
     fn_runOps(p_model) {
-        return p_model.decisions.map((d) => ({ o: 'state', tid: d.tid_ref, st: d.st, t: d.t, by: d.by }));
+        return p_model.decisions.map((d) => ({ o: 'state', tid: d.tid_ref, st: d.st, t: d.t, by: d.by, q: d.q }));
+    }
+
+    /** this GCS's decision sequence: starts at the load time (ms) so a
+     *  reload keeps increasing, +1 per decision */
+    fn_nextSeq() {
+        if (this.m_seq === undefined || this.m_seq < Date.now()) this.m_seq = Date.now();
+        this.m_seq += 1;
+        return this.m_seq;
     }
 
     fn_armWatch() {

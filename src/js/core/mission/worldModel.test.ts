@@ -38,7 +38,7 @@ interface VectorCase {
     name: string;
     detections: { id: string; cls: string; t: number; pos: [number, number];
         unc_m: number; conf: number; src: string }[];
-    decisions: { tid_ref: string; st: WmState; t: number; by: string }[];
+    decisions: { tid_ref: string; st: WmState; t: number; by: string; q?: number }[];
     /** optional: capped-away detections (decision anchors) */
     tombstones?: { id: string; cls: string; t: number; pos: [number, number];
         unc_m: number; conf: number; src: string }[];

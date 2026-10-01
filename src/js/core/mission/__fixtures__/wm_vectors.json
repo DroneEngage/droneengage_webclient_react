@@ -1079,6 +1079,230 @@
         "digest_input": "n1:dismissed:2",
         "digest": "8e00e95a470818cf"
       }
+    },
+    {
+      "name": "equal t (no fleet time): the author sequence q orders decisions",
+      "detections": [
+        {
+          "id": "a",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "a",
+          "st": "confirmed",
+          "t": 0,
+          "by": "g1",
+          "q": 1
+        },
+        {
+          "tid_ref": "a",
+          "st": "dismissed",
+          "t": 0,
+          "by": "g1",
+          "q": 2
+        },
+        {
+          "tid_ref": "a",
+          "st": "confirmed",
+          "t": 0,
+          "by": "g1",
+          "q": 3
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "a",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.6,
+            "st": "confirmed",
+            "members": [
+              "a"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "a:confirmed:1",
+        "digest": "76537d7e0dcb28fa"
+      }
+    },
+    {
+      "name": "a decision on an unknown id changes nothing",
+      "detections": [
+        {
+          "id": "a",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "nope",
+          "st": "dismissed",
+          "t": 50,
+          "by": "g1",
+          "q": 1
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "a",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.6,
+            "st": "candidate",
+            "members": [
+              "a"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "a:candidate:1",
+        "digest": "5072e540312bb328"
+      }
+    },
+    {
+      "name": "two GCSs at the same t: the by order decides, on every node",
+      "detections": [
+        {
+          "id": "a",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "a",
+          "st": "dismissed",
+          "t": 70,
+          "by": "gB",
+          "q": 1
+        },
+        {
+          "tid_ref": "a",
+          "st": "confirmed",
+          "t": 70,
+          "by": "gA",
+          "q": 9
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "a",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.6,
+            "st": "dismissed",
+            "members": [
+              "a"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "a:dismissed:1",
+        "digest": "00550b1abcda33c9"
+      }
+    },
+    {
+      "name": "a later t beats a higher q of another author",
+      "detections": [
+        {
+          "id": "a",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "a",
+          "st": "confirmed",
+          "t": 80,
+          "by": "g1",
+          "q": 99
+        },
+        {
+          "tid_ref": "a",
+          "st": "dismissed",
+          "t": 90,
+          "by": "g2",
+          "q": 1
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "a",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.6,
+            "st": "dismissed",
+            "members": [
+              "a"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "a:dismissed:1",
+        "digest": "00550b1abcda33c9"
+      }
     }
   ]
 }
