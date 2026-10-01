@@ -11,13 +11,17 @@
  * receive stamps in; peer state (alive/stale/lost) is computed from the
  * entry's age at read time, so the table colours itself on a repaint.
  *
- * Display thresholds mirror the de_comm defaults (sv_roster_hz 1.0 ->
- * stale at 3 s, sv_peer_lost_s 15 s). Lost entries stay listed (red) until
- * FLEET_PRUNE_MS so an operator still sees who dropped.
+ * Display thresholds mirror de_comm's: each roster carries its sender's
+ * rate ("hz", default 0.2) -> stale after 3/hz s, lost after
+ * max(15 s, 2 x stale) - 15 s / 30 s at the 0.2 Hz default. Lost entries
+ * stay listed (red) until FLEET_PRUNE_MS so an operator still sees who
+ * dropped.
  */
 
-export const FLEET_ROSTER_STALE_MS = 3000;    // 3 / sv_roster_hz at the 1 Hz default
-export const FLEET_ROSTER_LOST_MS = 15000;    // sv_peer_lost_s default
+export const FLEET_ROSTER_HZ_DEFAULT = 0.2;    // de_comm sv_roster_hz default
+export const FLEET_ROSTER_STALE_MS = 15000;    // 3 / hz at the default rate
+export const FLEET_ROSTER_LOST_MS = 30000;     // max(15 s, 2 x stale) at the default
+const FLEET_ROSTER_LOST_FLOOR_MS = 15000;      // sv_peer_lost_s default
 export const FLEET_ROSTER_PRUNE_MS = 120000;  // drop lost rows for good
 
 export type FleetPeerState = 'alive' | 'stale' | 'lost';
@@ -43,6 +47,7 @@ export interface FleetPeerEntry {
     cap?: string;
     wm?: string;
     ph?: string;
+    hz?: number;                // the sender's roster rate (thresholds)
     sensors?: string[];         // static units: active sensor-lane missions
     rx: number;                 // local receive stamp (ms)
 }
@@ -52,11 +57,15 @@ export interface FleetPeerView extends FleetPeerEntry {
     state: FleetPeerState;
 }
 
-/** peer state from the entry's age at `now_ms` (ms clock of the caller) */
-export function fn_fleetPeerState(rx: number, now_ms: number): FleetPeerState {
+/** peer state from the entry's age at `now_ms` (ms clock of the caller);
+ *  `hz` = the sender's advertised roster rate (default 0.2) */
+export function fn_fleetPeerState(rx: number, now_ms: number, hz?: number): FleetPeerState {
+    const rate = (typeof hz === 'number' && hz > 0) ? hz : FLEET_ROSTER_HZ_DEFAULT;
+    const stale = 3000 / rate;
+    const lost = Math.max(FLEET_ROSTER_LOST_FLOOR_MS, 2 * stale);
     const age = now_ms - rx;
-    if (age > FLEET_ROSTER_LOST_MS) return 'lost';
-    if (age > FLEET_ROSTER_STALE_MS) return 'stale';
+    if (age > lost) return 'lost';
+    if (age > stale) return 'stale';
     return 'alive';
 }
 
@@ -107,6 +116,7 @@ export class CFleetRoster {
         if (typeof ms.arm === 'boolean') entry.arm = ms.arm;
         if (typeof ms.cap === 'string') entry.cap = ms.cap;
         if (typeof ms.wm === 'string') entry.wm = ms.wm;
+        if (typeof ms.hz === 'number' && ms.hz > 0) entry.hz = ms.hz;
         if (typeof ms.ph === 'string') entry.ph = ms.ph;
         if (Array.isArray(ms.sensors)) entry.sensors = ms.sensors;
         run.set(src, entry);
@@ -128,7 +138,7 @@ export class CFleetRoster {
             for (const e of run.values()) {
                 if (seen.has(e.party)) continue;
                 seen.add(e.party);
-                out.push({ ...e, age_ms: Math.max(0, now_ms - e.rx), state: fn_fleetPeerState(e.rx, now_ms) });
+                out.push({ ...e, age_ms: Math.max(0, now_ms - e.rx), state: fn_fleetPeerState(e.rx, now_ms, e.hz) });
             }
         };
         if (typeof p_filter.run === 'string' && p_filter.run !== '') {
@@ -145,7 +155,7 @@ export class CFleetRoster {
                 }
             }
             for (const e of best.values()) {
-                out.push({ ...e, age_ms: Math.max(0, now_ms - e.rx), state: fn_fleetPeerState(e.rx, now_ms) });
+                out.push({ ...e, age_ms: Math.max(0, now_ms - e.rx), state: fn_fleetPeerState(e.rx, now_ms, e.hz) });
             }
         }
         out.sort((a, b) => a.party < b.party ? -1 : (a.party > b.party ? 1 : 0));

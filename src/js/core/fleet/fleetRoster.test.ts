@@ -109,6 +109,16 @@ describe('P4A-07 fleet roster store', () => {
         expect(r.fn_size()).toBe(1);
     });
 
+    test('fn_fleetPeerState follows the sender rate (hz)', () => {
+        // 1 Hz sender: stale after 3 s, lost after the 15 s floor
+        expect(fn_fleetPeerState(0, 3001, 1)).toBe('stale');
+        expect(fn_fleetPeerState(0, 15001, 1)).toBe('lost');
+        // default 0.2 Hz: 15 s / 30 s
+        expect(fn_fleetPeerState(0, 14000)).toBe('alive');
+        expect(fn_fleetPeerState(0, 15001)).toBe('stale');
+        expect(fn_fleetPeerState(0, 30001)).toBe('lost');
+    });
+
     test('fn_fleetPeerState edges', () => {
         expect(fn_fleetPeerState(0, FLEET_ROSTER_STALE_MS)).toBe('alive');
         expect(fn_fleetPeerState(0, FLEET_ROSTER_STALE_MS + 1)).toBe('stale');
