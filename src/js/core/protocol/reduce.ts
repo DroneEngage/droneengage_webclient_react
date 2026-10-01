@@ -29,6 +29,7 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_DroneReport,
          CONST_TYPE_AndruavMessage_DE_Supervisor_Status,
          CONST_TYPE_AndruavMessage_DE_Supervisor_Journal,
+         CONST_TYPE_AndruavMessage_DE_Roster,
          CONST_TYPE_AndruavMessage_Unit_Capabilities,
          CONST_TYPE_AndruavMessage_GPIO_STATUS,
          CONST_TYPE_AndruavMessage_TELNET_STATUS,
@@ -90,7 +91,7 @@ import type {
     TargetTrackingLocationPayload, CameraListPayload, SoundListPayload,
     ConfigStatusPayload, SignalingPayload, IDPayload, GimbalOrientation,
     PreclandStatusPayload, SupervisorStatusPayload, SupervisorJournalPayload,
-    UnitCapabilitiesPayload,
+    UnitCapabilitiesPayload, RosterPayload,
 } from './messages';
 import type { CAndruavUnit } from '../model/unit';
 
@@ -153,6 +154,8 @@ export function fn_reduce(unit: CAndruavUnit, msg: Message): ReduceResult | null
             return reduceSupervisorStatus(unit, msg);
         case CONST_TYPE_AndruavMessage_DE_Supervisor_Journal:
             return reduceSupervisorJournal(unit, msg);
+        case CONST_TYPE_AndruavMessage_DE_Roster:
+            return reduceDERoster(unit, msg);
         case CONST_TYPE_AndruavMessage_Unit_Capabilities:
             return reduceUnitCapabilities(unit, msg);
         case CONST_TYPE_AndruavMessage_GPIO_STATUS:
@@ -229,6 +232,7 @@ export function fn_isMigrated(type: number): boolean {
         || type === CONST_TYPE_AndruavMessage_DroneReport
         || type === CONST_TYPE_AndruavMessage_DE_Supervisor_Status
         || type === CONST_TYPE_AndruavMessage_DE_Supervisor_Journal
+        || type === CONST_TYPE_AndruavMessage_DE_Roster
         || type === CONST_TYPE_AndruavMessage_Unit_Capabilities
         || type === CONST_TYPE_AndruavMessage_GPIO_STATUS
         || type === CONST_TYPE_AndruavMessage_TELNET_STATUS
@@ -808,6 +812,23 @@ function reduceSupervisorJournal(unit: CAndruavUnit, msg: Message): ReduceResult
         patches: [{ path: 'm_SupervisorJournal', value: buffer }],
         events: [{ name: js_event.EE_unitSupervisorJournal,
                    payload: { unit, page: { run: p.run, from, lines, more: p.more === true } } }],
+    };
+}
+
+// ---------------------------------------------------------------------------
+// DE_Roster (1092) — P4A-07. Fleet roster entries are a fleet-level store,
+// not unit state: hand the decoded payload to the runtime via a
+// __fleetRoster pseudo-event (runtime feeds js_fleetRoster).
+// ---------------------------------------------------------------------------
+function reduceDERoster(unit: CAndruavUnit, msg: Message): ReduceResult {
+    const p = msg.payload as RosterPayload;
+    if (p === null || typeof p !== 'object' || p.v !== 1) {
+        return { patches: [], events: [] };
+    }
+    return {
+        patches: [],
+        events: [{ name: '__fleetRoster',
+                   payload: { unit, senderID: msg.senderID, entry: p, receivedAt: msg.receivedAt } }],
     };
 }
 

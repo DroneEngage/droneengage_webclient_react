@@ -14,6 +14,7 @@ import * as js_andruav_parser from './js_andruav_parser.js'
 import { fn_getOrCreateUnit, fn_createSelfUnit } from '../../model/unitRegistry.js'
 import { fn_handleFrame } from '../../core/protocol/runtime.js'
 import { notifyUnitFieldChanged } from '../../store/unitStore.js'
+import { js_fleetClock } from '../../fleet/js_fleetClock.js'
 
 
 export const CMD_SYS_TASKS = 'tsk'; //'tsk'; // group broadcast
@@ -88,6 +89,14 @@ class CAndruavClientWS {
         this.m_timer_id = null;
         this.m_newsResyncTimer_id = null;
 
+        // P4A-07 fleet clock (CLOCK.md T2): 3-ping bursts on connect and
+        // every 2 min refine the server-clock offset learned from the
+        // 9007 "ts" push
+        this.m_clockTimer_id = null;
+        this.m_pingBurstTimer_id = null;
+        this.m_pingBurst_left = 0;
+        this.m_pingBurst_id = 0;
+
         // Auth-frame state (security item 2.1)
         this.m_authViaFrame = false;   // true when credentials are sent via a post-open frame
         this.m_authPending = false;    // true while waiting for de_auth_ack
@@ -125,7 +134,50 @@ class CAndruavClientWS {
             clearInterval(this.m_timer_id);
             this.m_timer_id = null;
         }
+        if (this.m_clockTimer_id) {
+            clearInterval(this.m_clockTimer_id);
+            this.m_clockTimer_id = null;
+        }
+        if (this.m_pingBurstTimer_id) {
+            clearTimeout(this.m_pingBurstTimer_id);
+            this.m_pingBurstTimer_id = null;
+        }
     }
+
+    /**
+     * P4A-07 (CLOCK.md T2.2): one 9005 ping. "tm" is our monotonic tx
+     * stamp (ms) - the pong echoes it so the fleet clock can measure the
+     * round trip; "b" groups the 3-ping bursts whose minimum-RTT sample
+     * wins. The server stamps "ts" on the way back.
+     */
+    API_pingServer(burst_id) {
+        const c_msg = { t: Date.now(), tm: performance.now() };
+        if (burst_id) c_msg.b = burst_id;
+        this._API_sendSYSCMD(js_andruavMessages.CONST_TYPE_AndruavSystem_Ping, c_msg);
+    };
+
+    /** start a 3-ping burst: first ping now, the rest 250 ms apart */
+    fn_pingBurstStart() {
+        ++this.m_pingBurst_id;
+        this.m_pingBurst_left = 3;
+        if (this.m_pingBurstTimer_id) {
+            clearTimeout(this.m_pingBurstTimer_id);
+            this.m_pingBurstTimer_id = null;
+        }
+        this.fn_pingBurstTick();
+    };
+
+    fn_pingBurstTick() {
+        if (this.m_pingBurst_left <= 0) return;
+        --this.m_pingBurst_left;
+        this.API_pingServer(this.m_pingBurst_id);
+        if (this.m_pingBurst_left > 0) {
+            const Me = this;
+            this.m_pingBurstTimer_id = setTimeout(function () {
+                Me.fn_pingBurstTick();
+            }, 250);
+        }
+    };
 
     // please move it out side
     fn_generateJSONMessage(p_senderID, p_targetID, p_msgRouting, p_msgID, p_msg) { // prepare json data
@@ -231,12 +283,29 @@ class CAndruavClientWS {
     #prv_parseSystemMessage(Me, msg) {
         if (msg.messageType === js_andruavMessages.CONST_TYPE_AndruavSystem_ConnectedCommServer) {
             if (msg.msgPayload.s.indexOf('OK:connected') !== -1) {
+                // P4A-07 (CLOCK.md T2.1): the server stamps "ts" - a
+                // coarse fleet sync, then a 3-ping burst refines it
+                if (typeof msg.msgPayload.ts === 'number') {
+                    js_fleetClock.fn_onConnectPush(msg.msgPayload.ts);
+                }
                 Me.setSocketStatus(js_andruavMessages.CONST_SOCKET_STATUS_CONNECTED);
                 Me.setSocketStatus(js_andruavMessages.CONST_SOCKET_STATUS_REGISTERED);
+                Me.fn_pingBurstStart();
 
             } else { /*Me.onLog ("connection refused");*/
             }
 
+            return;
+        }
+
+        // P4A-07 (CLOCK.md T2.2): the pong echoes our ping ("tm" = our
+        // mono tx ms, "b" the burst id) plus "ts" - the server clock
+        if (msg.messageType === js_andruavMessages.CONST_TYPE_AndruavSystem_Ping) {
+            const pms = msg.msgPayload;
+            if (typeof pms === 'object' && pms !== null &&
+                typeof pms.tm === 'number' && typeof pms.ts === 'number') {
+                js_fleetClock.fn_onPong(pms.tm, pms.ts, pms.b || 0);
+            }
             return;
         }
 
@@ -327,9 +396,24 @@ class CAndruavClientWS {
                 js_andruav_facade.AndruavClientFacade.API_loadNews();
             }, js_andruavMessages.CONST_News_Resync_Interval);
 
+            // P4A-07 (CLOCK.md T2.2): keep the fleet clock fresh - a
+            // 3-ping burst every 2 min (the connect push kicks the first)
+            const Me2 = this;
+            this.m_clockTimer_id = setInterval(function () {
+                Me2.fn_pingBurstStart();
+            }, 120000);
+
         } else {
             clearInterval(this.m_timer_id);
             clearInterval(this.m_newsResyncTimer_id);
+            clearInterval(this.m_clockTimer_id);
+            if (this.m_pingBurstTimer_id) {
+                clearTimeout(this.m_pingBurstTimer_id);
+                this.m_pingBurstTimer_id = null;
+            }
+            this.m_clockTimer_id = null;
+            this.m_pingBurst_left = 0;
+            js_fleetClock.fn_reset();
         }
         js_eventEmitter.fn_dispatch(js_event.EE_onSocketStatus2, { status: status, name: c_SOCKET_STATUS[status - 1] });
     };

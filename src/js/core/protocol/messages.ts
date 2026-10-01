@@ -426,6 +426,34 @@ export interface SupervisorJournalPayload {
 }
 
 /**
+ * CONST_TYPE_AndruavMessage_DE_Roster (1092) — P4A-07. One roster heartbeat
+ * from a unit in an operation run (PROTOCOL.md roster wire format v1).
+ */
+export interface RosterPayload {
+    v: number;                  // wire version (1)
+    op?: string;                // operation name
+    oh?: string;                // operation hash
+    run?: string;               // run id
+    src?: string;               // sender party id
+    role?: string;              // package vehicle role
+    st?: string;                // supervisor state: READY/RUNNING/PAUSED/...
+    mis?: string;               // active mission id
+    mst?: string;               // mission state
+    bat?: number;               // battery % (-1 = unknown, e.g. static units)
+    pos?: number[];             // [lat, lng, alt_rel_m] (baselocation on statics)
+    hdg?: number;               // heading deg
+    fly?: boolean;
+    arm?: boolean;
+    cap?: string;               // 16-hex capability hash
+    wm?: string;                // 16-hex world-model digest
+    ph?: string;                // current phase id
+    t?: number;                 // fleet-ms stamp (0 when tq 0)
+    tq?: number;                // clock quality 0/1/2 (CLOCK.md T3)
+    terr?: number;              // clock error estimate ms
+    sensors?: string[];         // static units: active sensor-lane missions
+}
+
+/**
  * CONST_TYPE_AndruavMessage_Unit_Capabilities (1089) — TASK-P3-02.
  * Full snapshot: {full:true, caps:{ns:{ch,module,ver,advert}|{src:"bridge"}},
  * state:{ns:{key:value}}}. Delta: {caps:{ns:entry|null}} and/or

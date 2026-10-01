@@ -15,6 +15,7 @@ import { EVENTS as js_event } from '../../js/events/js_eventList.js';
 import { subscribeUnitField } from '../../js/store/unitStore.js';
 import { EventBridge } from '../../js/hooks/EventBridge.jsx';
 import { fn_do_modal_confirmation } from '../../js/app/js_main.js';
+import { js_fleetRoster } from '../../js/fleet/js_fleetRoster.js';
 import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadgets/jsc_ctrl_supervisor_mission_map.jsx';
 
 // A page request that never gets its 1088 reply ends the download silently.
@@ -64,6 +65,7 @@ class ClssCtrlSupervisor extends React.Component {
         this.m_flag_mounted = false;
         this.m_unsubs = [];
         this.m_dl = null;   // {lines:[], timer, pace} while a journal download is in flight
+        this.m_fleetTick = null; // P4A-07: 1 s age refresh for the Fleet table
         this.key = Math.random().toString();
     }
 
@@ -75,6 +77,8 @@ class ClssCtrlSupervisor extends React.Component {
             // Resume gating follows DE-Pilot on/off live
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_de_pilot_enabled', () => this.fn_update()));
         }
+        // P4A-07: the Fleet table's age column ticks once a second
+        this.m_fleetTick = setInterval(() => this.fn_update(), 1000);
         // ask for a fresh status so a panel opened mid-run repopulates at once
         this.fn_svAction('status');
     }
@@ -83,6 +87,10 @@ class ClssCtrlSupervisor extends React.Component {
         this.m_flag_mounted = false;
         for (const fn of this.m_unsubs) fn();
         this.m_unsubs = [];
+        if (this.m_fleetTick) {
+            clearInterval(this.m_fleetTick);
+            this.m_fleetTick = null;
+        }
         this.fn_journalAbort();
     }
 
@@ -187,6 +195,49 @@ class ClssCtrlSupervisor extends React.Component {
     }
 
     // ------------------------------------------------------------------
+    // P4A-07 — Fleet table: the 1092 roster entries of this unit's
+    // operation run (every run of the op while it has no run yet). Age
+    // decays on the 1 s tick; stale rows yellow, lost rows red.
+    // ------------------------------------------------------------------
+
+    fn_renderFleet(t, sv) {
+        const peers = js_fleetRoster.fn_getPeers(sv.run || '', sv.op || '');
+        if (peers.length === 0) return null;
+        return (
+            <div className="mb-1" data-role="fleet">
+                <span className="text-muted">{t('fleet')}:</span>
+                <table className="table table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>{t('fleetUnit')}</th>
+                            <th>{t('fleetRole')}</th>
+                            <th>{t('fleetState')}</th>
+                            <th>{t('fleetMission')}</th>
+                            <th>{t('fleetBat')}</th>
+                            <th>{t('fleetTq')}</th>
+                            <th>{t('fleetAge')}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {peers.map((e) =>
+                            <tr key={e.party}
+                                data-role="fleet-row"
+                                className={e.state === 'stale' ? 'table-warning' : (e.state === 'lost' ? 'table-danger' : '')}>
+                                <td className="txt-theme-aware">{js_fleetRoster.fn_unitName(e.party)}</td>
+                                <td>{e.role || ''}</td>
+                                <td><span className={SV_ENGINE_BADGE[e.st] || 'badge bg-secondary'}>{e.st || '?'}</span></td>
+                                <td>{e.mis || ''}</td>
+                                <td>{e.bat >= 0 ? e.bat + '%' : '—'}</td>
+                                <td>{e.tq}</td>
+                                <td>{Math.round(e.age_ms / 1000)}s</td>
+                            </tr>)}
+                    </tbody>
+                </table>
+            </div>
+        );
+    }
+
+    // ------------------------------------------------------------------
     // plan on the map lives in ClssCtrlSupervisorMissionMap (gadgets/) so
     // the same control can be hosted by unit pickers elsewhere.
     // ------------------------------------------------------------------
@@ -220,6 +271,7 @@ class ClssCtrlSupervisor extends React.Component {
         return (
             <div key={unit.getPartyID() + '_sv'} className="sv_panel si-09x">
                 <EventBridge eventName={js_event.EE_unitSupervisorJournal} onEvent={(d) => this.fn_onJournalPage(d)} />
+                <EventBridge eventName={js_event.EE_fleetRosterUpdated} onEvent={() => this.fn_update()} />
                 <div className="d-flex align-items-center flex-wrap mb-1">
                     <span className={badge}>{st}</span>
                     {(sv.op || sv.role) &&
@@ -361,6 +413,8 @@ class ClssCtrlSupervisor extends React.Component {
                         {t('fire')}
                     </button>
                 </div>
+
+                {this.fn_renderFleet(t, sv)}
 
                 <ClssCtrlSupervisorMissionMap p_unit={unit} p_showUnload={false} />
             </div>

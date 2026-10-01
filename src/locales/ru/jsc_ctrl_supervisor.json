@@ -57,5 +57,13 @@
   "capsMissingTitle": "Для требуемого пространства имён нет объявленного действия и устаревшего модуля для его обслуживания",
   "navIdle": "навигация не активна",
   "sensorLane": "линия сенсоров",
-  "sensorWaitLeft": "повтор через {{left}}с"
+  "sensorWaitLeft": "повтор через {{left}}с",
+  "fleet": "флот",
+  "fleetUnit": "юнит",
+  "fleetRole": "роль",
+  "fleetState": "состояние",
+  "fleetMission": "миссия",
+  "fleetBat": "бат",
+  "fleetTq": "tq",
+  "fleetAge": "возраст"
 }

@@ -57,5 +57,13 @@
   "capsMissingTitle": "مساحة اسم قدرة مطلوبة بلا إجراء معلن ولا وحدة قديمة تخدمها",
   "navIdle": "مسار الملاحة خامل",
   "sensorLane": "مسار الحساسات",
-  "sensorWaitLeft": "يعاد بعد {{left}}ث"
+  "sensorWaitLeft": "يعاد بعد {{left}}ث",
+  "fleet": "الأسطول",
+  "fleetUnit": "الوحدة",
+  "fleetRole": "الدور",
+  "fleetState": "الحالة",
+  "fleetMission": "المهمة",
+  "fleetBat": "بطارية",
+  "fleetTq": "tq",
+  "fleetAge": "العمر"
 }

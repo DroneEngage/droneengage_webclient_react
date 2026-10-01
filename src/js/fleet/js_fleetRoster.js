@@ -1,0 +1,50 @@
+/**
+ * P4A-07 — js_fleetRoster: the GCS-side fleet roster store.
+ *
+ * Impure singleton over the pure CFleetRoster core. runtime.js feeds it
+ * each decoded 1092 (DE_ROSTER) frame; the Supervisor tab's Fleet table
+ * reads fn_getPeers() and repaints on EE_fleetRosterUpdated plus its own
+ * 1 s tick for the age column.
+ */
+
+import { CFleetRoster } from '../core/fleet/fleetRoster';
+import { js_eventEmitter } from '../events/js_eventEmitter.js';
+import { EVENTS as js_event } from '../events/js_eventList.js';
+import * as js_session from '../state/session.js';
+
+class CFleetRosterStore {
+
+    constructor() {
+        this.m_roster = new CFleetRoster();
+    }
+
+    /** one decoded 1092: {senderID, entry, receivedAt} from reduceDERoster */
+    fn_noteRoster(p_data) {
+        if (p_data === null || p_data === undefined) return;
+        const changed = this.m_roster.fn_note(p_data.entry, p_data.senderID, p_data.receivedAt);
+        if (changed === true) {
+            js_eventEmitter.fn_dispatch(js_event.EE_fleetRosterUpdated, null);
+        }
+    }
+
+    /**
+     * Peers of one operation for the Fleet table: the unit's run when it
+     * has one, else every run of its operation (the READY window). Each
+     * row carries age_ms + state (alive/stale/lost) computed now.
+     */
+    fn_getPeers(p_run, p_op) {
+        return this.m_roster.fn_entries({ run: p_run, op: p_op }, Date.now());
+    }
+
+    /** party id -> display name via the unit list (falls back to the id) */
+    fn_unitName(p_party) {
+        const unit = js_session.fn_getAndruavUnitList().fn_getUnit(p_party);
+        return (unit !== null && unit !== undefined && unit.m_unitName) ? unit.m_unitName : p_party;
+    }
+
+    fn_clear() {
+        this.m_roster.fn_clear();
+    }
+}
+
+export const js_fleetRoster = new CFleetRosterStore();

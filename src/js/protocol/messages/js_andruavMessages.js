@@ -358,6 +358,7 @@ export const CONST_TYPE_AndruavSystem_LoadTasks = 9001;
 export const CONST_TYPE_AndruavSystem_SaveTasks = 9002;
 export const CONST_TYPE_AndruavSystem_DeleteTasks = 9003;
 export const CONST_TYPE_AndruavSystem_DisableTasks = 9004;
+export const CONST_TYPE_AndruavSystem_Ping = 9005;
 export const CONST_TYPE_AndruavSystem_LogoutCommServer = 9006;
 export const CONST_TYPE_AndruavSystem_ConnectedCommServer = 9007;
 export const CONST_TYPE_AndruavSystem_LoadMission = 9010;

@@ -57,5 +57,13 @@
   "capsMissingTitle": "Un espacio de capacidad requerido no tiene acción anunciada ni módulo heredado que lo atienda",
   "navIdle": "línea de navegación inactiva",
   "sensorLane": "línea de sensores",
-  "sensorWaitLeft": "de nuevo en {{left}}s"
+  "sensorWaitLeft": "de nuevo en {{left}}s",
+  "fleet": "flota",
+  "fleetUnit": "unidad",
+  "fleetRole": "rol",
+  "fleetState": "estado",
+  "fleetMission": "misión",
+  "fleetBat": "bat",
+  "fleetTq": "tq",
+  "fleetAge": "edad"
 }

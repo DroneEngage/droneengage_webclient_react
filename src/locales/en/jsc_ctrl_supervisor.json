@@ -57,5 +57,13 @@
   "capsMissingTitle": "A required capability namespace has no advertised action and no legacy module to serve it",
   "navIdle": "nav lane idle",
   "sensorLane": "sensor lane",
-  "sensorWaitLeft": "again in {{left}}s"
+  "sensorWaitLeft": "again in {{left}}s",
+  "fleet": "fleet",
+  "fleetUnit": "unit",
+  "fleetRole": "role",
+  "fleetState": "state",
+  "fleetMission": "mission",
+  "fleetBat": "bat",
+  "fleetTq": "tq",
+  "fleetAge": "age"
 }
