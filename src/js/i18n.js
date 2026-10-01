@@ -83,6 +83,12 @@ import ru_jsc_cap_param_form from '../locales/ru/jsc_cap_param_form.json';
 import ar_jsc_cap_param_form from '../locales/ar/jsc_cap_param_form.json';
 import fr_jsc_cap_param_form from '../locales/fr/jsc_cap_param_form.json';
 
+import en_jsc_op_deploy from '../locales/en/jsc_op_deploy.json';
+import es_jsc_op_deploy from '../locales/es/jsc_op_deploy.json';
+import ru_jsc_op_deploy from '../locales/ru/jsc_op_deploy.json';
+import ar_jsc_op_deploy from '../locales/ar/jsc_op_deploy.json';
+import fr_jsc_op_deploy from '../locales/fr/jsc_op_deploy.json';
+
 
 i18n
   .use(initReactI18next)
@@ -102,7 +108,8 @@ i18n
         viewLinkGimbalControl: en_jsc_viewLinkGimbalControl,
         trackerAIList: en_jsc_ctrl_tracker_ai_list,
         supervisorCtrl: en_jsc_ctrl_supervisor,
-        capForm: en_jsc_cap_param_form
+        capForm: en_jsc_cap_param_form,
+        opDeploy: en_jsc_op_deploy
       },
       es: {
         translation: esTranslation,
@@ -117,7 +124,8 @@ i18n
         viewLinkGimbalControl: es_jsc_viewLinkGimbalControl,
         trackerAIList: es_jsc_ctrl_tracker_ai_list,
         supervisorCtrl: es_jsc_ctrl_supervisor,
-        capForm: es_jsc_cap_param_form
+        capForm: es_jsc_cap_param_form,
+        opDeploy: es_jsc_op_deploy
       },
       ar: {
         translation: arTranslation,
@@ -132,7 +140,8 @@ i18n
         viewLinkGimbalControl: ar_jsc_viewLinkGimbalControl,
         trackerAIList: ar_jsc_ctrl_tracker_ai_list,
         supervisorCtrl: ar_jsc_ctrl_supervisor,
-        capForm: ar_jsc_cap_param_form
+        capForm: ar_jsc_cap_param_form,
+        opDeploy: ar_jsc_op_deploy
       },
       fr: {
         translation: frTranslation,
@@ -147,7 +156,8 @@ i18n
         viewLinkGimbalControl: fr_jsc_viewLinkGimbalControl,
         trackerAIList: fr_jsc_ctrl_tracker_ai_list,
         supervisorCtrl: fr_jsc_ctrl_supervisor,
-        capForm: fr_jsc_cap_param_form
+        capForm: fr_jsc_cap_param_form,
+        opDeploy: fr_jsc_op_deploy
       },
       ru: {
         translation: ruTranslation,
@@ -162,7 +172,8 @@ i18n
         viewLinkGimbalControl: ru_jsc_viewLinkGimbalControl,
         trackerAIList: ru_jsc_ctrl_tracker_ai_list,
         supervisorCtrl: ru_jsc_ctrl_supervisor,
-        capForm: ru_jsc_cap_param_form
+        capForm: ru_jsc_cap_param_form,
+        opDeploy: ru_jsc_op_deploy
       },
     },
     fallbackLng: 'en', // Default to English

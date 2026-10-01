@@ -32,6 +32,7 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_DE_Roster,
          CONST_TYPE_AndruavMessage_DE_Event,
          CONST_TYPE_AndruavMessage_DE_World,
+         CONST_TYPE_AndruavMessage_DE_Op_Control,
          CONST_TYPE_AndruavMessage_Unit_Capabilities,
          CONST_TYPE_AndruavMessage_GPIO_STATUS,
          CONST_TYPE_AndruavMessage_TELNET_STATUS,
@@ -162,6 +163,8 @@ export function fn_reduce(unit: CAndruavUnit, msg: Message): ReduceResult | null
             return reduceDEEvent(unit, msg);
         case CONST_TYPE_AndruavMessage_DE_World:
             return reduceDEWorld(unit, msg);
+        case CONST_TYPE_AndruavMessage_DE_Op_Control:
+            return reduceDEOpControl(unit, msg);
         case CONST_TYPE_AndruavMessage_Unit_Capabilities:
             return reduceUnitCapabilities(unit, msg);
         case CONST_TYPE_AndruavMessage_GPIO_STATUS:
@@ -241,6 +244,7 @@ export function fn_isMigrated(type: number): boolean {
         || type === CONST_TYPE_AndruavMessage_DE_Roster
         || type === CONST_TYPE_AndruavMessage_DE_Event
         || type === CONST_TYPE_AndruavMessage_DE_World
+        || type === CONST_TYPE_AndruavMessage_DE_Op_Control
         || type === CONST_TYPE_AndruavMessage_Unit_Capabilities
         || type === CONST_TYPE_AndruavMessage_GPIO_STATUS
         || type === CONST_TYPE_AndruavMessage_TELNET_STATUS
@@ -865,6 +869,24 @@ function reduceDEWorld(unit: CAndruavUnit, msg: Message): ReduceResult {
     return {
         patches: [],
         events: [{ name: '__fleetWorld',
+                   payload: { unit, senderID: msg.senderID, entry: p, receivedAt: msg.receivedAt } }],
+    };
+}
+
+// ---------------------------------------------------------------------------
+// DE_Op_Control (1094) — P4A-09. Unit replies to the two-phase deploy
+// (ready/fail/started/status) are deploy-session state, not unit state:
+// hand the decoded payload to the runtime via a __opControl pseudo-event
+// (runtime feeds js_opDeploy). Malformed payloads are dropped here.
+// ---------------------------------------------------------------------------
+function reduceDEOpControl(unit: CAndruavUnit, msg: Message): ReduceResult {
+    const p = msg.payload as { a?: string };
+    if (p === null || typeof p !== 'object' || typeof p.a !== 'string') {
+        return { patches: [], events: [] };
+    }
+    return {
+        patches: [],
+        events: [{ name: '__opControl',
                    payload: { unit, senderID: msg.senderID, entry: p, receivedAt: msg.receivedAt } }],
     };
 }

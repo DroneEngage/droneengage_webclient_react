@@ -176,6 +176,19 @@ class CAndruavClientFacade {
     }
 
     /**
+     * P4A-09: DE_OP_CONTROL (1094) - the two-phase fleet deploy channel.
+     * p_ms is one of the deploy wire messages (deploySession.ts):
+     *   {a:"prepare", op, oh, run, bind, pkg, hash}   per bound vehicle
+     *   {a:"start", run, t_start, start_in_ms, start?}
+     *   {a:"abort", run, why}    {a:"status", run}
+     * p_target is a party id (never broadcast - the binding scopes it).
+     */
+    API_sendOpControl(p_target, p_ms) {
+        if (js_session.fn_getAndruavWS() === null || js_session.fn_getAndruavWS() === undefined) return;
+        js_session.fn_getAndruavWS().API_sendCMD(p_target, js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Op_Control, p_ms);
+    }
+
+    /**
     * 
     * @param {*} p_target is partyID or special target (e.g. _GCS_). Null/undefined broadcasts to group.
     * @param {*} p_text chat text message.

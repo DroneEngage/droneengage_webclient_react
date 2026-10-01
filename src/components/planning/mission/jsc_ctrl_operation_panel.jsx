@@ -27,6 +27,7 @@ import { fn_opHash, fn_packageWire } from '../../../js/core/mission/packageHash'
 import { AndruavClientFacade } from '../../../js/protocol/server_comm/js_andruav_facade.js'
 import { subscribeUnitField } from '../../../js/store/unitStore.js'
 import { fn_fcWayPointsToPlanItems } from '../../../js/plan/js_plan_fc_import.js'
+import { js_dialogs } from '../../../js/app/dialogService.js'
 
 // how long "Read FC" waits for the unit's waypoint report
 const C_FC_READ_TIMEOUT_MS = 20000;
@@ -1216,6 +1217,9 @@ export class ClssOperationPanel extends React.Component {
                     <button id='op_btn_upload_pkg' key={'op6' + c_key} className="btn btn-danger btn-sm ctrlbtn"
                         title="Compile this tab's role and upload it to this tab's drone (1085)"
                         type="button" onClick={() => this.fn_onUploadPackage()} >Op:Upload</button>
+                    <button id='op_btn_deploy' key={'op9' + c_key} className="btn btn-primary btn-sm ctrlbtn"
+                        title="P4A-09: bind vehicles to roles and two-phase deploy the fleet (1094 PREPARE/START)"
+                        type="button" onClick={() => js_dialogs.fn_showOpDeploy()} >Op:Deploy</button>
                 </div>
                 {this.fn_renderMissions(c_role, c_key)}
                 {this.fn_renderActions(c_role, c_key)}

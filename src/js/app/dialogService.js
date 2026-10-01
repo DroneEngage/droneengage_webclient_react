@@ -142,4 +142,8 @@ export const js_dialogs = {
 
     // --- Help popup (markdown-driven, opened via js_help.fn_showHelpFor) ---
     fn_showHelpDialog(props) { fn_openDialog('helpDialog', props); },
+
+    // --- P4A-09 fleet deploy (opened from the Op: panel) ---
+    fn_showOpDeploy(props) { fn_openDialog('opDeployDialog', props); },
+    fn_hideOpDeploy() { fn_closeDialogIfActive('opDeployDialog'); },
 };

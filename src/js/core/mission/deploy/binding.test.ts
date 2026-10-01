@@ -1,0 +1,219 @@
+/**
+ * P4A-09 — binding.test.ts
+ *
+ * The fit rules: vehicle class vs role.vehicle (incl. static), the sensor-
+ * mission rule for static units, requires namespaces (+ payload owner),
+ * counts, duplicate/mixed-class binding errors, greedy Suggest and the
+ * arming exemption (S12).
+ */
+import {
+    fn_roleCountRange, fn_vehicleFitsRole, fn_validateBinding,
+    fn_suggestBinding, fn_roleVehicleClass, fn_roleMissions,
+    fn_roleAllSensor, fn_roleNeedsArm,
+} from './binding';
+import type { Operation } from '../types';
+import type { DeployVehicle } from './deployTypes';
+
+// jest injects describe/it/expect at runtime; no @types/jest is installed
+// and @jest/globals drags in the broken @types/node (see tsconfig "types": []).
+/* eslint-disable no-unused-vars -- declaration signatures only */
+declare function describe(name: string, fn: () => void): void;
+declare function it(name: string, fn: () => void): void;
+declare const expect: (actual: unknown) => {
+    toBe(expected: unknown): void;
+    toEqual(expected: unknown): void;
+    toBeUndefined(): void;
+    toContain(expected: unknown): void;
+    not: { toBe(expected: unknown): void; toBeUndefined(): void; toContain(e: unknown): void };
+};
+/* eslint-enable no-unused-vars */
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+const NAV_MISSION = { trigger: 'op.start', steps: [{ nav: { takeoff: { alt: 10 } } }], end: 'hold' };
+const SENSOR_MISSION = { trigger: 'op.start', steps: [{ do: 'camera.snap' }], end: 'hold' };
+const SENSOR_MISSION2 = { trigger: 'manual', steps: [{ do: 'camera.snap' }], end: 'hold' };
+
+function mkOp(roles: Record<string, unknown>, missions: Record<string, unknown>): any {
+    return {
+        fileType: 'de_operation', schema: 'de.operation/2', op: 'rescue',
+        roles, events: {}, missions,
+    };
+}
+
+function mkV(party: string, over: Partial<DeployVehicle> = {}): DeployVehicle {
+    return {
+        party, name: party, online: true, isStatic: false,
+        vehicleClass: 'copter', caps: {}, armed: false,
+        ...over,
+    };
+}
+
+const capEntry = (module: string): any => ({ ch: 'x', module, ver: '1', advert: { schema: 'de.cap/1', ns: 'x', module, ver: '1' } });
+
+describe('fn_roleCountRange', () => {
+    it('int count means exactly n; {min,max} passes through', () => {
+        expect(fn_roleCountRange(2)).toEqual({ min: 2, max: 2 });
+        expect(fn_roleCountRange({ min: 1, max: 3 })).toEqual({ min: 1, max: 3 });
+        expect(fn_roleCountRange(undefined)).toEqual({ min: 1, max: 1 });
+    });
+});
+
+describe('fn_vehicleFitsRole - vehicle type', () => {
+    const op = mkOp(
+        { cop: { count: 1, vehicle: 'copter' }, anyR: { count: 1, vehicle: 'any' },
+          stat: { count: 1, vehicle: 'static' } },
+        { cop: { m: NAV_MISSION }, anyR: { m: NAV_MISSION }, stat: { m: SENSOR_MISSION } },
+    ) as Operation;
+
+    it('a copter fits a copter role and an any role but not static', () => {
+        const v = mkV('U1');
+        expect(fn_vehicleFitsRole(op, 'cop', v, {}).fit).toBe(true);
+        expect(fn_vehicleFitsRole(op, 'anyR', v, {}).fit).toBe(true);
+        const f = fn_vehicleFitsRole(op, 'stat', v, {});
+        expect(f.fit).toBe(false);
+        expect(f.reasons.some((r) => r.code === 'type' && !r.ok)).toBe(true);
+    });
+
+    it('a static unit fits only static/any roles', () => {
+        const v = mkV('S1', { isStatic: true, vehicleClass: 'static' });
+        expect(fn_vehicleFitsRole(op, 'stat', v, {}).fit).toBe(true);
+        expect(fn_vehicleFitsRole(op, 'cop', v, {}).fit).toBe(false);
+    });
+
+    it('a static unit needs an all-sensor role even when the role is any/static', () => {
+        const bad = mkOp({ stat: { count: 1, vehicle: 'static' } },
+                         { stat: { m: NAV_MISSION } }) as Operation;
+        const v = mkV('S1', { isStatic: true, vehicleClass: 'static' });
+        const f = fn_vehicleFitsRole(bad, 'stat', v, {});
+        expect(f.fit).toBe(false);
+        expect(f.reasons.some((r) => r.code === 'sensor' && !r.ok)).toBe(true);
+    });
+
+    it('unknown vehicle type does not fit', () => {
+        const v = mkV('U2', { vehicleClass: undefined });
+        expect(fn_vehicleFitsRole(op, 'anyR', v, {}).fit).toBe(false);
+    });
+
+    it('an offline unit does not fit', () => {
+        const v = mkV('U3', { online: false });
+        const f = fn_vehicleFitsRole(op, 'cop', v, {});
+        expect(f.fit).toBe(false);
+        expect(f.reasons.some((r) => r.code === 'offline' && !r.ok)).toBe(true);
+    });
+});
+
+describe('fn_vehicleFitsRole - capabilities', () => {
+    const op = mkOp(
+        { cam: { count: 1, vehicle: 'any', requires: ['camera', 'payload'] } },
+        { cam: { m: SENSOR_MISSION } },
+    ) as Operation;
+
+    it('missing namespaces fail with the ns name', () => {
+        const v = mkV('U1', { caps: {} });
+        const f = fn_vehicleFitsRole(op, 'cam', v, {});
+        expect(f.fit).toBe(false);
+        expect(f.reasons.filter((r) => r.code === 'caps' && !r.ok).length).toBe(2);
+    });
+
+    it('present namespaces fit; payload shows the owner module', () => {
+        const v = mkV('U1', { caps: { camera: capEntry('cam_mod'), payload: capEntry('gpio') } });
+        const f = fn_vehicleFitsRole(op, 'cam', v, {});
+        expect(f.fit).toBe(true);
+        expect(f.reasons.some((r) => r.code === 'caps' && r.ok && r.text === 'payload owner: gpio')).toBe(true);
+    });
+
+    it('a busy unit (running another op) does not fit; same op is rebindable', () => {
+        const v = mkV('U1', { caps: { camera: capEntry('m'), payload: capEntry('g') },
+                              busyOp: 'other-op', busyState: 'RUNNING' });
+        expect(fn_vehicleFitsRole(op, 'cam', v, {}).fit).toBe(false);
+        const same = mkV('U1', { caps: { camera: capEntry('m'), payload: capEntry('g') },
+                                 busyOp: 'rescue', busyState: 'READY' });
+        expect(fn_vehicleFitsRole(op, 'cam', same, {}).fit).toBe(true);
+    });
+});
+
+describe('fn_validateBinding', () => {
+    const op = mkOp(
+        { cop: { count: { min: 1, max: 2 }, vehicle: 'copter' },
+          spot: { count: 1, vehicle: 'any' } },
+        { cop: { m: NAV_MISSION }, spot: { m: SENSOR_MISSION } },
+    ) as Operation;
+
+    const copters = [mkV('U1'), mkV('U2'), mkV('U3')];
+
+    it('enforces min/max counts', () => {
+        const r0 = fn_validateBinding(op, { cop: [], spot: [] }, copters);
+        expect(r0.ok).toBe(false);
+        const r3 = fn_validateBinding(op, { cop: ['U1', 'U2', 'U3'], spot: ['U1'] }, copters);
+        expect(r3.ok).toBe(false);
+    });
+
+    it('rejects a party bound to two roles', () => {
+        const r = fn_validateBinding(op, { cop: ['U1'], spot: ['U1'] }, copters);
+        expect(r.ok).toBe(false);
+        expect(r.errors.some((e) => e.message.indexOf('also bound') >= 0)).toBe(true);
+    });
+
+    it('rejects mixed classes within a role', () => {
+        const mixed = [mkV('U1'), mkV('U2', { vehicleClass: 'plane' }), mkV('U4', { isStatic: true, vehicleClass: 'static' })];
+        const r = fn_validateBinding(op, { cop: ['U1', 'U2'], spot: ['U4'] }, mixed);
+        expect(r.ok).toBe(false);
+        expect(r.errors.some((e) => e.message.indexOf('one class') >= 0)).toBe(true);
+    });
+
+    it('a clean binding passes and resolves the role class', () => {
+        const r = fn_validateBinding(op, { cop: ['U1', 'U2'], spot: ['U4'] },
+            [...copters, mkV('U4', { isStatic: true, vehicleClass: 'static' })]);
+        // spot is 'any' with a static unit over a sensor-only role -> fits
+        expect(r.ok).toBe(true);
+        expect(r.roleClass['cop']).toBe('copter');
+        expect(r.partyRole['U1']).toBe('cop');
+    });
+});
+
+describe('fn_suggestBinding', () => {
+    it('fills roles greedily up to max, never sharing a vehicle', () => {
+        const op = mkOp(
+            { cop: { count: { min: 1, max: 2 }, vehicle: 'copter' },
+              spot: { count: 1, vehicle: 'static' } },
+            { cop: { m: NAV_MISSION }, spot: { m: SENSOR_MISSION } },
+        ) as Operation;
+        const vehicles = [
+            mkV('S1', { isStatic: true, vehicleClass: 'static' }),
+            mkV('U1'), mkV('U2'), mkV('U3'),
+        ];
+        const b = fn_suggestBinding(op, vehicles);
+        expect(b['cop']).toEqual(['U1', 'U2']);
+        expect(b['spot']).toEqual(['S1']);
+    });
+});
+
+describe('role helpers', () => {
+    it('fn_roleVehicleClass: concrete role wins; otherwise the first bound unit', () => {
+        const byParty = { U1: mkV('U1'), S1: mkV('S1', { isStatic: true, vehicleClass: 'static' }) };
+        expect(fn_roleVehicleClass({ count: 1, vehicle: 'plane' }, ['U1'], byParty).cls).toBe('plane');
+        expect(fn_roleVehicleClass({ count: 1, vehicle: 'any' }, ['S1'], byParty).cls).toBe('static');
+        expect(fn_roleVehicleClass({ count: 1, vehicle: 'any' }, [], byParty).cls).toBeUndefined();
+    });
+
+    it('fn_roleMissions + fn_roleAllSensor', () => {
+        const op = mkOp({ r: { count: 1 } },
+            { r: { fly: NAV_MISSION, look: SENSOR_MISSION, look2: SENSOR_MISSION2 } }) as Operation;
+        const list = fn_roleMissions(op, 'r');
+        expect(list.length).toBe(3);
+        expect(list.find((m) => m.id === 'fly')?.isStart).toBe(true);
+        expect(list.find((m) => m.id === 'look')?.isSensor).toBe(true);
+        expect(fn_roleAllSensor(op, 'r')).toBe(false);
+    });
+
+    it('fn_roleNeedsArm: static/sensor-only roles and sensor start missions are exempt', () => {
+        const op = mkOp({ r: { count: 1 }, s: { count: 1, vehicle: 'static' } },
+            { r: { fly: NAV_MISSION, look: SENSOR_MISSION },
+              s: { look: SENSOR_MISSION } }) as Operation;
+        expect(fn_roleNeedsArm(op, 'r', 'copter')).toBe(true);
+        expect(fn_roleNeedsArm(op, 'r', 'copter', 'look')).toBe(false);   // sensor start mission
+        expect(fn_roleNeedsArm(op, 's', 'static')).toBe(false);          // static class
+        expect(fn_roleNeedsArm(op, 's', 'copter')).toBe(false);          // all-sensor package
+    });
+});

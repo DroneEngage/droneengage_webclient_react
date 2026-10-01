@@ -37,6 +37,7 @@ import ClssConfigGenerator from './jsc_config_generator.jsx';
 import ClssLidarInfoDialog from './dialogs/jsc_lidarInfoDialogControl.jsx';
 import ClssPreclandDialog from './dialogs/jsc_preclandDialogControl.jsx';
 import ClssHelpDialog from './dialogs/jsc_helpDialog.jsx';
+import ClssOpDeployDialog from './planning/mission/jsc_op_deploy_dialog.jsx';
 
 // Map: dialog name -> component. DialogHost renders only the active entry.
 const DIALOG_COMPONENTS = {
@@ -61,6 +62,7 @@ const DIALOG_COMPONENTS = {
     lidarInfoDialog:     ClssLidarInfoDialog,
     preclandDialog:      ClssPreclandDialog,
     helpDialog:          ClssHelpDialog,
+    opDeployDialog:      ClssOpDeployDialog,
 };
 
 const DialogHost = () => {
