@@ -1,0 +1,432 @@
+{
+  "schema": "de.package/2.2",
+  "op": "sticky_fact",
+  "op_hash": "sha256:bc07e88652a57838f9f85aba0798c6db3abb04d03682dbc6906d74a49f8381a7",
+  "role": "scout",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        40
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.1,
+        31.2,
+        60
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.1,
+        31.2,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.1,
+        31.2,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        120,
+        0,
+        0,
+        0,
+        30.1,
+        31.2,
+        60
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.1,
+        31.2,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.1,
+        31.2,
+        60
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.2,
+        31.3,
+        60
+      ]
+    },
+    {
+      "c": 92,
+      "ft": 2,
+      "mv": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.2,
+        31.3,
+        60
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.2,
+        31.3,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.2,
+        31.3,
+        60
+      ]
+    }
+  ],
+  "missions": {
+    "search": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 10
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    },
+    "track": {
+      "trigger": {
+        "type": "manual"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 11,
+        "end": 16
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "search",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "search",
+      "step": "w1",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "search",
+      "step": "g1",
+      "kind": "gate.hold",
+      "event": "target.found",
+      "max_age_s": 600,
+      "timeout": 300,
+      "on_timeout": "rtl",
+      "release": 5
+    },
+    {
+      "seq": 4,
+      "mission": "search",
+      "step": "g1",
+      "kind": "gate.contingency"
+    },
+    {
+      "seq": 5,
+      "mission": "search",
+      "step": "g2",
+      "kind": "gate.hold",
+      "cond": {
+        "all_of": [
+          {
+            "event": "see.person",
+            "from": "scout",
+            "n": 1,
+            "max_age_s": 900
+          },
+          "go.now"
+        ]
+      },
+      "timeout": 300,
+      "on_timeout": "rtl",
+      "release": 7
+    },
+    {
+      "seq": 6,
+      "mission": "search",
+      "step": "g2",
+      "kind": "gate.contingency"
+    },
+    {
+      "mission": "search",
+      "step": "e1",
+      "kind": "emit",
+      "event": "target.found",
+      "payload": {
+        "pos": [
+          30.2,
+          31.3
+        ],
+        "conf": 0.8
+      },
+      "on": "start",
+      "at_seq": 7
+    },
+    {
+      "seq": 7,
+      "mission": "search",
+      "step": "b1",
+      "kind": "branch.hold",
+      "if_event": "see.person",
+      "timeout": 120,
+      "on_timeout": "else",
+      "then": "track",
+      "max_age_s": 900,
+      "else": "standby",
+      "then_seq": 11,
+      "else_seq": 8
+    },
+    {
+      "seq": 8,
+      "mission": "search",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 9,
+      "mission": "search",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 10,
+      "mission": "search",
+      "step": "end",
+      "kind": "end.guard"
+    },
+    {
+      "seq": 11,
+      "mission": "track",
+      "step": "g",
+      "kind": "nav.guided"
+    },
+    {
+      "seq": 12,
+      "mission": "track",
+      "step": "g",
+      "kind": "nav.guided_flag"
+    },
+    {
+      "seq": 13,
+      "mission": "track",
+      "step": "l",
+      "kind": "nav.loiter"
+    },
+    {
+      "seq": 14,
+      "mission": "track",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 15,
+      "mission": "track",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 16,
+      "mission": "track",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {
+    "target.found": {
+      "persist": "run",
+      "payload": {
+        "pos": "geo",
+        "conf": "number"
+      }
+    },
+    "see.person": {
+      "target": "person",
+      "payload": {
+        "pos": "geo",
+        "unc_m": "number",
+        "conf": "number"
+      }
+    },
+    "go.now": {
+      "ttl_s": 60
+    }
+  },
+  "handlers": {},
+  "fleet": {
+    "roles": {
+      "scout": {
+        "count": 2
+      }
+    },
+    "phases": [],
+    "event_ttl": {
+      "go.now": 60
+    },
+    "event_targets": {
+      "see.person": "person"
+    },
+    "event_sticky": [
+      "see.person",
+      "target.found"
+    ]
+  },
+  "hash": "sha256:ceace140030b7e1f9cc4fc18a8e1adbb2cb7aedd41db422e3577e1fe501c5b2e"
+}

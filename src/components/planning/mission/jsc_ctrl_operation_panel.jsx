@@ -683,6 +683,50 @@ export class ClssOperationPanel extends React.Component {
     }
 
     /**
+     * P4F-01 — the operation's declared events, one row each: the name, a
+     * target badge / ttl note, and a "Fact" checkbox toggling
+     * persist:'run'. A detection (target) is always a fact — its box is
+     * checked and disabled.
+     */
+    fn_renderEvents(p_key) {
+        if (js_operation.m_operation === null) return null;
+        const t = (k, o) => i18n.t(k, { ns: 'opPanel', ...o });
+        const c_events = js_operation.fn_eventList();
+        return (
+            <div key={'opev' + p_key} className="css_margin_top_small" style={{ fontSize: '12px' }} data-role="events">
+                <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <strong className="txt-theme-aware">{t('events')}</strong>
+                </div>
+                {c_events.length === 0 && (
+                    <div className="text-muted">{t('noEvents')}</div>
+                )}
+                {c_events.map((ev) => (
+                    <div key={'opevr' + ev.name + p_key} data-role="event-row" data-event={ev.name}
+                        className="d-flex flex-wrap align-items-center gap-1 mb-1 ps-1">
+                        <span className="txt-theme-aware">{ev.name}</span>
+                        {ev.target !== undefined && (
+                            <span className="badge bg-info" data-role="event-target"
+                                title={t('detectionTip', { cls: ev.target })}>{ev.target}</span>)}
+                        {ev.ttl_s !== undefined && ev.fact !== true && (
+                            <span className="text-muted" data-role="event-ttl"
+                                title={t('ttlTip')}>{`ttl ${ev.ttl_s}s`}</span>)}
+                        <label className="form-check-label d-flex align-items-center gap-1 text-muted"
+                            data-role="event-fact"
+                            title={ev.target !== undefined ? t('detectionFactTip') : t('factTip')}>
+                            <input type="checkbox" className="form-check-input mt-0"
+                                checked={ev.fact === true}
+                                disabled={ev.target !== undefined}
+                                onChange={(e) => js_operation.fn_updateEvent(ev.name,
+                                    { persist: e.target.checked ? 'run' : null })} />
+                            {t('fact')}
+                        </label>
+                    </div>
+                ))}
+            </div>
+        );
+    }
+
+    /**
      * TASK-P3-04 — an action's `with` edited in the inspector form:
      * update the stored op (validated + .deop-persistent) and re-run the
      * compile so the diags below reflect the new params.
@@ -1222,6 +1266,7 @@ export class ClssOperationPanel extends React.Component {
                         type="button" onClick={() => js_dialogs.fn_showOpDeploy()} >Op:Deploy</button>
                 </div>
                 {this.fn_renderMissions(c_role, c_key)}
+                {this.fn_renderEvents(c_key)}
                 {this.fn_renderActions(c_role, c_key)}
                 <div className="css_margin_top_small"
                     style={{ maxHeight: '120px', overflowY: 'auto', fontSize: '12px' }}>

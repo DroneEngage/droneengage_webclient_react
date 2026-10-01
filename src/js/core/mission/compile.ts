@@ -284,6 +284,9 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
                 id: step.id, k: 'gate',
                 ...(gc.event !== undefined ? { event: gc.event } : {}),
                 ...(gc.cond !== undefined ? { cond: gc.cond } : {}),
+                // P4F-01 — the fact-age bound on the {event} form (cond
+                // terms carry their own max_age_s)
+                ...(step.gate.max_age_s !== undefined ? { max_age_s: step.gate.max_age_s } : {}),
                 timeout: step.timeout,
                 on_timeout: step.on_timeout === 'end' ? 'end' : 'continue',
                 ...(when !== undefined ? { when } : {}),
@@ -295,6 +298,8 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
                 timeout: step.timeout,
                 then: step.branch.then,
                 else: step.branch.else ?? RESERVED_MISSION_TARGET,
+                // P4F-01 — the fact-age bound on if_event
+                ...(step.branch.max_age_s !== undefined ? { max_age_s: step.branch.max_age_s } : {}),
             });
         } else if ('emit' in step) {
             markEvent(step.emit);
@@ -340,7 +345,7 @@ function fn_usesFleetFeature(op: Operation): boolean {
     if (op.handlers?.peer_lost !== undefined) return true;
     if ((op.phases ?? []).some((p) => p.enter_on !== undefined)) return true;
     for (const d of Object.values(op.events ?? {})) {
-        if (d.ttl_s !== undefined || d.target !== undefined) return true;
+        if (d.ttl_s !== undefined || d.target !== undefined || d.persist === 'run') return true;
     }
     // sys.* events are produced only by the fleet runtime (roster, world
     // model, phases, end rule); without fleet they would never fire.
@@ -536,14 +541,24 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
                 then: { ...op.end.then },
             };
         }
+        // P4F-01 — facts (persist:'run' or a target detection) go to
+        // event_sticky; event_ttl keeps the TTL events only (disjoint).
+        const sticky: string[] = [];
         for (const name of Object.keys(op.events ?? {})) {
             const decl = (op.events as NonNullable<Operation['events']>)[name];
-            fleet.event_ttl[name] = decl.ttl_s ?? 300;
+            if (decl.persist === 'run' || decl.target !== undefined) {
+                sticky.push(name);
+            } else {
+                fleet.event_ttl[name] = decl.ttl_s ?? 300;
+            }
             // P4A-08 — target declarations ride the fleet block (op-wide)
             // so every vehicle can classify any peer's detection
             if (decl.target !== undefined) {
                 (fleet.event_targets ??= {})[name] = decl.target;
             }
+        }
+        if (sticky.length > 0) {
+            fleet.event_sticky = sticky.sort();
         }
         if (op.world_model !== undefined) {
             if (op.world_model.merge_min_m !== undefined) fleet.wm_merge_min_m = op.world_model.merge_min_m;

@@ -1332,3 +1332,217 @@ describe('P4A-02 phases, end and peer_lost', () => {
         expectErrAt(validateOperation(op3), 'handlers.peer_lost');
     });
 });
+
+/* ------------------------------------------------------------------ *
+ *  P4F-01 — sticky facts: persist, max_age_s, sticky emit in a loop    *
+ * ------------------------------------------------------------------ */
+
+/** op with one sticky event ('fact.hit'), one detection, one signal. */
+const STICKY_TINY = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'sticky_t',
+    roles: { r: { count: 2 } },
+    events: {
+        'fact.hit': { persist: 'run', payload: { pos: 'geo', conf: 'number' } },
+        'see.person': { target: 'person', payload: { pos: 'geo' } },
+        'go.now': { ttl_s: 60 },
+    },
+    missions: {
+        r: {
+            m1: {
+                trigger: 'op.start',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 10 },
+                    { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+                ],
+                end: 'hold',
+            },
+        },
+    },
+};
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function sstep(op: any): any {
+    return op.missions.r.m1.steps;
+}
+
+function expectErrCode(res: ValidationResult, code: string): void {
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.message.includes(code))).toBe(true);
+}
+
+describe('P4F-01 sticky facts — event declarations', () => {
+    it('accepts persist:run, an implicit fact via target, and a ttl signal', () => {
+        const res = validateOperation(clone(STICKY_TINY));
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('E_STICKY_TTL: persist:run forbids ttl_s', () => {
+        const op = clone(STICKY_TINY);
+        op.events['fact.hit'].ttl_s = 60;
+        expectErrCode(validateOperation(op), 'E_STICKY_TTL');
+    });
+
+    it('E_STICKY_TARGET_TTL: a detection may not be persist:ttl', () => {
+        const op = clone(STICKY_TINY);
+        op.events['see.person'].persist = 'ttl';
+        expectErrCode(validateOperation(op), 'E_STICKY_TARGET_TTL');
+    });
+
+    it('ttl_s on a detection is a warning, not an error (it is ignored)', () => {
+        const op = clone(STICKY_TINY);
+        op.events['see.person'].ttl_s = 120;
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expectWarnAt(res, 'events.see.person.ttl_s');
+    });
+
+    it('rejects an unknown persist value', () => {
+        const op = clone(STICKY_TINY);
+        op.events['fact.hit'].persist = 'forever';
+        expectErrAt(validateOperation(op), 'events.fact.hit.persist');
+    });
+
+    it('E_STICKY_PAYLOAD: a fact must declare its payload', () => {
+        const op = clone(STICKY_TINY);
+        delete op.events['fact.hit'].payload;
+        expectErrCode(validateOperation(op), 'E_STICKY_PAYLOAD');
+    });
+
+    it('E_STICKY_PAYLOAD: the declared payload estimate is bounded at 2 KB', () => {
+        const op = clone(STICKY_TINY);
+        const big: Record<string, string> = {};
+        for (let i = 0; i < 20; ++i) big['field_' + i] = 'string';
+        op.events['fact.hit'].payload = big;
+        expectErrCode(validateOperation(op), 'E_STICKY_PAYLOAD');
+    });
+
+    it('E_STICKY_COUNT: at most 64 sticky names per operation', () => {
+        const op = clone(STICKY_TINY);
+        for (let i = 0; i < 63; ++i) {
+            op.events['fact.f' + i] = { persist: 'run', payload: { n: 'number' } };
+        }
+        // 63 new + fact.hit + see.person = 65 facts
+        expectErrCode(validateOperation(op), 'E_STICKY_COUNT');
+    });
+});
+
+describe('P4F-01 sticky facts — max_age_s', () => {
+    it('accepts max_age_s on a sticky gate event, a cond term, and a branch', () => {
+        const op = clone(STICKY_TINY);
+        sstep(op).push({ id: 'g', gate: { event: 'fact.hit', max_age_s: 600 }, timeout: 60, on_timeout: 'rtl' });
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        const op2 = clone(STICKY_TINY);
+        sstep(op2).push({
+            id: 'g',
+            gate: { all_of: [{ event: 'see.person', from: 'r', n: 1, max_age_s: 900 }] },
+            timeout: 60, on_timeout: 'rtl',
+        });
+        expect(validateOperation(op2).errors).toEqual([]);
+        const op3 = clone(STICKY_TINY);
+        sstep(op3).push({
+            id: 'b',
+            branch: { if_event: 'fact.hit', then: 'm1', else: 'standby', max_age_s: 300 },
+            timeout: 60, on_timeout: 'else',
+        });
+        const res3 = validateOperation(op3);
+        // the self-branch is a warning, not an error
+        expect(res3.errors).toEqual([]);
+    });
+
+    it('E_MAXAGE_NOT_STICKY: on a ttl event, a reserved event, an undeclared event', () => {
+        const op = clone(STICKY_TINY);
+        sstep(op).push({ id: 'g', gate: { event: 'go.now', max_age_s: 60 }, timeout: 60, on_timeout: 'rtl' });
+        expectErrCode(validateOperation(op), 'E_MAXAGE_NOT_STICKY');
+        const op2 = clone(STICKY_TINY);
+        sstep(op2).push({ id: 'g', gate: { event: 'op.start', max_age_s: 60 }, timeout: 60, on_timeout: 'rtl' });
+        expectErrCode(validateOperation(op2), 'E_MAXAGE_NOT_STICKY');
+        const op3 = clone(STICKY_TINY);
+        sstep(op3).push({
+            id: 'g',
+            gate: { all_of: [{ event: 'go.now', max_age_s: 60 }, 'fact.hit'] },
+            timeout: 60, on_timeout: 'rtl',
+        });
+        expectErrCode(validateOperation(op3), 'E_MAXAGE_NOT_STICKY');
+        const op4 = clone(STICKY_TINY);
+        sstep(op4).push({
+            id: 'b',
+            branch: { if_event: 'go.now', then: 'm1', max_age_s: 60 },
+            timeout: 60, on_timeout: 'rtl',
+        });
+        expectErrCode(validateOperation(op4), 'E_MAXAGE_NOT_STICKY');
+    });
+
+    it('rejects a non-integer / out-of-range max_age_s', () => {
+        const op = clone(STICKY_TINY);
+        sstep(op).push({ id: 'g', gate: { event: 'fact.hit', max_age_s: 1.5 }, timeout: 60, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.max_age_s');
+        const op2 = clone(STICKY_TINY);
+        sstep(op2).push({ id: 'g', gate: { event: 'fact.hit', max_age_s: 0 }, timeout: 60, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op2), 'missions.r.m1.steps[2].gate.max_age_s');
+        const op3 = clone(STICKY_TINY);
+        sstep(op3).push({ id: 'g', gate: { event: 'fact.hit', max_age_s: 86401 }, timeout: 60, on_timeout: 'rtl' });
+        expectErrAt(validateOperation(op3), 'missions.r.m1.steps[2].gate.max_age_s');
+    });
+
+    it('rejects gate-level max_age_s on the all_of/any_of/time forms', () => {
+        const op = clone(STICKY_TINY);
+        sstep(op).push({
+            id: 'g',
+            gate: { all_of: ['fact.hit'], max_age_s: 60 },
+            timeout: 60, on_timeout: 'rtl',
+        });
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[2].gate.max_age_s');
+        const op2 = clone(STICKY_TINY);
+        sstep(op2).push({
+            id: 'g',
+            gate: { time_at: { after_start_s: 30 }, max_age_s: 60 },
+            timeout: 60, on_timeout: 'rtl',
+        });
+        expectErrAt(validateOperation(op2), 'missions.r.m1.steps[2].gate.max_age_s');
+    });
+});
+
+describe('P4F-01 sticky facts — emit inside a repeating mission', () => {
+    it('W_STICKY_LOOP: warns on a sticky emit in an end:repeat sensor mission', () => {
+        const op = clone(STICKY_TINY);
+        op.missions.r.scan = {
+            trigger: 'manual',
+            steps: [
+                { id: 'g', gate: { event: 'go.now' }, timeout: 5, on_timeout: 'continue' },
+                { id: 'e', emit: 'fact.hit', payload: { pos: [30, 31, 50], conf: 0.9 } },
+            ],
+            end: 'repeat',
+        };
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expect(res.warnings.some((w) => w.path === 'missions.r.scan.steps[1].emit'
+            && w.message.includes('W_STICKY_LOOP'))).toBe(true);
+    });
+
+    it('W_STICKY_LOOP: warns on a sticky emit inside a branch cycle', () => {
+        const op = clone(STICKY_TINY);
+        // m1 branches back to itself (a loop), and emits a fact first
+        sstep(op).push({ id: 'e', emit: 'fact.hit', payload: { pos: [30, 31, 50] } });
+        sstep(op).push({
+            id: 'b',
+            branch: { if_event: 'go.now', then: 'm1', else: 'standby' },
+            timeout: 10, on_timeout: 'else',
+        });
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expect(res.warnings.some((w) => w.path === 'missions.r.m1.steps[2].emit'
+            && w.message.includes('W_STICKY_LOOP'))).toBe(true);
+    });
+
+    it('no warning for a sticky emit in a mission that cannot repeat', () => {
+        const op = clone(STICKY_TINY);
+        sstep(op).push({ id: 'e', emit: 'fact.hit', payload: { pos: [30, 31, 50] } });
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expect(res.warnings.some((w) => w.message.includes('W_STICKY_LOOP'))).toBe(false);
+    });
+});

@@ -78,6 +78,9 @@ import op_time_on_target_op from './__golden__/op_time_on_target.op.json';
 import op_time_on_target_pkg from './__golden__/op_time_on_target.pkg.json';
 import op_phases_end_op from './__golden__/op_phases_end.op.json';
 import op_phases_end_pkg from './__golden__/op_phases_end.pkg.json';
+// eslint-disable-next-line camelcase -- the P4F-01 sticky-fact golden
+import sticky_fact_op from './__golden__/sticky_fact.op.json';
+import sticky_fact_pkg from './__golden__/sticky_fact.pkg.json';
 import import_v1_a_op from './__golden__/import_v1_a.op.json';
 import import_v1_a_pkg from './__golden__/import_v1_a.pkg.json';
 import export_v1_b_op from './__golden__/export_v1_b.op.json';
@@ -162,6 +165,7 @@ describe('golden packages — compile', () => {
         { name: 'op_barrier_3roles', op: op_barrier_3roles_op, pkg: op_barrier_3roles_pkg },
         { name: 'op_time_on_target', op: op_time_on_target_op, pkg: op_time_on_target_pkg },
         { name: 'op_phases_end', op: op_phases_end_op, pkg: op_phases_end_pkg },
+        { name: 'sticky_fact', op: sticky_fact_op, pkg: sticky_fact_pkg },
     ];
 
     for (const c of cases) {

@@ -18,6 +18,7 @@
  *   p_targets   — mission ids of this role (branch then/else)
  */
 import React from 'react';
+import i18n from '../../../js/i18n.js';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
 
@@ -131,15 +132,30 @@ export class ClssSensorMissionEditor extends React.Component {
                     </select>
                 </div>);
         } else if (c_kind === 'gate') {
+            const c_gate = p_step.gate ?? {};
             c_commits.push(
                 <div key={c_key + 'g'} className="d-flex flex-wrap align-items-center gap-1 mb-1">
                     <input type="text" className={c_inputCls} style={{ width: '130px' }}
-                        key={c_key + 'ev' + (p_step.gate?.event ?? '')} data-role="gate-event"
+                        key={c_key + 'ev' + (c_gate.event ?? '')} data-role="gate-event"
                         title="wait until this event fires (declared event, op.*, sys.* or v1.<n>)"
-                        defaultValue={p_step.gate?.event ?? ''}
+                        defaultValue={c_gate.event ?? ''}
                         onBlur={(e) => {
                             const v = e.target.value.trim();
-                            if (v !== p_step.gate?.event) this.fn_patchStep(p_idx, { gate: { event: v } });
+                            if (v !== c_gate.event) this.fn_patchStep(p_idx, { gate: { ...c_gate, event: v } });
+                        }} />
+                    <input type="number" className={c_inputCls} style={{ width: '80px' }}
+                        key={c_key + 'ga' + (c_gate.max_age_s ?? '')} data-role="max-age"
+                        title={i18n.t('maxAgeTip', { ns: 'opPanel' })}
+                        placeholder={i18n.t('maxAge', { ns: 'opPanel' })}
+                        defaultValue={c_gate.max_age_s ?? ''}
+                        onBlur={(e) => {
+                            const v = e.target.value === '' ? undefined : Number(e.target.value);
+                            if (v !== c_gate.max_age_s) {
+                                const g = { ...c_gate };
+                                if (v === undefined) delete g.max_age_s;
+                                else g.max_age_s = v;
+                                this.fn_patchStep(p_idx, { gate: g });
+                            }
                         }} />
                     <input type="number" className={c_inputCls} style={{ width: '72px' }}
                         key={c_key + 'gt' + (p_step.timeout ?? '')} data-role="timeout"
@@ -183,6 +199,15 @@ export class ClssSensorMissionEditor extends React.Component {
                         {this.props.p_targets.map((m) => <option key={c_key + 'e' + m} value={m}>{m}</option>)}
                         <option value="standby">standby</option>
                     </select>
+                    <input type="number" className={c_inputCls} style={{ width: '80px' }}
+                        key={c_key + 'ba' + (c_br.max_age_s ?? '')} data-role="max-age"
+                        title={i18n.t('maxAgeTip', { ns: 'opPanel' })}
+                        placeholder={i18n.t('maxAge', { ns: 'opPanel' })}
+                        defaultValue={c_br.max_age_s ?? ''}
+                        onBlur={(e) => {
+                            const v = e.target.value === '' ? undefined : Number(e.target.value);
+                            if (v !== c_br.max_age_s) c_target('max_age_s', v);
+                        }} />
                     <input type="number" className={c_inputCls} style={{ width: '72px' }}
                         key={c_key + 'bt' + (p_step.timeout ?? '')} data-role="timeout"
                         title="timeout s" placeholder="timeout"

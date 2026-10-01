@@ -1,0 +1,54 @@
+{
+  "_test": { "role": "scout", "vehicle": "copter" },
+  "_note": "P4F-01 — one explicit sticky event, one implicit fact (target), one TTL signal; gates exercise max_age_s on the {event} form, a cond term, and a branch.",
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "sticky_fact",
+  "roles": {
+    "scout": { "count": 2 }
+  },
+  "events": {
+    "target.found": { "persist": "run", "payload": { "pos": "geo", "conf": "number" } },
+    "see.person":   { "target": "person", "payload": { "pos": "geo", "unc_m": "number", "conf": "number" } },
+    "go.now":       { "ttl_s": 60 }
+  },
+  "missions": {
+    "scout": {
+      "search": {
+        "trigger": "op.start",
+        "steps": [
+          { "id": "t", "nav": "takeoff", "alt": 40 },
+          { "id": "w1", "nav": "wp", "pos": [30.1, 31.2, 60] },
+          {
+            "id": "g1",
+            "gate": { "event": "target.found", "max_age_s": 600 },
+            "timeout": 300, "on_timeout": "rtl"
+          },
+          {
+            "id": "g2",
+            "gate": { "all_of": [
+              { "event": "see.person", "from": "scout", "n": 1, "max_age_s": 900 },
+              "go.now"
+            ] },
+            "timeout": 300, "on_timeout": "rtl"
+          },
+          { "id": "e1", "emit": "target.found", "payload": { "pos": [30.2, 31.3], "conf": 0.8 } },
+          {
+            "id": "b1",
+            "branch": { "if_event": "see.person", "then": "track", "else": "standby", "max_age_s": 900 },
+            "timeout": 120, "on_timeout": "else"
+          }
+        ],
+        "end": "hold"
+      },
+      "track": {
+        "trigger": "manual",
+        "steps": [
+          { "id": "g", "nav": "guided", "pos": [30.2, 31.3, 60] },
+          { "id": "l", "nav": "loiter", "pos": [30.2, 31.3, 60], "unlim": true }
+        ],
+        "end": "hold"
+      }
+    }
+  }
+}

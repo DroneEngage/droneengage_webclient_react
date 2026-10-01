@@ -232,9 +232,14 @@
                     "default": 300,
                     "description": "P4A-02 — event time-to-live in seconds: receivers ignore the event after t + ttl_s."
                 },
+                "persist": {
+                    "enum": ["run", "ttl"],
+                    "default": "ttl",
+                    "description": "P4F-01 — 'run' declares the event a FACT (sticky): it never expires during the run, keeps its payload, and any holder can serve it to a late peer. 'ttl' (default) keeps the P4A-02 signal semantics. An event with 'target' is implicitly a fact; persist:'run' forbids ttl_s (validator-enforced)."
+                },
                 "target": {
                     "$ref": "#/$defs/stepId",
-                    "description": "P4A-02 — a class name: the event is a DETECTION of that class and feeds the world model (P4A-08). Its payload must declare pos:'geo' and may declare unc_m/conf:'number'."
+                    "description": "P4A-02 — a class name: the event is a DETECTION of that class and feeds the world model (P4A-08). Its payload must declare pos:'geo' and may declare unc_m/conf:'number'. P4F-01: a target event is implicitly a fact (persist 'run')."
                 }
             }
         },
@@ -261,11 +266,15 @@
             "type": "object",
             "required": ["event"],
             "additionalProperties": true,
-            "description": "P4A-02 — 'that event received from n distinct vehicles of that role' ('all' = every vehicle bound to the role at deploy). 'from' and 'n' are required together (validator-enforced).",
+            "description": "P4A-02 — 'that event received from n distinct vehicles of that role' ('all' = every vehicle bound to the role at deploy). 'from' and 'n' are required together (validator-enforced). P4F-01: max_age_s bounds the fact's age.",
             "properties": {
                 "event": { "$ref": "#/$defs/eventRef" },
                 "from":  { "$ref": "#/$defs/stepId", "description": "a declared role name" },
-                "n":     { "anyOf": [ { "type": "integer", "minimum": 1 }, { "const": "all" } ] }
+                "n":     { "anyOf": [ { "type": "integer", "minimum": 1 }, { "const": "all" } ] },
+                "max_age_s": {
+                    "type": "integer", "minimum": 1, "maximum": 86400,
+                    "description": "P4F-01 — only a fact received less than this many seconds ago (receipt-age on the waiting unit's monotonic clock) satisfies this term. Sticky events only (validator-enforced); absent = any age."
+                }
             }
         },
         "condTerm": {
@@ -293,7 +302,11 @@
                 "all_of":    { "type": "array", "items": { "$ref": "#/$defs/condTerm" }, "minItems": 1 },
                 "any_of":    { "type": "array", "items": { "$ref": "#/$defs/condTerm" }, "minItems": 1 },
                 "time_at":   { "$ref": "#/$defs/timeGate" },
-                "arrive_at": { "$ref": "#/$defs/timeGate" }
+                "arrive_at": { "$ref": "#/$defs/timeGate" },
+                "max_age_s": {
+                    "type": "integer", "minimum": 1, "maximum": 86400,
+                    "description": "P4F-01 — ignore a latched fact older than this (seconds since receipt on this unit). Valid on the simple {event} form only — for all_of/any_of put max_age_s on each condition term. Sticky events only (validator-enforced)."
+                }
             }
         },
         "branchSpec": {
@@ -302,6 +315,10 @@
             "additionalProperties": true,
             "properties": {
                 "if_event": { "$ref": "#/$defs/eventRef" },
+                "max_age_s": {
+                    "type": "integer", "minimum": 1, "maximum": 86400,
+                    "description": "P4F-01 — a latched fact older than this does not take the 'then' exit. Sticky events only (validator-enforced)."
+                },
                 "then": {
                     "type": "string",
                     "description": "Mission id in the same role library, or the reserved target 'standby'."

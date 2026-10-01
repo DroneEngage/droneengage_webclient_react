@@ -1,0 +1,11 @@
+{
+  "events": "Eventos",
+  "noEvents": "sin eventos declarados — nombrar uno en un trigger, gate o emit lo declara",
+  "fact": "Hecho",
+  "factTip": "Hecho (nunca expira) — se conserva con su payload; un par tardío o reiniciado aún lo recibe",
+  "detectionTip": "una detección de '{{cls}}' — alimenta el modelo de mundo",
+  "detectionFactTip": "una detección — siempre es un hecho",
+  "ttlTip": "una señal — los receptores la ignoran ttl_s segundos después de que se dispara",
+  "maxAge": "edad máx s",
+  "maxAgeTip": "ignorar un hecho recibido hace más de estos segundos (solo hechos)"
+}

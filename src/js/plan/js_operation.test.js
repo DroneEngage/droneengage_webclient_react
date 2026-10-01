@@ -9,6 +9,7 @@ import minimalOp from '../core/mission/__golden__/minimal.op.json';
 import opReference from '../core/mission/__golden__/op_reference.op.json';
 import opReferencePkg from '../core/mission/__golden__/op_reference.pkg.json';
 import fixtureA from './__fixtures__/de_v1_A_legacy.json';
+import stickyFactOp from '../core/mission/__golden__/sticky_fact.op.json';
 
 beforeEach(() => js_operation.fn_clear());
 
@@ -422,5 +423,33 @@ describe('js_operation — sensor mission editing (SU-05)', () => {
         // removing the only step would empty the mission — refused
         expect(js_operation.fn_removeStep('solo', 'watch', 0).ok).toBe(false);
         expect(js_operation.m_operation.missions.solo.watch.steps).toHaveLength(1);
+    });
+});
+
+describe('js_operation — P4F-01 event facts', () => {
+    it('fn_eventList reports persist/fact/target per declared event', () => {
+        const res = js_operation.fn_loadFromText(JSON.stringify(stickyFactOp));
+        expect(res.ok).toBe(true);
+        const list = js_operation.fn_eventList();
+        expect(list.map((e) => e.name)).toEqual(['target.found', 'see.person', 'go.now']);
+        expect(list.find((e) => e.name === 'target.found')).toMatchObject({ persist: 'run', fact: true });
+        expect(list.find((e) => e.name === 'see.person')).toMatchObject({ fact: true, target: 'person' });
+        expect(list.find((e) => e.name === 'go.now')).toMatchObject({ persist: 'ttl', fact: false, ttl_s: 60 });
+    });
+
+    it('fn_updateEvent toggles persist and refuses an invalid fact', () => {
+        js_operation.fn_loadFromText(JSON.stringify(stickyFactOp));
+        // a signal becomes a fact — but must declare a payload first
+        expect(js_operation.fn_updateEvent('go.now', { persist: 'run' }).ok).toBe(false);
+        js_operation.m_operation.events['go.now'].payload = { conf: 'number' };
+        expect(js_operation.fn_updateEvent('go.now', { persist: 'run' }).ok).toBe(true);
+        expect(js_operation.m_operation.events['go.now'].persist).toBe('run');
+        // null drops the key — back to the 'ttl' signal
+        expect(js_operation.fn_updateEvent('go.now', { persist: null }).ok).toBe(true);
+        expect(js_operation.m_operation.events['go.now'].persist).toBeUndefined();
+        // persist:'ttl' on a detection is refused — detections are facts
+        expect(js_operation.fn_updateEvent('see.person', { persist: 'ttl' }).ok).toBe(false);
+        // undeclared name
+        expect(js_operation.fn_updateEvent('ghost.event', { persist: 'run' }).ok).toBe(false);
     });
 });

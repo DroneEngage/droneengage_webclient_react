@@ -89,6 +89,12 @@ import ru_jsc_op_deploy from '../locales/ru/jsc_op_deploy.json';
 import ar_jsc_op_deploy from '../locales/ar/jsc_op_deploy.json';
 import fr_jsc_op_deploy from '../locales/fr/jsc_op_deploy.json';
 
+import en_jsc_operation_panel from '../locales/en/jsc_operation_panel.json';
+import es_jsc_operation_panel from '../locales/es/jsc_operation_panel.json';
+import ru_jsc_operation_panel from '../locales/ru/jsc_operation_panel.json';
+import ar_jsc_operation_panel from '../locales/ar/jsc_operation_panel.json';
+import fr_jsc_operation_panel from '../locales/fr/jsc_operation_panel.json';
+
 
 i18n
   .use(initReactI18next)
@@ -109,7 +115,8 @@ i18n
         trackerAIList: en_jsc_ctrl_tracker_ai_list,
         supervisorCtrl: en_jsc_ctrl_supervisor,
         capForm: en_jsc_cap_param_form,
-        opDeploy: en_jsc_op_deploy
+        opDeploy: en_jsc_op_deploy,
+        opPanel: en_jsc_operation_panel
       },
       es: {
         translation: esTranslation,
@@ -125,7 +132,8 @@ i18n
         trackerAIList: es_jsc_ctrl_tracker_ai_list,
         supervisorCtrl: es_jsc_ctrl_supervisor,
         capForm: es_jsc_cap_param_form,
-        opDeploy: es_jsc_op_deploy
+        opDeploy: es_jsc_op_deploy,
+        opPanel: es_jsc_operation_panel
       },
       ar: {
         translation: arTranslation,
@@ -141,7 +149,8 @@ i18n
         trackerAIList: ar_jsc_ctrl_tracker_ai_list,
         supervisorCtrl: ar_jsc_ctrl_supervisor,
         capForm: ar_jsc_cap_param_form,
-        opDeploy: ar_jsc_op_deploy
+        opDeploy: ar_jsc_op_deploy,
+        opPanel: ar_jsc_operation_panel
       },
       fr: {
         translation: frTranslation,
@@ -157,7 +166,8 @@ i18n
         trackerAIList: fr_jsc_ctrl_tracker_ai_list,
         supervisorCtrl: fr_jsc_ctrl_supervisor,
         capForm: fr_jsc_cap_param_form,
-        opDeploy: fr_jsc_op_deploy
+        opDeploy: fr_jsc_op_deploy,
+        opPanel: fr_jsc_operation_panel
       },
       ru: {
         translation: ruTranslation,
@@ -173,7 +183,8 @@ i18n
         trackerAIList: ru_jsc_ctrl_tracker_ai_list,
         supervisorCtrl: ru_jsc_ctrl_supervisor,
         capForm: ru_jsc_cap_param_form,
-        opDeploy: ru_jsc_op_deploy
+        opDeploy: ru_jsc_op_deploy,
+        opPanel: ru_jsc_operation_panel
       },
     },
     fallbackLng: 'en', // Default to English

@@ -116,6 +116,57 @@ Two optional declaration fields were added in Phase 4A:
 |---|---|---|
 | `ttl_s` | int 1..86400, default **300** | event time-to-live: receivers ignore the event after `t + ttl_s` (P4A-04) |
 | `target` | class name `^[a-z][a-z0-9_]*$` | the event is a **detection** of that class and feeds the world model (P4A-08). Its payload **must** declare `pos:"geo"`; `unc_m`/`conf` (`number`) are conventional |
+| `persist` | `"run"` \| `"ttl"`, default `"ttl"` | **P4F-01** — `"run"` declares the event a **fact** (below). An event with `target` is implicitly a fact. |
+
+### Facts and signals (P4F-01)
+
+Most events are **signals** — "go now" matters for a few minutes, then is
+stale. Some events are **facts** — "the person was found here" stays true
+for the whole run. An operation says which is which:
+
+```jsonc
+"events": {
+  "target.found":    { "persist": "run", "payload": { "pos": "geo", "conf": "number" } },
+  "go.now":          { "ttl_s": 60 },                          // a signal, as before
+  "detect.detected": { "target": "person", "payload": { "pos": "geo" } }  // implicitly a fact
+}
+```
+
+| | signal (`persist:"ttl"`, default) | fact (`persist:"run"`, or any `target` event) |
+|---|---|---|
+| expiry | `t + ttl_s` (default 300 s) | never — until the run ends |
+| payload kept by receivers | no (the latch keeps the name) | **yes** — `fact(name)` / `facts(name)` read it |
+| late/offline/rebooted peer | misses it after the TTL | served by **any** holder — a peer or the GCS (P4F-03) |
+| survives a companion reboot | no — pending signals are dropped | yes — restored from the run state (P4F-02) |
+
+Rules (validator-enforced):
+
+- `persist:"run"` and `ttl_s` together are an **error** — one meaning only.
+  `persist:"ttl"` on a `target` event is an **error** (detections are
+  facts); `ttl_s` on a `target` event is a **warning** and is ignored.
+- A fact **must declare its payload**, and the declared payload estimate
+  must stay ≤ **2 KB**; at most **64** sticky names per operation.
+- A fact emitted inside a mission that can repeat (`end:"repeat"` or a
+  branch cycle) is a **warning** — every emit is a new fact and the store
+  is bounded.
+- A `gate`, `branch` or condition term may carry `max_age_s` (int
+  1..86400) to ignore a fact received more than that many seconds ago on
+  the waiting unit — sticky events only. On `gate` it applies to the
+  `{event}` form; for `all_of`/`any_of` put `max_age_s` on each term. It
+  never replaces `timeout`/`on_timeout`.
+
+```jsonc
+{"id":"g1", "gate":{"event":"target.found", "max_age_s":600},
+ "timeout":300, "on_timeout":"rtl"}
+{"id":"g2", "gate":{"all_of":[{"event":"detect.detected","from":"scout","n":1,"max_age_s":900}]},
+ "timeout":300, "on_timeout":"rtl"}
+```
+
+The compiler lists the facts in `fleet.event_sticky` (sorted) so every
+vehicle knows them without reading the operation; `fleet.event_ttl` keeps
+the TTL events only — the two lists are disjoint. A pre-P4F de_comm
+ignores `event_sticky` and treats every event as a TTL event (degraded:
+the fact then expires by the `event_ttl` default).
 
 Where an event name is expected, the accepted sets differ:
 
@@ -210,7 +261,7 @@ step — any nav kind except `rtl` counts.
 
 | field | req | meaning |
 |---|---|---|
-| `gate` | yes | a **condition** — exactly one of the forms below |
+| `gate` | yes | a **condition** — exactly one of the forms below; may carry `max_age_s` (P4F-01, `{event}` form only) |
 | `timeout` | yes | seconds > 0 |
 | `on_timeout` | yes | `rtl` \| `land` \| `continue` \| `hold`; sensor missions: `continue` \| `end` |
 | `pos` | — | hold position; default = previous positioned nav pos (flight lane only — sensor gates hold nothing) |
@@ -229,7 +280,8 @@ Condition forms (exactly one key; added in Phase 4A except `{event}`):
 A condition **term** is an event name, or `{"event": name, "from": role, "n": N}`
 where `n` is `1..roles[from].count` or `"all"`: *"n distinct vehicles of
 role `from` have fired `event`"* (`"all"` = every vehicle bound to the role
-at deploy). `from` and `n` are required together. Nested
+at deploy). `from` and `n` are required together. A term may also carry
+`max_age_s` (P4F-01 — sticky events only). Nested
 `all_of`/`any_of`/`time_at`/`arrive_at` are an error. `gate.timeout`
 shorter than a `time_at`/`arrive_at` `after_start_s` is a **warning**
 (the backstop would fire first — its timer starts at arrival at the
@@ -280,7 +332,9 @@ Literal `payload` keys override the copied ones.
 ```
 
 Holds until `if_event` fires (→ `then`) or `timeout` expires (→
-`on_timeout`). `then`/`else` are mission ids in the **same role library**,
+`on_timeout`). `branch` may carry `max_age_s` (P4F-01): a fact latched
+longer ago than that does not take the `then` exit — sticky events only.
+`then`/`else` are mission ids in the **same role library**,
 or the reserved target `standby` (park at this mission's end hold).
 Branching to the mission itself is allowed (a loop) and produces a
 **warning**. `on_timeout` ∈ `else` \| `rtl` \| `land`; `"else"` requires

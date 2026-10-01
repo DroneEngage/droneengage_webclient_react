@@ -83,8 +83,11 @@ export interface StepAction {
  * P4A-02 — one condition inside all_of/any_of: an event name, or
  * `{event, from, n}` = "that event received from n distinct vehicles of
  * that role" ('all' = every vehicle bound to the role at deploy).
+ * P4F-01 — `max_age_s`: only a fact received less than this many seconds
+ * ago (receipt-age on the waiting unit's monotonic clock) satisfies the
+ * term; sticky events only.
  */
-export type CondTerm = string | { event: string; from?: string; n?: number | 'all' };
+export type CondTerm = string | { event: string; from?: string; n?: number | 'all'; max_age_s?: number };
 
 /** P4A-02 — a time gate: exactly one of after_start_s | at_ms (validator-enforced). */
 export interface TimeGate {
@@ -120,6 +123,13 @@ export interface GateSpec {
      * missions only.
      */
     arrive_at?: TimeGate;
+    /**
+     * P4F-01 — a latched fact older than this (seconds since receipt on
+     * this unit) does not release the gate. Simple `{event}` form only —
+     * for all_of/any_of put max_age_s on each condition term. Sticky
+     * events only (validator-enforced).
+     */
+    max_age_s?: number;
 }
 
 export interface BranchSpec {
@@ -129,6 +139,8 @@ export interface BranchSpec {
     then: string;
     /** optional second exit: mission id or 'standby'. */
     else?: string;
+    /** P4F-01 — a latched fact older than this does not take the 'then' exit. Sticky events only. */
+    max_age_s?: number;
 }
 
 interface StepBase {
@@ -230,6 +242,14 @@ export interface EventDecl {
     payload?: Record<string, PayloadType>;
     /** P4A-02 — seconds 1..86400, default 300: receivers ignore the event after t + ttl_s. */
     ttl_s?: number;
+    /**
+     * P4F-01 — 'run' declares the event a FACT (sticky): it never expires
+     * during the run, keeps its payload in the fact store, and any holder
+     * can serve it to a late peer. 'ttl' (default) keeps the signal
+     * semantics. persist:'run' forbids ttl_s. An event with `target` is
+     * implicitly a fact — persist:'ttl' on it is an error.
+     */
+    persist?: 'run' | 'ttl';
     /**
      * P4A-02 — a detection class name: events of this name feed the world
      * model (P4A-08); the payload must declare pos:'geo'.
@@ -362,6 +382,8 @@ export interface ManifestRow {
     event?: string;
     /** gate.hold (P4A-02): the normalized condition for the other gate forms. */
     cond?: GateCond;
+    /** gate.hold / branch.hold (P4F-01): ignore a latched fact older than this (seconds). */
+    max_age_s?: number;
     /** gate.hold arrive_at (P4A-02): metres from the gate position to the next positioned nav item. */
     leg_m?: number;
     /** gate.hold arrive_at (P4A-02): last applicable `set speed` (null = vehicle default). */
@@ -399,8 +421,9 @@ export type SensorStep =
     | { id: string; k: 'do';     do: string; with?: Record<string, unknown>;
         timeout: number; on_error: 'continue' | 'end' }
     | { id: string; k: 'gate';   event?: string; cond?: GateCond; timeout: number;
-        on_timeout: 'continue' | 'end'; when?: unknown }
-    | { id: string; k: 'branch'; event: string; timeout: number; then: string; else: string }
+        on_timeout: 'continue' | 'end'; when?: unknown; max_age_s?: number }
+    | { id: string; k: 'branch'; event: string; timeout: number; then: string; else: string;
+        max_age_s?: number }
     | { id: string; k: 'emit';   event: string; payload?: Record<string, unknown>;
         payload_from?: string };
 
@@ -451,8 +474,16 @@ export interface FleetMeta {
     phases: { id: string; enter_on?: string }[];
     /** the operation end rule; `on` normalized to a list. */
     end?: { on: string[]; then: Record<string, EndThenAction> };
-    /** declared event -> its ttl_s (default 300). */
+    /** declared event -> its ttl_s (default 300). P4F-01: TTL events only — sticky names live in event_sticky (the two lists are disjoint). */
     event_ttl: Record<string, number>;
+    /**
+     * P4F-01 — sorted names of the operation's FACTS: events declared
+     * persist:'run' plus every target-declared (detection) event. Facts
+     * never expire during the run and any holder may serve them to a late
+     * peer (P4F-03). Omitted when empty; a de_comm that predates P4F-01
+     * ignores the field and treats every event as a TTL event (degraded).
+     */
+    event_sticky?: string[];
     /**
      * P4A-08 — every target-declared event name -> its class. Unlike
      * pkg.events (role-scoped) this is the full op map: a vehicle must

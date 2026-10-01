@@ -559,6 +559,48 @@ class ClssOperation {
     }
 
     /**
+     * P4F-01 — the operation's declared events for the panel's event rows:
+     * [{name, persist ('run'|'ttl', default 'ttl'), fact, target, ttl_s}]
+     * where `fact` is persist:'run' OR a target detection (implicit).
+     */
+    fn_eventList() {
+        const c_events = this.m_operation?.events;
+        if (c_events === undefined || c_events === null) return [];
+        return Object.keys(c_events).map((name) => {
+            const d = c_events[name] ?? {};
+            return {
+                name,
+                persist: d.persist ?? 'ttl',
+                fact: d.persist === 'run' || d.target !== undefined,
+                target: d.target,
+                ttl_s: d.ttl_s,
+            };
+        });
+    }
+
+    /**
+     * P4F-01 — edit one event declaration: {persist:'run'|'ttl'|null}. null
+     * removes the key (back to the 'ttl' default). A target detection is
+     * always a fact — clearing persist there just drops the explicit key.
+     */
+    fn_updateEvent(p_name, p_changes) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const c_decl = c_op.events?.[p_name];
+        if (c_decl === undefined || c_decl === null) {
+            return this.fn_editError(`events.${p_name}`, 'event not declared');
+        }
+        const ch = p_changes ?? {};
+        if (ch.persist !== undefined) {
+            if (ch.persist === null) delete c_decl.persist;
+            else c_decl.persist = ch.persist;
+            // a fact never expires — the two meanings cannot coexist
+            if (c_decl.persist === 'run') delete c_decl.ttl_s;
+        }
+        return this.fn_commitEdit(c_op);
+    }
+
+    /**
      * TASK-P3-04 — every `actions[]` row of a role's missions for the
      * action inspector: [{mission, step, stepIdx, actionIdx, on, do, with}]
      * in document order.

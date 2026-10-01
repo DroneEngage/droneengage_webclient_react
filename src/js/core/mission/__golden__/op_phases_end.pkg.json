@@ -98,7 +98,6 @@
       }
     ],
     "event_ttl": {
-      "target.vehicle": 120,
       "strike.done": 300
     },
     "end": {
@@ -112,7 +111,10 @@
     },
     "event_targets": {
       "target.vehicle": "vehicle"
-    }
+    },
+    "event_sticky": [
+      "target.vehicle"
+    ]
   },
-  "hash": "sha256:5a17c1c12026478765220f5fc4f125179a9c495f59489adde39039710793942a"
+  "hash": "sha256:48e328fd72289f8e661e119bece1034a5c38518ab821f710e400cc80c85dda9e"
 }

@@ -1,0 +1,11 @@
+{
+  "events": "Événements",
+  "noEvents": "aucun événement déclaré — nommer un événement dans un déclencheur, une gate ou un emit le déclare",
+  "fact": "Fait",
+  "factTip": "Fait (n'expire jamais) — conservé avec sa charge ; un pair tardif ou redémarré le reçoit quand même",
+  "detectionTip": "une détection '{{cls}}' — alimente le modèle du monde",
+  "detectionFactTip": "une détection — toujours un fait",
+  "ttlTip": "un signal — ignoré par les récepteurs ttl_s secondes après son déclenchement",
+  "maxAge": "âge max s",
+  "maxAgeTip": "ignorer un fait reçu il y a plus de ce nombre de secondes (faits uniquement)"
+}

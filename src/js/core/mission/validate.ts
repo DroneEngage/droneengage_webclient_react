@@ -256,6 +256,11 @@ function fn_validatePos(pos: unknown, path: string, err: Sink): void {
 interface EventCtx {
     declared: ReadonlySet<string>;
     /**
+     * P4F-01 — declared events that are FACTS (sticky): persist:'run' or
+     * a `target` detection. max_age_s terms may only reference these.
+     */
+    sticky: ReadonlySet<string>;
+    /**
      * P4A-02 — the operation's declared role names and each role's maximum
      * bound count (the int, or count.max of {min,max}); gate conditions
      * {event, from, n} resolve against them.
@@ -304,6 +309,80 @@ function fn_isTriggerEvent(name: string, ctx: EventCtx): boolean {
 }
 
 /* ------------------------------------------------------------------ *
+ *  P4F-01 — facts (sticky events) and max_age_s                        *
+ * ------------------------------------------------------------------ */
+
+/**
+ * Conservative declared-payload size estimate in bytes (X4 bound, 2 KB):
+ * the JSON overhead of each key plus a worst-case value size per declared
+ * payloadType. Strings are capped at 128 B for the estimate — the bus
+ * still rejects an oversized actual payload (P4F-02/03).
+ */
+function fn_estPayloadBytes(payload: Record<string, unknown>): number {
+    const VALUE_BYTES: Record<string, number> = { geo: 48, number: 24, boolean: 8, string: 128 };
+    let bytes = 2;
+    for (const k of Object.keys(payload)) {
+        const t = payload[k];
+        bytes += k.length + 4 + (typeof t === 'string' ? (VALUE_BYTES[t] ?? 128) : 128);
+    }
+    return bytes;
+}
+
+/**
+ * P4F-01 — the shared max_age_s check for gate.max_age_s, branch
+ * .max_age_s and cond-term max_age_s: an integer 1..86400 that may only
+ * qualify a sticky event (a fact) — a TTL event is already bounded by
+ * its TTL (E_MAXAGE_NOT_STICKY).
+ */
+function fn_checkMaxAgeS(value: unknown, event: unknown, path: string, ctx: EventCtx, err: Sink): void {
+    if (!fn_isInt(value) || value < 1 || value > 86400) {
+        err(path, 'max_age_s must be an integer in 1..86400 (seconds since the fact was received on this unit)');
+        return;
+    }
+    if (typeof event === 'string' && !ctx.sticky.has(event)) {
+        err(path, `max_age_s on '${event}' — the event is not a fact; max_age_s applies to sticky events only (persist:'run' or a target declaration) (E_MAXAGE_NOT_STICKY)`);
+    }
+}
+
+/**
+ * P4F-01 — true when the mission can run again inside its library:
+ * end 'repeat' or a branch cycle (then/else edges, 'standby' excluded).
+ * Emitting a fact from such a mission warns (W_STICKY_LOOP) — every emit
+ * is a new fact and the store is bounded.
+ */
+function fn_missionRepeats(mission: Record<string, unknown>, missionId: string, roleMissions: Record<string, unknown>): boolean {
+    if (mission.end === 'repeat') return true;
+    const edges = new Map<string, Set<string>>();
+    for (const mid of Object.keys(roleMissions)) {
+        const m = roleMissions[mid];
+        const targets = new Set<string>();
+        if (fn_isObject(m) && Array.isArray(m.steps)) {
+            for (const s of m.steps as unknown[]) {
+                if (!fn_isObject(s) || !fn_isObject(s.branch)) continue;
+                for (const key of ['then', 'else'] as const) {
+                    const t: unknown = s.branch[key];
+                    if (typeof t === 'string' && t !== STANDBY && roleMissions[t] !== undefined) {
+                        targets.add(t);
+                    }
+                }
+            }
+        }
+        edges.set(mid, targets);
+    }
+    // DFS: is missionId reachable from itself?
+    const seen = new Set<string>();
+    const stack = [...(edges.get(missionId) ?? [])];
+    while (stack.length > 0) {
+        const cur = stack.pop() as string;
+        if (cur === missionId) return true;
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        for (const nxt of edges.get(cur) ?? []) stack.push(nxt);
+    }
+    return false;
+}
+
+/* ------------------------------------------------------------------ *
  *  Steps                                                               *
  * ------------------------------------------------------------------ */
 
@@ -333,6 +412,11 @@ interface StepCtx extends EventCtx {
      * without its own pos needs it (TASK-04 "has no position").
      */
     hasPos: boolean;
+    /**
+     * P4F-01 — true when this mission can run again (end 'repeat' or a
+     * branch cycle): a sticky emit inside warns (W_STICKY_LOOP).
+     */
+    repeats: boolean;
 }
 
 /**
@@ -508,6 +592,9 @@ function fn_validateCondList(list: unknown, kind: 'all_of' | 'any_of', path: str
             }
         }
         fn_checkWaitEventName(c.event, `${cpath}.event`, ctx, err, warn);
+        if (c.max_age_s !== undefined) {
+            fn_checkMaxAgeS(c.max_age_s, c.event, `${cpath}.max_age_s`, ctx, err);
+        }
         const from = c.from;
         const n = c.n;
         if (from === undefined && n !== undefined) {
@@ -581,6 +668,15 @@ function fn_validateGateStep(step: Record<string, unknown>, path: string, ctx: S
         } else {
             fn_checkWaitEventName(gate.event, `${path}.gate.event`, ctx, err, warn);
         }
+        // P4F-01 — max_age_s bounds the fact age on the simple {event}
+        // form; all_of/any_of take it per condition term instead.
+        if (gate.max_age_s !== undefined) {
+            if (forms[0] !== 'event') {
+                err(`${path}.gate.max_age_s`, `max_age_s applies to the {event} gate form — put max_age_s on each condition term inside all_of/any_of`);
+            } else {
+                fn_checkMaxAgeS(gate.max_age_s, gate.event, `${path}.gate.max_age_s`, ctx, err);
+            }
+        }
     }
     if (!fn_isNum(step.timeout) || step.timeout <= 0) {
         err(`${path}.timeout`, 'gate requires timeout (number > 0, seconds)');
@@ -630,6 +726,10 @@ function fn_validateEmitStep(step: Record<string, unknown>, path: string, ctx: S
     }
     if (step.payload !== undefined && !fn_isObject(step.payload)) {
         err(`${path}.payload`, 'emit payload must be an object');
+    }
+    // P4F-01 — a fact re-emitted in a loop fills the bounded store.
+    if (typeof emit === 'string' && ctx.sticky.has(emit) && ctx.repeats) {
+        warn(`${path}.emit`, `sticky emit inside a repeating mission — every emit of '${emit}' is a new fact and the store is bounded (W_STICKY_LOOP)`);
     }
     if (step.payload_from !== undefined) {
         if (!ctx.sensor) {
@@ -693,6 +793,10 @@ function fn_validateBranchStep(step: Record<string, unknown>, path: string, ctx:
     } else {
         fn_warnUnknownKeys(branch, BRANCH_KEYS, `${path}.branch`, warn);
         fn_checkWaitEventName(branch.if_event, `${path}.branch.if_event`, ctx, err, warn);
+        // P4F-01 — a too-old fact must not take the 'then' exit.
+        if (branch.max_age_s !== undefined) {
+            fn_checkMaxAgeS(branch.max_age_s, branch.if_event, `${path}.branch.max_age_s`, ctx, err);
+        }
         fn_checkBranchTarget(branch.then, 'then', path, ctx, err, warn);
         if (branch.else !== undefined) {
             fn_checkBranchTarget(branch.else, 'else', path, ctx, err, warn);
@@ -892,6 +996,7 @@ function fn_validateMission(mission: unknown, path: string, missionId: string, r
         sensor,
         missionTrigger: triggerName,
         branchTargets,
+        repeats: fn_missionRepeats(mission, missionId, roleMissions),
     };
     for (let i = 0; i < steps.length; ++i) {
         sctx.index = i;
@@ -1053,6 +1158,8 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
 
     // Declared events — collected before missions so steps can reference them.
     const declared = new Set<string>();
+    // P4F-01 — declared facts: persist:'run' plus every target detection.
+    const sticky = new Set<string>();
     if (doc.events !== undefined) {
         if (!fn_isObject(doc.events)) {
             err('events', 'events must be an object {name: {payload?}}');
@@ -1129,8 +1236,36 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                         err(`${epath}.payload.pos`, `event '${name}' has a target — its payload must declare pos:'geo' (unc_m/conf:'number' optional)`);
                     }
                 }
+                // P4F-01 — facts: persist:'run' (explicit) or a target
+                // detection (implicit). One meaning only: a fact has no
+                // ttl_s; a detection can never be a 'ttl' signal.
+                if (decl.persist !== undefined && decl.persist !== 'run' && decl.persist !== 'ttl') {
+                    err(`${epath}.persist`, `persist must be 'run' | 'ttl' (default 'ttl')`);
+                }
+                const isFact = decl.persist === 'run' || decl.target !== undefined;
+                if (decl.persist === 'run' && decl.ttl_s !== undefined) {
+                    err(`${epath}.ttl_s`, `persist:'run' forbids ttl_s — a fact never expires during the run (E_STICKY_TTL)`);
+                }
+                if (decl.persist === 'ttl' && decl.target !== undefined) {
+                    err(`${epath}.persist`, `event '${name}' has a target — detections are facts; persist:'ttl' is not allowed (E_STICKY_TARGET_TTL)`);
+                } else if (decl.target !== undefined && decl.ttl_s !== undefined) {
+                    warn(`${epath}.ttl_s`, `ttl_s on detection '${name}' is ignored — target events are facts that never expire`);
+                }
+                if (isFact) {
+                    sticky.add(name);
+                    // a fact keeps its payload — the store must bound it.
+                    if (!fn_isObject(decl.payload)) {
+                        err(`${epath}.payload`, `fact '${name}' must declare its payload so receivers can bound it (E_STICKY_PAYLOAD)`);
+                    } else if (fn_estPayloadBytes(decl.payload) > 2048) {
+                        err(`${epath}.payload`, `fact '${name}' payload estimate exceeds 2048 bytes — thin DE links bound a fact's size (E_STICKY_PAYLOAD)`);
+                    }
+                }
             }
         }
+    }
+    // P4F-01 — X4: the operation may name at most 64 facts.
+    if (sticky.size > 64) {
+        err('events', `more than 64 sticky events declared (${sticky.size}) — the fact store is bounded (E_STICKY_COUNT)`);
     }
     // Roles.
     const roles = fn_isObject(doc.roles) ? doc.roles : undefined;
@@ -1187,6 +1322,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                 const roleObj = roles === undefined ? undefined : roles[roleName];
                 const libCtx: EventCtx = {
                     declared,
+                    sticky,
                     roles: roleNames,
                     roleMax,
                     registry,
@@ -1279,7 +1415,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     }
     // P4A-02 — phases/end rules check wait events at root scope (no
     // roleRequires — they are not inside a role library).
-    const rootCtx: EventCtx = { declared, roles: roleNames, roleMax, registry };
+    const rootCtx: EventCtx = { declared, sticky, roles: roleNames, roleMax, registry };
 
     // Phases (no execution semantics in P1 — carried to the package).
     if (doc.phases !== undefined) {

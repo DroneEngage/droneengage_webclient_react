@@ -168,6 +168,9 @@ export function fn_compileGateStep(p_step: GateStep, p_path: string, p_leg: { po
         seq: holdSeq, mission: ctx.missionId, step: p_step.id, kind: 'gate.hold',
         ...(gc.event !== undefined ? { event: gc.event } : {}),
         ...(gc.cond !== undefined ? { cond: gc.cond } : {}),
+        // P4F-01 — bounds the fact's receipt-age (event form; all_of/any_of
+        // terms carry their own max_age_s inside `cond`)
+        ...(p_step.gate.max_age_s !== undefined ? { max_age_s: p_step.gate.max_age_s } : {}),
         timeout: p_step.timeout, on_timeout: p_step.on_timeout,
     };
     if (p_step.gate.arrive_at !== undefined && p_leg !== null) {
@@ -269,6 +272,8 @@ export function fn_compileBranchStep(p_step: BranchStep, p_path: string, ctx: Wa
         seq: holdSeq, mission: ctx.missionId, step: p_step.id, kind: 'branch.hold',
         if_event: event, timeout: p_step.timeout, on_timeout: p_step.on_timeout,
         then: branch.then,
+        // P4F-01 — a too-old fact does not take the 'then' exit
+        ...(branch.max_age_s !== undefined ? { max_age_s: branch.max_age_s } : {}),
     };
     if (branch.else !== undefined) holdRow.else = branch.else;
     ctx.fc_items.push(fn_holdItem(ctx.vehicle, p_step.timeout, branchPos, radius, branchFt));
