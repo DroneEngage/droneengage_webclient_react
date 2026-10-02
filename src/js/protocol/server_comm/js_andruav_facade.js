@@ -176,6 +176,17 @@ class CAndruavClientFacade {
     }
 
     /**
+     * P4F-03: DE_EVENT (1090) from the GCS - a manual sticky fire
+     * (target '_GD_') or a fact-sync reply (target = one requester):
+     * replayed facts, sys.facts.req/done. p_ms is the wire envelope
+     * verbatim ({v:1, op, oh, run, id, src, seq, t, age, ttl, n, p, ...}).
+     */
+    API_sendEvent(p_target, p_ms) {
+        if (js_session.fn_getAndruavWS() === null || js_session.fn_getAndruavWS() === undefined) return;
+        js_session.fn_getAndruavWS().API_sendCMD(p_target, js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Event, p_ms);
+    }
+
+    /**
      * P4A-09: DE_OP_CONTROL (1094) - the two-phase fleet deploy channel.
      * p_ms is one of the deploy wire messages (deploySession.ts):
      *   {a:"prepare", op, oh, run, bind, pkg, hash}   per bound vehicle
