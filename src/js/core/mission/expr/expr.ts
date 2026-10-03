@@ -574,6 +574,31 @@ const EXPR_ALL_BUILTINS: Record<string, ExprBuiltinDef> = {
     ...EXPR_GEO_BUILTINS,
 };
 
+/**
+ * P4B-01 — the callable signature table for the validator: `undefined`
+ * when `p_name` is not a known builtin, else its arg-count bounds. Lets
+ * the schema gate report `unknown function` / bad arity statically,
+ * without evaluating.
+ */
+export function fn_exprBuiltinArity(
+    p_name: string,
+): { min: number; max: number } | undefined {
+    const def = EXPR_ALL_BUILTINS[p_name];
+    return def === undefined ? undefined : { min: def.min, max: def.max };
+}
+
+/** the sorted unique set of function names an expression calls
+ *  (call nodes — the validator checks them against the builtin table). */
+export function fn_exprCalls(p_ast: ExprAst): string[] {
+    const names = new Set<string>();
+    const walk = (n: ExprNode): void => {
+        if (n.t === 'call' && n.n !== undefined) names.add(n.n);
+        if (n.a !== undefined) for (const c of n.a) walk(c);
+    };
+    walk(p_ast);
+    return [...names].sort();
+}
+
 
 /* ------------------------- evaluation ------------------------------ */
 

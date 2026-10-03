@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "de.operation/2",
     "title": "DroneEngage Operation v2",
-    "description": "Normative schema for a de.operation/2 document: named roles, a declared event vocabulary, a per-role mission library of typed steps (nav / set / gate / emit / branch / do), contingency handlers and optional phases. additionalProperties is true everywhere for forward compatibility — the validator (validate.ts) emits unknown-key warnings, not JSON Schema. The '${...}' expression syntax is reserved for Phase 4B; Phase 1 accepts literals only. SU-01: a mission with no nav/set step is a SENSOR mission (do/gate/emit/branch only, no FC items); the 'static' vehicle class may hold only sensor missions. P4A-02: condition gates (all_of/any_of/per-role counts/time_at/arrive_at), event ttl_s + target detections, phase enter_on, the operation end rule, the peer_lost handler and the sys.* reserved events.",
+    "description": "Normative schema for a de.operation/2 document: named roles, a declared event vocabulary, a per-role mission library of typed steps (nav / set / gate / emit / branch / do), contingency handlers and optional phases. additionalProperties is true everywhere for forward compatibility — the validator (validate.ts) emits unknown-key warnings, not JSON Schema. The '${...}' expression syntax is allowed only in the whitelisted P4B-01 fields (gen.params.*, allocate.* except policy, precheck[], trigger.when, each_point action with.*, sensor do.with.* on event triggers); every other '${' is the Phase 1 error. P4B-01 adds: mission templates (gen/allocate/precheck/each_point/approval/transit), trigger when/once_per, op area + alt_layers + confirm, role start/auto_launch/layer, event serves, action-level approval. SU-01: a mission with no nav/set step is a SENSOR mission (do/gate/emit/branch only, no FC items); the 'static' vehicle class may hold only sensor missions. P4A-02: condition gates (all_of/any_of/per-role counts/time_at/arrive_at), event ttl_s + target detections, phase enter_on, the operation end rule, the peer_lost handler and the sys.* reserved events.",
     "type": "object",
     "additionalProperties": true,
     "required": ["fileType", "schema", "op"],
@@ -30,6 +30,23 @@
             "type": "object",
             "propertyNames": { "anyOf": [ { "$ref": "#/$defs/eventName" }, { "$ref": "#/$defs/v1EventName" } ] },
             "additionalProperties": { "$ref": "#/$defs/eventDecl" }
+        },
+        "area": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/fencePoint" },
+            "minItems": 3,
+            "maxItems": 200,
+            "description": "P4B-01 — the operation's convex search boundary [[lat,lng],…] (3..200 points, <= 20 km across; validator-enforced). Templates clip to it ('op.area'). Concave areas are Phase 7."
+        },
+        "alt_layers": {
+            "$ref": "#/$defs/altLayers",
+            "description": "P4B-01/P4B-07 — shared altitude layers (relative frame): layer i altitude = base + i*step."
+        },
+        "confirm": {
+            "type": "object",
+            "propertyNames": { "$ref": "#/$defs/stepId" },
+            "additionalProperties": { "$ref": "#/$defs/confirmPolicy" },
+            "description": "P4B-08 — per-target-class confirmation policies; keys are classes declared by some event's 'target' (validator-enforced)."
         },
         "missions": {
             "type": "object",
@@ -183,7 +200,107 @@
             "type": "object",
             "required": ["event"],
             "additionalProperties": true,
-            "properties": { "event": { "$ref": "#/$defs/eventRef" } }
+            "properties": {
+                "event":    { "$ref": "#/$defs/eventRef" },
+                "when":     { "type": "string", "description": "P4B-01 — a '${…}' boolean expression over the trigger event (roots: event, target, self, op); the trigger fires only when it is true." },
+                "once_per": { "$ref": "#/$defs/oncePer" }
+            }
+        },
+        "oncePer": {
+            "enum": ["target", "event", "run"],
+            "description": "P4B-01 — trigger dedup window: once per target (target-bearing events only), once per event instance, or once per run."
+        },
+        "roleStart": {
+            "enum": ["air", "ground"],
+            "description": "P4B-09 — where bound vehicles start: 'ground' + auto_launch enables supervisor launches after a launch approval."
+        },
+        "approval": {
+            "description": "P4B-09 — an approval policy: 'auto' | 'operator' | {auto_with_veto: s>0}. 'launch' approvals may never be 'auto'.",
+            "anyOf": [
+                { "const": "auto" },
+                { "const": "operator" },
+                { "type": "object",
+                  "required": ["auto_with_veto"],
+                  "additionalProperties": true,
+                  "properties": { "auto_with_veto": { "type": "number", "exclusiveMinimum": 0 } } }
+            ]
+        },
+        "splitKind": {
+            "enum": ["strips", "grid"],
+            "description": "P4B-05 — sector partition method (P4B-03 sector_split)."
+        },
+        "allocSpec": {
+            "type": "object",
+            "required": ["policy", "split", "region", "max_n", "bid_window_s"],
+            "additionalProperties": true,
+            "description": "P4B-01 — an allocated template's sector partition: region is a '${…}' polygon expression (or 'op.area'), evaluated per trigger event; 'alloc.*' roots are NOT available inside allocate itself.",
+            "properties": {
+                "policy":        { "const": "partition" },
+                "split":         { "$ref": "#/$defs/splitKind" },
+                "region":        { "type": "string" },
+                "clip":          { "type": "string", "description": "optional clip polygon — 'op.area' or a '${…}' expression" },
+                "max_n":         { "type": "integer", "minimum": 1 },
+                "bid_window_s":  { "type": "number", "exclusiveMinimum": 0 }
+            }
+        },
+        "genSpec": {
+            "type": "object",
+            "required": ["type"],
+            "additionalProperties": true,
+            "description": "P4B-01 — the template's generated body: a P4B-03 generator name (lawnmower, expanding_square, orbit, transit, deliver — sector_split/footprint_spacing produce no route) plus literal/'${…}' params checked against the generator's contract.",
+            "properties": {
+                "type":   { "type": "string" },
+                "params": { "type": "object" }
+            }
+        },
+        "eachPoint": {
+            "type": "object",
+            "required": ["actions"],
+            "additionalProperties": true,
+            "description": "P4B-01 — actions anchored to every generated item at instantiation (on: reached|start). An action with approval ≠ 'auto' anchors on the generated hold item — only 'deliver' emits one (drop_hold).",
+            "properties": {
+                "actions": { "type": "array", "items": { "$ref": "#/$defs/stepAction" } }
+            }
+        },
+        "altLayers": {
+            "type": "object",
+            "required": ["base", "step", "count"],
+            "additionalProperties": true,
+            "properties": {
+                "base":  { "type": "number", "exclusiveMinimum": 0 },
+                "step":  { "type": "number", "exclusiveMinimum": 0, "description": "must be >= params.min_vsep_m (default 5) — validator-enforced" },
+                "count": { "type": "integer", "minimum": 1 }
+            }
+        },
+        "confirmPolicyName": {
+            "enum": ["operator_confirm", "k_sources_within", "auto"],
+            "description": "P4B-08 — the named confirmation policies; a fourth form {auto_with_veto: s} replaces the whole confirm entry."
+        },
+        "confirmPolicy": {
+            "description": "P4B-08 — per-class confirmation policy: {policy: 'operator_confirm'|'auto'|'k_sources_within', k?, d_m?, min_conf?} or {auto_with_veto: s>0}.",
+            "type": "object",
+            "properties": {
+                "policy":         { "$ref": "#/$defs/confirmPolicyName" },
+                "k":              { "type": "integer", "minimum": 1 },
+                "d_m":            { "type": "number", "exclusiveMinimum": 0 },
+                "min_conf":       { "type": "number", "minimum": 0, "maximum": 1 },
+                "auto_with_veto": { "type": "number", "exclusiveMinimum": 0 }
+            },
+            "anyOf": [
+                { "type": "object",
+                  "required": ["policy"],
+                  "additionalProperties": true,
+                  "properties": {
+                      "policy":   { "$ref": "#/$defs/confirmPolicyName" },
+                      "k":        { "type": "integer", "minimum": 1 },
+                      "d_m":      { "type": "number", "exclusiveMinimum": 0 },
+                      "min_conf": { "type": "number", "minimum": 0, "maximum": 1 }
+                  } },
+                { "type": "object",
+                  "required": ["auto_with_veto"],
+                  "additionalProperties": true,
+                  "properties": { "auto_with_veto": { "type": "number", "exclusiveMinimum": 0 } } }
+            ]
         },
         "triggerRef": {
             "description": "Mission trigger: 'manual', or an event reference (declared, reserved, or v1.<int>).",
@@ -219,7 +336,12 @@
                     "type": "array",
                     "items": { "type": "string" },
                     "description": "Capability namespace ids the bound vehicles must advertise (checked at bind time, TASK-05/Phase 3)."
-                }
+                },
+                "start":       { "$ref": "#/$defs/roleStart", "default": "air" },
+                "auto_launch": { "type": "boolean", "default": false,
+                                 "description": "P4B-09 — the supervisor may launch this role after a launch approval; requires start:'ground'." },
+                "layer":       { "type": "integer", "minimum": 0,
+                                 "description": "P4B-07 — reserved altitude-layer index (< alt_layers.count, unique per role; validator-enforced)." }
             }
         },
         "eventDecl": {
@@ -245,6 +367,10 @@
                 "target": {
                     "$ref": "#/$defs/stepId",
                     "description": "P4A-02 — a class name: the event is a DETECTION of that class and feeds the world model (P4A-08). Its payload must declare pos:'geo' and may declare unc_m/conf:'number'. P4F-01: a target event is implicitly a fact (persist 'run')."
+                },
+                "serves": {
+                    "$ref": "#/$defs/stepId",
+                    "description": "P4B-08 — a target class this event SERVES: emitting it marks the target 'served' (P4B-08 step 3). The payload must declare tid:'string' (validator-enforced)."
                 }
             }
         },
@@ -255,7 +381,9 @@
             "properties": {
                 "on":   { "$ref": "#/$defs/actionOn" },
                 "do":   { "$ref": "#/$defs/eventName", "description": "Capability action id (dotted namespace). Checked against the capability stub list in TASK-05; in Phase 1 any well-formed name passes." },
-                "with": { "type": "object" }
+                "with": { "type": "object" },
+                "approval": { "$ref": "#/$defs/approval",
+                              "description": "P4B-09 — action approval gate (payload.* defaults to 'operator'); a gated action must be anchored on a hold item (loiter_time) — validator-enforced." }
             }
         },
         "onExitAction": {
@@ -379,13 +507,23 @@
         },
         "mission": {
             "type": "object",
-            "required": ["trigger", "steps", "end"],
+            "required": ["trigger", "end"],
             "additionalProperties": true,
+            "description": "P4B-01: `steps` (>= 1) OR `gen` is required — the validator enforces exactly one body kind. A mission with `gen` is a TEMPLATE: it ships as metadata in the package's `templates` map and produces no fc_items.",
             "properties": {
                 "trigger":  { "$ref": "#/$defs/triggerRef" },
                 "priority": { "type": "integer", "default": 0 },
                 "params":   { "$ref": "#/$defs/params" },
                 "steps":    { "type": "array", "items": { "$ref": "#/$defs/step" }, "minItems": 1 },
+                "gen":         { "$ref": "#/$defs/genSpec" },
+                "allocate":    { "$ref": "#/$defs/allocSpec" },
+                "precheck":    { "type": "array", "items": { "type": "string" },
+                                 "description": "P4B-01 — '${…}' boolean expressions that must all be true to bid/activate (roots: event/target/self/op, plus alloc when allocated)." },
+                "each_point":  { "$ref": "#/$defs/eachPoint" },
+                "approval":    { "$ref": "#/$defs/approval",
+                                 "description": "P4B-09 — activation approval (default 'auto'; 'operator' with payload.* actions or a ground-start role). A launch approval (ground + auto_launch) may never be 'auto'." },
+                "transit":     { "type": "boolean",
+                                 "description": "P4B-07 — prepend a climb-first transit to the generated body (default true when 'allocate' is present)." },
                 "end":      { "$ref": "#/$defs/missionEnd" },
                 "end_backstop": { "$ref": "#/$defs/endBackstop" },
                 "on_exit": {

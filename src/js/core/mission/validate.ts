@@ -15,8 +15,15 @@
  */
 
 import schema from './operation.v2.schema.json';
-import { fn_checkParams, fn_registryFromStub, type CapRegistry } from './capRegistry';
+import { fn_checkParams, fn_checkParamsExpr, fn_registryFromStub, type CapRegistry } from './capRegistry';
 import type { CapParam } from './capTypes';
+import {
+    fn_isExpr, fn_parseExpr, fn_exprRoots, fn_exprBuiltinArity, type ExprNode,
+} from './expr/expr';
+import {
+    GEN_PARAMS, GEN_NO_ROUTE, GEN_HAS_HOLD, fn_spanM, GEO_MAX_REGION_M,
+} from './geo/generators';
+import { fn_isConvex, fn_polyToEnu, type LatLng } from './geo/geoCore';
 import { OP_EVENT_NAMES, SYS_EVENT_PAYLOADS, type Operation } from './types';
 
 export interface ValidationError {
@@ -44,6 +51,7 @@ interface SchemaDef {
     pattern?: string;
     const?: string;
     properties?: Record<string, unknown>;
+    anyOf?: SchemaDef[];
 }
 
 const SCHEMA = schema as unknown as {
@@ -121,6 +129,21 @@ const END_THEN_ACTIONS = fn_enumSet('endThenAction');
 const PAYLOAD_TYPES = fn_enumSet('payloadType');
 const FENCE_SHAPES = fn_enumSet('fenceShape');
 const FENCE_KEEPS = fn_enumSet('fenceKeep');
+const ONCE_PERS = fn_enumSet('oncePer');
+const ROLE_STARTS = fn_enumSet('roleStart');
+const SPLIT_KINDS = fn_enumSet('splitKind');
+const CONFIRM_POLICY_NAMES = fn_enumSet('confirmPolicyName');
+/** 'auto'/'operator' — the const arms of $defs.approval (R8, schema-sourced). */
+const APPROVAL_NAMES = new Set(
+    (SCHEMA.$defs.approval.anyOf ?? [])
+        .filter((d) => d.const !== undefined)
+        .map((d) => d.const as string));
+
+/** P4B-07 — the min_vsep_m default (params.min_vsep_m); alt_layers.step must clear it. */
+const DEFAULT_MIN_VSEP_M = 5;
+/** P4B-09 — approval/launch defaults (params.approval_timeout_s / launch_min_bat). */
+const DEFAULT_APPROVAL_TIMEOUT_S = 120;
+const DEFAULT_LAUNCH_MIN_BAT = 60;
 
 const ROOT_KEYS = new Set(Object.keys(SCHEMA.properties));
 const ROLE_KEYS = fn_allowedKeys('role');
@@ -139,6 +162,11 @@ const BRANCH_KEYS = fn_allowedKeys('branchSpec');
 const ON_EXIT_KEYS = fn_allowedKeys('onExitAction');
 const PHASE_KEYS = fn_allowedKeys('phase');
 const FENCE_KEYS = fn_allowedKeys('fence');
+const ALLOC_KEYS = fn_allowedKeys('allocSpec');
+const GEN_KEYS = fn_allowedKeys('genSpec');
+const EACH_POINT_KEYS = fn_allowedKeys('eachPoint');
+const ALT_LAYERS_KEYS = fn_allowedKeys('altLayers');
+const CONFIRM_KEYS = fn_allowedKeys('confirmPolicy');
 
 /** P4A-02 — gate forms: exactly one must be present. */
 const GATE_FORMS = ['event', 'all_of', 'any_of', 'time_at', 'arrive_at'] as const;
@@ -193,17 +221,21 @@ function fn_warnUnknownKeys(obj: Record<string, unknown>, allowed: ReadonlySet<s
 
 /**
  * Rule 10 — any '${' in a string value (or object key) is a Phase-4B
- * expression marker and an error in Phase 1.
+ * expression marker. In Phase 1 every occurrence is an error; P4B-01
+ * whitelists whole-value "${…}" expressions in a fixed set of fields
+ * (fn_buildExprAllowance). Object keys are never expressions.
  */
-function fn_scanExpressions(v: unknown, path: string, err: Sink): void {
+// eslint-disable-next-line no-unused-vars -- type signature params are documentation
+function fn_scanExpressions(v: unknown, path: string, err: Sink, allow?: (p: string) => boolean): void {
     if (typeof v === 'string') {
-        if (v.includes('${')) { // eslint-disable-line no-template-curly-in-string -- intentional literal
+        // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+        if (v.includes('${') && !(allow !== undefined && allow(path))) {
             // eslint-disable-next-line no-template-curly-in-string -- intentional literal
             err(path, "'${...}' expressions are reserved for Phase 4B — literals only in Phase 1");
         }
     } else if (Array.isArray(v)) {
         for (let i = 0; i < v.length; ++i) {
-            fn_scanExpressions(v[i], `${path}[${i}]`, err);
+            fn_scanExpressions(v[i], `${path}[${i}]`, err, allow);
         }
     } else if (fn_isObject(v)) {
         for (const k of Object.keys(v)) {
@@ -211,9 +243,150 @@ function fn_scanExpressions(v: unknown, path: string, err: Sink): void {
                 // eslint-disable-next-line no-template-curly-in-string -- intentional literal
                 err(fn_join(path, k), "'${...}' expressions are reserved for Phase 4B — literals only in Phase 1");
             }
-            fn_scanExpressions(v[k], fn_join(path, k), err);
+            fn_scanExpressions(v[k], fn_join(path, k), err, allow);
         }
     }
+}
+
+/**
+ * P4B-01 — build the expression whitelist for a document. Expressions
+ * are allowed only in (all mission-scoped):
+ *   gen.params.* · allocate.* except `policy` · precheck[] ·
+ *   trigger.when · each_point.actions[i].with.* · nav step pos/alt of a
+ *   template mission · `with` of a do step in an event-triggered sensor
+ *   mission.
+ * Returns a path predicate; excluded sub-paths (allocate.policy) win.
+ */
+// eslint-disable-next-line no-unused-vars -- type signature params are documentation
+function fn_buildExprAllowance(doc: Record<string, unknown>): (p: string) => boolean {
+    const allow: string[] = [];
+    const deny = new Set<string>();
+    const missions = fn_isObject(doc.missions) ? doc.missions : {};
+    for (const roleName of Object.keys(missions)) {
+        const lib = missions[roleName];
+        if (!fn_isObject(lib)) continue;
+        for (const mid of Object.keys(lib)) {
+            const m = lib[mid];
+            if (!fn_isObject(m)) continue;
+            const mpath = `missions.${roleName}.${mid}`;
+            allow.push(`${mpath}.trigger.when`);
+            if (Array.isArray(m.precheck)) allow.push(`${mpath}.precheck`);
+            if (fn_isObject(m.allocate)) {
+                allow.push(`${mpath}.allocate`);
+                deny.add(`${mpath}.allocate.policy`);
+            }
+            if (fn_isObject(m.gen)) allow.push(`${mpath}.gen.params`);
+            const eachActions = fn_isObject(m.each_point) ? m.each_point.actions : undefined;
+            if (Array.isArray(eachActions)) {
+                for (let i = 0; i < eachActions.length; ++i) {
+                    allow.push(`${mpath}.each_point.actions[${i}].with`);
+                }
+            }
+            const steps = m.steps;
+            if (!Array.isArray(steps)) continue;
+            const trigEvent = typeof m.trigger === 'string' ? m.trigger
+                : (fn_isObject(m.trigger) && typeof m.trigger.event === 'string' ? m.trigger.event : '');
+            const sensor = fn_missionIsSensor(m);
+            for (let i = 0; i < steps.length; ++i) {
+                const s = steps[i];
+                if (!fn_isObject(s)) continue;
+                // P4B-01 — expressions in do.with.* of a sensor mission
+                // whose trigger is an event (never on manual/… activations).
+                if (sensor && s.do !== undefined && trigEvent !== '' && trigEvent !== MANUAL) {
+                    allow.push(`${mpath}.steps[${i}].with`);
+                }
+                // template nav-step pos/alt (a template cannot carry steps
+                // in Phase 4B — the XOR error lands elsewhere; whitelisting
+                // keeps the primary diagnostic clean)
+                if (m.gen !== undefined) {
+                    allow.push(`${mpath}.steps[${i}].pos`);
+                    allow.push(`${mpath}.steps[${i}].alt`);
+                }
+            }
+        }
+    }
+    return (p: string): boolean => {
+        if (deny.has(p)) return false;
+        for (const prefix of allow) {
+            if (p === prefix || p.startsWith(`${prefix}.`) || p.startsWith(`${prefix}[`)) return true;
+        }
+        return false;
+    };
+}
+
+/**
+ * P4B-01 — the expression roots available in a context:
+ *   event  — the trigger event (absent on 'manual' activations)
+ *   target — when the trigger event is target-bearing (sys.target_*,
+ *            declared payload.tgt, or a detection declaration)
+ *   alloc  — only inside allocated templates
+ *   self, op — always
+ */
+function fn_exprRootSet(eventTrigger: boolean, targetTrigger: boolean, allocated: boolean): ReadonlySet<string> {
+    const roots = new Set<string>(['self', 'op']);
+    if (eventTrigger) roots.add('event');
+    if (targetTrigger) roots.add('target');
+    if (allocated) roots.add('alloc');
+    return roots;
+}
+
+/**
+ * P4B-01 — parse one whitelisted string field as a "${…}" expression:
+ * syntax errors, unknown roots (per context) and unknown/bad-arity
+ * functions all report on `path`. Literal values and non-expression
+ * strings pass silently; a partial "${" is an interpolation attempt —
+ * the surface form must span the whole value.
+ */
+function fn_checkExprValue(value: unknown, path: string, roots: ReadonlySet<string>, err: Sink): void {
+    if (typeof value !== 'string' || !value.includes('${')) { // eslint-disable-line no-template-curly-in-string -- intentional literal
+        return;
+    }
+    if (!fn_isExpr(value)) {
+        // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+        err(path, `'${value}' — an expression must span the whole value; there is no string interpolation`);
+        return;
+    }
+    const parsed = fn_parseExpr(value.slice(2, -1));
+    if (!parsed.ok) {
+        err(path, `bad expression '${value}' (${parsed.error} at ${parsed.path})`);
+        return;
+    }
+    for (const root of fn_exprRoots(parsed.ast)) {
+        if (!roots.has(root)) {
+            err(path, `expression root '${root}' is not available here — allowed: ${[...roots].sort().join(', ')}`);
+        }
+    }
+    // one AST walk: every call must name a known builtin and honour its arity
+    const walk = (n: ExprNode): void => {
+        if (n.t === 'call' && n.n !== undefined) {
+            const arity = fn_exprBuiltinArity(n.n);
+            if (arity === undefined) {
+                err(path, `unknown function '${n.n}' in expression`);
+            } else if (Array.isArray(n.a) && (n.a.length < arity.min || n.a.length > arity.max)) {
+                err(path, `function '${n.n}' takes ${arity.min === arity.max ? arity.min : `${arity.min}..${arity.max}`} args (got ${n.a.length})`);
+            }
+        }
+        if (n.a !== undefined) for (const c of n.a) walk(c);
+    };
+    walk(parsed.ast);
+}
+
+/** P4B-09 — an approval value: 'auto' | 'operator' | {auto_with_veto: s>0}. */
+function fn_checkApproval(value: unknown, path: string, err: Sink): void {
+    if (typeof value === 'string') {
+        if (!APPROVAL_NAMES.has(value)) {
+            err(path, `approval must be one of ${[...APPROVAL_NAMES].join('|')} or {auto_with_veto: seconds}`);
+        }
+        return;
+    }
+    if (!fn_isObject(value) || !fn_isNum(value.auto_with_veto) || (value.auto_with_veto as number) <= 0) {
+        err(path, `approval must be one of ${[...APPROVAL_NAMES].join('|')} or {auto_with_veto: seconds > 0}`);
+    }
+}
+
+/** true when an approval value means "no operator gate". */
+function fn_approvalIsAuto(value: unknown): boolean {
+    return value === 'auto';
 }
 
 /** params: literal constants only (number | string | boolean). */
@@ -277,6 +450,17 @@ interface EventCtx {
     roleRequires?: ReadonlySet<string>;
     /** capability registry action/namespace checks resolve against (TASK-P3-04). */
     registry: CapRegistry;
+    /**
+     * P4B-01 — event names that carry a target: sys.target_*, declared
+     * events whose payload names `tgt`, and detection events (target
+     * declarations). A `target` expression root and once_per:'target'
+     * need one of these as the trigger.
+     */
+    targetEvents: ReadonlySet<string>;
+    /** P4B-01 — the operation declares its search `area` (allocate 'op.area' check). */
+    hasArea: boolean;
+    /** P4B-09 — seconds before a pending approval is denied (params.approval_timeout_s, default 120). */
+    approvalTimeoutS: number;
 }
 
 /**
@@ -420,14 +604,24 @@ interface StepCtx extends EventCtx {
      * branch cycle): a sticky emit inside warns (W_STICKY_LOOP).
      */
     repeats: boolean;
+    /**
+     * P4B-01 — when set, `with` objects of this mission's do steps may
+     * carry "${…}" values checked against these roots (sensor missions
+     * on an event trigger). Absent = expressions are not allowed.
+     */
+    exprRoots?: ReadonlySet<string>;
 }
 
 /**
- * The shared `{do, with?}` check for nav actions, sensor `do` steps and
- * `on_exit` entries (SU-01): the name is a capability action id checked
- * against the registry exactly like actions[].do.
+ * The shared `{do, with?}` check for nav actions, sensor `do` steps,
+ * `on_exit` entries (SU-01) and template each_point actions (P4B-01):
+ * the name is a capability action id checked against the registry.
+ * When `p_exprRoots` is set, `with` values may be "${…}" expressions —
+ * parsed and root-checked here, exempt from advert type checks (typed at
+ * instantiation) but still checked as unknown/required params.
  */
-function fn_checkCapDo(p_do: unknown, p_with: unknown, path: string, ctx: EventCtx, err: Sink, warn: Sink): void {
+function fn_checkCapDo(p_do: unknown, p_with: unknown, path: string, ctx: EventCtx, err: Sink, warn: Sink,
+    p_exprRoots?: ReadonlySet<string>): void {
     const action = (typeof p_do === 'string' && RE_EVENT.test(p_do))
         ? ctx.registry.action(p_do) : undefined;
     if (typeof p_do !== 'string' || !RE_EVENT.test(p_do)) {
@@ -441,10 +635,27 @@ function fn_checkCapDo(p_do: unknown, p_with: unknown, path: string, ctx: EventC
     }
     if (p_with !== undefined && !fn_isObject(p_with)) {
         err(`${path}.with`, "'with' must be an object");
-    } else if (action !== undefined && ctx.registry.source === 'unit' && action.src !== 'bridge') {
-        // typed advert: check `with` params (bridge/stub entries stay untyped)
-        for (const e of fn_checkParams(action, p_with).errors) {
-            err(`${path}.with.${e.path}`, e.message);
+    } else {
+        // P4B-01 — parse/root-check each "${…}" value (fields that were
+        // not whitelisted already errored in the expression scan)
+        if (fn_isObject(p_with)) {
+            for (const k of Object.keys(p_with)) {
+                const v = p_with[k];
+                // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                if (typeof v === 'string' && v.includes('${')) {
+                    if (p_exprRoots === undefined) continue;   // Phase-1 error already reported
+                    fn_checkExprValue(v, `${path}.with.${k}`, p_exprRoots, err);
+                }
+            }
+        }
+        if (action !== undefined && ctx.registry.source === 'unit' && action.src !== 'bridge') {
+            // typed advert: check `with` params (bridge/stub entries stay untyped)
+            const chk = p_exprRoots === undefined
+                ? fn_checkParams(action, p_with)
+                : fn_checkParamsExpr(action, p_with);
+            for (const e of chk.errors) {
+                err(`${path}.with.${e.path}`, e.message);
+            }
         }
     }
 }
@@ -475,6 +686,14 @@ function fn_validateActions(step: Record<string, unknown>, nav: string | null, p
             err(`${apath}.on`, `'reached' is never reliable on ${nav}${nav === 'loiter' ? ' with unlim:true' : ''}`);
         }
         fn_checkCapDo(a.do, a.with, apath, ctx, err, warn);
+        // P4B-09 — a gated action needs a timed hold to wait out its
+        // approval on: a nav:'loiter' step with `time`.
+        if (a.approval !== undefined) {
+            fn_checkApproval(a.approval, `${apath}.approval`, err);
+            if (a.approval !== 'auto' && !(nav === 'loiter' && step.time !== undefined)) {
+                err(`${apath}.approval`, `an action with approval ≠ 'auto' must be anchored on a hold item — put it on a nav:'loiter' step with 'time'`);
+            }
+        }
     }
 }
 
@@ -764,7 +983,12 @@ function fn_validateDoStep(step: Record<string, unknown>, path: string, ctx: Ste
         err(path, 'do steps are for sensor missions; use actions on a nav step');
         return;
     }
-    fn_checkCapDo(step.do, step.with, path, ctx, err, warn);
+    // P4B-01 (B1) — a sensor step has no hold anchor, so a payload action's
+    // approval could never gate it.
+    if (typeof step.do === 'string' && step.do.split('.')[0] === 'payload') {
+        err(`${path}.do`, `'${step.do}' is not allowed in a sensor mission — a sensor step has no hold anchor for the approval gate`);
+    }
+    fn_checkCapDo(step.do, step.with, path, ctx, err, warn, ctx.exprRoots);
     if (step.timeout !== undefined && (!fn_isNum(step.timeout) || step.timeout <= 0)) {
         err(`${path}.timeout`, 'do timeout must be a number > 0 (seconds; default 10)');
     }
@@ -927,6 +1151,253 @@ function fn_validateTrigger(trigger: unknown, path: string, ctx: EventCtx, err: 
     } else if (RE_RESERVED_EVENT.test(name) && !KNOWN_RESERVED_EVENTS.has(name)) {
         warn(fn_isObject(trigger) ? `${path}.event` : path, `'${name}' is not a known system event — it will never fire on this system version (check spelling)`);
     }
+
+    // P4B-01 — trigger `when` (a "${…}" predicate over the event) and
+    // `once_per` (dedup window); event triggers only.
+    if (!fn_isObject(trigger)) return;
+    const eventName = typeof name === 'string' ? name : '';
+    if (trigger.when !== undefined) {
+        if (typeof trigger.when !== 'string') {
+            err(`${path}.when`, `trigger.when must be a '\${…}' expression string`);
+        } else if (eventName === MANUAL) {
+            err(`${path}.when`, `'when' needs an event trigger — '${MANUAL}' activations carry no event`);
+        } else {
+            fn_checkExprValue(trigger.when, `${path}.when`,
+                fn_exprRootSet(true, ctx.targetEvents.has(eventName), false), err);
+        }
+    }
+    if (trigger.once_per !== undefined) {
+        if (typeof trigger.once_per !== 'string' || !ONCE_PERS.has(trigger.once_per)) {
+            err(`${path}.once_per`, `once_per must be one of ${[...ONCE_PERS].join('|')}`);
+        } else if (eventName === MANUAL) {
+            err(`${path}.once_per`, `once_per needs an event trigger — '${MANUAL}' activations carry no event`);
+        } else if (trigger.once_per === 'target' && !ctx.targetEvents.has(eventName)) {
+            err(`${path}.once_per`, `once_per 'target' requires a target-bearing event — a sys.target_* event or a declared event that carries a target`);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ *
+ *  P4B-01 — templates, area, altitude layers, approvals                *
+ * ------------------------------------------------------------------ */
+
+/** true for a literal [lat,lng] in range (a polygon vertex / point param). */
+function fn_isLatLngPt(v: unknown): v is LatLng {
+    return Array.isArray(v) && v.length === 2 && fn_isNum(v[0]) && fn_isNum(v[1])
+        && v[0] >= -90 && v[0] <= 90 && v[1] >= -180 && v[1] <= 180;
+}
+
+/**
+ * A literal generator-param value against its contract shape (GEN_PARAMS,
+ * P4B-03). "${…}" values are NOT checked here — they are typed at
+ * instantiation.
+ */
+function fn_checkGenParamShape(value: unknown, shape: string, genType: string, path: string, err: Sink): void {
+    // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+    const orExpr = ` (or a '${'…'}' expression)`;
+    switch (shape) {
+        case 'num':
+            if (!fn_isNum(value)) err(path, `gen '${genType}' param must be a number${orExpr}`);
+            break;
+        case 'str':
+            if (typeof value !== 'string') err(path, `gen '${genType}' param must be a string${orExpr}`);
+            break;
+        case 'pos':
+            if (!fn_isLatLngPt(value)) err(path, `gen '${genType}' param must be a [lat,lng] point${orExpr}`);
+            break;
+        case 'poly':
+            if (!Array.isArray(value) || value.length < 3 || !value.every(fn_isLatLngPt)) {
+                err(path, `gen '${genType}' param must be a polygon (array of >= 3 [lat,lng] points)${orExpr}`);
+            }
+            break;
+        case 'numlist':
+            if (!Array.isArray(value) || value.length === 0 || !value.every(fn_isNum)) {
+                err(path, `gen '${genType}' param must be an array of numbers${orExpr}`);
+            }
+            break;
+    }
+}
+
+/**
+ * gen.params against the generator contract (P4B-03): literal values must
+ * match the declared shape; "${…}" values are parsed and root-checked
+ * here and get their real type at instantiation.
+ */
+function fn_checkGenParams(genType: string, params: Record<string, unknown>, path: string,
+    exprRoots: ReadonlySet<string>, err: Sink, warn: Sink): void {
+    const spec = GEN_PARAMS[genType] ?? {};
+    const known = new Set(Object.keys(spec));
+    fn_warnUnknownKeys(params, known, path, warn);
+    for (const [name, p] of Object.entries(spec)) {
+        const value = params[name];
+        if (value === undefined) {
+            if (p.req) err(`${path}.${name}`, `gen '${genType}' requires params.${name}`);
+            continue;
+        }
+        if (fn_isExpr(value)) {
+            fn_checkExprValue(value, `${path}.${name}`, exprRoots, err);
+        } else if (typeof value === 'string' && value.includes('${')) { // eslint-disable-line no-template-curly-in-string -- intentional literal
+            // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+            err(`${path}.${name}`, "'${…}' must be the whole value — string interpolation is not supported");
+        } else {
+            fn_checkGenParamShape(value, p.shape, genType, `${path}.${name}`, err);
+        }
+    }
+    // params with no spec entry are runtime-checked — extra keys already warned.
+}
+
+/**
+ * The template-only part of a mission (X2): allocate, gen, precheck,
+ * each_point, approval, transit. `p_trigEvent` is the mission trigger's
+ * event name ('' when the trigger is not an event — 'manual' activations
+ * carry no event). Called only when the mission declares `gen`.
+ */
+function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, trigEvent: string,
+    sensor: boolean, ctx: EventCtx, err: Sink, warn: Sink): void {
+    const eventTrig = trigEvent !== '' && trigEvent !== MANUAL;
+    const allocRoots = fn_exprRootSet(eventTrig, ctx.targetEvents.has(trigEvent), false);
+    // ---- allocate ----------------------------------------------------------
+    const alloc = mission.allocate;
+    let allocated = false;
+    if (alloc !== undefined) {
+        const apath = `${mpath}.allocate`;
+        if (!fn_isObject(alloc)) {
+            err(apath, 'allocate must be an object {policy, split, region, clip?, max_n, bid_window_s}');
+        } else {
+            allocated = true;
+            fn_warnUnknownKeys(alloc, ALLOC_KEYS, apath, warn);
+            if (alloc.policy !== 'partition') {
+                err(`${apath}.policy`, `allocate.policy must be 'partition'`);
+            }
+            // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+            const exprHint = ` (or a '${'…'}' expression)`;
+            if (fn_isExpr(alloc.split)) {
+                fn_checkExprValue(alloc.split, `${apath}.split`, allocRoots, err);
+            } else if (typeof alloc.split !== 'string' || !SPLIT_KINDS.has(alloc.split)) {
+                err(`${apath}.split`, `split must be one of ${[...SPLIT_KINDS].join('|')}${exprHint}`);
+            }
+            if (typeof alloc.region !== 'string') {
+                err(`${apath}.region`, `allocate.region is required — an expression producing a polygon, or 'op.area'`);
+            } else if (fn_isExpr(alloc.region)) {
+                fn_checkExprValue(alloc.region, `${apath}.region`, allocRoots, err);
+            } else if (alloc.region === 'op.area') {
+                if (!ctx.hasArea) err(`${apath}.region`, `'op.area' needs a declared op area`);
+            } else {
+                err(`${apath}.region`, `literal allocate.region must be 'op.area'${exprHint}`);
+            }
+            if (alloc.clip !== undefined) {
+                if (alloc.clip !== 'op.area') {
+                    if (fn_isExpr(alloc.clip)) fn_checkExprValue(alloc.clip, `${apath}.clip`, allocRoots, err);
+                    else err(`${apath}.clip`, `allocate.clip must be 'op.area'${exprHint}`);
+                } else if (!ctx.hasArea) {
+                    err(`${apath}.clip`, `'op.area' needs a declared op area`);
+                }
+            }
+            if (fn_isExpr(alloc.max_n)) {
+                fn_checkExprValue(alloc.max_n, `${apath}.max_n`, allocRoots, err);
+            } else if (!fn_isInt(alloc.max_n) || alloc.max_n < 1) {
+                err(`${apath}.max_n`, `max_n must be an integer >= 1${exprHint}`);
+            }
+            if (fn_isExpr(alloc.bid_window_s)) {
+                fn_checkExprValue(alloc.bid_window_s, `${apath}.bid_window_s`, allocRoots, err);
+            } else if (!fn_isNum(alloc.bid_window_s) || alloc.bid_window_s <= 0) {
+                err(`${apath}.bid_window_s`, `bid_window_s must be a number > 0 (seconds)${exprHint}`);
+            }
+        }
+    }
+    const templateRoots = fn_exprRootSet(eventTrig, ctx.targetEvents.has(trigEvent), allocated);
+    // ---- precheck ------------------------------------------------------------
+    if (mission.precheck !== undefined) {
+        const ppath = `${mpath}.precheck`;
+        if (!Array.isArray(mission.precheck)) {
+            err(ppath, `precheck must be an array of '${'…'}' boolean expressions`);
+        } else {
+            for (let i = 0; i < mission.precheck.length; ++i) {
+                const e = mission.precheck[i];
+                if (typeof e !== 'string' || !fn_isExpr(e)) {
+                    err(`${ppath}[${i}]`, `precheck entries must be whole '${'…'}' expressions`);
+                } else {
+                    fn_checkExprValue(e, `${ppath}[${i}]`, templateRoots, err);
+                }
+            }
+        }
+    }
+    // ---- gen -----------------------------------------------------------------
+    const gen = mission.gen;
+    const gpath = `${mpath}.gen`;
+    let genType = '';
+    if (!fn_isObject(gen)) {
+        err(gpath, 'gen must be an object {type, params}');
+    } else {
+        fn_warnUnknownKeys(gen, GEN_KEYS, gpath, warn);
+        if (typeof gen.type !== 'string' || gen.type.length === 0) {
+            err(`${gpath}.type`, `gen.type is required — a P4B-03 generator name`);
+        } else if (GEN_PARAMS[gen.type] === undefined) {
+            err(`${gpath}.type`, `unknown generator '${gen.type}' — known: ${Object.keys(GEN_PARAMS).sort().join('|')}`);
+        } else if (GEN_NO_ROUTE.has(gen.type)) {
+            err(`${gpath}.type`, `generator '${gen.type}' produces no route items — it is an allocator/param helper and cannot be a mission body`);
+        } else {
+            genType = gen.type;
+        }
+        if (gen.params !== undefined) {
+            if (!fn_isObject(gen.params)) {
+                err(`${gpath}.params`, 'gen.params must be an object');
+            } else if (genType !== '') {
+                fn_checkGenParams(genType, gen.params, `${gpath}.params`, templateRoots, err, warn);
+            }
+        } else if (genType !== '' && Object.values(GEN_PARAMS[genType]).some((p) => p.req)) {
+            err(`${gpath}.params`, `gen '${genType}' requires params`);
+        }
+    }
+    // ---- transit / approval ---------------------------------------------------
+    if (mission.transit !== undefined && typeof mission.transit !== 'boolean') {
+        err(`${mpath}.transit`, 'transit must be true|false');
+    }
+    if (mission.approval !== undefined) {
+        fn_checkApproval(mission.approval, `${mpath}.approval`, err);
+    }
+    // ---- each_point -------------------------------------------------------------
+    const ep = mission.each_point;
+    if (ep !== undefined && !sensor) {
+        const epath = `${mpath}.each_point`;
+        if (!fn_isObject(ep)) {
+            err(epath, 'each_point must be an object {actions: [{on, do, with?, approval?}]}');
+        } else {
+            fn_warnUnknownKeys(ep, EACH_POINT_KEYS, epath, warn);
+            if (!Array.isArray(ep.actions)) {
+                err(`${epath}.actions`, 'each_point.actions must be an array of {on, do, with?, approval?}');
+            } else {
+                for (let i = 0; i < ep.actions.length; ++i) {
+                    const a = ep.actions[i];
+                    const apath = `${epath}.actions[${i}]`;
+                    if (!fn_isObject(a)) {
+                        err(apath, 'an each_point action must be an object {on, do, with?, approval?}');
+                        continue;
+                    }
+                    fn_warnUnknownKeys(a, ACTION_KEYS, apath, warn);
+                    if (typeof a.on !== 'string' || !ACTION_ON.has(a.on)) {
+                        err(`${apath}.on`, `each_point.actions[].on must be one of ${[...ACTION_ON].join('|')}`);
+                    }
+                    fn_checkCapDo(a.do, a.with, apath, ctx, err, warn, templateRoots);
+                    if (a.approval !== undefined) {
+                        fn_checkApproval(a.approval, `${apath}.approval`, err);
+                        if (!fn_approvalIsAuto(a.approval)) {
+                            if (!GEN_HAS_HOLD.has(genType)) {
+                                err(`${apath}.approval`, `an approval-gated action must be anchored on a hold item (loiter_time) — generator '${genType || '?'}' emits none; only 'deliver' does (drop_hold)`);
+                            } else if (fn_isObject(gen) && fn_isObject(gen.params)) {
+                                const hoverS = gen.params.hover_s;
+                                if (fn_isNum(hoverS) && hoverS < ctx.approvalTimeoutS) {
+                                    err(`${gpath}.params.hover_s`, `hover_s ${hoverS} < approval_timeout_s ${ctx.approvalTimeoutS} — the gated action's approval could never complete`);
+                                } else if (fn_isExpr(hoverS)) {
+                                    warn(`${gpath}.params.hover_s`, `hover_s is an expression — the validator cannot check it against approval_timeout_s ${ctx.approvalTimeoutS}`);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -974,15 +1445,39 @@ function fn_validateMission(mission: unknown, path: string, missionId: string, r
         }
     }
     const steps = mission.steps;
-    if (!Array.isArray(steps)) {
-        err(`${path}.steps`, 'steps is required and must be an array');
-        return;
+    const hasGen = mission.gen !== undefined;
+    // P4B-01 (X2) — template-only fields on a non-template mission.
+    if (!hasGen) {
+        for (const key of ['allocate', 'precheck', 'each_point', 'approval', 'transit']) {
+            if (mission[key] !== undefined) {
+                err(`${path}.${key}`, `'${key}' applies to template missions only — the mission needs a 'gen' block`);
+            }
+        }
     }
-    if (steps.length === 0) {
+    const sensor = fn_missionIsSensor(mission);
+    // P4B-01 (X3) — sensor missions produce no geometry; they cannot be templates.
+    for (const key of ['gen', 'allocate', 'each_point']) {
+        if (sensor && mission[key] !== undefined) {
+            err(`${path}.${key}`, 'sensor missions generate no geometry');
+            break;
+        }
+    }
+    // P4B-01 (T4) — 'gen' and 'steps' are mutually exclusive in Phase 4B.
+    if (hasGen && steps !== undefined) {
+        err(`${path}.steps`, `steps cannot be combined with 'gen' — a Phase 4B template's whole body is generated`);
+    }
+    if (steps === undefined) {
+        if (!hasGen) {
+            err(`${path}.steps`, 'steps is required and must be an array');
+            return;
+        }
+    } else if (!Array.isArray(steps)) {
+        err(`${path}.steps`, 'steps must be an array');
+        return;
+    } else if (steps.length === 0) {
         err(`${path}.steps`, 'mission must contain at least one step');
         return;
     }
-    const sensor = fn_missionIsSensor(mission);
     const triggerName = typeof mission.trigger === 'string'
         ? mission.trigger
         : (fn_isObject(mission.trigger) && typeof mission.trigger.event === 'string')
@@ -994,20 +1489,29 @@ function fn_validateMission(mission: unknown, path: string, missionId: string, r
         missionIds: new Set<string>(Object.keys(roleMissions)),
         missionId,
         index: 0,
-        count: steps.length,
+        count: Array.isArray(steps) ? steps.length : 0,
         hasPos: false,
         sensor,
         missionTrigger: triggerName,
         branchTargets,
         repeats: fn_missionRepeats(mission, missionId, roleMissions),
+        // P4B-01 — sensor do.with carries "${…}" only on an event trigger.
+        exprRoots: sensor && triggerName !== '' && triggerName !== MANUAL
+            ? fn_exprRootSet(true, ctx.targetEvents.has(triggerName), false) : undefined,
     };
-    for (let i = 0; i < steps.length; ++i) {
-        sctx.index = i;
-        fn_validateStep(steps[i], `${path}.steps[${i}]`, steps, sctx, err, warn);
-        const s = steps[i];
-        if (fn_isObject(s) && typeof s.id === 'string' && (s.gate !== undefined || s.branch !== undefined)) {
-            sctx.gateBranchIds.add(s.id);
+    if (Array.isArray(steps)) {
+        for (let i = 0; i < steps.length; ++i) {
+            sctx.index = i;
+            fn_validateStep(steps[i], `${path}.steps[${i}]`, steps, sctx, err, warn);
+            const s = steps[i];
+            if (fn_isObject(s) && typeof s.id === 'string' && (s.gate !== undefined || s.branch !== undefined)) {
+                sctx.gateBranchIds.add(s.id);
+            }
         }
+    }
+    // P4B-01 (X2) — the template-only mission body (gen/allocate/each_point/…).
+    if (hasGen) {
+        fn_validateTemplate(mission, path, triggerName, sensor, ctx, err, warn);
     }
 
     // SU-01 — sensor-mission rules (S7/S7a/S9); flight-only fields fail here.
@@ -1015,7 +1519,7 @@ function fn_validateMission(mission: unknown, path: string, missionId: string, r
         if (mission.end === 'rtl' || mission.end === 'land') {
             err(`${path}.end`, `sensor mission '${missionId}' cannot use end '${mission.end}' — use 'hold' or 'repeat'`);
         } else if (mission.end === 'repeat'
-            && !steps.some((s) => fn_isObject(s) && (s.gate !== undefined || s.branch !== undefined))) {
+            && !(Array.isArray(steps) && steps.some((s) => fn_isObject(s) && (s.gate !== undefined || s.branch !== undefined)))) {
             err(`${path}.end`, `end 'repeat' needs at least one gate or branch step`);
         }
         if (mission.end_backstop !== undefined) {
@@ -1033,6 +1537,10 @@ function fn_validateMission(mission: unknown, path: string, missionId: string, r
                         continue;
                     }
                     fn_warnUnknownKeys(x, ON_EXIT_KEYS, xpath, warn);
+                    // P4B-01 (B1) — no hold anchor on a sensor mission.
+                    if (typeof x.do === 'string' && x.do.split('.')[0] === 'payload') {
+                        err(`${xpath}.do`, `'${x.do}' is not allowed in a sensor mission — a sensor step has no hold anchor for the approval gate`);
+                    }
                     fn_checkCapDo(x.do, x.with, xpath, ctx, err, warn);
                 }
             }
@@ -1165,7 +1673,13 @@ function fn_validateFences(fences: unknown, roleVehicle: ReadonlyMap<string, str
     }
 }
 
-function fn_validateRole(role: unknown, path: string, registry: CapRegistry, err: Sink, warn: Sink): void {
+/**
+ * P4B-01/P4B-07 — `p_layers` is op.alt_layers.count when declared; a role's
+ * `layer` must be inside it. `p_usedLayers` carries one role's layers across
+ * the roles loop so a claimed layer is reserved to one role.
+ */
+function fn_validateRole(role: unknown, path: string, registry: CapRegistry,
+    p_layers: number | undefined, p_usedLayers: Set<number>, err: Sink, warn: Sink): void {
     if (!fn_isObject(role)) {
         err(path, 'role must be an object {count, vehicle?, requires?}');
         return;
@@ -1205,6 +1719,36 @@ function fn_validateRole(role: unknown, path: string, registry: CapRegistry, err
                         : `unknown capability namespace '${ns}' (Phase 1 stub)`);
                 }
             }
+        }
+    }
+    // P4B-01/P4B-07 — a static role has no flight lane: no start state,
+    // no auto_launch, no altitude layer.
+    if (role.vehicle === 'static') {
+        for (const key of ['start', 'auto_launch', 'layer']) {
+            if (role[key] !== undefined) {
+                err(`${path}.${key}`, `'${key}' is not allowed on a static role — it has no flight lane`);
+            }
+        }
+    }
+    if (role.start !== undefined && (typeof role.start !== 'string' || !ROLE_STARTS.has(role.start))) {
+        err(`${path}.start`, `start must be one of ${[...ROLE_STARTS].join('|')} (default 'air' — takeoff is part of the first mission)`);
+    }
+    if (role.auto_launch !== undefined && typeof role.auto_launch !== 'boolean') {
+        err(`${path}.auto_launch`, 'auto_launch must be true|false');
+    } else if (role.auto_launch === true && role.start !== 'ground') {
+        err(`${path}.auto_launch`, `auto_launch applies to start 'ground' only — an air-started role is already airborne`);
+    }
+    if (role.layer !== undefined) {
+        if (!fn_isInt(role.layer) || role.layer < 0) {
+            err(`${path}.layer`, 'layer must be an integer >= 0');
+        } else if (p_layers === undefined) {
+            err(`${path}.layer`, 'layer needs a declared op.alt_layers');
+        } else if (role.layer >= p_layers) {
+            err(`${path}.layer`, `layer ${role.layer} out of range — alt_layers declares ${p_layers} layers (0..${p_layers - 1})`);
+        } else if (p_usedLayers.has(role.layer)) {
+            err(`${path}.layer`, `layer ${role.layer} is already claimed by another role`);
+        } else {
+            p_usedLayers.add(role.layer);
         }
     }
 }
@@ -1251,7 +1795,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     }
     const doc = p_doc;
 
-    fn_scanExpressions(doc, '', err);
+    fn_scanExpressions(doc, '', err, fn_buildExprAllowance(doc));
     fn_warnUnknownKeys(doc, ROOT_KEYS, '', warn);
 
     // Envelope — fileType/schema typos are errors, not warnings.
@@ -1270,11 +1814,45 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     if (doc.params !== undefined) {
         fn_validateParams(doc.params, 'params', err);
     }
+    // P4B-07/P4B-09 — typed operation params used by the allocator,
+    // deconfliction and the approval grant.
+    let approvalTimeoutS = DEFAULT_APPROVAL_TIMEOUT_S;
+    let minVsepM = DEFAULT_MIN_VSEP_M;
+    if (fn_isObject(doc.params)) {
+        const p = doc.params;
+        const numParam = (key: string): number | undefined => {
+            const v = p[key];
+            if (v === undefined) return undefined;
+            if (!fn_isNum(v) || v <= 0) {
+                err(`params.${key}`, `params.${key} must be a number > 0`);
+                return undefined;
+            }
+            return v;
+        };
+        numParam('min_hsep_m');
+        const vsep = numParam('min_vsep_m');
+        if (vsep !== undefined) minVsepM = vsep;
+        const ato = numParam('approval_timeout_s');
+        if (ato !== undefined) approvalTimeoutS = ato;
+        const bat = p.launch_min_bat;
+        if (bat !== undefined && (!fn_isNum(bat) || bat <= 0 || bat > 100)) {
+            err('params.launch_min_bat', `launch_min_bat must be a battery percent in 0..100 (default ${DEFAULT_LAUNCH_MIN_BAT})`);
+        }
+        if (p.sep_policy !== undefined && p.sep_policy !== 'alert' && p.sep_policy !== 'block_new') {
+            err('params.sep_policy', `sep_policy must be 'alert' | 'block_new' (default 'alert')`);
+        }
+    }
 
     // Declared events — collected before missions so steps can reference them.
     const declared = new Set<string>();
     // P4F-01 — declared facts: persist:'run' plus every target detection.
     const sticky = new Set<string>();
+    // P4B-01 — declared target classes and target-bearing events (a
+    // sys.target_* event or one whose payload names 'tgt' or which is a
+    // detection). Trigger 'when'/once_per and expression roots need them.
+    const targetClasses = new Set<string>();
+    const targetEvents = new Set<string>(['sys.target_new', 'sys.target_update', 'sys.target_state', 'sys.target_lost']);
+    const servesReqs: { event: string; cls: string; path: string }[] = [];
     if (doc.events !== undefined) {
         if (!fn_isObject(doc.events)) {
             err('events', 'events must be an object {name: {payload?}}');
@@ -1345,11 +1923,31 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                 if (decl.target !== undefined) {
                     if (typeof decl.target !== 'string' || !RE_ID.test(decl.target)) {
                         err(`${epath}.target`, `target must be a class name matching ${RE_ID.source}`);
+                    } else {
+                        targetClasses.add(decl.target);
                     }
+                    targetEvents.add(name);
                     // a detection must carry where — the world model needs pos.
                     if (!fn_isObject(decl.payload) || decl.payload.pos !== 'geo') {
                         err(`${epath}.payload.pos`, `event '${name}' has a target — its payload must declare pos:'geo' (unc_m/conf:'number' optional)`);
                     }
+                }
+                // P4B-08 — an event can serve a target class; it must carry
+                // the target's tid in its payload.
+                if (decl.serves !== undefined) {
+                    if (typeof decl.serves !== 'string' || !RE_ID.test(decl.serves)) {
+                        err(`${epath}.serves`, `serves must be a target class name matching ${RE_ID.source}`);
+                    } else {
+                        servesReqs.push({ event: name, cls: decl.serves, path: `${epath}.serves` });
+                    }
+                    if (!fn_isObject(decl.payload) || decl.payload.tid !== 'string') {
+                        err(`${epath}.payload.tid`, `event '${name}' serves a target — its payload must declare tid:'string'`);
+                    }
+                }
+                // an event payload that carries a target handle ('tgt') is
+                // target-bearing for expression roots and once_per 'target'.
+                if (fn_isObject(decl.payload) && decl.payload.tgt !== undefined) {
+                    targetEvents.add(name);
                 }
                 // P4F-01 — facts: persist:'run' (explicit) or a target
                 // detection (implicit). One meaning only: a fact has no
@@ -1382,18 +1980,128 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     if (sticky.size > 64) {
         err('events', `more than 64 sticky events declared (${sticky.size}) — the fact store is bounded (E_STICKY_COUNT)`);
     }
+    // P4B-08 — serves names a declared target class.
+    for (const req of servesReqs) {
+        if (!targetClasses.has(req.cls)) {
+            err(req.path, `event '${req.event}' serves '${req.cls}' — no event declares target:'${req.cls}'`);
+        }
+    }
+
+    // P4B-01 — the operation area: a convex polygon, 3..200 points,
+    // implicitly closed, at most 20 km across (bounded like Phase 1 areas).
+    let hasArea = false;
+    if (doc.area !== undefined) {
+        if (!Array.isArray(doc.area)) {
+            err('area', 'area must be an array of [lat,lng] points (3..200, convex, at most 20 km across)');
+        } else {
+            let ptsOk = doc.area.length >= 3 && doc.area.length <= 200;
+            if (!ptsOk) {
+                err('area', `area needs 3..200 points (got ${doc.area.length})`);
+            }
+            for (let i = 0; i < doc.area.length; ++i) {
+                if (!fn_isLatLngPt(doc.area[i])) {
+                    err(`area[${i}]`, 'an area point must be [lat,lng] in range');
+                    ptsOk = false;
+                }
+            }
+            if (ptsOk) {
+                const poly = doc.area as LatLng[];
+                if (!fn_isConvex(poly)) {
+                    err('area', 'area must be a convex polygon (concave/self-intersecting areas are Phase 7)');
+                } else if (fn_spanM(fn_polyToEnu(poly).pts) > GEO_MAX_REGION_M) {
+                    err('area', 'area must be at most 20 km across');
+                } else {
+                    hasArea = true;
+                }
+            }
+        }
+    }
+
+    // P4B-07 — altitude layers: {base, step, count}; step >= min_vsep_m so
+    // two layers never put lanes within the vertical separation minimum.
+    let altLayersCount: number | undefined;
+    if (doc.alt_layers !== undefined) {
+        const al = doc.alt_layers;
+        if (!fn_isObject(al)) {
+            err('alt_layers', 'alt_layers must be an object {base, step, count}');
+        } else {
+            fn_warnUnknownKeys(al, ALT_LAYERS_KEYS, 'alt_layers', warn);
+            if (!fn_isNum(al.base) || al.base <= 0) {
+                err('alt_layers.base', 'alt_layers.base must be a number > 0 (metres, relative frame)');
+            }
+            if (!fn_isNum(al.step) || al.step <= 0) {
+                err('alt_layers.step', 'alt_layers.step must be a number > 0 (metres)');
+            } else if (al.step < minVsepM) {
+                err('alt_layers.step', `alt_layers.step ${al.step} < min_vsep_m ${minVsepM} — layers must satisfy vertical separation`);
+            }
+            if (!fn_isInt(al.count) || al.count < 1 || al.count > 64) {
+                err('alt_layers.count', 'alt_layers.count must be an integer 1..64');
+            } else {
+                altLayersCount = al.count;
+            }
+        }
+    }
+
+    // P4B-08 — confirm: per-class confirmation policies. Each key must be a
+    // declared target class; the policy is operator_confirm |
+    // k_sources_within (k, d_m) | auto | {auto_with_veto: s}.
+    if (doc.confirm !== undefined) {
+        if (!fn_isObject(doc.confirm)) {
+            err('confirm', 'confirm must be an object {<target class>: policy}');
+        } else {
+            for (const cls of Object.keys(doc.confirm)) {
+                const cpath = `confirm.${cls}`;
+                if (!targetClasses.has(cls)) {
+                    err(cpath, `confirm class '${cls}' is not a declared target class — an event must declare target:'${cls}'`);
+                }
+                const pol = doc.confirm[cls];
+                if (!fn_isObject(pol)) {
+                    err(cpath, 'a confirm policy must be an object {policy, k?, d_m?, min_conf?} or {auto_with_veto: s}');
+                    continue;
+                }
+                fn_warnUnknownKeys(pol, CONFIRM_KEYS, cpath, warn);
+                const hasVeto = pol.auto_with_veto !== undefined;
+                if (pol.policy !== undefined) {
+                    if (hasVeto) {
+                        err(cpath, `a confirm policy cannot combine 'policy' with 'auto_with_veto'`);
+                    }
+                    if (typeof pol.policy !== 'string' || !CONFIRM_POLICY_NAMES.has(pol.policy)) {
+                        err(`${cpath}.policy`, `policy must be one of ${[...CONFIRM_POLICY_NAMES].join('|')}`);
+                    }
+                } else if (!hasVeto) {
+                    err(cpath, `a confirm policy needs 'policy' (${[...CONFIRM_POLICY_NAMES].join('|')}) or 'auto_with_veto'`);
+                }
+                if (hasVeto && (!fn_isNum(pol.auto_with_veto) || pol.auto_with_veto <= 0)) {
+                    err(`${cpath}.auto_with_veto`, 'auto_with_veto must be seconds > 0');
+                }
+                if (pol.policy === 'k_sources_within') {
+                    if (!fn_isInt(pol.k) || pol.k < 1) {
+                        err(`${cpath}.k`, `policy 'k_sources_within' requires k (integer >= 1)`);
+                    }
+                    if (!fn_isNum(pol.d_m) || pol.d_m <= 0) {
+                        err(`${cpath}.d_m`, `policy 'k_sources_within' requires d_m (metres > 0)`);
+                    }
+                }
+                if (pol.min_conf !== undefined && (!fn_isNum(pol.min_conf) || pol.min_conf < 0 || pol.min_conf > 1)) {
+                    err(`${cpath}.min_conf`, 'min_conf must be a number in 0..1');
+                }
+            }
+        }
+    }
     // Roles.
     const roles = fn_isObject(doc.roles) ? doc.roles : undefined;
     if (doc.roles !== undefined && !fn_isObject(doc.roles)) {
         err('roles', 'roles must be an object {name: {count, vehicle?, requires?}}');
     }
     if (roles !== undefined) {
+        // P4B-07 — altitude layers are claimed: one role owns each layer.
+        const usedLayers = new Set<number>();
         for (const name of Object.keys(roles)) {
             const rpath = `roles.${name}`;
             if (!RE_ID.test(name)) {
                 err(rpath, `role name '${name}' must match ${RE_ID.source}`);
             }
-            fn_validateRole(roles[name], rpath, registry, err, warn);
+            fn_validateRole(roles[name], rpath, registry, altLayersCount, usedLayers, err, warn);
         }
     }
     // P4A-02 — role names + max bound counts for gate conditions
@@ -1446,6 +2154,9 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     roles: roleNames,
                     roleMax,
                     registry,
+                    targetEvents,
+                    hasArea,
+                    approvalTimeoutS,
                     roleRequires: fn_isObject(roleObj)
                         ? new Set<string>((Array.isArray(roleObj.requires) ? roleObj.requires : [])
                             .filter((r): r is string => typeof r === 'string'))
@@ -1510,6 +2221,21 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     allMissionIds.add(mid);
                     fn_validateMission(lib[mid], mpath, mid, lib, branchTargets, libCtx, err, warn);
                 }
+                // P4B-01/P4B-09 — template-vs-role rules: a 'static' role
+                // has no flight lane for generated geometry; a ground-start
+                // auto-launch role's template activation IS a launch — its
+                // approval must gate it (never 'auto').
+                for (const mid of Object.keys(lib)) {
+                    const m: unknown = lib[mid];
+                    if (!fn_isObject(m) || m.gen === undefined) continue;
+                    if (fn_isObject(roleObj) && roleObj.vehicle === 'static') {
+                        err(`${libPath}.${mid}.gen`, `role '${roleName}' is static — a template generates flight geometry it cannot run`);
+                    }
+                    if (fn_isObject(roleObj) && roleObj.start === 'ground' && roleObj.auto_launch === true
+                        && m.approval === 'auto') {
+                        err(`${libPath}.${mid}.approval`, `template '${mid}' launches a ground-started role — a launch approval can never be 'auto' (use 'operator' or {auto_with_veto})`);
+                    }
+                }
                 for (const ns of sensorNs) {
                     if (flightNs.has(ns)) {
                         warn(libPath, `namespace '${ns}' used by flight and sensor missions; flight actions override claims`);
@@ -1535,7 +2261,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     }
     // P4A-02 — phases/end rules check wait events at root scope (no
     // roleRequires — they are not inside a role library).
-    const rootCtx: EventCtx = { declared, sticky, roles: roleNames, roleMax, registry };
+    const rootCtx: EventCtx = { declared, sticky, roles: roleNames, roleMax, registry, targetEvents, hasArea, approvalTimeoutS };
 
     // Phases (no execution semantics in P1 — carried to the package).
     if (doc.phases !== undefined) {

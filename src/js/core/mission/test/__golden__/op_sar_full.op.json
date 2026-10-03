@@ -1,0 +1,118 @@
+{
+  "_test": { "role": "searcher", "vehicle": "copter" },
+  "_note": "P4B-01 — the reference SAR operation (P4B-10 shape): an SDR mast cues phone detections, searcher copters run the allocated sector_scan / orbit_track templates, and a ground-started ambulance runs the deliver template under an operator approval. Compiles for the searcher role.",
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "sar_full",
+  "comment": "SAR: scan the square around wherever the phone signal is heard",
+  "params": {
+    "min_hsep_m": 25,
+    "min_vsep_m": 6,
+    "sep_policy": "block_new",
+    "approval_timeout_s": 90,
+    "launch_min_bat": 70,
+    "inspect_alt": 46
+  },
+  "area": [
+    [30.040, 31.040],
+    [30.052, 31.040],
+    [30.052, 31.052],
+    [30.040, 31.052]
+  ],
+  "alt_layers": { "base": 40, "step": 6, "count": 8 },
+  "events": {
+    "detect.phone":    { "target": "phone",
+                         "payload": { "pos": "geo", "unc_m": "number", "conf": "number" } },
+    "detect.person":   { "target": "person",
+                         "payload": { "tid": "string", "pos": "geo", "unc_m": "number", "conf": "number" } },
+    "payload.dropped": { "serves": "person",
+                         "payload": { "tid": "string" } }
+  },
+  "confirm": {
+    "phone":  { "policy": "operator_confirm" },
+    "person": { "policy": "k_sources_within", "k": 2, "d_m": 50 }
+  },
+  "roles": {
+    "sdr":       { "count": 1, "vehicle": "static", "requires": ["sdr"] },
+    "searcher":  { "count": 3, "vehicle": "copter", "requires": ["camera"], "layer": 1 },
+    "spotter":   { "count": 1, "vehicle": "copter", "requires": ["camera", "visual_tracker"], "layer": 2 },
+    "ambulance": { "count": 1, "vehicle": "copter", "requires": ["payload"],
+                   "start": "ground", "auto_launch": true, "layer": 0 }
+  },
+  "missions": {
+    "sdr": {
+      "rf_listen": {
+        "trigger": "op.start",
+        "steps": [
+          { "id": "scan", "do": "sdr.scan", "with": { "f_start": 800000000, "f_end": 900000000 } },
+          { "id": "report", "emit": "detect.phone",
+            "payload": { "pos": [30.045, 31.045], "unc_m": 80, "conf": 0.6 } }
+        ],
+        "end": "hold"
+      }
+    },
+    "searcher": {
+      "sector_scan": {
+        "trigger": { "event": "sys.target_new",
+                     "when": "${target.cls == 'phone'}",
+                     "once_per": "target" },
+        "priority": 30,
+        "precheck": ["${self.bat >= 40}"],
+        "allocate": {
+          "policy": "partition",
+          "split": "strips",
+          "region": "${square_around(target.pos, max(300, 3 * target.unc_m))}",
+          "clip": "op.area",
+          "max_n": 6,
+          "bid_window_s": 5
+        },
+        "gen": { "type": "lawnmower",
+                 "params": { "area": "${alloc.sector}",
+                             "spacing": "${footprint_spacing(alloc.layer_alt, 62.2, 0.3)}",
+                             "alt": "${alloc.layer_alt}" } },
+        "each_point": { "actions": [ { "on": "reached", "do": "camera.capture" } ] },
+        "approval": "auto",
+        "end": "hold",
+        "end_backstop": { "timeout": 120, "then": "rtl" }
+      },
+      "orbit_track": {
+        "trigger": { "event": "detect.person",
+                     "when": "${target.conf >= 0.6}",
+                     "once_per": "target" },
+        "precheck": ["${self.bat >= 35}"],
+        "gen": { "type": "orbit",
+                 "params": { "center": "${target.pos}", "r": 150, "turns": 8,
+                             "alt": "${op.params.inspect_alt}" } },
+        "end": "hold",
+        "end_backstop": { "timeout": 90, "then": "rtl" }
+      }
+    },
+    "spotter": {
+      "orbit_confirm": {
+        "trigger": { "event": "detect.phone",
+                     "when": "${target.conf >= 0.5}",
+                     "once_per": "target" },
+        "gen": { "type": "orbit",
+                 "params": { "center": "${target.pos}", "r": 120, "turns": 6,
+                             "alt": "${op.params.inspect_alt}" } },
+        "end": "hold"
+      }
+    },
+    "ambulance": {
+      "deliver_med": {
+        "trigger": { "event": "sys.target_state",
+                     "when": "${target.cls == 'person' && target.st == 'confirmed'}",
+                     "once_per": "target" },
+        "precheck": ["${self.bat >= op.params.launch_min_bat}"],
+        "gen": { "type": "deliver",
+                 "params": { "to": "${target.pos}", "transit_alt": 60,
+                             "drop_alt": 8, "hover_s": 100 } },
+        "each_point": { "actions": [ { "on": "reached", "do": "payload.release",
+                                       "approval": "operator" } ] },
+        "approval": "operator",
+        "end": "hold",
+        "end_backstop": { "timeout": 60, "then": "rtl" }
+      }
+    }
+  }
+}

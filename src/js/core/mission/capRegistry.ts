@@ -20,6 +20,7 @@
  */
 
 import { PHASE1_ACTIONS } from './capabilities.stub';
+import { fn_isExpr } from './expr/expr';
 import type {
     CapAction, CapBridgeEntry, CapEvent, CapParam, CapReportEntry, CapScalarType,
     UnitCapabilities,
@@ -252,6 +253,20 @@ export function fn_checkParams(
     const params = p_action.params;
     if (params === undefined) return { errors, filled };
 
+    return fn_checkParamsInner(p_with, params, filled);
+}
+
+/**
+ * The shared check body — split from fn_checkParams so the P4B-01
+ * expression-aware variant can run it on the literal subset.
+ */
+function fn_checkParamsInner(
+    p_with: unknown,
+    params: Record<string, CapParam>,
+    filled: Record<string, unknown>
+): { errors: ValidationError[]; filled: Record<string, unknown> } {
+    const errors: ValidationError[] = [];
+
     if (p_with !== undefined && p_with !== null && !fn_isObject(p_with)) {
         errors.push({ path: 'with', message: 'expected an object' });
     }
@@ -276,4 +291,41 @@ export function fn_checkParams(
         fn_checkValue(param, withObj[name], name, errors, 0);
     }
     return { errors, filled };
+}
+
+/**
+ * P4B-01 — fn_checkParams for whitelisted fields where a param value may
+ * be a whole-value "${…}" expression: expression values are exempt from
+ * type/min/max checks (they are typed at instantiation) but count as
+ * present for required params, and are still rejected as unknown keys.
+ * `filled` keeps the expression strings verbatim plus the filled defaults.
+ */
+export function fn_checkParamsExpr(
+    p_action: CapAction,
+    p_with: unknown
+): { errors: ValidationError[]; filled: Record<string, unknown> } {
+    const filled: Record<string, unknown> = fn_isObject(p_with) ? { ...p_with } : {};
+    const params = p_action.params;
+    if (params === undefined) return { errors: [], filled };
+
+    const withObj = fn_isObject(p_with) ? p_with : {};
+    const exprKeys = new Set<string>(
+        Object.keys(withObj).filter((k) => fn_isExpr(withObj[k])));
+    // literal subset for the shared check; expression keys are checked
+    // separately below (unknown-param only).
+    const literalWith: Record<string, unknown> = {};
+    for (const k of Object.keys(withObj)) {
+        if (!exprKeys.has(k)) literalWith[k] = withObj[k];
+    }
+    const checked = fn_checkParamsInner(literalWith, params, {});
+    const errors = checked.errors.filter(
+        (e) => !(e.message === 'missing required param' && exprKeys.has(e.path)));
+    for (const k of exprKeys) {
+        if (params[k] === undefined) {
+            errors.push({ path: k, message: 'unknown param' });
+        }
+    }
+    // filled = literal check's defaults + the original `with` verbatim
+    const merged: Record<string, unknown> = { ...checked.filled, ...filled };
+    return { errors, filled: merged };
 }

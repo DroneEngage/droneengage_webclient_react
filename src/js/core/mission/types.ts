@@ -57,6 +57,41 @@ export type EndThenAction = 'rtl' | 'land' | 'hold';
 /** Declared event payload field types ($defs.payloadType). */
 export type PayloadType = 'geo' | 'number' | 'string' | 'boolean';
 
+/**
+ * P4B-01 — an approval policy: 'auto' = no operator gate; 'operator' =
+ * explicit approve/deny; {auto_with_veto: s} = proceeds after s seconds
+ * unless the operator vetoes. Used for template activation, launch and
+ * action-level gating (P4B-09); `launch` may never be 'auto'.
+ */
+export type Approval = 'auto' | 'operator' | { auto_with_veto: number };
+
+/**
+ * P4B-08 — a per-class confirmation policy ($defs.confirmPolicy):
+ * `{policy: 'operator_confirm'|'auto'|'k_sources_within', …}` or
+ * `{auto_with_veto: s}`. `k_sources_within` needs k (+ d_m); `auto`
+ * takes an optional min_conf.
+ */
+export type ConfirmPolicy =
+    | { policy: 'operator_confirm' | 'auto' | 'k_sources_within';
+        k?: number; d_m?: number; min_conf?: number }
+    | { auto_with_veto: number };
+
+/** P4B-01 — trigger dedup window ($defs.oncePer): once per target | event | run. */
+export type OncePer = 'target' | 'event' | 'run';
+
+/** P4B-01 — role start state ($defs.roleStart): 'ground' roles may auto_launch. */
+export type RoleStart = 'air' | 'ground';
+
+/** P4B-01 — the operation's shared altitude layers ($defs.altLayers), relative frame. */
+export interface AltLayers {
+    /** layer 0 altitude, metres. */
+    base: number;
+    /** metres between layers — must be >= params.min_vsep_m (default 5). */
+    step: number;
+    /** number of layers. */
+    count: number;
+}
+
 /** Reserved branch target: park at this mission's end hold ($defs.reservedMissionTarget). */
 export const RESERVED_MISSION_TARGET = 'standby';
 
@@ -77,6 +112,13 @@ export interface StepAction {
     /** capability action id, dotted namespace (e.g. "camera.capture"). */
     do: string;
     with?: Record<string, unknown>;
+    /**
+     * P4B-09 — action approval gate (default 'auto'; 'operator' for
+     * payload.* actions). A gated action must be anchored on a hold item
+     * (a loiter_time — a nav 'loiter' step with `time`, or a generated
+     * hold such as deliver's drop_hold).
+     */
+    approval?: Approval;
 }
 
 /**
@@ -236,12 +278,27 @@ export interface Role {
     vehicle?: VehicleType;
     /** capability namespace ids (checked at bind time, TASK-05 / Phase 3). */
     requires?: string[];
+    /**
+     * P4B-09 — 'ground' (default 'air'): bound vehicles start on the
+     * ground; with auto_launch a template activation may launch them
+     * after a launch approval (never 'auto').
+     */
+    start?: RoleStart;
+    /** P4B-09 — the supervisor may launch this role (start:'ground' only). */
+    auto_launch?: boolean;
+    /** P4B-07 — a reserved altitude-layer index (< alt_layers.count, unique per role). */
+    layer?: number;
 }
 
 export interface EventDecl {
     payload?: Record<string, PayloadType>;
     /** P4A-02 — seconds 1..86400, default 300: receivers ignore the event after t + ttl_s. */
     ttl_s?: number;
+    /**
+     * P4B-08 — a detection-class name this event SERVES: emitting it marks
+     * the named target `served`. The payload must declare `tid`:'string'.
+     */
+    serves?: string;
     /**
      * P4F-01 — 'run' declares the event a FACT (sticky): it never expires
      * during the run, keeps its payload in the fact store, and any holder
@@ -259,6 +316,13 @@ export interface EventDecl {
 
 export interface TriggerRef {
     event: string;
+    /**
+     * P4B-01 — a "${…}" boolean expression evaluated against the event
+     * (roots: event, target, self, op): the trigger fires only when true.
+     */
+    when?: string;
+    /** P4B-01 — dedup: fire once per target | event | run. */
+    once_per?: OncePer;
 }
 
 export interface EndBackstop {
@@ -274,12 +338,75 @@ export interface OnExitAction {
     with?: Record<string, unknown>;
 }
 
+/**
+ * P4B-01 — a sector partition for an allocated template: the trigger
+ * region is split among up to max_n bidders (P4B-05). `region`/`clip`
+ * are "${…}" expressions (or the literal 'op.area'); expressions may use
+ * the event/target/self/op roots — never alloc (the allocation does not
+ * exist yet).
+ */
+export interface AllocSpec {
+    policy: 'partition';
+    split: 'strips' | 'grid';
+    region: string;
+    clip?: string;
+    /** maximum bidders (sectors). */
+    max_n: number;
+    /** seconds a bid stays open. */
+    bid_window_s: number;
+}
+
+/**
+ * P4B-01 — a template's generated body: a named generator (P4B-03) plus
+ * its parameters — literals, or "${…}" expressions evaluated at
+ * instantiation (roots: event, target, self, op; plus alloc.* when the
+ * template has `allocate`).
+ */
+export interface GenSpec {
+    type: string;
+    params?: Record<string, unknown>;
+}
+
+/**
+ * P4B-01 — actions anchored to every generated item at instantiation
+ * (on:'reached'|'start'). An action with approval ≠ 'auto' anchors on the
+ * generated hold item instead — only `deliver` emits one (drop_hold).
+ */
+export interface EachPointSpec {
+    actions: StepAction[];
+}
+
 export interface Mission {
-    /** event name | {event: "..."} | "manual" | "op.start". */
+    /** event name | {event: "...", when?, once_per?} | "manual" | "op.start". */
     trigger: string | TriggerRef;
     priority?: number;
     params?: Record<string, ParamValue>;
-    steps: Step[];
+    /**
+     * The static step list — required for ordinary/sensor missions, and
+     * forbidden together with `gen` (Phase 4B templates have a single
+     * generated body; static pre/post steps are Phase 7).
+     */
+    steps?: Step[];
+    /**
+     * P4B-01 — template body: when present this mission is a TEMPLATE —
+     * the compiler emits no fc_items for it; the body is generated at
+     * instantiation by the P4B-04 dynamic-mission path.
+     */
+    gen?: GenSpec;
+    /** P4B-01 — optional sector partition among bidders; absent = the triggered vehicle flies the whole body. */
+    allocate?: AllocSpec;
+    /** P4B-01 — "${…}" boolean expressions; all must be true to bid/activate. */
+    precheck?: string[];
+    /**
+     * P4B-09 — activation approval (default 'auto'; resolved to
+     * 'operator' when the template contains payload.* actions or the role
+     * starts on the ground).
+     */
+    approval?: Approval;
+    /** P4B-01 — actions anchored to the generated points. */
+    each_point?: EachPointSpec;
+    /** P4B-07 — prepend a climb-first transit to the generated body (default true when `allocate` is present). */
+    transit?: boolean;
     end: MissionEnd;
     end_backstop?: EndBackstop;
     /** sensor missions only: actions run when the pass exits (before repeat/end). */
@@ -346,6 +473,16 @@ export interface Operation {
      */
     world_model?: { merge_min_m?: number; min_unc_m?: number };
     events?: Record<string, EventDecl>;
+    /**
+     * P4B-01 — the operation area: a convex search-boundary polygon
+     * ([[lat,lng],…], 3..200 points, <= 20 km across) — also usable as
+     * allocate.clip 'op.area'.
+     */
+    area?: [number, number][];
+    /** P4B-01 — shared altitude layers (relative frame): layer alt = base + i·step. */
+    alt_layers?: AltLayers;
+    /** P4B-08 — per-target-class confirmation policies; keys are declared `target` classes. */
+    confirm?: Record<string, ConfirmPolicy>;
     /** role name -> mission id -> mission. missions.<role> requires roles.<role>. */
     missions?: Record<string, Record<string, Mission>>;
     phases?: Phase[];
@@ -426,11 +563,15 @@ export interface ManifestRow {
     [k: string]: unknown;
 }
 
-/** Normalized trigger (TASK-05 fills it; one shape everywhere). */
+/**
+ * Normalized trigger (TASK-05 fills it; one shape everywhere). P4B-01:
+ * `when`/`once_per` ride the event form — absent keys keep Phase-1 output
+ * byte-identical.
+ */
 export type Trigger =
     | { type: 'op.start' }
     | { type: 'manual' }
-    | { type: 'event'; event: string };
+    | { type: 'event'; event: string; when?: string; once_per?: OncePer };
 
 /** One library mission laid out on the FC. */
 export interface MissionSegment {
@@ -479,6 +620,34 @@ export interface SensorMissionSegment {
     on_exit: OnExitAction[];
     /** supervisor step list, authoring order */
     steps: SensorStep[];
+}
+
+/**
+ * P4B-01 — a compiled mission TEMPLATE (de.package/2.3). Templates carry
+ * static metadata only — the generated body does not exist until
+ * instantiation (P4B-04), so there are no fc_items and no segment here.
+ * `post_items`/`post_rows` are the position-independent end block
+ * (timed hold -> contingency -> unbounded guard at lat/lng 0 = "current
+ * position", TASK-04 SITL check 5b); post_rows seq numbers are relative
+ * to the post block start (1..n), the instantiator shifts them behind
+ * the generated items.
+ */
+export interface PackageTemplate {
+    trigger: Trigger;
+    priority: number;
+    precheck: string[];
+    /** resolved activation approval (defaults applied — 'operator' for payload.* / ground-start roles). */
+    approval: Approval;
+    /** absent = the triggered vehicle flies the whole generated body. */
+    allocate?: AllocSpec;
+    /** resolved climb-first transit flag (P4B-07). */
+    transit: boolean;
+    gen: GenSpec;
+    each_point: EachPointSpec;
+    post_items: FcItem[];
+    post_rows: ManifestRow[];
+    end_state: 'hold' | 'rtl' | 'land';
+    end_backstop: { timeout: number; then: 'rtl' | 'land' };
 }
 
 /**
@@ -557,8 +726,10 @@ export interface Package {
      * 'de.package/2.2' — `fleet` present (P4A-02); also carries every 2.1
      *                    feature. An old de_comm's exact-match check refuses
      *                    it instead of half-running it (review X1).
+     * 'de.package/2.3' — `templates` present (P4B-01); carries every 2.2
+     *                    feature.
      */
-    schema: 'de.package/2' | 'de.package/2.1' | 'de.package/2.2';
+    schema: 'de.package/2' | 'de.package/2.1' | 'de.package/2.2' | 'de.package/2.3';
     op: string;
     /**
      * P4A-02 — "sha256:" + canonical JSON of the whole operation document
@@ -580,6 +751,34 @@ export interface Package {
     handlers: Record<string, string>;
     /** P4A-02 — present iff the op is multi-role or uses a Phase 4A feature. */
     fleet?: FleetMeta;
+    /**
+     * P4B-01 — mission id -> compiled template (this role's library).
+     * Present iff at least one template mission exists — its presence
+     * sets schema 'de.package/2.3'.
+     */
+    templates?: Record<string, PackageTemplate>;
+    /**
+     * P4B-01 — operation metadata pass-through: the search area, the
+     * altitude layers and the per-class confirmation policies every bound
+     * vehicle needs at instantiation/allocation time.
+     */
+    area?: [number, number][];
+    alt_layers?: AltLayers;
+    confirm?: Record<string, ConfirmPolicy>;
+    /**
+     * P4B-01 — the op's literal params, passed through only when the
+     * operation uses expressions (templates / sensor do.with) that may
+     * reference them as op.params.* — older packages stay byte-identical.
+     */
+    params?: Record<string, ParamValue>;
+    /**
+     * P4B-09 — the bound role's start state ('air' default) and
+     * auto-launch flag; always present in a 2.3 package. `role_layer`
+     * is the role's reserved altitude-layer index (P4B-07) when claimed.
+     */
+    role_start?: RoleStart;
+    auto_launch?: boolean;
+    role_layer?: number;
     /**
      * P4A-12 — the op fences applying to this role (`roles` absent or
      * containing it), in the v1 wire form. Omitted when none apply or the

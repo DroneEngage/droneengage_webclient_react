@@ -1,0 +1,30 @@
+{
+  "_test": { "role": "watcher", "vehicle": "static" },
+  "_note": "P4B-01 — a static sensor mission whose trigger is an event: 'when'/'once_per' on the trigger and a '${…}' expression inside do.with (roots: event/target/self/op — never alloc). Sensor missions carry no geometry; the package stays de.package/2.1.",
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "sensor_expr_watch",
+  "comment": "camera mast watches detections and snaps each confident one",
+  "params": { "min_conf": 0.5 },
+  "events": {
+    "detect.person": { "target": "person",
+                       "payload": { "tid": "string", "pos": "geo", "conf": "number" } }
+  },
+  "roles": {
+    "watcher": { "count": 1, "vehicle": "static", "requires": ["camera"] }
+  },
+  "missions": {
+    "watcher": {
+      "zoom_watch": {
+        "trigger": { "event": "detect.person",
+                     "when": "${target.conf >= op.params.min_conf}",
+                     "once_per": "target" },
+        "steps": [
+          { "id": "snap", "do": "camera.capture",
+            "with": { "tag": "${target.tid}" } }
+        ],
+        "end": "hold"
+      }
+    }
+  }
+}

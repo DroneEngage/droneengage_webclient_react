@@ -176,8 +176,9 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
         return { warnings, errors };
     }
     // SU-01 — only flight missions export; sensor missions drop with a
-    // warning, and a sensor-only library is an error.
-    const flightIds = ids.filter((mid) => !fn_missionIsSensor(lib[mid]));
+    // warning, and a sensor-only library is an error. P4B-01 — template
+    // missions have no static body at all: they cannot flatten to v1.
+    const flightIds = ids.filter((mid) => lib[mid].gen === undefined && !fn_missionIsSensor(lib[mid]));
     if (flightIds.length === 0) {
         errors.push('sensor missions have no v1 form');
         return { warnings, errors };
@@ -189,9 +190,11 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
     }
     for (const other of ids) {
         if (other === mid) continue;
-        warnings.push(fn_missionIsSensor(lib[other])
-            ? `mission '${other}' dropped — sensor missions have no v1 form`
-            : `mission '${other}' dropped (v1 supports one mission)`);
+        warnings.push(lib[other].gen !== undefined
+            ? `mission '${other}' dropped — template missions have no v1 form`
+            : fn_missionIsSensor(lib[other])
+                ? `mission '${other}' dropped — sensor missions have no v1 form`
+                : `mission '${other}' dropped (v1 supports one mission)`);
     }
     for (const otherRole of Object.keys(op.roles ?? {})) {
         if (otherRole !== p_binding.role) {
@@ -254,7 +257,8 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
         }
     };
 
-    for (const step of mission.steps) {
+    // P4B-01 — `?? []` is belt: templates (no steps) never reach here.
+    for (const step of mission.steps ?? []) {
         if ('nav' in step) {
             const s = step as NavStep;
             const pos = s.pos;
