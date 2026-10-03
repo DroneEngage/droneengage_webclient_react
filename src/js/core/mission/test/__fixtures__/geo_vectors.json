@@ -1,0 +1,9679 @@
+{
+  "v": 1,
+  "comment": "TASK-P4B-03 geo core + generator conformance vectors. Expected values are produced by the TS reference (geoCore.ts / generators.ts); the C++ twin in de_comm must agree exactly — lat/lng rounded to 1e-7 deg, metres to 0.01.",
+  "cases": [
+    {
+      "name": "to_enu: point east of ref",
+      "call": "to_enu",
+      "args": {
+        "p": [
+          30,
+          31.001
+        ],
+        "ref": [
+          30,
+          31
+        ]
+      },
+      "expect": [
+        96.3,
+        0
+      ]
+    },
+    {
+      "name": "to_enu: NE point at lat 60",
+      "call": "to_enu",
+      "args": {
+        "p": [
+          60.001,
+          30.001
+        ],
+        "ref": [
+          60,
+          30
+        ]
+      },
+      "expect": [
+        55.6,
+        111.2
+      ]
+    },
+    {
+      "name": "to_lla: inverse of to_enu input",
+      "call": "to_lla",
+      "args": {
+        "x": 96.31,
+        "y": 111.19,
+        "ref": [
+          30,
+          31
+        ]
+      },
+      "expect": [
+        30.001,
+        31.0010001
+      ]
+    },
+    {
+      "name": "roundtrip: enu->lla returns the input",
+      "call": "roundtrip",
+      "args": {
+        "p": [
+          30.000777,
+          31.001234
+        ],
+        "ref": [
+          30,
+          31
+        ]
+      },
+      "expect": [
+        30.000777,
+        31.001234
+      ]
+    },
+    {
+      "name": "roundtrip: far within region",
+      "call": "roundtrip",
+      "args": {
+        "p": [
+          30.089,
+          30.912
+        ],
+        "ref": [
+          30,
+          31
+        ]
+      },
+      "expect": [
+        30.089,
+        30.912
+      ]
+    },
+    {
+      "name": "dist: 1 deg of latitude",
+      "call": "dist",
+      "args": {
+        "a": [
+          30,
+          31
+        ],
+        "b": [
+          31,
+          31
+        ]
+      },
+      "expect": 111195.08
+    },
+    {
+      "name": "dist: identical points",
+      "call": "dist",
+      "args": {
+        "a": [
+          30.123456,
+          31.654321
+        ],
+        "b": [
+          30.123456,
+          31.654321
+        ]
+      },
+      "expect": 0
+    },
+    {
+      "name": "dist: NE diagonal",
+      "call": "dist",
+      "args": {
+        "a": [
+          30,
+          31
+        ],
+        "b": [
+          30.001,
+          31.001
+        ]
+      },
+      "expect": 147.1
+    },
+    {
+      "name": "bearing: due north",
+      "call": "bearing",
+      "args": {
+        "a": [
+          30,
+          31
+        ],
+        "b": [
+          31,
+          31
+        ]
+      },
+      "expect": 0
+    },
+    {
+      "name": "bearing: due east",
+      "call": "bearing",
+      "args": {
+        "a": [
+          30,
+          31
+        ],
+        "b": [
+          30,
+          32
+        ]
+      },
+      "expect": 89.7499952
+    },
+    {
+      "name": "bearing: south-west",
+      "call": "bearing",
+      "args": {
+        "a": [
+          30,
+          31
+        ],
+        "b": [
+          29.999,
+          30.999
+        ]
+      },
+      "expect": 220.8937875
+    },
+    {
+      "name": "offset: 100 m north",
+      "call": "offset",
+      "args": {
+        "p": [
+          30,
+          31
+        ],
+        "brg": 0,
+        "d": 100
+      },
+      "expect": [
+        30.0008993,
+        31
+      ]
+    },
+    {
+      "name": "offset: 100 m at 45 deg",
+      "call": "offset",
+      "args": {
+        "p": [
+          30,
+          31
+        ],
+        "brg": 45,
+        "d": 100
+      },
+      "expect": [
+        30.0006359,
+        31.0007343
+      ]
+    },
+    {
+      "name": "offset: zero distance",
+      "call": "offset",
+      "args": {
+        "p": [
+          30.5,
+          31.25
+        ],
+        "brg": 270,
+        "d": 0
+      },
+      "expect": [
+        30.5,
+        31.25
+      ]
+    },
+    {
+      "name": "offset: across the antimeridian",
+      "call": "offset",
+      "args": {
+        "p": [
+          10,
+          179.9999
+        ],
+        "brg": 90,
+        "d": 100
+      },
+      "expect": [
+        10,
+        -179.9991868
+      ]
+    },
+    {
+      "name": "area_m2: rectangle",
+      "call": "area_m2",
+      "args": {
+        "poly": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ]
+      },
+      "expect": 42830.92
+    },
+    {
+      "name": "area_m2: triangle",
+      "call": "area_m2",
+      "args": {
+        "poly": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30,
+            31.002
+          ]
+        ]
+      },
+      "expect": 21415.53
+    },
+    {
+      "name": "area_m2: fewer than 3 points is 0",
+      "call": "area_m2",
+      "args": {
+        "poly": [
+          [
+            30,
+            31
+          ],
+          [
+            30.001,
+            31
+          ]
+        ]
+      },
+      "expect": 0
+    },
+    {
+      "name": "centroid: square",
+      "call": "centroid",
+      "args": {
+        "poly": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ]
+      },
+      "expect": [
+        30.001,
+        31.001
+      ]
+    },
+    {
+      "name": "centroid: triangle",
+      "call": "centroid",
+      "args": {
+        "poly": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30,
+            31.002
+          ]
+        ]
+      },
+      "expect": [
+        30.0006667,
+        31.0006667
+      ]
+    },
+    {
+      "name": "contains: centre point",
+      "call": "contains",
+      "args": {
+        "poly": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "p": [
+          30.001,
+          31.001
+        ]
+      },
+      "expect": true
+    },
+    {
+      "name": "contains: outside point",
+      "call": "contains",
+      "args": {
+        "poly": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "p": [
+          30.003,
+          31.001
+        ]
+      },
+      "expect": false
+    },
+    {
+      "name": "contains: edge point is inside",
+      "call": "contains",
+      "args": {
+        "poly": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "p": [
+          30,
+          31.001
+        ]
+      },
+      "expect": true
+    },
+    {
+      "name": "clip_convex: overlapping squares",
+      "call": "clip_convex",
+      "args": {
+        "a": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "b": [
+          [
+            30.001,
+            31.001
+          ],
+          [
+            30.003,
+            31.001
+          ],
+          [
+            30.003,
+            31.003
+          ],
+          [
+            30.001,
+            31.003
+          ]
+        ]
+      },
+      "expect": [
+        [
+          30.001,
+          31.001
+        ],
+        [
+          30.002,
+          31.001
+        ],
+        [
+          30.002,
+          31.002
+        ],
+        [
+          30.001,
+          31.002
+        ]
+      ]
+    },
+    {
+      "name": "clip_convex: clip inside subject",
+      "call": "clip_convex",
+      "args": {
+        "a": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "b": [
+          [
+            30.0005,
+            31.0005
+          ],
+          [
+            30.0015,
+            31.0005
+          ],
+          [
+            30.0015,
+            31.0015
+          ],
+          [
+            30.0005,
+            31.0015
+          ]
+        ]
+      },
+      "expect": [
+        [
+          30.0005,
+          31.0015
+        ],
+        [
+          30.0005,
+          31.0005
+        ],
+        [
+          30.0015,
+          31.0005
+        ],
+        [
+          30.0015,
+          31.0015
+        ]
+      ]
+    },
+    {
+      "name": "clip_convex: disjoint rings -> empty",
+      "call": "clip_convex",
+      "args": {
+        "a": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "b": [
+          [
+            30.01,
+            31
+          ],
+          [
+            30.012,
+            31
+          ],
+          [
+            30.012,
+            31.002
+          ],
+          [
+            30.01,
+            31.002
+          ]
+        ]
+      },
+      "expect": []
+    },
+    {
+      "name": "square_around: 100 m square",
+      "call": "square_around",
+      "args": {
+        "p": [
+          30,
+          31
+        ],
+        "side": 100
+      },
+      "expect": [
+        [
+          29.9995503,
+          30.9994808
+        ],
+        [
+          29.9995503,
+          31.0005192
+        ],
+        [
+          30.0004497,
+          31.0005192
+        ],
+        [
+          30.0004497,
+          30.9994808
+        ]
+      ]
+    },
+    {
+      "name": "circle_poly: 8-gon r 50 m",
+      "call": "circle_poly",
+      "args": {
+        "p": [
+          30,
+          31
+        ],
+        "r": 50,
+        "n": 8
+      },
+      "expect": [
+        [
+          30.0004497,
+          31
+        ],
+        [
+          30.000318,
+          31.0003671
+        ],
+        [
+          30,
+          31.0005192
+        ],
+        [
+          29.999682,
+          31.0003671
+        ],
+        [
+          29.9995503,
+          31
+        ],
+        [
+          29.999682,
+          30.9996329
+        ],
+        [
+          30,
+          30.9994808
+        ],
+        [
+          30.000318,
+          30.9996329
+        ]
+      ]
+    },
+    {
+      "name": "circle_poly: 4-gon r 100 m",
+      "call": "circle_poly",
+      "args": {
+        "p": [
+          30,
+          31
+        ],
+        "r": 100,
+        "n": 4
+      },
+      "expect": [
+        [
+          30.0008993,
+          31
+        ],
+        [
+          30,
+          31.0010384
+        ],
+        [
+          29.9991007,
+          31
+        ],
+        [
+          30,
+          30.9989616
+        ]
+      ]
+    },
+    {
+      "name": "is_convex: square",
+      "call": "is_convex",
+      "args": {
+        "poly": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ]
+      },
+      "expect": true
+    },
+    {
+      "name": "is_convex: L-shape",
+      "call": "is_convex",
+      "args": {
+        "poly": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.001
+          ],
+          [
+            30.001,
+            31.001
+          ],
+          [
+            30.001,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ]
+      },
+      "expect": false
+    },
+    {
+      "name": "footprint_spacing: alt 80 hfov 60 ov 0.5",
+      "call": "footprint_spacing",
+      "args": {
+        "alt": 80,
+        "hfov": 60,
+        "ov": 0.5
+      },
+      "expect": 46.19
+    },
+    {
+      "name": "footprint_spacing: overlap 0",
+      "call": "footprint_spacing",
+      "args": {
+        "alt": 100,
+        "hfov": 90,
+        "ov": 0
+      },
+      "expect": 200
+    },
+    {
+      "name": "footprint_spacing: overlap 0.9",
+      "call": "footprint_spacing",
+      "args": {
+        "alt": 50,
+        "hfov": 40,
+        "ov": 0.9
+      },
+      "expect": 3.64
+    },
+    {
+      "name": "footprint_spacing: overlap out of range",
+      "call": "footprint_spacing",
+      "args": {
+        "alt": 50,
+        "hfov": 40,
+        "ov": 0.95
+      },
+      "error": "footprint_spacing: overlap must be in [0, 0.9]"
+    },
+    {
+      "name": "lawnmower: square, default heading, from west",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "from": [
+          30.001,
+          30.998
+        ]
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0001692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0001692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005846
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane1_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0005846
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane1_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0014154
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane3_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0014154
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane3_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0018308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_a"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "lawnmower: square, no from",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0001692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0001692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0005846
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane1_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005846
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane1_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0014154
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane3_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0014154
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane3_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0018308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_b"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "lawnmower: explicit heading 90",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "heading": 90,
+        "from": [
+          30,
+          31
+        ]
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30.0001007,
+              31
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane5_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0001007,
+              31.002
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane5_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0004604,
+              31.002
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0004604,
+              31
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0008201,
+              31
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane3_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0008201,
+              31.002
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane3_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0011799,
+              31.002
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0011799,
+              31
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0015396,
+              31
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane1_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0015396,
+              31.002
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane1_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0018993,
+              31.002
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0018993,
+              31
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_a"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "lawnmower: skip_lanes",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "from": [
+          30.001,
+          30.998
+        ],
+        "skip_lanes": [
+          1,
+          3
+        ]
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0001692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0001692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0018308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_a"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "lawnmower: skip ids beyond the lane count are ignored",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "skip_lanes": [
+          9,
+          42
+        ]
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0001692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0001692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0005846
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane1_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005846
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane1_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0014154
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane3_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0014154
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane3_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0018308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_b"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "lawnmower: custom accept is stored on items",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "accept": 60
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0001692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 60
+            },
+            "tag": "lane0_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0001692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 60
+            },
+            "tag": "lane0_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0005846
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 60
+            },
+            "tag": "lane1_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005846
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 60
+            },
+            "tag": "lane1_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 60
+            },
+            "tag": "lane2_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 60
+            },
+            "tag": "lane2_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0014154
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 60
+            },
+            "tag": "lane3_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0014154
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 60
+            },
+            "tag": "lane3_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 60
+            },
+            "tag": "lane4_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.002,
+              31.0018308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 60
+            },
+            "tag": "lane4_b"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "lawnmower: triangle drops the short apex lanes",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 30,
+        "alt": 50,
+        "accept": 40
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30.0018242,
+              31
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 40
+            },
+            "tag": "lane0_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018242
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 40
+            },
+            "tag": "lane0_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0014121
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 40
+            },
+            "tag": "lane1_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0014121,
+              31
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 40
+            },
+            "tag": "lane1_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.001,
+              31
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 40
+            },
+            "tag": "lane2_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.001
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 40
+            },
+            "tag": "lane2_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005879
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 40
+            },
+            "tag": "lane3_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0005879,
+              31
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 40
+            },
+            "tag": "lane3_a"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": [
+          "lane4 dropped: shorter than 2*accept"
+        ]
+      }
+    },
+    {
+      "name": "lawnmower: all lanes dropped -> empty items",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "accept": 500
+      },
+      "expect": {
+        "items": [],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": [
+          "lane0 dropped: shorter than 2*accept",
+          "lane1 dropped: shorter than 2*accept",
+          "lane2 dropped: shorter than 2*accept",
+          "lane3 dropped: shorter than 2*accept",
+          "lane4 dropped: shorter than 2*accept"
+        ]
+      }
+    },
+    {
+      "name": "lawnmower: more than 400 items is an error",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.005,
+            31
+          ],
+          [
+            30.005,
+            31.004
+          ],
+          [
+            30,
+            31.004
+          ]
+        ],
+        "spacing": 2,
+        "alt": 50
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0000061
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0000061
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane0_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0000269
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane1_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0000269
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane1_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0000477
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0000477
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane2_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0000684
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane3_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0000684
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane3_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0000892
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0000892
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane4_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00011
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane5_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00011
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane5_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0001308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane6_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0001308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane6_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0001515
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane7_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0001515
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane7_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0001723
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane8_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0001723
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane8_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0001931
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane9_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0001931
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane9_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0002138
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane10_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0002138
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane10_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0002346
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane11_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0002346
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane11_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0002554
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane12_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0002554
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane12_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0002761
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane13_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0002761
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane13_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0002969
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane14_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0002969
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane14_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0003177
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane15_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0003177
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane15_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0003384
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane16_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0003384
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane16_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0003592
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane17_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0003592
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane17_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00038
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane18_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00038
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane18_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0004008
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane19_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0004008
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane19_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0004215
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane20_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0004215
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane20_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0004423
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane21_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0004423
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane21_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0004631
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane22_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0004631
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane22_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0004838
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane23_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0004838
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane23_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005046
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane24_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0005046
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane24_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0005254
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane25_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005254
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane25_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005461
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane26_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0005461
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane26_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0005669
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane27_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005669
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane27_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005877
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane28_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0005877
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane28_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0006084
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane29_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0006084
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane29_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0006292
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane30_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0006292
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane30_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00065
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane31_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00065
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane31_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0006708
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane32_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0006708
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane32_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0006915
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane33_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0006915
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane33_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0007123
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane34_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0007123
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane34_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0007331
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane35_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0007331
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane35_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0007538
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane36_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0007538
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane36_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0007746
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane37_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0007746
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane37_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0007954
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane38_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0007954
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane38_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0008161
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane39_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0008161
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane39_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0008369
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane40_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0008369
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane40_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0008577
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane41_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0008577
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane41_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0008785
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane42_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0008785
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane42_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0008992
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane43_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0008992
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane43_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00092
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane44_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00092
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane44_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0009408
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane45_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0009408
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane45_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0009615
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane46_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0009615
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane46_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0009823
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane47_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0009823
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane47_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0010031
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane48_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0010031
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane48_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0010238
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane49_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0010238
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane49_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0010446
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane50_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0010446
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane50_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0010654
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane51_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0010654
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane51_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0010861
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane52_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0010861
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane52_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0011069
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane53_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0011069
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane53_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0011277
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane54_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0011277
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane54_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0011485
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane55_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0011485
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane55_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0011692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane56_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0011692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane56_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00119
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane57_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00119
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane57_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0012108
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane58_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0012108
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane58_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0012315
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane59_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0012315
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane59_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0012523
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane60_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0012523
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane60_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0012731
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane61_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0012731
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane61_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0012938
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane62_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0012938
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane62_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0013146
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane63_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0013146
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane63_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0013354
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane64_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0013354
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane64_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0013561
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane65_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0013561
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane65_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0013769
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane66_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0013769
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane66_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0013977
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane67_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0013977
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane67_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0014185
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane68_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0014185
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane68_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0014392
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane69_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0014392
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane69_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00146
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane70_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00146
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane70_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0014808
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane71_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0014808
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane71_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0015015
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane72_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0015015
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane72_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0015223
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane73_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0015223
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane73_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0015431
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane74_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0015431
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane74_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0015638
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane75_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0015638
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane75_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0015846
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane76_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0015846
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane76_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0016054
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane77_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0016054
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane77_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0016262
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane78_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0016262
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane78_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0016469
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane79_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0016469
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane79_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0016677
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane80_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0016677
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane80_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0016885
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane81_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0016885
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane81_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0017092
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane82_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0017092
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane82_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00173
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane83_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00173
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane83_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0017508
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane84_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0017508
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane84_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0017715
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane85_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0017715
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane85_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0017923
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane86_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0017923
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane86_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0018131
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane87_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018131
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane87_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018338
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane88_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0018338
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane88_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0018546
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane89_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018546
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane89_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018754
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane90_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0018754
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane90_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0018962
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane91_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0018962
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane91_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0019169
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane92_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0019169
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane92_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0019377
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane93_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0019377
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane93_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0019585
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane94_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0019585
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane94_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0019792
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane95_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0019792
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane95_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.002
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane96_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.002
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane96_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0020208
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane97_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0020208
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane97_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0020415
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane98_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0020415
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane98_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0020623
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane99_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0020623
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane99_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0020831
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane100_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0020831
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane100_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0021038
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane101_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0021038
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane101_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0021246
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane102_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0021246
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane102_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0021454
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane103_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0021454
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane103_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0021662
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane104_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0021662
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane104_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0021869
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane105_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0021869
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane105_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0022077
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane106_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0022077
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane106_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0022285
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane107_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0022285
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane107_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0022492
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane108_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0022492
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane108_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00227
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane109_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00227
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane109_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0022908
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane110_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0022908
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane110_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0023115
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane111_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0023115
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane111_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0023323
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane112_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0023323
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane112_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0023531
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane113_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0023531
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane113_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0023738
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane114_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0023738
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane114_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0023946
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane115_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0023946
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane115_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0024154
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane116_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0024154
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane116_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0024362
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane117_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0024362
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane117_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0024569
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane118_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0024569
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane118_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0024777
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane119_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0024777
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane119_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0024985
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane120_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0024985
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane120_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0025192
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane121_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0025192
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane121_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00254
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane122_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00254
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane122_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0025608
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane123_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0025608
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane123_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0025815
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane124_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0025815
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane124_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0026023
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane125_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0026023
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane125_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0026231
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane126_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0026231
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane126_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0026439
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane127_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0026439
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane127_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0026646
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane128_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0026646
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane128_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0026854
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane129_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0026854
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane129_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0027062
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane130_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0027062
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane130_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0027269
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane131_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0027269
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane131_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0027477
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane132_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0027477
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane132_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0027685
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane133_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0027685
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane133_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0027892
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane134_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0027892
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane134_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00281
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane135_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00281
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane135_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0028308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane136_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0028308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane136_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0028515
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane137_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0028515
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane137_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0028723
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane138_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0028723
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane138_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0028931
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane139_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0028931
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane139_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0029139
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane140_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0029139
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane140_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0029346
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane141_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0029346
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane141_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0029554
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane142_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0029554
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane142_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0029762
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane143_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0029762
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane143_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0029969
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane144_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0029969
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane144_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0030177
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane145_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0030177
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane145_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0030385
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane146_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0030385
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane146_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0030592
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane147_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0030592
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane147_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane148_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00308
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane148_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0031008
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane149_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0031008
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane149_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0031215
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane150_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0031215
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane150_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0031423
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane151_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0031423
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane151_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0031631
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane152_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0031631
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane152_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0031839
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane153_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0031839
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane153_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0032046
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane154_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0032046
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane154_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0032254
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane155_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0032254
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane155_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0032462
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane156_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0032462
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane156_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0032669
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane157_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0032669
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane157_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0032877
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane158_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0032877
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane158_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0033085
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane159_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0033085
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane159_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0033292
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane160_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0033292
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane160_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00335
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane161_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00335
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane161_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0033708
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane162_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0033708
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane162_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0033916
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane163_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0033916
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane163_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0034123
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane164_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0034123
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane164_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0034331
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane165_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0034331
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane165_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0034539
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane166_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0034539
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane166_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0034746
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane167_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0034746
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane167_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0034954
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane168_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0034954
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane168_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0035162
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane169_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0035162
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane169_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0035369
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane170_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0035369
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane170_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0035577
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane171_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0035577
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane171_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0035785
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane172_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0035785
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane172_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0035992
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane173_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0035992
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane173_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00362
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane174_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00362
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane174_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0036408
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane175_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0036408
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane175_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0036616
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane176_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0036616
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane176_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0036823
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane177_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0036823
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane177_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0037031
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane178_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0037031
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane178_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0037239
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane179_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0037239
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane179_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0037446
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane180_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0037446
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane180_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0037654
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane181_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0037654
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane181_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0037862
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane182_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0037862
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane182_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0038069
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane183_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0038069
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane183_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0038277
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane184_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0038277
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane184_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0038485
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane185_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0038485
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane185_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0038692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane186_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0038692
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane186_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.00389
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane187_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.00389
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane187_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0039108
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane188_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0039108
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane188_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0039316
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane189_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0039316
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane189_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0039523
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane190_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0039523
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane190_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0039731
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane191_b"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0039731
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane191_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0039939
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane192_a"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.005,
+              31.0039939
+            ],
+            "alt": 50,
+            "p": {
+              "accept": 5
+            },
+            "tag": "lane192_b"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "lawnmower: non-convex area is an error",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.001
+          ],
+          [
+            30.001,
+            31.001
+          ],
+          [
+            30.001,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50
+      },
+      "error": "lawnmower: area must be a convex polygon"
+    },
+    {
+      "name": "lawnmower: spacing below 2 is an error",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 1.5,
+        "alt": 50
+      },
+      "error": "lawnmower: spacing must be >= 2"
+    },
+    {
+      "name": "lawnmower: region larger than 20 km is an error",
+      "gen": "lawnmower",
+      "params": {
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.2,
+            31
+          ],
+          [
+            30.2,
+            31.2
+          ],
+          [
+            30,
+            31.2
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50
+      },
+      "error": "lawnmower: region larger than 20 km"
+    },
+    {
+      "name": "lawnmower: missing area is an error",
+      "gen": "lawnmower",
+      "params": {
+        "spacing": 40,
+        "alt": 50
+      },
+      "error": "lawnmower: area must be a polygon of >= 3 [lat, lng] points"
+    },
+    {
+      "name": "expanding_square: step 50 max_r 120",
+      "gen": "expanding_square",
+      "params": {
+        "center": [
+          30,
+          31
+        ],
+        "step": 50,
+        "max_r": 120,
+        "alt": 40,
+        "heading": 0
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30.0004497,
+              31
+            ],
+            "alt": 40,
+            "tag": "leg1"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0004497,
+              31.0005192
+            ],
+            "alt": 40,
+            "tag": "leg2"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              29.9995503,
+              31.0005192
+            ],
+            "alt": 40,
+            "tag": "leg3"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              29.9995503,
+              30.9994808
+            ],
+            "alt": 40,
+            "tag": "leg4"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0008993,
+              30.9994808
+            ],
+            "alt": 40,
+            "tag": "leg5"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.0008993,
+              31.0010384
+            ],
+            "alt": 40,
+            "tag": "leg6"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "expanding_square: heading 90, max_r below one step",
+      "gen": "expanding_square",
+      "params": {
+        "center": [
+          30,
+          31
+        ],
+        "step": 50,
+        "max_r": 10,
+        "alt": 40,
+        "heading": 90
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30,
+              31.0005192
+            ],
+            "alt": 40,
+            "tag": "leg1"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "orbit: r 100 turns 3",
+      "gen": "orbit",
+      "params": {
+        "center": [
+          30,
+          31
+        ],
+        "r": 100,
+        "turns": 3,
+        "alt": 60
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              30.0008993,
+              31
+            ],
+            "alt": 60,
+            "tag": "entry"
+          },
+          {
+            "k": "loiter_turns",
+            "pos": [
+              30,
+              31
+            ],
+            "alt": 60,
+            "p": {
+              "turns": 3,
+              "radius": 100
+            },
+            "tag": "orbit"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "orbit: r 50 turns 20 at lat 45",
+      "gen": "orbit",
+      "params": {
+        "center": [
+          45,
+          32
+        ],
+        "r": 50,
+        "turns": 20,
+        "alt": 80
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": [
+              45.0004497,
+              32
+            ],
+            "alt": 80,
+            "tag": "entry"
+          },
+          {
+            "k": "loiter_turns",
+            "pos": [
+              45,
+              32
+            ],
+            "alt": 80,
+            "p": {
+              "turns": 20,
+              "radius": 50
+            },
+            "tag": "orbit"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "orbit: turns 0 is an error",
+      "gen": "orbit",
+      "params": {
+        "center": [
+          30,
+          31
+        ],
+        "r": 100,
+        "turns": 0,
+        "alt": 60
+      },
+      "error": "orbit: turns must be an integer in 1..20"
+    },
+    {
+      "name": "orbit: turns 21 is an error",
+      "gen": "orbit",
+      "params": {
+        "center": [
+          30,
+          31
+        ],
+        "r": 100,
+        "turns": 21,
+        "alt": 60
+      },
+      "error": "orbit: turns must be an integer in 1..20"
+    },
+    {
+      "name": "transit: to a point",
+      "gen": "transit",
+      "params": {
+        "to": [
+          30.01,
+          31.01
+        ],
+        "alt": 70
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": "here",
+            "alt": 70,
+            "tag": "climb_first"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.01,
+              31.01
+            ],
+            "alt": 70,
+            "tag": "dest"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "deliver: transit, drop, hold, climb",
+      "gen": "deliver",
+      "params": {
+        "to": [
+          30.01,
+          31.01
+        ],
+        "transit_alt": 70,
+        "drop_alt": 15,
+        "hover_s": 20
+      },
+      "expect": {
+        "items": [
+          {
+            "k": "wp",
+            "pos": "here",
+            "alt": 70,
+            "tag": "climb_first"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.01,
+              31.01
+            ],
+            "alt": 70,
+            "tag": "dest"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.01,
+              31.01
+            ],
+            "alt": 15,
+            "tag": "drop"
+          },
+          {
+            "k": "loiter_time",
+            "pos": [
+              30.01,
+              31.01
+            ],
+            "alt": 15,
+            "p": {
+              "time": 20
+            },
+            "tag": "drop_hold"
+          },
+          {
+            "k": "wp",
+            "pos": [
+              30.01,
+              31.01
+            ],
+            "alt": 70,
+            "tag": "climb"
+          }
+        ],
+        "sectors": [],
+        "value": null,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: clip keeps the overlap",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 2,
+        "method": "strips",
+        "clip": [
+          [
+            30.001,
+            30.999
+          ],
+          [
+            30.004,
+            30.999
+          ],
+          [
+            30.004,
+            31.004
+          ],
+          [
+            30.001,
+            31.004
+          ]
+        ]
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 10707.73,
+            "centroid": [
+              30.00175,
+              31.001
+            ],
+            "poly": [
+              [
+                30.0015,
+                31
+              ],
+              [
+                30.002,
+                31
+              ],
+              [
+                30.002,
+                31.002
+              ],
+              [
+                30.0015,
+                31.002
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 10707.73,
+            "centroid": [
+              30.00125,
+              31.001
+            ],
+            "poly": [
+              [
+                30.001,
+                31
+              ],
+              [
+                30.0015,
+                31
+              ],
+              [
+                30.0015,
+                31.002
+              ],
+              [
+                30.001,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: disjoint clip is an error",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 2,
+        "method": "strips",
+        "clip": [
+          [
+            30.01,
+            31
+          ],
+          [
+            30.012,
+            31
+          ],
+          [
+            30.012,
+            31.002
+          ],
+          [
+            30.01,
+            31.002
+          ]
+        ]
+      },
+      "error": "sector_split: empty region/clip intersection"
+    },
+    {
+      "name": "sector_split: zero-area region is an error",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.001,
+            31.0005
+          ],
+          [
+            30.002,
+            31.001
+          ]
+        ],
+        "k": 3,
+        "method": "strips"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 0,
+            "centroid": [
+              30.0009999,
+              31.0005
+            ],
+            "poly": [
+              [
+                30.0004226,
+                31.0002113
+              ],
+              [
+                30.001,
+                31.0005
+              ],
+              [
+                30.0015773,
+                31.0007886
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 0,
+            "centroid": [
+              30.0009999,
+              31.0004999
+            ],
+            "poly": [
+              [
+                30.0001834,
+                31.0000917
+              ],
+              [
+                30.0004226,
+                31.0002113
+              ],
+              [
+                30.0015773,
+                31.0007886
+              ],
+              [
+                30.0018164,
+                31.0009082
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 0,
+            "centroid": [
+              30.0010002,
+              31.0005001
+            ],
+            "poly": [
+              [
+                30,
+                31
+              ],
+              [
+                30.0001834,
+                31.0000917
+              ],
+              [
+                30.0018164,
+                31.0009082
+              ],
+              [
+                30.002,
+                31.001
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: non-convex region is an error",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.001
+          ],
+          [
+            30.001,
+            31.001
+          ],
+          [
+            30.001,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 3,
+        "method": "strips"
+      },
+      "error": "sector_split: region must be a convex polygon"
+    },
+    {
+      "name": "sector_split: non-convex clip is an error",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 3,
+        "method": "strips",
+        "clip": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.001
+          ],
+          [
+            30.001,
+            31.001
+          ],
+          [
+            30.001,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ]
+      },
+      "error": "sector_split: clip must be a convex polygon"
+    },
+    {
+      "name": "sector_split: k = 0 is an error",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 0,
+        "method": "strips"
+      },
+      "error": "sector_split: k must be an integer in 1..400"
+    },
+    {
+      "name": "sector_split: bad method is an error",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 3,
+        "method": "hexagons"
+      },
+      "error": "sector_split: method must be 'strips' or 'grid'"
+    },
+    {
+      "name": "sector_split: region larger than 20 km is an error",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.2,
+            31
+          ],
+          [
+            30.2,
+            31.2
+          ],
+          [
+            30,
+            31.2
+          ]
+        ],
+        "k": 2,
+        "method": "strips"
+      },
+      "error": "sector_split: region larger than 20 km"
+    },
+    {
+      "name": "sector_split: k larger than the span still splits",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 9,
+        "method": "strips"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 4758.99,
+            "centroid": [
+              30.001,
+              31.0001111
+            ],
+            "poly": [
+              [
+                30,
+                31.0002222
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.002,
+                31
+              ],
+              [
+                30.002,
+                31.0002222
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 4758.99,
+            "centroid": [
+              30.001,
+              31.0003333
+            ],
+            "poly": [
+              [
+                30,
+                31.0004444
+              ],
+              [
+                30,
+                31.0002222
+              ],
+              [
+                30.002,
+                31.0002222
+              ],
+              [
+                30.002,
+                31.0004444
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 4758.99,
+            "centroid": [
+              30.001,
+              31.0005556
+            ],
+            "poly": [
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30,
+                31.0004444
+              ],
+              [
+                30.002,
+                31.0004444
+              ],
+              [
+                30.002,
+                31.0006667
+              ]
+            ]
+          },
+          {
+            "index": 3,
+            "area_m2": 4758.99,
+            "centroid": [
+              30.001,
+              31.0007778
+            ],
+            "poly": [
+              [
+                30,
+                31.0008889
+              ],
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30.002,
+                31.0006667
+              ],
+              [
+                30.002,
+                31.0008889
+              ]
+            ]
+          },
+          {
+            "index": 4,
+            "area_m2": 4758.99,
+            "centroid": [
+              30.001,
+              31.001
+            ],
+            "poly": [
+              [
+                30,
+                31.0011111
+              ],
+              [
+                30,
+                31.0008889
+              ],
+              [
+                30.002,
+                31.0008889
+              ],
+              [
+                30.002,
+                31.0011111
+              ]
+            ]
+          },
+          {
+            "index": 5,
+            "area_m2": 4758.99,
+            "centroid": [
+              30.001,
+              31.0012222
+            ],
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30,
+                31.0011111
+              ],
+              [
+                30.002,
+                31.0011111
+              ],
+              [
+                30.002,
+                31.0013333
+              ]
+            ]
+          },
+          {
+            "index": 6,
+            "area_m2": 4758.99,
+            "centroid": [
+              30.001,
+              31.0014444
+            ],
+            "poly": [
+              [
+                30,
+                31.0015556
+              ],
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30.002,
+                31.0013333
+              ],
+              [
+                30.002,
+                31.0015556
+              ]
+            ]
+          },
+          {
+            "index": 7,
+            "area_m2": 4758.99,
+            "centroid": [
+              30.001,
+              31.0016667
+            ],
+            "poly": [
+              [
+                30,
+                31.0017778
+              ],
+              [
+                30,
+                31.0015556
+              ],
+              [
+                30.002,
+                31.0015556
+              ],
+              [
+                30.002,
+                31.0017778
+              ]
+            ]
+          },
+          {
+            "index": 8,
+            "area_m2": 4758.99,
+            "centroid": [
+              30.001,
+              31.0018889
+            ],
+            "poly": [
+              [
+                30,
+                31.0017778
+              ],
+              [
+                30.002,
+                31.0017778
+              ],
+              [
+                30.002,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "generate: unknown type is an error",
+      "gen": "survey_grid",
+      "params": {},
+      "error": "unknown generator 'survey_grid'"
+    },
+    {
+      "name": "generate: footprint_spacing value",
+      "gen": "footprint_spacing",
+      "params": {
+        "alt": 80,
+        "hfov_deg": 60,
+        "overlap": 0.5
+      },
+      "expect": {
+        "items": [],
+        "sectors": [],
+        "value": 46.19,
+        "method": null,
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "generate: footprint_spacing overlap error",
+      "gen": "footprint_spacing",
+      "params": {
+        "alt": 80,
+        "hfov_deg": 60,
+        "overlap": 1.5
+      },
+      "error": "footprint_spacing: overlap must be in [0, 0.9]"
+    },
+    {
+      "name": "sector_split: strips k=1",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 1,
+        "method": "strips"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 64246.05,
+            "centroid": [
+              30.0015,
+              31.001
+            ],
+            "poly": [
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: strips k=2",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 2,
+        "method": "strips"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 32123.03,
+            "centroid": [
+              30.0015,
+              31.0005
+            ],
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.001
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 32123.03,
+            "centroid": [
+              30.0015,
+              31.0015
+            ],
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30.003,
+                31.001
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: strips k=3",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 3,
+        "method": "strips"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 21415.35,
+            "centroid": [
+              30.0015,
+              31.0003333
+            ],
+            "poly": [
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.0006667
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 21415.35,
+            "centroid": [
+              30.0015,
+              31.001
+            ],
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30.003,
+                31.0006667
+              ],
+              [
+                30.003,
+                31.0013333
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 21415.35,
+            "centroid": [
+              30.0015,
+              31.0016667
+            ],
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30.003,
+                31.0013333
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: strips k=4",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 4,
+        "method": "strips"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 16061.51,
+            "centroid": [
+              30.0015,
+              31.00025
+            ],
+            "poly": [
+              [
+                30,
+                31.0005
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.0005
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 16061.51,
+            "centroid": [
+              30.0015,
+              31.00075
+            ],
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31.0005
+              ],
+              [
+                30.003,
+                31.0005
+              ],
+              [
+                30.003,
+                31.001
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 16061.51,
+            "centroid": [
+              30.0015,
+              31.00125
+            ],
+            "poly": [
+              [
+                30,
+                31.0015
+              ],
+              [
+                30,
+                31.001
+              ],
+              [
+                30.003,
+                31.001
+              ],
+              [
+                30.003,
+                31.0015
+              ]
+            ]
+          },
+          {
+            "index": 3,
+            "area_m2": 16061.51,
+            "centroid": [
+              30.0015,
+              31.00175
+            ],
+            "poly": [
+              [
+                30,
+                31.0015
+              ],
+              [
+                30.003,
+                31.0015
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: strips k=5",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 5,
+        "method": "strips"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 12849.21,
+            "centroid": [
+              30.0015,
+              31.0002
+            ],
+            "poly": [
+              [
+                30,
+                31.0004
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.0004
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 12849.21,
+            "centroid": [
+              30.0015,
+              31.0006
+            ],
+            "poly": [
+              [
+                30,
+                31.0008
+              ],
+              [
+                30,
+                31.0004
+              ],
+              [
+                30.003,
+                31.0004
+              ],
+              [
+                30.003,
+                31.0008
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 12849.21,
+            "centroid": [
+              30.0015,
+              31.001
+            ],
+            "poly": [
+              [
+                30,
+                31.0012
+              ],
+              [
+                30,
+                31.0008
+              ],
+              [
+                30.003,
+                31.0008
+              ],
+              [
+                30.003,
+                31.0012
+              ]
+            ]
+          },
+          {
+            "index": 3,
+            "area_m2": 12849.21,
+            "centroid": [
+              30.0015,
+              31.0014
+            ],
+            "poly": [
+              [
+                30,
+                31.0016
+              ],
+              [
+                30,
+                31.0012
+              ],
+              [
+                30.003,
+                31.0012
+              ],
+              [
+                30.003,
+                31.0016
+              ]
+            ]
+          },
+          {
+            "index": 4,
+            "area_m2": 12849.21,
+            "centroid": [
+              30.0015,
+              31.0018
+            ],
+            "poly": [
+              [
+                30,
+                31.0016
+              ],
+              [
+                30.003,
+                31.0016
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: strips k=6",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 6,
+        "method": "strips"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0015,
+              31.0001667
+            ],
+            "poly": [
+              [
+                30,
+                31.0003333
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.0003333
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0015,
+              31.0005
+            ],
+            "poly": [
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30,
+                31.0003333
+              ],
+              [
+                30.003,
+                31.0003333
+              ],
+              [
+                30.003,
+                31.0006667
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0015,
+              31.0008333
+            ],
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30.003,
+                31.0006667
+              ],
+              [
+                30.003,
+                31.001
+              ]
+            ]
+          },
+          {
+            "index": 3,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0015,
+              31.0011667
+            ],
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30,
+                31.001
+              ],
+              [
+                30.003,
+                31.001
+              ],
+              [
+                30.003,
+                31.0013333
+              ]
+            ]
+          },
+          {
+            "index": 4,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0015,
+              31.0015
+            ],
+            "poly": [
+              [
+                30,
+                31.0016667
+              ],
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30.003,
+                31.0013333
+              ],
+              [
+                30.003,
+                31.0016667
+              ]
+            ]
+          },
+          {
+            "index": 5,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0015,
+              31.0018333
+            ],
+            "poly": [
+              [
+                30,
+                31.0016667
+              ],
+              [
+                30.003,
+                31.0016667
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: strips k=7",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 7,
+        "method": "strips"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0001429
+            ],
+            "poly": [
+              [
+                30,
+                31.0002857
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.0002857
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0004286
+            ],
+            "poly": [
+              [
+                30,
+                31.0005714
+              ],
+              [
+                30,
+                31.0002857
+              ],
+              [
+                30.003,
+                31.0002857
+              ],
+              [
+                30.003,
+                31.0005714
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0007143
+            ],
+            "poly": [
+              [
+                30,
+                31.0008571
+              ],
+              [
+                30,
+                31.0005714
+              ],
+              [
+                30.003,
+                31.0005714
+              ],
+              [
+                30.003,
+                31.0008571
+              ]
+            ]
+          },
+          {
+            "index": 3,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.001
+            ],
+            "poly": [
+              [
+                30,
+                31.0011429
+              ],
+              [
+                30,
+                31.0008571
+              ],
+              [
+                30.003,
+                31.0008571
+              ],
+              [
+                30.003,
+                31.0011429
+              ]
+            ]
+          },
+          {
+            "index": 4,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0012857
+            ],
+            "poly": [
+              [
+                30,
+                31.0014286
+              ],
+              [
+                30,
+                31.0011429
+              ],
+              [
+                30.003,
+                31.0011429
+              ],
+              [
+                30.003,
+                31.0014286
+              ]
+            ]
+          },
+          {
+            "index": 5,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0015714
+            ],
+            "poly": [
+              [
+                30,
+                31.0017143
+              ],
+              [
+                30,
+                31.0014286
+              ],
+              [
+                30.003,
+                31.0014286
+              ],
+              [
+                30.003,
+                31.0017143
+              ]
+            ]
+          },
+          {
+            "index": 6,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0018571
+            ],
+            "poly": [
+              [
+                30,
+                31.0017143
+              ],
+              [
+                30.003,
+                31.0017143
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: grid k=1",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 1,
+        "method": "grid"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 64246.05,
+            "centroid": [
+              30.0015,
+              31.001
+            ],
+            "poly": [
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "grid",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: grid k=2",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 2,
+        "method": "grid"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 32123.03,
+            "centroid": [
+              30.0015,
+              31.0005
+            ],
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.001
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 32123.03,
+            "centroid": [
+              30.0015,
+              31.0015
+            ],
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30.003,
+                31.001
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": "k is prime -> strips",
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: grid k=3",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 3,
+        "method": "grid"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 21415.35,
+            "centroid": [
+              30.0015,
+              31.0003333
+            ],
+            "poly": [
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.0006667
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 21415.35,
+            "centroid": [
+              30.0015,
+              31.001
+            ],
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30.003,
+                31.0006667
+              ],
+              [
+                30.003,
+                31.0013333
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 21415.35,
+            "centroid": [
+              30.0015,
+              31.0016667
+            ],
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30.003,
+                31.0013333
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": "k is prime -> strips",
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: grid k=4",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 4,
+        "method": "grid"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 16061.51,
+            "centroid": [
+              30.00075,
+              31.0005
+            ],
+            "poly": [
+              [
+                30.0015,
+                31.001
+              ],
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.0015,
+                31
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 16061.51,
+            "centroid": [
+              30.00225,
+              31.0005
+            ],
+            "poly": [
+              [
+                30.0015,
+                31.001
+              ],
+              [
+                30.0015,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.001
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 16061.51,
+            "centroid": [
+              30.00075,
+              31.0015
+            ],
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30.0015,
+                31.001
+              ],
+              [
+                30.0015,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          },
+          {
+            "index": 3,
+            "area_m2": 16061.51,
+            "centroid": [
+              30.00225,
+              31.0015
+            ],
+            "poly": [
+              [
+                30.0015,
+                31.001
+              ],
+              [
+                30.003,
+                31.001
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30.0015,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "grid",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: grid k=5",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 5,
+        "method": "grid"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 12849.21,
+            "centroid": [
+              30.0015,
+              31.0002
+            ],
+            "poly": [
+              [
+                30,
+                31.0004
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.0004
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 12849.21,
+            "centroid": [
+              30.0015,
+              31.0006
+            ],
+            "poly": [
+              [
+                30,
+                31.0008
+              ],
+              [
+                30,
+                31.0004
+              ],
+              [
+                30.003,
+                31.0004
+              ],
+              [
+                30.003,
+                31.0008
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 12849.21,
+            "centroid": [
+              30.0015,
+              31.001
+            ],
+            "poly": [
+              [
+                30,
+                31.0012
+              ],
+              [
+                30,
+                31.0008
+              ],
+              [
+                30.003,
+                31.0008
+              ],
+              [
+                30.003,
+                31.0012
+              ]
+            ]
+          },
+          {
+            "index": 3,
+            "area_m2": 12849.21,
+            "centroid": [
+              30.0015,
+              31.0014
+            ],
+            "poly": [
+              [
+                30,
+                31.0016
+              ],
+              [
+                30,
+                31.0012
+              ],
+              [
+                30.003,
+                31.0012
+              ],
+              [
+                30.003,
+                31.0016
+              ]
+            ]
+          },
+          {
+            "index": 4,
+            "area_m2": 12849.21,
+            "centroid": [
+              30.0015,
+              31.0018
+            ],
+            "poly": [
+              [
+                30,
+                31.0016
+              ],
+              [
+                30.003,
+                31.0016
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": "k is prime -> strips",
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: grid k=6",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 6,
+        "method": "grid"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0005,
+              31.0005
+            ],
+            "poly": [
+              [
+                30.001,
+                31.001
+              ],
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.001,
+                31
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0015,
+              31.0005
+            ],
+            "poly": [
+              [
+                30.002,
+                31.001
+              ],
+              [
+                30.001,
+                31.001
+              ],
+              [
+                30.001,
+                31
+              ],
+              [
+                30.002,
+                31
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0025,
+              31.0005
+            ],
+            "poly": [
+              [
+                30.002,
+                31.001
+              ],
+              [
+                30.002,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.001
+              ]
+            ]
+          },
+          {
+            "index": 3,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0005,
+              31.0015
+            ],
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30.001,
+                31.001
+              ],
+              [
+                30.001,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          },
+          {
+            "index": 4,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0015,
+              31.0015
+            ],
+            "poly": [
+              [
+                30.001,
+                31.001
+              ],
+              [
+                30.002,
+                31.001
+              ],
+              [
+                30.002,
+                31.002
+              ],
+              [
+                30.001,
+                31.002
+              ]
+            ]
+          },
+          {
+            "index": 5,
+            "area_m2": 10707.68,
+            "centroid": [
+              30.0025,
+              31.0015
+            ],
+            "poly": [
+              [
+                30.002,
+                31.001
+              ],
+              [
+                30.003,
+                31.001
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30.002,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "grid",
+        "note": null,
+        "warnings": []
+      }
+    },
+    {
+      "name": "sector_split: grid k=7",
+      "gen": "sector_split",
+      "params": {
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.003,
+            31
+          ],
+          [
+            30.003,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "k": 7,
+        "method": "grid"
+      },
+      "expect": {
+        "items": [],
+        "sectors": [
+          {
+            "index": 0,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0001429
+            ],
+            "poly": [
+              [
+                30,
+                31.0002857
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.003,
+                31
+              ],
+              [
+                30.003,
+                31.0002857
+              ]
+            ]
+          },
+          {
+            "index": 1,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0004286
+            ],
+            "poly": [
+              [
+                30,
+                31.0005714
+              ],
+              [
+                30,
+                31.0002857
+              ],
+              [
+                30.003,
+                31.0002857
+              ],
+              [
+                30.003,
+                31.0005714
+              ]
+            ]
+          },
+          {
+            "index": 2,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0007143
+            ],
+            "poly": [
+              [
+                30,
+                31.0008571
+              ],
+              [
+                30,
+                31.0005714
+              ],
+              [
+                30.003,
+                31.0005714
+              ],
+              [
+                30.003,
+                31.0008571
+              ]
+            ]
+          },
+          {
+            "index": 3,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.001
+            ],
+            "poly": [
+              [
+                30,
+                31.0011429
+              ],
+              [
+                30,
+                31.0008571
+              ],
+              [
+                30.003,
+                31.0008571
+              ],
+              [
+                30.003,
+                31.0011429
+              ]
+            ]
+          },
+          {
+            "index": 4,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0012857
+            ],
+            "poly": [
+              [
+                30,
+                31.0014286
+              ],
+              [
+                30,
+                31.0011429
+              ],
+              [
+                30.003,
+                31.0011429
+              ],
+              [
+                30.003,
+                31.0014286
+              ]
+            ]
+          },
+          {
+            "index": 5,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0015714
+            ],
+            "poly": [
+              [
+                30,
+                31.0017143
+              ],
+              [
+                30,
+                31.0014286
+              ],
+              [
+                30.003,
+                31.0014286
+              ],
+              [
+                30.003,
+                31.0017143
+              ]
+            ]
+          },
+          {
+            "index": 6,
+            "area_m2": 9178.01,
+            "centroid": [
+              30.0015,
+              31.0018571
+            ],
+            "poly": [
+              [
+                30,
+                31.0017143
+              ],
+              [
+                30.003,
+                31.0017143
+              ],
+              [
+                30.003,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ]
+          }
+        ],
+        "value": null,
+        "method": "strips",
+        "note": "k is prime -> strips",
+        "warnings": []
+      }
+    }
+  ]
+}
