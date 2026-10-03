@@ -227,7 +227,7 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
     const authoredMission = (authoredOp.missions?.[p_binding.role] ?? {})[mid];
     for (const s of authoredMission?.steps ?? []) {
         if ('pattern' in s && s.pattern !== undefined) {
-            const n = mission.steps.filter((es) => 'parent' in es && es.parent === s.id && 'nav' in es).length;
+            const n = (mission.steps ?? []).filter((es) => 'parent' in es && es.parent === s.id && 'nav' in es).length;
             warnings.push(`pattern '${s.id}' exported as ${n} waypoints`);
         }
     }

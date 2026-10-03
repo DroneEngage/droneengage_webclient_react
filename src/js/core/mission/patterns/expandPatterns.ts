@@ -339,8 +339,9 @@ export function fn_expandPatterns(p_op: Operation): { op: Operation; notes: Find
             const mpath = `missions.${roleName}.${mid}`;
             const steps: Step[] = [];
             let lastPos: LatLng | null = null;
-            for (let i = 0; i < mission.steps.length; ++i) {
-                const s = mission.steps[i];
+            const srcSteps = mission.steps ?? [];   // template missions carry gen, no steps
+            for (let i = 0; i < srcSteps.length; ++i) {
+                const s = srcSteps[i];
                 const spath = `${mpath}.steps[${i}]`;
                 if ('pattern' in s && s.pattern !== undefined) {
                     try {
