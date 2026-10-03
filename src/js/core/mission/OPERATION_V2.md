@@ -290,8 +290,8 @@ and may not run `payload.*` actions (B1 — no hold anchor).
 ## 5. Steps
 
 Every step has an `id` unique within its mission (`^[a-z][a-z0-9_]*$`) and
-**exactly one** discriminator key: `nav` \| `set` \| `gate` \| `emit` \| `branch` \| `do`.
-A mission with **no `nav` and no `set`** step is a **sensor mission** —
+**exactly one** discriminator key: `nav` \| `set` \| `gate` \| `emit` \| `branch` \| `do` \| `pattern`.
+A mission with **no `nav`, no `set` and no `pattern`** step is a **sensor mission** —
 its steps are executed on the unit's own cursor, never on the FC
 (Appendix G). `do` steps, `on_exit`, `repeat_min_s`, `end:"repeat"`,
 `on_timeout:"end"` and `emit.payload_from` are valid in sensor missions
@@ -332,6 +332,9 @@ step — any nav kind except `rtl` counts.
 |---|---|---|
 | `speed` | `speed` (m/s > 0) | — |
 | `yaw` | `deg` | `rate` (deg/s; 0 = firmware default) |
+
+(P4B-03A adds a third internal kind, `cam_trigg`, produced only by
+`pattern` expansion — authoring it directly is an error. See Appendix B.)
 
 ### `gate` — hold until a condition
 
@@ -438,6 +441,87 @@ for the result** — there is no FC item. `timeout` (s > 0) defaults to 10;
 this pass). `do`/`with` are checked against the capability registry
 exactly like `actions[].do` on nav steps. A `do` step in a mission that
 has `nav`/`set` steps is an **error** — use `actions` there.
+
+### `pattern` — parametric survey / corridor / orbit (P4B-03A)
+
+```jsonc
+{"id":"survey_a", "pattern":"survey",
+ "area":[[30,31],[30.002,31],[30.002,31.002],[30,31.002]],
+ "spacing":40, "alt":60, "frame":"terrain",
+ "cam_trigger":"auto",
+ "footprint":{"hfov_deg":73,"vfov_deg":53,"side_overlap":0.7,"front_overlap":0.8}}
+```
+
+A `pattern` step describes a parametric flight pattern; the compiler
+expands it into ordinary `nav`/`set` steps through the P4B-03 geo core —
+the same engine the planner and the runtime generators use, so the
+authored intent, the preview and the FC items can never diverge. The
+authored operation keeps the `pattern` step (it is what is saved, shown in
+the editor and hashed into `op_hash`); expansion is compile-time only.
+Flight missions of non-static roles only — a `pattern` step makes its
+mission a flight mission exactly like `nav`.
+
+| field | patterns | required | meaning |
+|---|---|---|---|
+| `pattern` | all | yes | `survey` \| `corridor` \| `orbit` \| `expanding_square` |
+| `area` | survey | yes | simple polygon `[[lat,lng],…]` ≥ 3 points, **concave OK** (authoring only — the runtime generators stay convex) |
+| `path` | corridor | yes | polyline `[[lat,lng],…]` ≥ 2 points |
+| `width` | corridor | yes | corridor width, m > 0 |
+| `center` | orbit, expanding_square | yes | `[lat,lng]` |
+| `r` / `turns` | orbit | yes | radius m > 0 / integer turns 1..20 |
+| `step` / `max_r` | expanding_square | yes | leg step m > 0 / stop radius m ≥ 0 |
+| `alt` | all | yes | altitude of every generated item, m > 0 |
+| `frame` | all | — | `rel`(default) \| `abs` \| `terrain`, passed through to every item (`terrain` = ArduPilot's own terrain database — no compiler DEM) |
+| `spacing` | survey, corridor | exactly one of `spacing` \| `footprint` | lane spacing, m ≥ 2 |
+| `footprint` | survey, corridor | ⤴ | `{hfov_deg, vfov_deg?, side_overlap, front_overlap?}` — derives spacing `2·alt·tan(hfov/2)·(1−side_overlap)`; `vfov_deg` + `front_overlap` are needed only for `cam_trigger:"auto"` |
+| `heading` | survey, expanding_square | — | lane/leg heading, degrees (default = longest edge, the P4B-03 rule) |
+| `start` | survey, corridor | — | `nearest` (default) \| corner option index 0..3 — the 4 P4B-03 start corners; `nearest` uses the last positioned `nav` step before the pattern, else corner 0 with the info note `PAT-START-DEFAULT` |
+| `overshoot` / `inset` | survey, corridor | — | metres to extend past / pull in at each lane end (turn room), default 0 |
+| `accept_radius` | all | — | waypoint acceptance, default 5; also the lane-drop floor |
+| `speed` | all | — | m/s; emits one `set.speed` before the first lane |
+| `cam_trigger` | all | — | `off` (default) \| `auto` \| `{"dist_m": m}` — **per-lane** distance camera triggering; `auto` derives `2·alt·tan(vfov/2)·(1−front_overlap)` (≥ 1 m) |
+| `lane_actions` | all | — | `{start:[StepAction], end:[StepAction]}` — ≤ 4 actions per list, `on:"reached"` only; `start` anchors to each lane's geometric `_a` item, `end` to `_b`, regardless of the direction the lane is flown |
+| `actions` | all | — | as `nav` actions: `on:"start"` anchors to the pattern's first expanded item, `on:"reached"` to its last |
+
+Expansion semantics (see Appendix B):
+
+- A survey lane compiles to `wp <first>` + `cam_trigg <dist>` +
+  `wp <last>` + `cam_trigg 0` on the FC stream — the trigger is **off
+  during turns and transits**, and a mid-survey resume re-arms it at the
+  next lane start. `cam_trigger` produces `set.cam_trigg` manifest rows;
+  it is an internal `set` kind that cannot be authored directly.
+- Manifest rows of expanded items carry `step:` the pattern's `id` plus
+  `sub:` the geometric tag (`lane<k>_a`/`_b`, `c<c>_lane<k>_a`/`_b` for
+  concave cells, `entry`/`orbit`, `leg<n>`).
+- Corridor: `floor(width/spacing)+1` offset lanes centred on the path
+  (miter joins), flown alternately forward/back starting at the lane
+  nearest the start. A turn so sharp that the inside offset lane folds
+  is the validator error `PAT-CORRIDOR-TURN`.
+- Concave survey: the polygon is split into lane-monotone cells flown in
+  greedy nearest-entry order; a cell-to-cell transit leaving the area
+  warns `PAT-TRANSIT-OUTSIDE`.
+- A footprint with `frame ≠ terrain` warns `PAT-FOOTPRINT-REL` (the
+  altitude is not above ground, so image overlap varies with terrain).
+- Expansion is capped at 400 items per pattern.
+
+**Worked example** — a photogrammetry survey over an L-shaped field,
+terrain-following, camera triggered by distance:
+
+```jsonc
+{"id":"survey_l", "pattern":"survey",
+ "area":[[30,31],[30.002,31],[30.002,31.001],
+         [30.001,31.001],[30.001,31.002],[30,31.002]],
+ "alt":60, "frame":"terrain",
+ "footprint":{"hfov_deg":73,"vfov_deg":53,"side_overlap":0.7,"front_overlap":0.8},
+ "cam_trigger":"auto",
+ "lane_actions":{"start":[{"on":"reached","do":"camera.record","with":{"on":1}}],
+                 "end":[{"on":"reached","do":"camera.record","with":{"on":0}}]}}
+```
+
+The footprint gives ~26.6 m lanes; every lane emits `wp` + `DO_SET_CAM_TRIGG_DIST
+11.97` + `wp` + `DO_SET_CAM_TRIGG_DIST 0`, and a `camera.record` action row
+at each geometric lane end — the golden `pattern_survey_concave_terrain`
+pins the whole package.
 
 ---
 
@@ -732,6 +816,43 @@ from that leg on, exactly as authored. Consequences:
 - a DO item's seq can never be an anchor, a gate `release`, a branch
   target, or a `segment.start` — `MISSION_ITEM_REACHED` fires only for
   NAV items (commands < `MAV_CMD_NAV_LAST` = 95).
+
+P4B-03A adds one internal `set` kind: `cam_trigg` (authored only through
+`pattern.cam_trigger`, never directly) → `DO_SET_CAM_TRIGG_DIST` (206)
+`[dist,0,1,0, 0,0,0]` to arm, `[0,0,0,0, 0,0,0]` to disarm. Expansion
+writes each lane as `wp <first>` / `cam_trigg D` / … / `cam_trigg 0` /
+`wp <last>` so the FC stream buffers the arm right after the lane's
+first waypoint and disarms right after its last — the trigger is off
+during every turn and transit, and a mid-lane resume re-arms it at the
+next lane start. `cam_trigg` rows are cursor-invisible DO rows like
+`set.speed`: the supervisor skips them for targeting exactly as it skips
+speed sets.
+
+### Pattern expansion and `sub` (P4B-03A)
+
+`pattern` steps never reach `fc_items`. `compileOperation` first
+validates the authored operation, hashes it into `op_hash`, then calls
+`fn_expandPatterns` (`patterns/expandPatterns.ts`) which replaces every
+`pattern` step with the `nav`/`set` steps the P4B-03 geo core produces —
+planning preview and compilation share one engine. Everything downstream
+(manifest, segments, v1 export, the supervisor) sees only the ordinary
+rows it already understands. v1 export emits the expanded waypoints and
+warns that the parametric intent was flattened.
+
+Every expanded manifest row carries `step:` the **pattern's own `id`**
+(not a generated step id) plus a new optional `sub:` field holding the
+geometric tag the geo core assigned:
+
+| `sub` | produced by |
+|---|---|
+| `lane<k>_a` / `lane<k>_b` | survey/corridor lane ends (`_a` = geometric start, `_b` = geometric end — flight order may reverse them) |
+| `c<c>_lane<k>_a` / `_b` | cell `c` of a concave survey decomposition |
+| `entry`, `orbit` | orbit pattern (entry waypoint, loiter-turns) |
+| `leg<n>` | expanding-square legs |
+| `speed` | a `set.speed` emitted from `pattern.speed` |
+
+`sub` is metadata: the supervisor keys rows by `seq`/`at_seq` and never
+parses it — consumers that render or diff paths may group by it.
 
 ### `emit` anchoring
 

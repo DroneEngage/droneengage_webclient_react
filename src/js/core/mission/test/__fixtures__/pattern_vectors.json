@@ -1,0 +1,5012 @@
+{
+  "v": 1,
+  "ts_only": true,
+  "comment": "TASK-P4B-03A pattern expansion vectors. `pattern` is the authored step body; `expect` the expanded mission steps, `notes` the info/warn findings, `errors` the validator/expansion errors. TS only — the C++ twin stays convex-only and has no pattern steps.",
+  "cases": [
+    {
+      "name": "survey: square, no from -> corner option 0 + PAT-START-DEFAULT",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: square, from west",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50
+      },
+      "from": [
+        30.001,
+        30.998
+      ],
+      "expect": [
+        {
+          "id": "w0",
+          "nav": "wp",
+          "pos": [
+            30.001,
+            30.998,
+            50
+          ]
+        },
+        {
+          "id": "pat_lane0_b_0",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_a_1",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_2",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_3",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_4",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_5",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_6",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_7",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_8",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_9",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        }
+      ]
+    },
+    {
+      "name": "survey: square, explicit heading 90",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "heading": 90
+      },
+      "from": [
+        30,
+        31
+      ],
+      "expect": [
+        {
+          "id": "w0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        {
+          "id": "pat_lane5_a_0",
+          "nav": "wp",
+          "pos": [
+            30.0001007,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane5_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane5_b_1",
+          "nav": "wp",
+          "pos": [
+            30.0001007,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane5_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_2",
+          "nav": "wp",
+          "pos": [
+            30.0004604,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_3",
+          "nav": "wp",
+          "pos": [
+            30.0004604,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_4",
+          "nav": "wp",
+          "pos": [
+            30.0008201,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_5",
+          "nav": "wp",
+          "pos": [
+            30.0008201,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_6",
+          "nav": "wp",
+          "pos": [
+            30.0011799,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_7",
+          "nav": "wp",
+          "pos": [
+            30.0011799,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_8",
+          "nav": "wp",
+          "pos": [
+            30.0015396,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_9",
+          "nav": "wp",
+          "pos": [
+            30.0015396,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_10",
+          "nav": "wp",
+          "pos": [
+            30.0018993,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_a_11",
+          "nav": "wp",
+          "pos": [
+            30.0018993,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        }
+      ]
+    },
+    {
+      "name": "survey: square, heading 45",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "heading": 45
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30.0019145,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0000987,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0006861,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30.0014058,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30.0008971,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0012736,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001861,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30.0003883,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.000139,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.0016117,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane5_b_10",
+          "nav": "wp",
+          "pos": [
+            30.0011029,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane5_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane5_a_11",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0007264,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane5_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane6_a_12",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0013139,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane6_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane6_b_13",
+          "nav": "wp",
+          "pos": [
+            30.0005942,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane6_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane7_b_14",
+          "nav": "wp",
+          "pos": [
+            30.0000855,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane7_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane7_a_15",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0019013,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane7_a",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: square, heading 180",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "heading": 180
+      },
+      "expect": [
+        {
+          "id": "pat_lane4_a_0",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_1",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_2",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_3",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_6",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_7",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_a_8",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_9",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: forced start corner option 1",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "start": 1
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_b_0",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_a_1",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_2",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_3",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_4",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_5",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_6",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_7",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_8",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_9",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        }
+      ]
+    },
+    {
+      "name": "survey: overshoot 20 extends every lane end",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "overshoot": 20
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            29.9998201,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.0021799,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.0021799,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            29.9998201,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            29.9998201,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.0021799,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.0021799,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            29.9998201,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            29.9998201,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.0021799,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: inset 10 shortens every lane end",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "inset": 10
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30.0000899,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.0019101,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.0019101,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30.0000899,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30.0000899,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.0019101,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.0019101,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30.0000899,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30.0000899,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.0019101,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: overshoot 20 + inset 5",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "overshoot": 20,
+        "inset": 5
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            29.9998651,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.0021349,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.0021349,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            29.9998651,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            29.9998651,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.0021349,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.0021349,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            29.9998651,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            29.9998651,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.0021349,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: footprint derives the spacing (rel frame -> PAT-FOOTPRINT-REL)",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "alt": 60,
+        "footprint": {
+          "hfov_deg": 73,
+          "vfov_deg": 53,
+          "side_overlap": 0.7,
+          "front_overlap": 0.8
+        }
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0000317,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0000317,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0003084,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0003084,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.000585,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.000585,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0008617,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0008617,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0011383,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0011383,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane5_b_10",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001415,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane5_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane5_a_11",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001415,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane5_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane6_a_12",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0016916,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane6_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane6_b_13",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0016916,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane6_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane7_b_14",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0019683,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane7_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane7_a_15",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0019683,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane7_a",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used",
+        "missions.solo.main.steps[0].footprint: PAT-FOOTPRINT-REL: altitude is not above ground — image overlap varies with terrain"
+      ]
+    },
+    {
+      "name": "survey: footprint on terrain frame -> no PAT-FOOTPRINT-REL",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "alt": 60,
+        "frame": "terrain",
+        "footprint": {
+          "hfov_deg": 73,
+          "vfov_deg": 53,
+          "side_overlap": 0.7,
+          "front_overlap": 0.8
+        }
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0000317,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0000317,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0003084,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0003084,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.000585,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.000585,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0008617,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0008617,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0011383,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0011383,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane5_b_10",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001415,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane5_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane5_a_11",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001415,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane5_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane6_a_12",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0016916,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane6_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane6_b_13",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0016916,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane6_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane7_b_14",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0019683,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane7_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_lane7_a_15",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0019683,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane7_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: cam_trigger auto -> per-lane DO_SET_CAM_TRIGG_DIST",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "alt": 60,
+        "frame": "terrain",
+        "footprint": {
+          "hfov_deg": 73,
+          "vfov_deg": 53,
+          "side_overlap": 0.7,
+          "front_overlap": 0.8
+        },
+        "cam_trigger": "auto"
+      },
+      "expect": [
+        {
+          "id": "pat_trigg_lane0_a_0",
+          "set": "cam_trigg",
+          "dist_m": 11.97,
+          "parent": "pat",
+          "tag": "lane0_a"
+        },
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0000317,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane0_b_1",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane0_b"
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0000317,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane1_b_2",
+          "set": "cam_trigg",
+          "dist_m": 11.97,
+          "parent": "pat",
+          "tag": "lane1_b"
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0003084,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane1_a_3",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane1_a"
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0003084,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane2_a_4",
+          "set": "cam_trigg",
+          "dist_m": 11.97,
+          "parent": "pat",
+          "tag": "lane2_a"
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.000585,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane2_b_5",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane2_b"
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.000585,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane3_b_6",
+          "set": "cam_trigg",
+          "dist_m": 11.97,
+          "parent": "pat",
+          "tag": "lane3_b"
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0008617,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane3_a_7",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane3_a"
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0008617,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane4_a_8",
+          "set": "cam_trigg",
+          "dist_m": 11.97,
+          "parent": "pat",
+          "tag": "lane4_a"
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0011383,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane4_b_9",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane4_b"
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0011383,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane5_b_10",
+          "set": "cam_trigg",
+          "dist_m": 11.97,
+          "parent": "pat",
+          "tag": "lane5_b"
+        },
+        {
+          "id": "pat_lane5_b_10",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001415,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane5_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane5_a_11",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane5_a"
+        },
+        {
+          "id": "pat_lane5_a_11",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001415,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane5_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane6_a_12",
+          "set": "cam_trigg",
+          "dist_m": 11.97,
+          "parent": "pat",
+          "tag": "lane6_a"
+        },
+        {
+          "id": "pat_lane6_a_12",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0016916,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane6_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane6_b_13",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane6_b"
+        },
+        {
+          "id": "pat_lane6_b_13",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0016916,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane6_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane7_b_14",
+          "set": "cam_trigg",
+          "dist_m": 11.97,
+          "parent": "pat",
+          "tag": "lane7_b"
+        },
+        {
+          "id": "pat_lane7_b_14",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0019683,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane7_b",
+          "accept_radius": 5,
+          "frame": "terrain"
+        },
+        {
+          "id": "pat_trigg_lane7_a_15",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane7_a"
+        },
+        {
+          "id": "pat_lane7_a_15",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0019683,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane7_a",
+          "accept_radius": 5,
+          "frame": "terrain"
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: cam_trigger explicit dist",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "cam_trigger": {
+          "dist_m": 12
+        }
+      },
+      "expect": [
+        {
+          "id": "pat_trigg_lane0_a_0",
+          "set": "cam_trigg",
+          "dist_m": 12,
+          "parent": "pat",
+          "tag": "lane0_a"
+        },
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane0_b_1",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane0_b"
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane1_b_2",
+          "set": "cam_trigg",
+          "dist_m": 12,
+          "parent": "pat",
+          "tag": "lane1_b"
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane1_a_3",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane1_a"
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane2_a_4",
+          "set": "cam_trigg",
+          "dist_m": 12,
+          "parent": "pat",
+          "tag": "lane2_a"
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane2_b_5",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane2_b"
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane3_b_6",
+          "set": "cam_trigg",
+          "dist_m": 12,
+          "parent": "pat",
+          "tag": "lane3_b"
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane3_a_7",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane3_a"
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane4_a_8",
+          "set": "cam_trigg",
+          "dist_m": 12,
+          "parent": "pat",
+          "tag": "lane4_a"
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane4_b_9",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane4_b"
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: speed emits one set.speed before the lanes",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "speed": 6
+      },
+      "expect": [
+        {
+          "id": "pat_speed",
+          "set": "speed",
+          "speed": 6,
+          "parent": "pat",
+          "tag": "speed"
+        },
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: lane_actions anchor to the geometric _a/_b ends",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "lane_actions": {
+          "start": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 1
+              }
+            }
+          ],
+          "end": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 0
+              }
+            }
+          ]
+        }
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.record",
+              "with": {
+                "on": 0
+              }
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: pattern actions anchor to the first/last expanded item",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "actions": [
+          {
+            "on": "start",
+            "do": "camera.capture"
+          },
+          {
+            "on": "reached",
+            "do": "payload.release"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "start",
+              "do": "camera.capture"
+            }
+          ]
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5,
+          "actions": [
+            {
+              "on": "reached",
+              "do": "payload.release"
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: every lane dropped -> empty expansion warning",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "accept_radius": 500
+      },
+      "expect": [],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used",
+        "missions.solo.main.steps[0]: lane0 dropped: shorter than 2*accept",
+        "missions.solo.main.steps[0]: lane1 dropped: shorter than 2*accept",
+        "missions.solo.main.steps[0]: lane2 dropped: shorter than 2*accept",
+        "missions.solo.main.steps[0]: lane3 dropped: shorter than 2*accept",
+        "missions.solo.main.steps[0]: lane4 dropped: shorter than 2*accept",
+        "missions.solo.main.steps[0]: pattern 'pat' expands to no items — every lane dropped"
+      ]
+    },
+    {
+      "name": "survey: more than 400 expanded items is an error",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.006,
+            31
+          ],
+          [
+            30.006,
+            31.005
+          ],
+          [
+            30,
+            31.005
+          ]
+        ],
+        "spacing": 2,
+        "alt": 50
+      },
+      "errors": [
+        "missions.solo.main.steps[0]: pattern 'pat' expands to 482 items (limit 400)"
+      ]
+    },
+    {
+      "name": "survey: L-shape flies as cells",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.001
+          ],
+          [
+            30.001,
+            31.001
+          ],
+          [
+            30.001,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.001,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.001,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "survey: U-shape flies as cells",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30.0018,
+            31.002
+          ],
+          [
+            30.0018,
+            31.0005
+          ],
+          [
+            30.0002,
+            31.0005
+          ],
+          [
+            30.0002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50
+      },
+      "expect": [
+        {
+          "id": "pat_c0_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c0_lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c0_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            30.0018,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c0_lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c0_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30.0002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c0_lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c0_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c0_lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c0_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c0_lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c0_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.0002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c0_lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c0_lane3_b_6",
+          "nav": "wp",
+          "pos": [
+            30.0002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c0_lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c0_lane3_a_7",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c0_lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c0_lane4_a_8",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c0_lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c0_lane4_b_9",
+          "nav": "wp",
+          "pos": [
+            30.0002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c0_lane4_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c1_lane4_a_10",
+          "nav": "wp",
+          "pos": [
+            30.0018,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c1_lane4_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c1_lane4_b_11",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c1_lane4_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c1_lane3_b_12",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c1_lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c1_lane3_a_13",
+          "nav": "wp",
+          "pos": [
+            30.0018,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c1_lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c1_lane2_a_14",
+          "nav": "wp",
+          "pos": [
+            30.0018,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c1_lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c1_lane2_b_15",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c1_lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c1_lane1_b_16",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c1_lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c1_lane1_a_17",
+          "nav": "wp",
+          "pos": [
+            30.0018,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c1_lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c1_lane0_a_18",
+          "nav": "wp",
+          "pos": [
+            30.0018,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c1_lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_c1_lane0_b_19",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "c1_lane0_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used",
+        "missions.solo.main.steps[0]: PAT-TRANSIT-OUTSIDE at c1_lane4_a: transit into cell c1 leaves the area"
+      ]
+    },
+    {
+      "name": "survey: notch on the start side",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ],
+          [
+            30,
+            31.0015
+          ],
+          [
+            30.0008,
+            31.0015
+          ],
+          [
+            30.0008,
+            31.0005
+          ],
+          [
+            30,
+            31.0005
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50
+      },
+      "from": [
+        30.001,
+        30.998
+      ],
+      "expect": [
+        {
+          "id": "w0",
+          "nav": "wp",
+          "pos": [
+            30.001,
+            30.998,
+            50
+          ]
+        },
+        {
+          "id": "pat_lane0_b_0",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_a_1",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0001692,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_2",
+          "nav": "wp",
+          "pos": [
+            30.0008,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_3",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0005846,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_4",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_5",
+          "nav": "wp",
+          "pos": [
+            30.0008,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_a_6",
+          "nav": "wp",
+          "pos": [
+            30.0008,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane3_b_7",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0014154,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane3_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_b_8",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane4_a_9",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0018308,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane4_a",
+          "accept_radius": 5
+        }
+      ]
+    },
+    {
+      "name": "survey: self-intersecting area is a validator error",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50
+      },
+      "errors": [
+        "missions.solo.main.steps[0].area: survey area must be a SIMPLE polygon — it self-intersects"
+      ]
+    },
+    {
+      "name": "corridor: straight path, 3 offset lanes",
+      "pattern": {
+        "pattern": "corridor",
+        "path": [
+          [
+            30,
+            31
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "width": 60,
+        "spacing": 30,
+        "alt": 50
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            29.9997302,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            29.9997302,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30.0002698,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.0002698,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "corridor: 45-degree turn",
+      "pattern": {
+        "pattern": "corridor",
+        "path": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30.002,
+            31.004
+          ]
+        ],
+        "width": 40,
+        "spacing": 20,
+        "alt": 50
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            29.9998823,
+            31.000157,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_v1_1",
+          "nav": "wp",
+          "pos": [
+            30.0018201,
+            31.0020949,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_v1",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_2",
+          "nav": "wp",
+          "pos": [
+            30.0018201,
+            31.004,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_3",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.004,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_v1_4",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_v1",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_5",
+          "nav": "wp",
+          "pos": [
+            30,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_6",
+          "nav": "wp",
+          "pos": [
+            30.0001177,
+            30.999843,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_v1_7",
+          "nav": "wp",
+          "pos": [
+            30.0021799,
+            31.0019051,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_v1",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_8",
+          "nav": "wp",
+          "pos": [
+            30.0021799,
+            31.004,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "corridor: 120-degree turn",
+      "pattern": {
+        "pattern": "corridor",
+        "path": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31.001
+          ],
+          [
+            30.0025,
+            31.0003
+          ]
+        ],
+        "width": 30,
+        "spacing": 15,
+        "alt": 50
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            29.9999464,
+            31.0001429,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_v1_1",
+          "nav": "wp",
+          "pos": [
+            30.0020395,
+            31.0011895,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_v1",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_2",
+          "nav": "wp",
+          "pos": [
+            30.0026041,
+            31.0003991,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_3",
+          "nav": "wp",
+          "pos": [
+            30.0025,
+            31.0003,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_v1_4",
+          "nav": "wp",
+          "pos": [
+            30.002,
+            31.001,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_v1",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_5",
+          "nav": "wp",
+          "pos": [
+            30,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_6",
+          "nav": "wp",
+          "pos": [
+            30.0000536,
+            30.9998571,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_v1_7",
+          "nav": "wp",
+          "pos": [
+            30.0019605,
+            31.0008105,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_v1",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_8",
+          "nav": "wp",
+          "pos": [
+            30.0023959,
+            31.0002009,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "corridor: too-sharp turn folds the inside lane (PAT-CORRIDOR-TURN)",
+      "pattern": {
+        "pattern": "corridor",
+        "path": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.0005,
+            30.9995
+          ]
+        ],
+        "width": 80,
+        "spacing": 40,
+        "alt": 50
+      },
+      "errors": [
+        "missions.solo.main.steps[0].path[1]: PAT-CORRIDOR-TURN at path[1]: the left offset lane folds — the turn is too sharp for width 80 m"
+      ]
+    },
+    {
+      "name": "corridor: cam_trigger arms per lane",
+      "pattern": {
+        "pattern": "corridor",
+        "path": [
+          [
+            30,
+            31
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "width": 40,
+        "spacing": 20,
+        "alt": 60,
+        "cam_trigger": {
+          "dist_m": 8
+        }
+      },
+      "expect": [
+        {
+          "id": "pat_trigg_lane0_a_0",
+          "set": "cam_trigg",
+          "dist_m": 8,
+          "parent": "pat",
+          "tag": "lane0_a"
+        },
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            29.9998201,
+            31,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane0_b_1",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane0_b"
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            29.9998201,
+            31.002,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane1_b_2",
+          "set": "cam_trigg",
+          "dist_m": 8,
+          "parent": "pat",
+          "tag": "lane1_b"
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.002,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane1_a_3",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane1_a"
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane2_a_4",
+          "set": "cam_trigg",
+          "dist_m": 8,
+          "parent": "pat",
+          "tag": "lane2_a"
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30.0001799,
+            31,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_lane2_b_5",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "lane2_b"
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.0001799,
+            31.002,
+            60
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "corridor: from picks the nearest lane end",
+      "pattern": {
+        "pattern": "corridor",
+        "path": [
+          [
+            30,
+            31
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "width": 60,
+        "spacing": 30,
+        "alt": 50
+      },
+      "from": [
+        30.001,
+        30.999
+      ],
+      "expect": [
+        {
+          "id": "w0",
+          "nav": "wp",
+          "pos": [
+            30.001,
+            30.999,
+            50
+          ]
+        },
+        {
+          "id": "pat_lane2_a_0",
+          "nav": "wp",
+          "pos": [
+            30.0002698,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_1",
+          "nav": "wp",
+          "pos": [
+            30.0002698,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_a_4",
+          "nav": "wp",
+          "pos": [
+            29.9997302,
+            31,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_5",
+          "nav": "wp",
+          "pos": [
+            29.9997302,
+            31.002,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        }
+      ]
+    },
+    {
+      "name": "corridor: overshoot stretches every lane",
+      "pattern": {
+        "pattern": "corridor",
+        "path": [
+          [
+            30,
+            31
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "width": 40,
+        "spacing": 20,
+        "alt": 50,
+        "overshoot": 15
+      },
+      "expect": [
+        {
+          "id": "pat_lane0_a_0",
+          "nav": "wp",
+          "pos": [
+            29.9998201,
+            30.9998442,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane0_b_1",
+          "nav": "wp",
+          "pos": [
+            29.9998201,
+            31.0021558,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane0_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_b_2",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0021558,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_b",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane1_a_3",
+          "nav": "wp",
+          "pos": [
+            30,
+            30.9998442,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane1_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_a_4",
+          "nav": "wp",
+          "pos": [
+            30.0001799,
+            30.9998442,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_a",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_lane2_b_5",
+          "nav": "wp",
+          "pos": [
+            30.0001799,
+            31.0021558,
+            50
+          ],
+          "parent": "pat",
+          "tag": "lane2_b",
+          "accept_radius": 5
+        }
+      ],
+      "notes": [
+        "missions.solo.main.steps[0]: PAT-START-DEFAULT: no positioned nav step before pattern 'pat' — corner option 0 used"
+      ]
+    },
+    {
+      "name": "orbit: entry wp + loiter turns",
+      "pattern": {
+        "pattern": "orbit",
+        "center": [
+          30,
+          31
+        ],
+        "r": 100,
+        "turns": 3,
+        "alt": 60
+      },
+      "expect": [
+        {
+          "id": "pat_entry_0",
+          "nav": "wp",
+          "pos": [
+            30.0008993,
+            31,
+            60
+          ],
+          "parent": "pat",
+          "tag": "entry",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_orbit_1",
+          "nav": "loiter",
+          "pos": [
+            30,
+            31,
+            60
+          ],
+          "parent": "pat",
+          "tag": "orbit",
+          "turns": 3,
+          "radius": 100
+        }
+      ]
+    },
+    {
+      "name": "orbit: cam_trigger wraps the whole pattern",
+      "pattern": {
+        "pattern": "orbit",
+        "center": [
+          30,
+          31
+        ],
+        "r": 100,
+        "turns": 2,
+        "alt": 60,
+        "cam_trigger": {
+          "dist_m": 5
+        }
+      },
+      "expect": [
+        {
+          "id": "pat_trigg_entry_0",
+          "set": "cam_trigg",
+          "dist_m": 5,
+          "parent": "pat",
+          "tag": "entry"
+        },
+        {
+          "id": "pat_entry_0",
+          "nav": "wp",
+          "pos": [
+            30.0008993,
+            31,
+            60
+          ],
+          "parent": "pat",
+          "tag": "entry",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_trigg_orbit_1",
+          "set": "cam_trigg",
+          "dist_m": 0,
+          "parent": "pat",
+          "tag": "orbit"
+        },
+        {
+          "id": "pat_orbit_1",
+          "nav": "loiter",
+          "pos": [
+            30,
+            31,
+            60
+          ],
+          "parent": "pat",
+          "tag": "orbit",
+          "turns": 2,
+          "radius": 100
+        }
+      ]
+    },
+    {
+      "name": "expanding_square: step 50 max_r 120",
+      "pattern": {
+        "pattern": "expanding_square",
+        "center": [
+          30,
+          31
+        ],
+        "step": 50,
+        "max_r": 120,
+        "alt": 40
+      },
+      "expect": [
+        {
+          "id": "pat_leg1_0",
+          "nav": "wp",
+          "pos": [
+            30.0004497,
+            31,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg1",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_leg2_1",
+          "nav": "wp",
+          "pos": [
+            30.0004497,
+            31.0005192,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg2",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_leg3_2",
+          "nav": "wp",
+          "pos": [
+            29.9995503,
+            31.0005192,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg3",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_leg4_3",
+          "nav": "wp",
+          "pos": [
+            29.9995503,
+            30.9994808,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg4",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_leg5_4",
+          "nav": "wp",
+          "pos": [
+            30.0008993,
+            30.9994808,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg5",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_leg6_5",
+          "nav": "wp",
+          "pos": [
+            30.0008993,
+            31.0010384,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg6",
+          "accept_radius": 5
+        }
+      ]
+    },
+    {
+      "name": "expanding_square: heading 90",
+      "pattern": {
+        "pattern": "expanding_square",
+        "center": [
+          30,
+          31
+        ],
+        "step": 50,
+        "max_r": 80,
+        "alt": 40,
+        "heading": 90
+      },
+      "expect": [
+        {
+          "id": "pat_leg1_0",
+          "nav": "wp",
+          "pos": [
+            30,
+            31.0005192,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg1",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_leg2_1",
+          "nav": "wp",
+          "pos": [
+            29.9995503,
+            31.0005192,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg2",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_leg3_2",
+          "nav": "wp",
+          "pos": [
+            29.9995503,
+            30.9994808,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg3",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_leg4_3",
+          "nav": "wp",
+          "pos": [
+            30.0004497,
+            30.9994808,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg4",
+          "accept_radius": 5
+        },
+        {
+          "id": "pat_leg5_4",
+          "nav": "wp",
+          "pos": [
+            30.0004497,
+            31.0010384,
+            40
+          ],
+          "parent": "pat",
+          "tag": "leg5",
+          "accept_radius": 5
+        }
+      ]
+    },
+    {
+      "name": "pattern: spacing and footprint together is an error",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40,
+        "alt": 50,
+        "footprint": {
+          "hfov_deg": 73,
+          "vfov_deg": 53,
+          "side_overlap": 0.7,
+          "front_overlap": 0.8
+        }
+      },
+      "errors": [
+        "missions.solo.main.steps[0]: pattern 'survey' needs exactly one of spacing | footprint"
+      ]
+    },
+    {
+      "name": "pattern: neither spacing nor footprint on survey is an error",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "alt": 50
+      },
+      "errors": [
+        "missions.solo.main.steps[0]: pattern 'survey' needs exactly one of spacing | footprint"
+      ]
+    },
+    {
+      "name": "pattern: cam_trigger 'auto' without vfov_deg is an error",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "alt": 50,
+        "footprint": {
+          "hfov_deg": 73,
+          "side_overlap": 0.7,
+          "front_overlap": 0.8
+        },
+        "cam_trigger": "auto"
+      },
+      "errors": [
+        "missions.solo.main.steps[0].footprint.vfov_deg: cam_trigger 'auto' needs footprint.vfov_deg"
+      ]
+    },
+    {
+      "name": "pattern: cam_trigger 'auto' without front_overlap is an error",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "alt": 50,
+        "footprint": {
+          "hfov_deg": 73,
+          "vfov_deg": 53,
+          "side_overlap": 0.7
+        },
+        "cam_trigger": "auto"
+      },
+      "errors": [
+        "missions.solo.main.steps[0].footprint.front_overlap: cam_trigger 'auto' needs footprint.front_overlap"
+      ]
+    },
+    {
+      "name": "pattern: missing alt is an error",
+      "pattern": {
+        "pattern": "survey",
+        "area": [
+          [
+            30,
+            31
+          ],
+          [
+            30.002,
+            31
+          ],
+          [
+            30.002,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "spacing": 40
+      },
+      "errors": [
+        "missions.solo.main.steps[0].alt: pattern 'survey' requires alt (number > 0, metres)"
+      ]
+    }
+  ]
+}

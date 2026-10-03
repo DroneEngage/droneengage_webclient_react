@@ -1,0 +1,348 @@
+{
+  "schema": "de.package/2",
+  "op": "pattern_survey_convex",
+  "op_hash": "sha256:0a5bae6be02d38ffb8ec191abfe7a86db82a6c43f253ddc9b43d27c72d5e832c",
+  "role": "solo",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        30
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.001,
+        30.998,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.0020899,
+        31.0001692,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        29.9999101,
+        31.0001692,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        29.9999101,
+        31.0005846,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.0020899,
+        31.0005846,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.0020899,
+        31.001,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        29.9999101,
+        31.001,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        29.9999101,
+        31.0014154,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.0020899,
+        31.0014154,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.0020899,
+        31.0018308,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        29.9999101,
+        31.0018308,
+        50
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        0,
+        0,
+        50
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        50
+      ]
+    }
+  ],
+  "missions": {
+    "main": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 16
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "main",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "main",
+      "step": "w0",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "main",
+      "step": "survey_a",
+      "kind": "nav.wp",
+      "sub": "lane0_b"
+    },
+    {
+      "seq": 4,
+      "mission": "main",
+      "step": "survey_a",
+      "kind": "nav.wp",
+      "sub": "lane0_a"
+    },
+    {
+      "seq": 5,
+      "mission": "main",
+      "step": "survey_a",
+      "kind": "nav.wp",
+      "sub": "lane1_a"
+    },
+    {
+      "seq": 6,
+      "mission": "main",
+      "step": "survey_a",
+      "kind": "nav.wp",
+      "sub": "lane1_b"
+    },
+    {
+      "seq": 7,
+      "mission": "main",
+      "step": "survey_a",
+      "kind": "nav.wp",
+      "sub": "lane2_b"
+    },
+    {
+      "seq": 8,
+      "mission": "main",
+      "step": "survey_a",
+      "kind": "nav.wp",
+      "sub": "lane2_a"
+    },
+    {
+      "seq": 9,
+      "mission": "main",
+      "step": "survey_a",
+      "kind": "nav.wp",
+      "sub": "lane3_a"
+    },
+    {
+      "seq": 10,
+      "mission": "main",
+      "step": "survey_a",
+      "kind": "nav.wp",
+      "sub": "lane3_b"
+    },
+    {
+      "seq": 11,
+      "mission": "main",
+      "step": "survey_a",
+      "kind": "nav.wp",
+      "sub": "lane4_b"
+    },
+    {
+      "seq": 12,
+      "mission": "main",
+      "step": "survey_a",
+      "kind": "nav.wp",
+      "sub": "lane4_a"
+    },
+    {
+      "seq": 13,
+      "mission": "main",
+      "step": "r",
+      "kind": "nav.rtl"
+    },
+    {
+      "seq": 14,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 15,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 16,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {},
+  "handlers": {},
+  "hash": "sha256:57795b0f042da8e080a0b50498b8e571e3adf072825f4e1a1f96f1bbd2836340"
+}

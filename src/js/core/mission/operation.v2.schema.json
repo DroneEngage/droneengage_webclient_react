@@ -502,7 +502,33 @@
                 "timeout":       { "type": "number", "exclusiveMinimum": 0 },
                 "on_timeout":    { "anyOf": [ { "$ref": "#/$defs/gateOnTimeout" }, { "$ref": "#/$defs/branchOnTimeout" } ] },
                 "payload":       { "type": "object" },
-                "payload_from":  { "type": "string", "description": "Sensor emit only: '<step id>' copies the payload of an earlier gate/branch event; 'trigger' copies the activation event's payload." }
+                "payload_from":  { "type": "string", "description": "Sensor emit only: '<step id>' copies the payload of an earlier gate/branch event; 'trigger' copies the activation event's payload." },
+                "pattern":       { "$ref": "#/$defs/patternKind" },
+                "area":          { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 3 },
+                "path":          { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 2 },
+                "width":         { "type": "number", "exclusiveMinimum": 0 },
+                "center":        { "$ref": "#/$defs/fencePoint" },
+                "r":             { "type": "number", "exclusiveMinimum": 0 },
+                "step":          { "type": "number", "exclusiveMinimum": 0 },
+                "max_r":         { "type": "number", "minimum": 0 },
+                "spacing":       { "type": "number", "minimum": 2 },
+                "footprint":     { "$ref": "#/$defs/patternFootprint" },
+                "heading":       { "type": "number" },
+                "start":         { "oneOf": [ { "const": "nearest" }, { "type": "integer", "minimum": 0, "maximum": 3 } ] },
+                "overshoot":     { "type": "number", "minimum": 0 },
+                "inset":         { "type": "number", "minimum": 0 },
+                "cam_trigger":   { "$ref": "#/$defs/camTrigger" },
+                "lane_actions":  {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "start": { "type": "array", "items": { "$ref": "#/$defs/stepAction" }, "maxItems": 4 },
+                        "end":   { "type": "array", "items": { "$ref": "#/$defs/stepAction" }, "maxItems": 4 }
+                    },
+                    "description": "P4B-03A — capability actions fired at every lane start/end (<= 4 each). start anchors to the lane's _a item, end to _b, both on:'reached'."
+                },
+                "parent":        { "type": "string", "description": "P4B-03A internal — set only by pattern expansion; rejected when authored." },
+                "tag":           { "type": "string", "description": "P4B-03A internal — set only by pattern expansion; rejected when authored." }
             }
         },
         "mission": {
@@ -589,6 +615,37 @@
             "minItems": 2,
             "maxItems": 2,
             "items": false
+        },
+        "patternKind": {
+            "enum": ["survey", "corridor", "orbit", "expanding_square"],
+            "description": "P4B-03A — a parametric pattern expanded at compile time by the P4B-03 geo core into ordinary nav/set items. Flight missions only."
+        },
+        "patternFootprint": {
+            "type": "object",
+            "required": ["hfov_deg", "side_overlap"],
+            "additionalProperties": true,
+            "description": "P4B-03A — camera footprint: derives lane spacing and (with vfov_deg + front_overlap) the cam_trigger 'auto' distance.",
+            "properties": {
+                "hfov_deg":      { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 180 },
+                "vfov_deg":      { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 180 },
+                "side_overlap":  { "type": "number", "minimum": 0, "maximum": 0.9 },
+                "front_overlap": { "type": "number", "minimum": 0, "maximum": 0.9 }
+            }
+        },
+        "camTrigger": {
+            "description": "P4B-03A — distance camera trigger: 'off' (default) | 'auto' (from footprint) | {dist_m}. Encoded as MAV_CMD_DO_SET_CAM_TRIGG_DIST; per-lane on/off.",
+            "oneOf": [
+                { "const": "off" },
+                { "const": "auto" },
+                {
+                    "type": "object",
+                    "required": ["dist_m"],
+                    "additionalProperties": true,
+                    "properties": {
+                        "dist_m": { "type": "number", "exclusiveMinimum": 0 }
+                    }
+                }
+            ]
         },
         "fence": {
             "type": "object",

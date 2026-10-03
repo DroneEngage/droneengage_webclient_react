@@ -31,14 +31,16 @@ import {
     fn_clipHalfPlaneUv,
     fn_footprintSpacing,
     fn_isConvex,
-    fn_laneIntervals,
+    fn_lanesUv,
     fn_longestEdge,
+    fn_orderLanesUv,
     fn_polyToEnu,
     fn_project,
     fn_rotateToUv,
     fn_areaM2Xy,
     fn_centroidXy,
     fn_roundM,
+    fn_spanM,
     fn_uvToEnu,
 } from './geoCore';
 
@@ -240,19 +242,6 @@ function fn_emptyResult(): GenResult {
     return { items: [], sectors: [], value: null, method: null, note: null, warnings: [] };
 }
 
-/** max pairwise distance of an ENU ring (region size limit). Exported for
- *  the validator's op-area span check (P4B-01). */
-export function fn_spanM(p_pts: Xy[]): number {
-    let span = 0;
-    for (let i = 0; i < p_pts.length; ++i) {
-        for (let j = i + 1; j < p_pts.length; ++j) {
-            const d = Math.hypot(p_pts[i][0] - p_pts[j][0], p_pts[i][1] - p_pts[j][1]);
-            if (d > span) span = d;
-        }
-    }
-    return span;
-}
-
 const DEG = Math.PI / 180;
 
 function fn_normHeading(p_deg: number): number {
@@ -262,16 +251,6 @@ function fn_normHeading(p_deg: number): number {
 /* ------------------------------------------------------------------ *
  *  lawnmower                                                          *
  * ------------------------------------------------------------------ */
-
-interface Lane {
-    /** geometric id: k-th lane counted from the reference-edge side. */
-    id: number;
-    /** lane line offset (v coordinate of the lane). */
-    v: number;
-    /** clip interval along the lane, u_min..u_max. */
-    u1: number;
-    u2: number;
-}
 
 function fn_genLawnmower(p_params: GenParams): GenResult {
     const G = 'lawnmower';
@@ -300,34 +279,11 @@ function fn_genLawnmower(p_params: GenParams): GenResult {
     const edge = fn_longestEdge(pts);
     const headingDeg = heading === undefined ? edge.dirDeg : fn_normHeading(heading);
     const { uv, uHat, vHat } = fn_rotateToUv(pts, headingDeg);
-    const refV = edge.mid[0] * vHat[0] + edge.mid[1] * vHat[1];
 
-    let vMin = Infinity;
-    let vMax = -Infinity;
-    for (const p of uv) {
-        if (p[1] < vMin) vMin = p[1];
-        if (p[1] > vMax) vMax = p[1];
-    }
-    const span = vMax - vMin;
-    const laneCount = Math.max(1, Math.ceil(span / spacing - 1e-9));
-    const v0 = vMin + (span - (laneCount - 1) * spacing) / 2;
-    const idsFromLow = refV <= (vMin + vMax) / 2;
-
-    const lanes: Lane[] = [];
-    const warnings: string[] = [];
-    for (let j = 0; j < laneCount; ++j) {
-        const v = v0 + j * spacing;
-        const id = idsFromLow ? j : laneCount - 1 - j;
-        const intervals = fn_laneIntervals(uv, v);
-        if (intervals.length === 0) continue;
-        const u1 = intervals[0][0];
-        const u2 = intervals[0][1];
-        if (u2 - u1 < 2 * accept) {
-            warnings.push(`lane${id} dropped: shorter than 2*accept`);
-            continue;
-        }
-        lanes.push({ id, v, u1, u2 });
-    }
+    // P4B-03A — the lane layout/order is shared with geoCore's pattern
+    // expansion (fn_lanesUv + fn_orderLanesUv) so a convex pattern survey
+    // produces identical items.
+    const { lanes, warnings } = fn_lanesUv(uv, spacing, accept, '');
 
     // lanes are v-ascending; geometric ids are fixed before skip_lanes
     const flyLanes = lanes.filter((l) => !skip.includes(l.id));
@@ -337,34 +293,23 @@ function fn_genLawnmower(p_params: GenParams): GenResult {
 
     // 4 start options: bit1 = start on the high-v side, bit0 = first lane
     // flown from its u-max ('b') end. Closest to `from` wins, ties -> lowest.
-    const fromXy = from === undefined ? null : proj.toEnu(from);
-    let best = 0;
-    let bestD = Infinity;
-    for (let opt = 0; opt < 4; ++opt) {
-        const firstLane = (opt & 2) !== 0 ? flyLanes[flyLanes.length - 1] : flyLanes[0];
-        const startU = (opt & 1) !== 0 ? firstLane.u2 : firstLane.u1;
-        const startXy = fn_uvToEnu([startU, firstLane.v], uHat, vHat);
-        const d = fromXy === null ? 0 : Math.hypot(startXy[0] - fromXy[0], startXy[1] - fromXy[1]);
-        if (d < bestD) {
-            bestD = d;
-            best = opt;
-        }
-    }
-    const ordered = (best & 2) !== 0 ? [...flyLanes].reverse() : flyLanes;
-    let aFirst = (best & 1) === 0;
+    const fromUv = from === undefined
+        ? null
+        : (() => {
+            const e = proj.toEnu(from);
+            return [e[0] * uHat[0] + e[1] * uHat[1], e[0] * vHat[0] + e[1] * vHat[1]] as Xy;
+        })();
+    const ordered = fn_orderLanesUv(flyLanes, fromUv, 0).items;
 
     const uvToLla = (u: number, v: number): LatLng => proj.toLla(fn_uvToEnu([u, v], uHat, vHat));
-    const laneEnd = (lane: Lane, end: 'a' | 'b'): GenItem => ({
-        k: 'wp',
-        pos: uvToLla(end === 'a' ? lane.u1 : lane.u2, lane.v),
-        alt: fn_roundM(alt),
-        p: { accept: fn_roundM(accept) },
-        tag: `lane${lane.id}_${end}`,
-    });
-    for (const lane of ordered) {
-        res.items.push(laneEnd(lane, aFirst ? 'a' : 'b'));
-        res.items.push(laneEnd(lane, aFirst ? 'b' : 'a'));
-        aFirst = !aFirst;
+    for (const it of ordered) {
+        res.items.push({
+            k: 'wp',
+            pos: uvToLla(it.u, it.v),
+            alt: fn_roundM(alt),
+            p: { accept: fn_roundM(accept) },
+            tag: `lane${it.laneId}_${it.end}`,
+        });
     }
     if (res.items.length > GEO_MAX_ITEMS) {
         throw new Error('lawnmower: more than 400 items');

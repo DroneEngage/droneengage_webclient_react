@@ -12,8 +12,12 @@
 /** Navigation step kinds (closed enum, $defs.navKind). */
 export type NavKind = 'takeoff' | 'wp' | 'loiter' | 'land' | 'rtl' | 'guided';
 
-/** DO-item step kinds (closed enum, $defs.setKind). Not navigation. */
-export type SetKind = 'speed' | 'yaw';
+/**
+ * DO-item step kinds (closed enum, $defs.setKind). Not navigation.
+ * 'cam_trigg' is INTERNAL (P4B-03A): produced only by pattern expansion —
+ * it is not in the authored setKind enum and the validator rejects it.
+ */
+export type SetKind = 'speed' | 'yaw' | 'cam_trigg';
 
 /** Altitude frame of a nav step ($defs.frameKind). */
 export type FrameKind = 'rel' | 'abs' | 'terrain';
@@ -29,6 +33,24 @@ export type BranchOnTimeout = 'else' | 'rtl' | 'land';
 
 /** Sensor 'do' step failure policy ($defs.doOnError). */
 export type DoOnError = 'continue' | 'end';
+
+/** P4B-03A — parametric pattern kinds ($defs.patternKind). */
+export type PatternKind = 'survey' | 'corridor' | 'orbit' | 'expanding_square';
+
+/** P4B-03A — camera footprint for spacing/trigger derivation ($defs.patternFootprint). */
+export interface PatternFootprint {
+    /** horizontal field of view, degrees (0,180) — required. */
+    hfov_deg: number;
+    /** vertical field of view, degrees (0,180) — required for cam_trigger 'auto'. */
+    vfov_deg?: number;
+    /** side overlap between lanes, [0, 0.9]. */
+    side_overlap: number;
+    /** forward overlap between shots, [0, 0.9] — required for cam_trigger 'auto'. */
+    front_overlap?: number;
+}
+
+/** P4B-03A — camera trigger mode of a pattern ($defs.camTrigger). */
+export type CamTriggerMode = 'off' | 'auto' | { dist_m: number };
 
 /** What the supervisor does when a mission completes ($defs.missionEnd). 'repeat' is sensor missions only. */
 export type MissionEnd = 'hold' | 'rtl' | 'land' | 'repeat';
@@ -207,6 +229,10 @@ export interface NavStep extends StepBase {
     turns?: number;
     unlim?: boolean;
     actions?: StepAction[];
+    /** P4B-03A internal — the pattern step this step was expanded from. Rejected when authored. */
+    parent?: string;
+    /** P4B-03A internal — the geometric tag inside the parent pattern (lane0_a, entry, …). Rejected when authored. */
+    tag?: string;
 }
 
 /** DO-item step: applies from the next nav leg; never reported by MISSION_CURRENT. */
@@ -218,6 +244,12 @@ export interface SetStep extends StepBase {
     deg?: number;
     /** deg/s — set:"yaw"; 0 = firmware default. */
     rate?: number;
+    /** metres — set:"cam_trigg" (P4B-03A internal); 0 = trigger off. */
+    dist_m?: number;
+    /** P4B-03A internal — the pattern step this step was expanded from. Rejected when authored. */
+    parent?: string;
+    /** P4B-03A internal — the geometric tag inside the parent pattern. Rejected when authored. */
+    tag?: string;
 }
 
 /** Hold until the gate condition releases it or timeout expires. */
@@ -268,7 +300,57 @@ export interface DoStep extends StepBase {
     on_error?: DoOnError;
 }
 
-export type Step = NavStep | SetStep | GateStep | EmitStep | BranchStep | DoStep;
+/**
+ * P4B-03A — a parametric area/corridor/orbit pattern. The compiler expands
+ * it into ordinary nav/set items through the P4B-03 geo core (TS only —
+ * concave survey areas are authoring-only; the runtime generator path
+ * stays convex). Which of the optional fields are meaningful depends on
+ * the pattern kind (see OPERATION_V2.md §5).
+ */
+export interface PatternStep extends StepBase {
+    pattern: PatternKind;
+    /** survey: simple polygon >= 3 [lat,lng] points, concave OK. */
+    area?: [number, number][];
+    /** corridor: polyline >= 2 [lat,lng] points. */
+    path?: [number, number][];
+    /** corridor: corridor width, metres > 0. */
+    width?: number;
+    /** orbit / expanding_square: [lat,lng]. */
+    center?: [number, number];
+    /** orbit: radius, metres > 0. */
+    r?: number;
+    /** orbit: integer 1..20. */
+    turns?: number;
+    /** expanding_square: leg step, metres > 0. */
+    step?: number;
+    /** expanding_square: stop radius, metres >= 0. */
+    max_r?: number;
+    /** altitude of every generated item, metres > 0. */
+    alt: number;
+    frame?: FrameKind;
+    /** lane spacing (survey, corridor), metres >= 2 — exactly one of spacing | footprint. */
+    spacing?: number;
+    footprint?: PatternFootprint;
+    /** lane heading, degrees (survey, corridor); default = longest edge. */
+    heading?: number;
+    /** 'nearest' (default) or the P4B-03 corner option index 0..3. */
+    start?: 'nearest' | number;
+    /** metres to fly past the lane ends (turn room), default 0. */
+    overshoot?: number;
+    /** metres to stay inside the border at lane ends, default 0. */
+    inset?: number;
+    accept_radius?: number;
+    /** m/s; when given, one set.speed is emitted before the first lane. */
+    speed?: number;
+    /** camera trigger: 'off' (default) | 'auto' (from footprint) | {dist_m}. */
+    cam_trigger?: CamTriggerMode;
+    /** capability actions fired at every lane start/end (each list <= 4). */
+    lane_actions?: { start?: StepAction[]; end?: StepAction[] };
+    /** anchored to the pattern's first ('start') / last ('reached') expanded nav item. */
+    actions?: StepAction[];
+}
+
+export type Step = NavStep | SetStep | GateStep | EmitStep | BranchStep | DoStep | PatternStep;
 
 export type RoleCount = number | { min: number; max: number };
 
@@ -654,6 +736,7 @@ export interface PackageTemplate {
  * Closed vocabulary of ManifestRow.kind — every task uses exactly these:
  *   seq rows:    'nav.takeoff' 'nav.wp' 'nav.loiter' 'nav.land' 'nav.rtl'
  *                'nav.guided' 'nav.guided_flag' 'set.speed' 'set.yaw'
+ *                'set.cam_trigg' (P4B-03A pattern expansion)
  *                'gate.approach' 'gate.hold' 'gate.contingency'
  *                'branch.approach' 'branch.hold' 'branch.contingency'
  *                'end.hold' 'end.contingency' 'end.guard'

@@ -1,0 +1,39 @@
+{
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "pattern_survey_concave_terrain",
+    "_test": { "role": "solo", "vehicle": "copter" },
+    "_note": "P4B-03A — concave survey on the terrain frame with footprint spacing, per-lane camera triggering and lane actions. Also the de_comm supervisor fixture.",
+    "roles": { "solo": { "count": 1 } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w0", "nav": "wp", "pos": [30.001, 30.998, 60] },
+                    {
+                        "id": "survey_l",
+                        "pattern": "survey",
+                        "area": [[30, 31], [30.002, 31], [30.002, 31.001],
+                                [30.001, 31.001], [30.001, 31.002], [30, 31.002]],
+                        "alt": 60,
+                        "frame": "terrain",
+                        "footprint": {
+                            "hfov_deg": 73, "vfov_deg": 53,
+                            "side_overlap": 0.7, "front_overlap": 0.8
+                        },
+                        "cam_trigger": "auto",
+                        "lane_actions": {
+                            "start": [{ "on": "reached", "do": "camera.record", "with": { "on": 1 } }],
+                            "end": [{ "on": "reached", "do": "camera.record", "with": { "on": 0 } }]
+                        },
+                        "actions": [{ "on": "start", "do": "camera.capture" }]
+                    },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

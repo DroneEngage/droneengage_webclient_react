@@ -110,9 +110,12 @@ export function fn_compileStepActions(p_step: NavStep, p_firstSeq: number, p_pat
         if (resolved.action === undefined) continue;
         const row: ManifestRow = {
             at_seq: p_firstSeq, on: a.on,
-            mission: ctx.missionId, step: p_step.id, kind: 'action',
+            // P4B-03A — expanded steps keep the parent pattern id as `step`
+            // and their geometric tag as `sub` (lane action anchoring).
+            mission: ctx.missionId, step: p_step.parent ?? p_step.id, kind: 'action',
             do: a.do,
         };
+        if (p_step.tag !== undefined) row.sub = p_step.tag;
         if (resolved.with !== undefined) row.with = resolved.with;
         ctx.manifest.push(row);
     }

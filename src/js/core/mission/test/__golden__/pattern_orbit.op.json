@@ -1,0 +1,29 @@
+{
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "pattern_orbit",
+    "_test": { "role": "solo", "vehicle": "copter" },
+    "_note": "P4B-03A — orbit pattern: expands to the P4B-03 orbit items (entry wp + loiter turns).",
+    "roles": { "solo": { "count": 1 } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w0", "nav": "wp", "pos": [30.0005, 31.0005, 50] },
+                    {
+                        "id": "orb",
+                        "pattern": "orbit",
+                        "center": [30, 31],
+                        "r": 100,
+                        "turns": 3,
+                        "alt": 60
+                    },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

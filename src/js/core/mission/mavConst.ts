@@ -21,6 +21,8 @@ export const MAV_CMD_NAV_DELAY = 93;
 export const MAV_CMD_NAV_LAST = 95;
 export const MAV_CMD_CONDITION_YAW = 115;
 export const MAV_CMD_DO_CHANGE_SPEED = 178;
+/** MAV_CMD_DO_SET_CAM_TRIGG_DIST — distance-based camera trigger (P4B-03A). */
+export const MAV_CMD_DO_SET_CAM_TRIGG_DIST = 206;
 
 export const MAV_FRAME_GLOBAL = 0;
 export const MAV_FRAME_MISSION = 2;

@@ -1,0 +1,30 @@
+{
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "pattern_corridor_camtrigg",
+    "_test": { "role": "solo", "vehicle": "copter" },
+    "_note": "P4B-03A — corridor pattern with an explicit camera trigger distance: per-lane MAV_CMD_DO_SET_CAM_TRIGG_DIST on/off.",
+    "roles": { "solo": { "count": 1 } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w0", "nav": "wp", "pos": [30.001, 30.999, 50] },
+                    {
+                        "id": "corr",
+                        "pattern": "corridor",
+                        "path": [[30, 31], [30.002, 31.001], [30.004, 31.001]],
+                        "width": 40,
+                        "spacing": 20,
+                        "alt": 50,
+                        "cam_trigger": { "dist_m": 12 }
+                    },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

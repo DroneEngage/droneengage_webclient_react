@@ -1,0 +1,29 @@
+{
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "pattern_survey_convex",
+    "_test": { "role": "solo", "vehicle": "copter" },
+    "_note": "P4B-03A — a convex pattern survey: the compiler expands it to the P4B-03 lawnmower items at compile time.",
+    "roles": { "solo": { "count": 1 } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w0", "nav": "wp", "pos": [30.001, 30.998, 50] },
+                    {
+                        "id": "survey_a",
+                        "pattern": "survey",
+                        "area": [[30, 31], [30.002, 31], [30.002, 31.002], [30, 31.002]],
+                        "spacing": 40,
+                        "alt": 50,
+                        "overshoot": 10
+                    },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

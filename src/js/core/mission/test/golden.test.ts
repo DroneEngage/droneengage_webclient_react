@@ -84,6 +84,15 @@ import op_fences_pkg from './__golden__/op_fences.pkg.json';
 // eslint-disable-next-line camelcase -- the P4F-01 sticky-fact golden
 import sticky_fact_op from './__golden__/sticky_fact.op.json';
 import sticky_fact_pkg from './__golden__/sticky_fact.pkg.json';
+// P4B-03A — the four pattern goldens
+import pattern_survey_convex_op from './__golden__/pattern_survey_convex.op.json';
+import pattern_survey_convex_pkg from './__golden__/pattern_survey_convex.pkg.json';
+import pattern_survey_concave_terrain_op from './__golden__/pattern_survey_concave_terrain.op.json';
+import pattern_survey_concave_terrain_pkg from './__golden__/pattern_survey_concave_terrain.pkg.json';
+import pattern_corridor_camtrigg_op from './__golden__/pattern_corridor_camtrigg.op.json';
+import pattern_corridor_camtrigg_pkg from './__golden__/pattern_corridor_camtrigg.pkg.json';
+import pattern_orbit_op from './__golden__/pattern_orbit.op.json';
+import pattern_orbit_pkg from './__golden__/pattern_orbit.pkg.json';
 import import_v1_a_op from './__golden__/import_v1_a.op.json';
 import import_v1_a_pkg from './__golden__/import_v1_a.pkg.json';
 import export_v1_b_op from './__golden__/export_v1_b.op.json';
@@ -180,6 +189,11 @@ describe('golden packages — compile', () => {
         // P4B-01 — mission templates (de.package/2.3) + sensor expressions
         { name: 'op_sar_full', op: op_sar_full_op, pkg: op_sar_full_pkg },
         { name: 'sensor_expr_watch', op: sensor_expr_watch_op, pkg: sensor_expr_watch_pkg },
+        // P4B-03A — pattern steps expanded at compile time
+        { name: 'pattern_survey_convex', op: pattern_survey_convex_op, pkg: pattern_survey_convex_pkg },
+        { name: 'pattern_survey_concave_terrain', op: pattern_survey_concave_terrain_op, pkg: pattern_survey_concave_terrain_pkg },
+        { name: 'pattern_corridor_camtrigg', op: pattern_corridor_camtrigg_op, pkg: pattern_corridor_camtrigg_pkg },
+        { name: 'pattern_orbit', op: pattern_orbit_op, pkg: pattern_orbit_pkg },
     ];
 
     for (const c of cases) {

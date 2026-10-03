@@ -1,0 +1,448 @@
+{
+  "schema": "de.package/2",
+  "op": "pattern_corridor_camtrigg",
+  "op_hash": "sha256:49d7f97f3d646c7fa5badea62213a2c3bcb7e2a482df25cbef423f7b71d9b709",
+  "role": "solo",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        30
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.001,
+        30.999,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.0000715,
+        30.9998094,
+        50
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        12,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.0020373,
+        31.0007923,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.004,
+        31.0007923,
+        50
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.004,
+        31.001,
+        50
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        12,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.002,
+        31.001,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31,
+        50
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        29.9999285,
+        31.0001906,
+        50
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        12,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.0019627,
+        31.0012077,
+        50
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.004,
+        31.0012077,
+        50
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        0,
+        0,
+        50
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        50
+      ]
+    }
+  ],
+  "missions": {
+    "main": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 21
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "main",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "main",
+      "step": "w0",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "main",
+      "step": "corr",
+      "kind": "nav.wp",
+      "sub": "lane2_a"
+    },
+    {
+      "seq": 4,
+      "mission": "main",
+      "step": "corr",
+      "kind": "set.cam_trigg",
+      "sub": "lane2_a"
+    },
+    {
+      "seq": 5,
+      "mission": "main",
+      "step": "corr",
+      "kind": "nav.wp",
+      "sub": "lane2_v1"
+    },
+    {
+      "seq": 6,
+      "mission": "main",
+      "step": "corr",
+      "kind": "nav.wp",
+      "sub": "lane2_b"
+    },
+    {
+      "seq": 7,
+      "mission": "main",
+      "step": "corr",
+      "kind": "set.cam_trigg",
+      "sub": "lane2_b"
+    },
+    {
+      "seq": 8,
+      "mission": "main",
+      "step": "corr",
+      "kind": "nav.wp",
+      "sub": "lane1_b"
+    },
+    {
+      "seq": 9,
+      "mission": "main",
+      "step": "corr",
+      "kind": "set.cam_trigg",
+      "sub": "lane1_b"
+    },
+    {
+      "seq": 10,
+      "mission": "main",
+      "step": "corr",
+      "kind": "nav.wp",
+      "sub": "lane1_v1"
+    },
+    {
+      "seq": 11,
+      "mission": "main",
+      "step": "corr",
+      "kind": "nav.wp",
+      "sub": "lane1_a"
+    },
+    {
+      "seq": 12,
+      "mission": "main",
+      "step": "corr",
+      "kind": "set.cam_trigg",
+      "sub": "lane1_a"
+    },
+    {
+      "seq": 13,
+      "mission": "main",
+      "step": "corr",
+      "kind": "nav.wp",
+      "sub": "lane0_a"
+    },
+    {
+      "seq": 14,
+      "mission": "main",
+      "step": "corr",
+      "kind": "set.cam_trigg",
+      "sub": "lane0_a"
+    },
+    {
+      "seq": 15,
+      "mission": "main",
+      "step": "corr",
+      "kind": "nav.wp",
+      "sub": "lane0_v1"
+    },
+    {
+      "seq": 16,
+      "mission": "main",
+      "step": "corr",
+      "kind": "nav.wp",
+      "sub": "lane0_b"
+    },
+    {
+      "seq": 17,
+      "mission": "main",
+      "step": "corr",
+      "kind": "set.cam_trigg",
+      "sub": "lane0_b"
+    },
+    {
+      "seq": 18,
+      "mission": "main",
+      "step": "r",
+      "kind": "nav.rtl"
+    },
+    {
+      "seq": 19,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 20,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 21,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {},
+  "handlers": {},
+  "hash": "sha256:ced8fc256239044f414d6f9e06d063d42d7bc54fd9f312ce8d44c683cd8123b4"
+}

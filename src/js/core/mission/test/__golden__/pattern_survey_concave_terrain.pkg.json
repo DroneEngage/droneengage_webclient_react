@@ -1,0 +1,989 @@
+{
+  "schema": "de.package/2",
+  "op": "pattern_survey_concave_terrain",
+  "op_hash": "sha256:e36bb8e2fb858039d6837cfdea71987ca8f00c06626a43db46df6f6b90ed1026",
+  "role": "solo",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        30
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.001,
+        30.998,
+        60
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.002,
+        31.0000317,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        11.97,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31.0000317,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31.0003084,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        11.97,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.002,
+        31.0003084,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.002,
+        31.000585,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        11.97,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31.000585,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31.0008617,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        11.97,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.002,
+        31.0008617,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.001,
+        31.0011383,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        11.97,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31.0011383,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31.001415,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        11.97,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.001,
+        31.001415,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.001,
+        31.0016916,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        11.97,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31.0016916,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31.0019683,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        11.97,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 10,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.001,
+        31.0019683,
+        60
+      ]
+    },
+    {
+      "c": 206,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 10,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        0,
+        0,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 10,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        60
+      ]
+    }
+  ],
+  "missions": {
+    "main": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 38
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "main",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "main",
+      "step": "w0",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane0_b"
+    },
+    {
+      "seq": 4,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane0_b"
+    },
+    {
+      "at_seq": 3,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane0_b",
+      "with": {
+        "on": 0
+      }
+    },
+    {
+      "at_seq": 3,
+      "on": "start",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.capture",
+      "sub": "lane0_b"
+    },
+    {
+      "seq": 5,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane0_a"
+    },
+    {
+      "seq": 6,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane0_a"
+    },
+    {
+      "at_seq": 5,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane0_a",
+      "with": {
+        "on": 1
+      }
+    },
+    {
+      "seq": 7,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane1_a"
+    },
+    {
+      "seq": 8,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane1_a"
+    },
+    {
+      "at_seq": 7,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane1_a",
+      "with": {
+        "on": 1
+      }
+    },
+    {
+      "seq": 9,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane1_b"
+    },
+    {
+      "seq": 10,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane1_b"
+    },
+    {
+      "at_seq": 9,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane1_b",
+      "with": {
+        "on": 0
+      }
+    },
+    {
+      "seq": 11,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane2_b"
+    },
+    {
+      "seq": 12,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane2_b"
+    },
+    {
+      "at_seq": 11,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane2_b",
+      "with": {
+        "on": 0
+      }
+    },
+    {
+      "seq": 13,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane2_a"
+    },
+    {
+      "seq": 14,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane2_a"
+    },
+    {
+      "at_seq": 13,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane2_a",
+      "with": {
+        "on": 1
+      }
+    },
+    {
+      "seq": 15,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane3_a"
+    },
+    {
+      "seq": 16,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane3_a"
+    },
+    {
+      "at_seq": 15,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane3_a",
+      "with": {
+        "on": 1
+      }
+    },
+    {
+      "seq": 17,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane3_b"
+    },
+    {
+      "seq": 18,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane3_b"
+    },
+    {
+      "at_seq": 17,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane3_b",
+      "with": {
+        "on": 0
+      }
+    },
+    {
+      "seq": 19,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane4_b"
+    },
+    {
+      "seq": 20,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane4_b"
+    },
+    {
+      "at_seq": 19,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane4_b",
+      "with": {
+        "on": 0
+      }
+    },
+    {
+      "seq": 21,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane4_a"
+    },
+    {
+      "seq": 22,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane4_a"
+    },
+    {
+      "at_seq": 21,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane4_a",
+      "with": {
+        "on": 1
+      }
+    },
+    {
+      "seq": 23,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane5_a"
+    },
+    {
+      "seq": 24,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane5_a"
+    },
+    {
+      "at_seq": 23,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane5_a",
+      "with": {
+        "on": 1
+      }
+    },
+    {
+      "seq": 25,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane5_b"
+    },
+    {
+      "seq": 26,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane5_b"
+    },
+    {
+      "at_seq": 25,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane5_b",
+      "with": {
+        "on": 0
+      }
+    },
+    {
+      "seq": 27,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane6_b"
+    },
+    {
+      "seq": 28,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane6_b"
+    },
+    {
+      "at_seq": 27,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane6_b",
+      "with": {
+        "on": 0
+      }
+    },
+    {
+      "seq": 29,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane6_a"
+    },
+    {
+      "seq": 30,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane6_a"
+    },
+    {
+      "at_seq": 29,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane6_a",
+      "with": {
+        "on": 1
+      }
+    },
+    {
+      "seq": 31,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane7_a"
+    },
+    {
+      "seq": 32,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane7_a"
+    },
+    {
+      "at_seq": 31,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane7_a",
+      "with": {
+        "on": 1
+      }
+    },
+    {
+      "seq": 33,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "nav.wp",
+      "sub": "lane7_b"
+    },
+    {
+      "seq": 34,
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "set.cam_trigg",
+      "sub": "lane7_b"
+    },
+    {
+      "at_seq": 33,
+      "on": "reached",
+      "mission": "main",
+      "step": "survey_l",
+      "kind": "action",
+      "do": "camera.record",
+      "sub": "lane7_b",
+      "with": {
+        "on": 0
+      }
+    },
+    {
+      "seq": 35,
+      "mission": "main",
+      "step": "r",
+      "kind": "nav.rtl"
+    },
+    {
+      "seq": 36,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 37,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 38,
+      "mission": "main",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {},
+  "handlers": {},
+  "hash": "sha256:1acc3374182ceb3130757db7100766e4018b0544098994f95d4909b26f93f225"
+}

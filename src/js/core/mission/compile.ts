@@ -17,6 +17,7 @@ import { fn_registryFromStub, type CapRegistry } from './capRegistry';
 import { fn_opHash, fn_packageHash } from './packageHash';
 import { fn_makeDiag, Diag } from './errors';
 import { fn_compileNavStep, fn_compileSetStep, fn_frame, Emitted } from './compileNav';
+import { fn_expandPatterns } from './patterns/expandPatterns';
 import {
     fn_compileBranchStep, fn_compileGateStep, fn_gateCondEvents, fn_gateCondition,
 } from './compileGates';
@@ -150,10 +151,13 @@ export interface PendingTarget {
     path: string;
 }
 
-export function fn_emit(ctx: WalkCtx, emitted: Emitted[], stepId: string): void {
+export function fn_emit(ctx: WalkCtx, emitted: Emitted[], stepId: string, sub?: string): void {
     for (const e of emitted) {
         ctx.fc_items.push(e.item);
-        ctx.manifest.push({ seq: ctx.fc_items.length, mission: ctx.missionId, step: stepId, kind: e.kind });
+        const row: ManifestRow = { seq: ctx.fc_items.length, mission: ctx.missionId, step: stepId, kind: e.kind };
+        // P4B-03A — the geometric tag inside the parent pattern step
+        if (sub !== undefined) row.sub = sub;
+        ctx.manifest.push(row);
     }
 }
 
@@ -223,7 +227,9 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
         if ('nav' in step) {
             const firstSeq = ctx.fc_items.length + 1;
             const emitted = fn_compileNavStep(step, ctx.vehicle, spath, err, warn);
-            fn_emit(ctx, emitted, step.id);
+            // P4B-03A — expanded steps keep the parent pattern id as
+            // `step` and their geometric tag as `sub` on the manifest row
+            fn_emit(ctx, emitted, step.parent ?? step.id, step.tag);
             // the first item of a nav step is the pending gates' release seq
             // and the forward anchor of any waiting emit rows
             fn_resolveAnchor(ctx, firstSeq);
@@ -234,7 +240,8 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
             // buffer after every positioned nav step (any nav kind but rtl).
             if (step.nav !== 'rtl') {
                 for (const p of ctx.pendingSets) {
-                    fn_emit(ctx, fn_compileSetStep(p.step as SetStep, p.path, err), p.step.id);
+                    const ps = p.step as SetStep;
+                    fn_emit(ctx, fn_compileSetStep(ps, p.path, err), ps.parent ?? ps.id, ps.tag);
                 }
                 ctx.pendingSets = [];
             }
@@ -500,17 +507,31 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         errors.push(...v.errors);
         return { ok: false, errors, warnings, ...provenance };
     }
-    const op = v.operation;
+    const authoredOp = v.operation;
 
-    // P4A-02 — hash the whole operation doc once; every bound package
-    // carries it so vehicles prove they fly the same op version.
+    // P4A-02 — hash the AUTHORED operation doc once (the `pattern` step is
+    // what is saved and shown in the editor); every bound package carries
+    // it so vehicles prove they fly the same op version.
     let opHash: string;
     try {
-        opHash = fn_opHash(op);
+        opHash = fn_opHash(authoredOp);
     } catch (e) {
         err('op', `operation is not hashable (non-JSON value: ${e instanceof Error ? e.message : String(e)})`);
         return { ok: false, errors, warnings, ...provenance };
     }
+
+    // P4B-03A — expand `pattern` steps into ordinary nav/set steps through
+    // the P4B-03 geo core; everything below sees plain steps only. The
+    // expansion notes join the diagnostics stream at their level.
+    const expanded = fn_expandPatterns(authoredOp);
+    for (const n of expanded.notes) {
+        if (n.level === 'error') {
+            err(n.path, n.message);
+        } else {
+            warn(n.path, n.message);
+        }
+    }
+    const op = expanded.op;
 
     // ---- resolve the role -------------------------------------------------
     if (!VEHICLE_CLASSES.includes(p_binding.vehicle)) {
@@ -583,6 +604,13 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
             } else {
                 templates[mid] = fn_compileTemplate(mission, mid, mpath, ctx, role, err);
             }
+            continue;
+        }
+        // P4B-03A — a pattern that expanded to nothing (every lane
+        // dropped, or an expansion error) leaves an empty mission; that
+        // is a compile error, not a sensor mission.
+        if ((mission.steps ?? []).length === 0) {
+            err(mpath, `mission '${mid}' has no navigable steps`);
             continue;
         }
         // SU-01 — sensor missions skip the FC layout entirely: no fc_items,

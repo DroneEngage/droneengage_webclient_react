@@ -18,6 +18,7 @@
 import { fn_encodeDEMissionV1 } from '../../plan/js_plan_de_v1_codec.js';
 import { fn_planHash } from '../../plan/js_plan_hash.js';
 import { validateOperation, fn_missionIsSensor } from './validate';
+import { fn_expandPatterns } from './patterns/expandPatterns';
 import { fn_fenceWire, type RoleBinding } from './compile';
 import type {
     EmitStep, GateStep, Mission, NavStep, Operation, PkgFence, Pos, SetStep, StepAction,
@@ -154,8 +155,20 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
         for (const e of v.errors) errors.push(`${e.path}: ${e.message}`);
         return { warnings, errors };
     }
-    const op: Operation = v.operation;
+    const authoredOp = v.operation;
     for (const w of v.warnings) warnings.push(`${w.path}: ${w.message}`);
+
+    // P4B-03A — export the EXPANDED op: every pattern became plain
+    // nav/set steps here (same expansion as the compiler).
+    const expanded = fn_expandPatterns(authoredOp);
+    for (const n of expanded.notes) {
+        if (n.level === 'error') {
+            errors.push(`${n.path}: ${n.message}`);
+        } else {
+            warnings.push(`${n.path}: ${n.message}`);
+        }
+    }
+    const op: Operation = expanded.op;
 
     // ---- pick the one mission v1 can carry --------------------------------
     const role = op.roles?.[p_binding.role];
@@ -209,6 +222,15 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
     }
 
     const mission = lib[mid];
+    // P4B-03A — one warning per authored pattern step: the parametric
+    // intent is flattened to waypoints (the v1 format cannot carry it).
+    const authoredMission = (authoredOp.missions?.[p_binding.role] ?? {})[mid];
+    for (const s of authoredMission?.steps ?? []) {
+        if ('pattern' in s && s.pattern !== undefined) {
+            const n = mission.steps.filter((es) => 'parent' in es && es.parent === s.id && 'nav' in es).length;
+            warnings.push(`pattern '${s.id}' exported as ${n} waypoints`);
+        }
+    }
     if (mission.end !== undefined && mission.end !== 'hold') {
         warnings.push(`mission end '${mission.end}' is a supervisor directive — not expressible in v1`);
     }
@@ -231,6 +253,8 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
     let lastLat = 0;
     let lastLng = 0;
     let lastAlt = 0;
+    // P4B-03A — per-pattern lossy warnings are emitted once, not per item
+    const warnedPattern = new Set<string>();
 
     const applySets = (item: V1Item): void => {
         if (pendSpeed !== null) {
@@ -300,7 +324,14 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
                     continue;
             }
             if (s.accept_radius !== undefined) {
-                warnings.push(`accept_radius on step '${s.id}' dropped (v1 fixed acceptance)`);
+                if (s.parent !== undefined) {
+                    if (!warnedPattern.has(`${s.parent}:accept`)) {
+                        warnedPattern.add(`${s.parent}:accept`);
+                        warnings.push(`accept_radius on pattern '${s.parent}' items dropped (v1 fixed acceptance)`);
+                    }
+                } else {
+                    warnings.push(`accept_radius on step '${s.id}' dropped (v1 fixed acceptance)`);
+                }
             }
             if (s.radius !== undefined) {
                 warnings.push(`radius on step '${s.id}' dropped (v1 fixed radius)`);
@@ -339,6 +370,14 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
                     warnings.push(`set 'speed' step '${s.id}' dropped — an earlier set already applies to the next marker`);
                 } else {
                     pendSpeed = { v: s.speed ?? 0, stepId: s.id };
+                }
+            } else if (s.set === 'cam_trigg') {
+                // P4B-03A — the v1 codec has no camera-trigger item;
+                // warn once per pattern, not once per lane.
+                const key = `${s.parent ?? s.id}:cam_trigg`;
+                if (!warnedPattern.has(key)) {
+                    warnedPattern.add(key);
+                    warnings.push(`set 'cam_trigg' on pattern '${s.parent ?? s.id}' dropped (v1 has no camera trigger — set CAM_TRIGG_TYPE on the FC instead)`);
                 }
             } else {
                 if (pendYaw !== null) {

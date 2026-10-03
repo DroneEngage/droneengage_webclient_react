@@ -24,6 +24,7 @@ import {
     MAV_CMD_NAV_GUIDED_ENABLE,
     MAV_CMD_CONDITION_YAW,
     MAV_CMD_DO_CHANGE_SPEED,
+    MAV_CMD_DO_SET_CAM_TRIGG_DIST,
     MAV_FRAME_GLOBAL,
     MAV_FRAME_MISSION,
     MAV_FRAME_GLOBAL_RELATIVE_ALT,
@@ -111,6 +112,13 @@ export function fn_compileSetStep(p_step: SetStep, p_path: string, err: Diag): E
             return [{ item: { c: MAV_CMD_DO_CHANGE_SPEED, ft: MAV_FRAME_MISSION, mv: [1, p_step.speed ?? 0, -1, 0, 0, 0, 0] }, kind: 'set.speed' }];
         case 'yaw':
             return [{ item: { c: MAV_CMD_CONDITION_YAW, ft: MAV_FRAME_MISSION, mv: [p_step.deg ?? 0, p_step.rate ?? 0, 0, 0, 0, 0, 0] }, kind: 'set.yaw' }];
+        case 'cam_trigg': {
+            // P4B-03A — MAV_CMD_DO_SET_CAM_TRIGG_DIST. dist_m > 0 arms
+            // distance triggering (p3 = 1: trigger once now); 0 disarms.
+            const d = p_step.dist_m ?? 0;
+            return [{ item: { c: MAV_CMD_DO_SET_CAM_TRIGG_DIST, ft: MAV_FRAME_MISSION,
+                mv: d > 0 ? [d, 0, 1, 0, 0, 0, 0] : [0, 0, 0, 0, 0, 0, 0] }, kind: 'set.cam_trigg' }];
+        }
         default:
             err(`${p_path}.set`, `unsupported set kind '${p_step.set}'`);
             return [];

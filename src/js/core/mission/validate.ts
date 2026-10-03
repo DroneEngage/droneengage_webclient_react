@@ -21,9 +21,12 @@ import {
     fn_isExpr, fn_parseExpr, fn_exprRoots, fn_exprBuiltinArity, type ExprNode,
 } from './expr/expr';
 import {
-    GEN_PARAMS, GEN_NO_ROUTE, GEN_HAS_HOLD, fn_spanM, GEO_MAX_REGION_M,
+    GEN_PARAMS, GEN_NO_ROUTE, GEN_HAS_HOLD, GEO_MAX_REGION_M, GEO_MIN_SPACING_M,
 } from './geo/generators';
-import { fn_isConvex, fn_polyToEnu, type LatLng } from './geo/geoCore';
+import {
+    fn_isConvex, fn_polyToEnu, fn_isSimpleXy, fn_project, fn_footprintSpacing,
+    fn_spanM, type LatLng,
+} from './geo/geoCore';
 import { OP_EVENT_NAMES, SYS_EVENT_PAYLOADS, type Operation } from './types';
 
 export interface ValidationError {
@@ -144,6 +147,46 @@ const DEFAULT_MIN_VSEP_M = 5;
 /** P4B-09 — approval/launch defaults (params.approval_timeout_s / launch_min_bat). */
 const DEFAULT_APPROVAL_TIMEOUT_S = 120;
 const DEFAULT_LAUNCH_MIN_BAT = 60;
+
+const PATTERN_KINDS = fn_enumSet('patternKind');
+const PATTERN_FOOTPRINT_KEYS = fn_allowedKeys('patternFootprint');
+
+/** P4B-03A — cam_trigger {dist_m} object keys and lane_actions lists. */
+const CAM_TRIGGER_OBJ_KEYS: ReadonlySet<string> = new Set(['dist_m']);
+const LANE_ACTION_KEYS: ReadonlySet<string> = new Set(['start', 'end']);
+
+/**
+ * P4B-03A — pattern fields meaningful only on some kinds (a field present
+ * on the wrong kind warns, never silently ignored). alt/frame/
+ * accept_radius/speed/cam_trigger/lane_actions/actions apply to all kinds;
+ * footprint additionally feeds cam_trigger 'auto' on every kind.
+ */
+const PATTERN_FIELD_KINDS: Record<string, readonly string[]> = {
+    area: ['survey'],
+    path: ['corridor'],
+    width: ['corridor'],
+    center: ['orbit', 'expanding_square'],
+    r: ['orbit'],
+    step: ['expanding_square'],
+    max_r: ['expanding_square'],
+    spacing: ['survey', 'corridor'],
+    heading: ['survey', 'expanding_square'],
+    start: ['survey', 'corridor'],
+    overshoot: ['survey', 'corridor'],
+    inset: ['survey', 'corridor'],
+};
+
+/** pattern fields that are meaningless on non-pattern steps (warn). */
+const PATTERN_ONLY_KEYS: readonly string[] = [
+    'area', 'path', 'width', 'center', 'r', 'spacing', 'footprint',
+    'start', 'overshoot', 'inset', 'cam_trigger', 'lane_actions', 'max_r',
+];
+
+/** fields of other step kinds that are meaningless on a pattern (warn). */
+const NON_PATTERN_STEP_KEYS: readonly string[] = [
+    'pos', 'radius', 'time', 'unlim', 'deg', 'rate',
+    'timeout', 'on_timeout', 'payload', 'with', 'on_error',
+];
 
 const ROOT_KEYS = new Set(Object.keys(SCHEMA.properties));
 const ROLE_KEYS = fn_allowedKeys('role');
@@ -755,6 +798,12 @@ function fn_validateNavStep(step: Record<string, unknown>, path: string, ctx: St
 
 function fn_validateSetStep(step: Record<string, unknown>, path: string, steps: unknown[], ctx: StepCtx, err: Sink): void {
     const set = step.set;
+    // P4B-03A — cam_trigg is produced by pattern expansion only; naming it
+    // explicitly beats the generic enum error.
+    if (set === 'cam_trigg') {
+        err(`${path}.set`, `set 'cam_trigg' is internal — it is produced by pattern expansion, do not author it`);
+        return;
+    }
     if (typeof set !== 'string' || !SET_KINDS.has(set)) {
         err(`${path}.set`, `set must be one of ${[...SET_KINDS].join('|')}`);
         return;
@@ -997,6 +1046,347 @@ function fn_validateDoStep(step: Record<string, unknown>, path: string, ctx: Ste
     }
 }
 
+/* ------------------------------------------------------------------ *
+ *  P4B-03A — pattern steps                                             *
+ * ------------------------------------------------------------------ */
+
+/** one pattern vertex: exactly [lat,lng] with valid ranges. */
+function fn_isPatternPoint(v: unknown): boolean {
+    return Array.isArray(v) && v.length === 2
+        && fn_isNum(v[0]) && v[0] >= -90 && v[0] <= 90
+        && fn_isNum(v[1]) && v[1] >= -180 && v[1] <= 180;
+}
+
+/**
+ * PAT-CORRIDOR-TURN — the widest offset lane must not fold back on any
+ * segment: at an interior vertex with deflection delta the inside lane's
+ * miter tip advances d_max·tan(delta/2) metres along each adjacent
+ * segment (d_max = the outermost lane's offset); when the two ends of a
+ * segment eat it entirely, the offset lanes self-intersect. Checked per
+ * side — a Z (left-then-right) folds neither side alone.
+ */
+function fn_checkCorridorTurns(points: [number, number][], width: number, spacing: number, path: string, err: Sink): void {
+    const proj = fn_project(points[0]);
+    const enu = points.map(proj.toEnu);
+    const n = enu.length;
+    const laneCount = Math.floor(width / spacing) + 1;
+    const dMax = ((laneCount - 1) / 2) * spacing;
+    if (dMax <= 0) return; // the centre lane alone cannot fold
+    interface Turn { left: boolean; advance: number }
+    const turns: (Turn | null)[] = new Array<Turn | null>(n).fill(null);
+    for (let i = 1; i < n - 1; ++i) {
+        const dx1 = enu[i][0] - enu[i - 1][0];
+        const dy1 = enu[i][1] - enu[i - 1][1];
+        const dx2 = enu[i + 1][0] - enu[i][0];
+        const dy2 = enu[i + 1][1] - enu[i][1];
+        const l1 = Math.hypot(dx1, dy1);
+        const l2 = Math.hypot(dx2, dy2);
+        if (l1 < 1e-9 || l2 < 1e-9) continue;
+        const cross = (dx1 * dy2 - dy1 * dx2) / (l1 * l2);
+        const dot = (dx1 * dx2 + dy1 * dy2) / (l1 * l2);
+        const delta = Math.atan2(Math.abs(cross), dot); // 0..pi
+        if (delta < 1e-6) continue;
+        turns[i] = { left: cross > 0, advance: dMax * Math.tan(delta / 2) };
+    }
+    const reported = new Set<number>();
+    for (let i = 0; i + 1 < n; ++i) {
+        const segLen = Math.hypot(enu[i + 1][0] - enu[i][0], enu[i + 1][1] - enu[i][1]);
+        if (segLen < 1e-9) {
+            err(`${path}.path[${i + 1}]`, `corridor segment ${i} -> ${i + 1} is zero-length`);
+            continue;
+        }
+        for (const side of [true, false]) { // true = left-offset lanes
+            let advance = 0;
+            let worstV = -1;
+            let worstA = 0;
+            for (const v of [i, i + 1]) {
+                const t = turns[v];
+                if (t !== null && t.left === side) {
+                    advance += t.advance;
+                    if (t.advance > worstA) {
+                        worstA = t.advance;
+                        worstV = v;
+                    }
+                }
+            }
+            if (advance >= segLen - 1e-9 && worstV >= 0 && !reported.has(worstV)) {
+                reported.add(worstV);
+                err(`${path}.path[${worstV}]`, `PAT-CORRIDOR-TURN at path[${worstV}]: the ${side ? 'left' : 'right'} offset lane folds — the turn is too sharp for width ${width} m`);
+                break;
+            }
+        }
+    }
+}
+
+function fn_checkPatternActions(actions: unknown, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
+    if (!Array.isArray(actions)) {
+        err(path, 'actions must be an array');
+        return;
+    }
+    for (let i = 0; i < actions.length; ++i) {
+        const a = actions[i];
+        const apath = `${path}[${i}]`;
+        if (!fn_isObject(a)) {
+            err(apath, 'action must be an object {on, do, with?}');
+            continue;
+        }
+        fn_warnUnknownKeys(a, ACTION_KEYS, apath, warn);
+        if (typeof a.on !== 'string' || !ACTION_ON.has(a.on)) {
+            err(`${apath}.on`, `actions[].on must be one of ${[...ACTION_ON].join('|')}`);
+        }
+        fn_checkCapDo(a.do, a.with, apath, ctx, err, warn);
+    }
+}
+
+/**
+ * P4B-03A — a `pattern` step: a parametric survey/corridor/orbit/
+ * expanding_square the compiler expands into nav/set steps. Flight
+ * missions only (a pattern step makes its mission non-sensor, exactly
+ * like a nav step; the static-binding check fires at compile).
+ */
+function fn_validatePatternStep(step: Record<string, unknown>, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
+    const pattern = step.pattern;
+    if (typeof pattern !== 'string' || !PATTERN_KINDS.has(pattern)) {
+        err(`${path}.pattern`, `pattern must be one of ${[...PATTERN_KINDS].join('|')}`);
+        return;
+    }
+    const kind = pattern as string;
+    if (ctx.sensor) {
+        // unreachable today — the pattern itself makes the mission a
+        // flight mission; belt for future step kinds.
+        err(`${path}.pattern`, `pattern '${step.id}' is a flight step — it cannot appear in a sensor mission`);
+        return;
+    }
+
+    // fields that are meaningful only on other kinds — never silently dropped
+    for (const key of Object.keys(PATTERN_FIELD_KINDS)) {
+        if (step[key] !== undefined && !PATTERN_FIELD_KINDS[key].includes(kind)) {
+            warn(`${path}.${key}`, `'${key}' on pattern '${kind}' is ignored — it applies to ${PATTERN_FIELD_KINDS[key].join('|')}`);
+        }
+    }
+    // fields of other step kinds are meaningless here
+    for (const key of NON_PATTERN_STEP_KEYS) {
+        if (step[key] !== undefined) {
+            warn(`${path}.${key}`, `'${key}' on a pattern step is ignored`);
+        }
+    }
+    // the P4B-03 corner option index selects a survey corner; a corridor
+    // has no corners — 'nearest' is the only meaningful start there.
+    if (kind === 'corridor' && typeof step.start === 'number') {
+        warn(`${path}.start`, `a corner index applies to survey only — corridor uses 'nearest'`);
+    }
+
+    // common scalar fields
+    if (!fn_isNum(step.alt) || step.alt <= 0) {
+        err(`${path}.alt`, `pattern '${kind}' requires alt (number > 0, metres)`);
+    }
+    if (step.frame !== undefined && (typeof step.frame !== 'string' || !FRAME_KINDS.has(step.frame))) {
+        err(`${path}.frame`, `frame must be one of ${[...FRAME_KINDS].join('|')}`);
+    }
+    if (step.accept_radius !== undefined && (!fn_isNum(step.accept_radius) || step.accept_radius <= 0)) {
+        err(`${path}.accept_radius`, 'accept_radius must be a number > 0 (metres)');
+    }
+    if (step.speed !== undefined && (!fn_isNum(step.speed) || step.speed <= 0)) {
+        err(`${path}.speed`, 'speed must be a number > 0 (m/s)');
+    }
+    if (step.heading !== undefined && !fn_isNum(step.heading)) {
+        err(`${path}.heading`, 'heading must be a number (degrees)');
+    }
+    if (step.start !== undefined && step.start !== 'nearest'
+        && !(fn_isInt(step.start) && step.start >= 0 && step.start <= 3)) {
+        err(`${path}.start`, `start must be 'nearest' or a corner option index 0..3`);
+    }
+    for (const key of ['overshoot', 'inset'] as const) {
+        if (step[key] !== undefined && (!fn_isNum(step[key]) || (step[key] as number) < 0)) {
+            err(`${path}.${key}`, `${key} must be a number >= 0 (metres)`);
+        }
+    }
+
+    // footprint (required fields; optional vfov_deg/front_overlap feed cam_trigger 'auto')
+    let fp: Record<string, unknown> | undefined;
+    let fpOk = false;
+    if (step.footprint !== undefined) {
+        if (!fn_isObject(step.footprint)) {
+            err(`${path}.footprint`, 'footprint must be an object {hfov_deg, vfov_deg?, side_overlap, front_overlap?}');
+        } else {
+            fp = step.footprint;
+            fn_warnUnknownKeys(fp, PATTERN_FOOTPRINT_KEYS, `${path}.footprint`, warn);
+            if (!fn_isNum(fp.hfov_deg) || fp.hfov_deg <= 0 || fp.hfov_deg >= 180) {
+                err(`${path}.footprint.hfov_deg`, 'hfov_deg is required: a number in (0,180)');
+            }
+            if (fp.vfov_deg !== undefined && (!fn_isNum(fp.vfov_deg) || fp.vfov_deg <= 0 || fp.vfov_deg >= 180)) {
+                err(`${path}.footprint.vfov_deg`, 'vfov_deg must be a number in (0,180)');
+            }
+            if (!fn_isNum(fp.side_overlap) || fp.side_overlap < 0 || fp.side_overlap > 0.9) {
+                err(`${path}.footprint.side_overlap`, 'side_overlap is required: a number in [0,0.9]');
+            }
+            if (fp.front_overlap !== undefined && (!fn_isNum(fp.front_overlap) || fp.front_overlap < 0 || fp.front_overlap > 0.9)) {
+                err(`${path}.footprint.front_overlap`, 'front_overlap must be a number in [0,0.9]');
+            }
+            fpOk = fn_isNum(fp.hfov_deg) && fp.hfov_deg > 0 && fp.hfov_deg < 180
+                && fn_isNum(fp.side_overlap) && fp.side_overlap >= 0 && fp.side_overlap <= 0.9;
+        }
+    }
+
+    // the lane spacing the expansion will use (for the corridor fold check)
+    let spacing: number | undefined;
+    if (kind === 'survey' || kind === 'corridor') {
+        const hasSpacing = step.spacing !== undefined;
+        if (hasSpacing === (fp !== undefined)) {
+            err(path, `pattern '${kind}' needs exactly one of spacing | footprint`);
+        }
+        if (hasSpacing) {
+            if (!fn_isNum(step.spacing) || step.spacing < GEO_MIN_SPACING_M) {
+                err(`${path}.spacing`, `spacing must be a number >= ${GEO_MIN_SPACING_M} (metres)`);
+            } else {
+                spacing = step.spacing;
+            }
+        } else if (fpOk && fp !== undefined && fn_isNum(step.alt) && step.alt > 0) {
+            spacing = fn_footprintSpacing(step.alt, fp.hfov_deg as number, fp.side_overlap as number);
+        }
+    }
+
+    // cam_trigger
+    const ct = step.cam_trigger;
+    if (ct !== undefined && ct !== 'off' && ct !== 'auto' && !fn_isObject(ct)) {
+        err(`${path}.cam_trigger`, `cam_trigger must be 'off' | 'auto' | {dist_m}`);
+    } else if (fn_isObject(ct)) {
+        fn_warnUnknownKeys(ct, CAM_TRIGGER_OBJ_KEYS, `${path}.cam_trigger`, warn);
+        if (!fn_isNum(ct.dist_m) || ct.dist_m <= 0) {
+            err(`${path}.cam_trigger.dist_m`, 'dist_m must be a number > 0 (metres)');
+        }
+    } else if (ct === 'auto') {
+        if (!fpOk || fp === undefined) {
+            err(`${path}.cam_trigger`, `cam_trigger 'auto' needs a valid footprint`);
+        } else {
+            if (!fn_isNum(fp.vfov_deg)) {
+                err(`${path}.footprint.vfov_deg`, `cam_trigger 'auto' needs footprint.vfov_deg`);
+            }
+            if (!fn_isNum(fp.front_overlap)) {
+                err(`${path}.footprint.front_overlap`, `cam_trigger 'auto' needs footprint.front_overlap`);
+            }
+        }
+    }
+
+    // lane_actions: {start|end} lists, <= 4 StepActions each, on:'reached'
+    const la = step.lane_actions;
+    if (la !== undefined) {
+        if (!fn_isObject(la)) {
+            err(`${path}.lane_actions`, 'lane_actions must be an object {start?, end?}');
+        } else {
+            fn_warnUnknownKeys(la, LANE_ACTION_KEYS, `${path}.lane_actions`, warn);
+            for (const key of ['start', 'end'] as const) {
+                const list = la[key];
+                if (list === undefined) continue;
+                const lpath = `${path}.lane_actions.${key}`;
+                if (!Array.isArray(list) || list.length === 0) {
+                    err(lpath, `lane_actions.${key} must be a non-empty array of actions`);
+                    continue;
+                }
+                if (list.length > 4) {
+                    err(lpath, `lane_actions.${key} has ${list.length} actions (limit 4)`);
+                }
+                for (let i = 0; i < list.length; ++i) {
+                    const a = list[i];
+                    const apath = `${lpath}[${i}]`;
+                    if (!fn_isObject(a)) {
+                        err(apath, 'action must be an object {on, do, with?}');
+                        continue;
+                    }
+                    fn_warnUnknownKeys(a, ACTION_KEYS, apath, warn);
+                    if (a.on !== 'reached') {
+                        err(`${apath}.on`, `lane_actions fire at the lane endpoint — on must be 'reached'`);
+                    }
+                    fn_checkCapDo(a.do, a.with, apath, ctx, err, warn);
+                }
+            }
+        }
+    }
+    // the pattern's own actions: 'start' anchors the first expanded item,
+    // 'reached' the last — both are reliable (patterns emit wp/loiter-turns)
+    if (step.actions !== undefined) {
+        fn_checkPatternActions(step.actions, `${path}.actions`, ctx, err, warn);
+    }
+
+    // per-kind geometry
+    switch (kind) {
+        case 'survey': {
+            const area = step.area;
+            if (!Array.isArray(area) || area.length < 3) {
+                err(`${path}.area`, 'survey needs area [[lat,lng],…] with >= 3 points');
+            } else {
+                let ptsOk = true;
+                for (let i = 0; i < area.length; ++i) {
+                    if (!fn_isPatternPoint(area[i])) {
+                        err(`${path}.area[${i}]`, 'a survey vertex must be [lat,lng]');
+                        ptsOk = false;
+                    }
+                }
+                if (ptsOk) {
+                    const { pts } = fn_polyToEnu(area as [number, number][]);
+                    if (!fn_isSimpleXy(pts)) {
+                        err(`${path}.area`, 'survey area must be a SIMPLE polygon — it self-intersects');
+                    }
+                    if (fn_spanM(pts) > GEO_MAX_REGION_M) {
+                        err(`${path}.area`, 'survey area is larger than the 20 km region limit');
+                    }
+                }
+            }
+            break;
+        }
+        case 'corridor': {
+            const ppath = step.path;
+            let pathOk = false;
+            if (!Array.isArray(ppath) || ppath.length < 2) {
+                err(`${path}.path`, 'corridor needs path [[lat,lng],…] with >= 2 points');
+            } else {
+                pathOk = true;
+                for (let i = 0; i < ppath.length; ++i) {
+                    if (!fn_isPatternPoint(ppath[i])) {
+                        err(`${path}.path[${i}]`, 'a corridor path vertex must be [lat,lng]');
+                        pathOk = false;
+                    }
+                }
+            }
+            if (!fn_isNum(step.width) || step.width <= 0) {
+                err(`${path}.width`, 'corridor needs width (number > 0, metres)');
+            }
+            if (pathOk && fn_isNum(step.width) && step.width > 0 && spacing !== undefined && spacing > 0) {
+                fn_checkCorridorTurns(ppath as [number, number][], step.width, spacing, path, err);
+            }
+            break;
+        }
+        case 'orbit': {
+            if (!fn_isPatternPoint(step.center)) {
+                err(`${path}.center`, 'orbit needs center [lat,lng]');
+            }
+            if (!fn_isNum(step.r) || step.r <= 0) {
+                err(`${path}.r`, 'orbit needs r (number > 0, metres)');
+            }
+            if (!fn_isInt(step.turns) || step.turns < 1 || step.turns > 20) {
+                err(`${path}.turns`, 'orbit needs turns (integer 1..20)');
+            }
+            break;
+        }
+        case 'expanding_square': {
+            if (!fn_isPatternPoint(step.center)) {
+                err(`${path}.center`, 'expanding_square needs center [lat,lng]');
+            }
+            if (!fn_isNum(step.step) || step.step <= 0) {
+                err(`${path}.step`, 'expanding_square needs step (number > 0, metres)');
+            }
+            if (!fn_isNum(step.max_r) || step.max_r < 0) {
+                err(`${path}.max_r`, 'expanding_square needs max_r (number >= 0, metres)');
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    // a pattern leaves the vehicle at its last expanded item — positioned
+    ctx.hasPos = true;
+}
+
 function fn_checkBranchTarget(target: unknown, key: string, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
     const tpath = `${path}.branch.${key}`;
     if (typeof target !== 'string' || target.length === 0) {
@@ -1076,14 +1466,29 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
         ctx.stepIds.add(id);
     }
 
-    const kinds = ['nav', 'set', 'gate', 'emit', 'branch', 'do'].filter((k) => step[k] !== undefined);
+    const kinds = ['nav', 'set', 'gate', 'emit', 'branch', 'do', 'pattern'].filter((k) => step[k] !== undefined);
     if (kinds.length !== 1) {
-        err(path, `step '${JSON.stringify(id)}' must have exactly one of nav|set|gate|emit|branch|do (found ${kinds.length === 0 ? 'none' : kinds.join('+')})`);
+        err(path, `step '${JSON.stringify(id)}' must have exactly one of nav|set|gate|emit|branch|do|pattern (found ${kinds.length === 0 ? 'none' : kinds.join('+')})`);
     }
-    if (step.actions !== undefined && step.nav === undefined) {
-        err(`${path}.actions`, 'actions are allowed on nav steps only');
+    if (step.actions !== undefined && step.nav === undefined && step.pattern === undefined) {
+        err(`${path}.actions`, 'actions are allowed on nav and pattern steps only');
+    }
+    // P4B-03A — parent/tag are written by pattern expansion only; an
+    // authored value would be overwritten, so reject it instead.
+    if (step.parent !== undefined) {
+        err(`${path}.parent`, `'parent' is an internal pattern-expansion field — do not author it`);
+    }
+    if (step.tag !== undefined) {
+        err(`${path}.tag`, `'tag' is an internal pattern-expansion field — do not author it`);
     }
     // known-but-misplaced keys (SU-01 fields apply to one step kind each)
+    if (kinds[0] !== 'pattern') {
+        for (const key of PATTERN_ONLY_KEYS) {
+            if (step[key] !== undefined) {
+                warn(`${path}.${key}`, `'${key}' applies to pattern steps only — ignored`);
+            }
+        }
+    }
     if (step.payload_from !== undefined && kinds[0] !== 'emit') {
         warn(`${path}.payload_from`, 'payload_from applies to emit steps only — ignored');
     }
@@ -1125,6 +1530,7 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
         case 'emit':   fn_validateEmitStep(step, path, ctx, err, warn); break;
         case 'branch': fn_validateBranchStep(step, path, ctx, err, warn); break;
         case 'do':     fn_validateDoStep(step, path, ctx, err, warn); break;
+        case 'pattern': fn_validatePatternStep(step, path, ctx, err, warn); break;
     }
 }
 
@@ -1408,7 +1814,8 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
 export function fn_missionIsSensor(mission: { steps?: unknown }): boolean {
     return !Array.isArray(mission.steps)
         ? false
-        : !mission.steps.some((s) => fn_isObject(s) && (s.nav !== undefined || s.set !== undefined));
+        : !mission.steps.some((s) => fn_isObject(s)
+            && (s.nav !== undefined || s.set !== undefined || s.pattern !== undefined));
 }
 
 function fn_validateMission(mission: unknown, path: string, missionId: string, roleMissions: Record<string, unknown>, branchTargets: ReadonlySet<string>, ctx: EventCtx, err: Sink, warn: Sink): void {
