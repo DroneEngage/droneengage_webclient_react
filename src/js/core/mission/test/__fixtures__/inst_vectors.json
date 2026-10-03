@@ -1,0 +1,4061 @@
+{
+  "v": 1,
+  "comment": "TASK-P4B-04 template-instantiation conformance vectors. Each case = a compiled PackageTemplate (the pkg.templates.<id> shape) + an evaluation ctx {event, target, self, op} (roots for ${...}; event is the triggering envelope {id,n,p,src,t,tgt}). Pipeline order: when -> once_per -> precheck -> approval -> gen. expect is either {items, rows, hash} (+ once_key when the trigger has once_per, + warnings when non-empty) — items = generated FC items + post_items, rows = gen.* seq rows + each_point 'action' at_seq rows on every generated wp/loiter + post_rows shifted behind the generated items, hash = 'sha256:' + SHA-256 over the canonical JSON of items — or {skip: when|when_error|once|precheck|approval (+index/once_key/error)} or {error: 'EXPR_ERR <code> <path>' | 'GEN_ERR <msg>'}. once_per keys: '<mission>|target|<tid>' (ctx.target.tid, else event.p.tid, else event.tgt), '<mission>|event|<envelope id>', '<mission>|run'. GenItem 'here' encodes ctx.self.pos lat/lng (lat/lng 0 when unknown); accept defaults to 5. Expected values are produced by the TS reference (src/js/core/mission/instantiate.ts); the C++ twin in de_comm must agree exactly.",
+  "cases": [
+    {
+      "name": "orbit: person target instantiates (when+precheck pass, once_per target)",
+      "mission": "orbit_track",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new",
+          "when": "${target.cls == 'person'}",
+          "once_per": "target"
+        },
+        "priority": 0,
+        "precheck": [
+          "${self.bat >= 35}"
+        ],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": "${op.params.orbit_r}",
+            "turns": 3,
+            "alt": "${self.pos[2]}"
+          }
+        },
+        "each_point": {
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.capture",
+              "with": {
+                "count": 1
+              }
+            }
+          ]
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e1",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000001000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.001,
+              31.001
+            ],
+            "unc_m": 8,
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "area": [
+            [
+              29.995,
+              30.995
+            ],
+            [
+              30.005,
+              30.995
+            ],
+            [
+              30.005,
+              31.005
+            ],
+            [
+              29.995,
+              31.005
+            ]
+          ],
+          "params": {
+            "speed": 8,
+            "orbit_r": 30,
+            "turns": 3
+          }
+        }
+      },
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              42
+            ]
+          },
+          {
+            "c": 18,
+            "ft": 3,
+            "mv": [
+              3,
+              0,
+              30,
+              0,
+              30.001,
+              31.001,
+              42
+            ]
+          },
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "gen:entry",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 1,
+            "on": "reached",
+            "mission": "orbit_track",
+            "step": "gen:entry",
+            "kind": "action",
+            "do": "camera.capture",
+            "with": {
+              "count": 1
+            }
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "gen:orbit",
+            "kind": "gen.loiter"
+          },
+          {
+            "at_seq": 2,
+            "on": "reached",
+            "mission": "orbit_track",
+            "step": "gen:orbit",
+            "kind": "action",
+            "do": "camera.capture",
+            "with": {
+              "count": 1
+            }
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 4,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 5,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "hash": "sha256:cc15df4cd894213a9ecee84deb252632f42cd231d0f0b49767745dd8bafc8d40",
+        "once_key": "orbit_track|target|d1"
+      }
+    },
+    {
+      "name": "orbit: when filters a non-person target",
+      "mission": "orbit_track",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new",
+          "when": "${target.cls == 'person'}",
+          "once_per": "target"
+        },
+        "priority": 0,
+        "precheck": [
+          "${self.bat >= 35}"
+        ],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": "${op.params.orbit_r}",
+            "turns": 3,
+            "alt": "${self.pos[2]}"
+          }
+        },
+        "each_point": {
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.capture",
+              "with": {
+                "count": 1
+              }
+            }
+          ]
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e2",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000002000,
+          "tgt": "d2",
+          "p": {
+            "tid": "d2",
+            "cls": "car",
+            "pos": [
+              30.002,
+              31.002
+            ],
+            "unc_m": 12,
+            "conf": 0.8
+          }
+        },
+        "target": {
+          "tid": "d2",
+          "cls": "car",
+          "pos": [
+            30.002,
+            31.002
+          ],
+          "unc_m": 12,
+          "conf": 0.8,
+          "st": "candidate",
+          "members": [
+            "d2"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "area": [
+            [
+              29.995,
+              30.995
+            ],
+            [
+              30.005,
+              30.995
+            ],
+            [
+              30.005,
+              31.005
+            ],
+            [
+              29.995,
+              31.005
+            ]
+          ],
+          "params": {
+            "speed": 8,
+            "orbit_r": 30,
+            "turns": 3
+          }
+        }
+      },
+      "expect": {
+        "skip": "when"
+      }
+    },
+    {
+      "name": "orbit: when expression error skips the candidate",
+      "mission": "orbit_track",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new",
+          "when": "${target.cls > 1}"
+        },
+        "priority": 0,
+        "precheck": [
+          "${self.bat >= 35}"
+        ],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": "${op.params.orbit_r}",
+            "turns": 3,
+            "alt": "${self.pos[2]}"
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e1",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000001000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.001,
+              31.001
+            ],
+            "unc_m": 8,
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "area": [
+            [
+              29.995,
+              30.995
+            ],
+            [
+              30.005,
+              30.995
+            ],
+            [
+              30.005,
+              31.005
+            ],
+            [
+              29.995,
+              31.005
+            ]
+          ],
+          "params": {
+            "speed": 8,
+            "orbit_r": 30
+          }
+        }
+      },
+      "expect": {
+        "skip": "when_error",
+        "error": "EXPR_ERR type src:11"
+      }
+    },
+    {
+      "name": "orbit: once_per target key already used this run",
+      "mission": "orbit_track",
+      "used_once": [
+        "orbit_track|target|d1"
+      ],
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new",
+          "when": "${target.cls == 'person'}",
+          "once_per": "target"
+        },
+        "priority": 0,
+        "precheck": [
+          "${self.bat >= 35}"
+        ],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": "${op.params.orbit_r}",
+            "turns": 3,
+            "alt": "${self.pos[2]}"
+          }
+        },
+        "each_point": {
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.capture",
+              "with": {
+                "count": 1
+              }
+            }
+          ]
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e3",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000003000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.0011,
+              31.0011
+            ],
+            "unc_m": 8,
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.0011,
+            31.0011
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "area": [
+            [
+              29.995,
+              30.995
+            ],
+            [
+              30.005,
+              30.995
+            ],
+            [
+              30.005,
+              31.005
+            ],
+            [
+              29.995,
+              31.005
+            ]
+          ],
+          "params": {
+            "speed": 8,
+            "orbit_r": 30
+          }
+        }
+      },
+      "expect": {
+        "skip": "once",
+        "once_key": "orbit_track|target|d1"
+      }
+    },
+    {
+      "name": "orbit: once_per event key form",
+      "mission": "orbit_track",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new",
+          "when": "${target.cls == 'person'}",
+          "once_per": "event"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": 30,
+            "turns": 3,
+            "alt": 42
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e9",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000009000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.001,
+              31.001
+            ],
+            "unc_m": 8,
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "area": [
+            [
+              29.995,
+              30.995
+            ],
+            [
+              30.005,
+              30.995
+            ],
+            [
+              30.005,
+              31.005
+            ],
+            [
+              29.995,
+              31.005
+            ]
+          ],
+          "params": {
+            "speed": 8
+          }
+        }
+      },
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              42
+            ]
+          },
+          {
+            "c": 18,
+            "ft": 3,
+            "mv": [
+              3,
+              0,
+              30,
+              0,
+              30.001,
+              31.001,
+              42
+            ]
+          },
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "gen:entry",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "gen:orbit",
+            "kind": "gen.loiter"
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 4,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 5,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "hash": "sha256:cc15df4cd894213a9ecee84deb252632f42cd231d0f0b49767745dd8bafc8d40",
+        "once_key": "orbit_track|event|e9"
+      }
+    },
+    {
+      "name": "orbit: once_per run key form",
+      "mission": "orbit_track",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new",
+          "once_per": "run"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": 30,
+            "turns": 3,
+            "alt": 42
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e10",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000010000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.001,
+              31.001
+            ],
+            "unc_m": 8,
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {
+            "speed": 8
+          }
+        }
+      },
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              42
+            ]
+          },
+          {
+            "c": 18,
+            "ft": 3,
+            "mv": [
+              3,
+              0,
+              30,
+              0,
+              30.001,
+              31.001,
+              42
+            ]
+          },
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "gen:entry",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "gen:orbit",
+            "kind": "gen.loiter"
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 4,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 5,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "hash": "sha256:cc15df4cd894213a9ecee84deb252632f42cd231d0f0b49767745dd8bafc8d40",
+        "once_key": "orbit_track|run"
+      }
+    },
+    {
+      "name": "precheck: second expression fails at index 1",
+      "mission": "sector_scan",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new",
+          "when": "${target.cls == 'phone'}",
+          "once_per": "target"
+        },
+        "priority": 30,
+        "precheck": [
+          "${self.bat >= 10}",
+          "${target.conf >= 0.95}"
+        ],
+        "approval": "auto",
+        "transit": true,
+        "gen": {
+          "type": "lawnmower",
+          "params": {
+            "area": "${square_around(target.pos, 160)}",
+            "spacing": 40,
+            "alt": "${self.pos[2]}"
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e4",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000004000,
+          "tgt": "d3",
+          "p": {
+            "tid": "d3",
+            "cls": "phone",
+            "pos": [
+              30.001,
+              31.001
+            ],
+            "unc_m": 6,
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d3",
+          "cls": "phone",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 6,
+          "conf": 0.9,
+          "st": "candidate",
+          "members": [
+            "d3"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            50
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "area": [
+            [
+              29.995,
+              30.995
+            ],
+            [
+              30.005,
+              30.995
+            ],
+            [
+              30.005,
+              31.005
+            ],
+            [
+              29.995,
+              31.005
+            ]
+          ],
+          "params": {
+            "speed": 8
+          }
+        }
+      },
+      "expect": {
+        "skip": "precheck",
+        "index": 1
+      }
+    },
+    {
+      "name": "precheck: expression error also skips the candidate",
+      "mission": "sector_scan",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new"
+        },
+        "priority": 30,
+        "precheck": [
+          "${self.bat + 'x'}"
+        ],
+        "approval": "auto",
+        "transit": true,
+        "gen": {
+          "type": "lawnmower",
+          "params": {
+            "area": "${square_around(target.pos, 160)}",
+            "spacing": 40,
+            "alt": 50
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e5",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000005000,
+          "tgt": "d3",
+          "p": {
+            "tid": "d3",
+            "cls": "phone",
+            "pos": [
+              30.001,
+              31.001
+            ],
+            "unc_m": 6,
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d3",
+          "cls": "phone",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 6,
+          "conf": 0.9,
+          "st": "candidate",
+          "members": [
+            "d3"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            50
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {}
+        }
+      },
+      "expect": {
+        "skip": "precheck",
+        "index": 0,
+        "error": "EXPR_ERR type src:9"
+      }
+    },
+    {
+      "name": "approval: non-auto activation is handed to approvals",
+      "mission": "deliver_pack",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "detect.person",
+          "when": "${target.conf >= 0.6}",
+          "once_per": "target"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "operator",
+        "transit": false,
+        "gen": {
+          "type": "deliver",
+          "params": {
+            "to": "${target.pos}",
+            "transit_alt": 60,
+            "drop_alt": 15,
+            "hover_s": 10
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "deliver_pack",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "deliver_pack",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "deliver_pack",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e6",
+          "n": "detect.person",
+          "src": "u2",
+          "t": 1700000006000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.001,
+              31.001
+            ],
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {}
+        }
+      },
+      "expect": {
+        "skip": "approval",
+        "once_key": "deliver_pack|target|d1"
+      }
+    },
+    {
+      "name": "lawnmower: square_around + footprint_spacing expressions",
+      "mission": "sector_scan",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new",
+          "when": "${target.cls == 'phone'}",
+          "once_per": "target"
+        },
+        "priority": 30,
+        "precheck": [
+          "${self.bat >= 40}"
+        ],
+        "approval": "auto",
+        "transit": true,
+        "gen": {
+          "type": "lawnmower",
+          "params": {
+            "area": "${square_around(target.pos, 160)}",
+            "spacing": "${footprint_spacing(50, 62.2, 0.3)}",
+            "alt": "${self.pos[2]}",
+            "from": "${[self.pos[0], self.pos[1]]}"
+          }
+        },
+        "each_point": {
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.capture"
+            }
+          ]
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e7",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000007000,
+          "tgt": "d3",
+          "p": {
+            "tid": "d3",
+            "cls": "phone",
+            "pos": [
+              30.001,
+              31.001
+            ],
+            "unc_m": 6,
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d3",
+          "cls": "phone",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 6,
+          "conf": 0.9,
+          "st": "candidate",
+          "members": [
+            "d3"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            50
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "area": [
+            [
+              29.99,
+              30.99
+            ],
+            [
+              30.01,
+              30.99
+            ],
+            [
+              30.01,
+              31.01
+            ],
+            [
+              29.99,
+              31.01
+            ]
+          ],
+          "params": {
+            "speed": 8
+          }
+        }
+      },
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0002805,
+              31.0003422,
+              50
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0017195,
+              31.0003422,
+              50
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0017195,
+              31.0007807,
+              50
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0002805,
+              31.0007807,
+              50
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0002805,
+              31.0012193,
+              50
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0017195,
+              31.0012193,
+              50
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0017195,
+              31.0016578,
+              50
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0002805,
+              31.0016578,
+              50
+            ]
+          },
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "sector_scan",
+            "step": "gen:lane3_a",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 1,
+            "on": "reached",
+            "mission": "sector_scan",
+            "step": "gen:lane3_a",
+            "kind": "action",
+            "do": "camera.capture"
+          },
+          {
+            "seq": 2,
+            "mission": "sector_scan",
+            "step": "gen:lane3_b",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 2,
+            "on": "reached",
+            "mission": "sector_scan",
+            "step": "gen:lane3_b",
+            "kind": "action",
+            "do": "camera.capture"
+          },
+          {
+            "seq": 3,
+            "mission": "sector_scan",
+            "step": "gen:lane2_b",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 3,
+            "on": "reached",
+            "mission": "sector_scan",
+            "step": "gen:lane2_b",
+            "kind": "action",
+            "do": "camera.capture"
+          },
+          {
+            "seq": 4,
+            "mission": "sector_scan",
+            "step": "gen:lane2_a",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 4,
+            "on": "reached",
+            "mission": "sector_scan",
+            "step": "gen:lane2_a",
+            "kind": "action",
+            "do": "camera.capture"
+          },
+          {
+            "seq": 5,
+            "mission": "sector_scan",
+            "step": "gen:lane1_a",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 5,
+            "on": "reached",
+            "mission": "sector_scan",
+            "step": "gen:lane1_a",
+            "kind": "action",
+            "do": "camera.capture"
+          },
+          {
+            "seq": 6,
+            "mission": "sector_scan",
+            "step": "gen:lane1_b",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 6,
+            "on": "reached",
+            "mission": "sector_scan",
+            "step": "gen:lane1_b",
+            "kind": "action",
+            "do": "camera.capture"
+          },
+          {
+            "seq": 7,
+            "mission": "sector_scan",
+            "step": "gen:lane0_b",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 7,
+            "on": "reached",
+            "mission": "sector_scan",
+            "step": "gen:lane0_b",
+            "kind": "action",
+            "do": "camera.capture"
+          },
+          {
+            "seq": 8,
+            "mission": "sector_scan",
+            "step": "gen:lane0_a",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 8,
+            "on": "reached",
+            "mission": "sector_scan",
+            "step": "gen:lane0_a",
+            "kind": "action",
+            "do": "camera.capture"
+          },
+          {
+            "seq": 9,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 10,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 11,
+            "mission": "sector_scan",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "hash": "sha256:7bd5e7befac83da6eda93a946ed13661a03d5fecc9438e1506b84f909629734e",
+        "once_key": "sector_scan|target|d3"
+      }
+    },
+    {
+      "name": "expanding_square: search pattern around the target",
+      "mission": "sar_box",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "expanding_square",
+          "params": {
+            "center": "${target.pos}",
+            "step": 40,
+            "max_r": 100,
+            "alt": "${self.pos[2]}",
+            "heading": 0
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "sar_box",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "sar_box",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "sar_box",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e8",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000008000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.001,
+              31.001
+            ],
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            55
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {
+            "speed": 6
+          }
+        }
+      },
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0013597,
+              31.001,
+              55
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0013597,
+              31.0014154,
+              55
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0006403,
+              31.0014154,
+              55
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0006403,
+              31.0005846,
+              55
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0017195,
+              31.0005846,
+              55
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0017195,
+              31.0018308,
+              55
+            ]
+          },
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "sar_box",
+            "step": "gen:leg1",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 2,
+            "mission": "sar_box",
+            "step": "gen:leg2",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 3,
+            "mission": "sar_box",
+            "step": "gen:leg3",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 4,
+            "mission": "sar_box",
+            "step": "gen:leg4",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 5,
+            "mission": "sar_box",
+            "step": "gen:leg5",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 6,
+            "mission": "sar_box",
+            "step": "gen:leg6",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 7,
+            "mission": "sar_box",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 8,
+            "mission": "sar_box",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 9,
+            "mission": "sar_box",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "hash": "sha256:193877a534d116490862aaf3622921a73131047e8456bfe15d2183b64ba3cc73"
+      }
+    },
+    {
+      "name": "transit: 'here' encodes the vehicle position at instantiation",
+      "mission": "go_target",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "transit",
+          "params": {
+            "to": "${target.pos}",
+            "alt": "${self.pos[2]}"
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e11",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000011000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.004,
+              31.004
+            ],
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.004,
+            31.004
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {}
+        }
+      },
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30,
+              31,
+              42
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.004,
+              31.004,
+              42
+            ]
+          },
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "go_target",
+            "step": "gen:climb_first",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 2,
+            "mission": "go_target",
+            "step": "gen:dest",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 3,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 4,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 5,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "hash": "sha256:3a7168e323ae8de77e6615bf7fc4a94def9a45ba8054f4d8430ff0a5d1fef946"
+      }
+    },
+    {
+      "name": "deliver: each_point actions on every generated item + with expression",
+      "mission": "deliver_pack",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "detect.person",
+          "when": "${target.conf >= 0.6}",
+          "once_per": "target"
+        },
+        "priority": 0,
+        "precheck": [
+          "${self.bat >= 35}"
+        ],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "deliver",
+          "params": {
+            "to": "${target.pos}",
+            "transit_alt": 60,
+            "drop_alt": 15,
+            "hover_s": 10
+          }
+        },
+        "each_point": {
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.capture",
+              "with": {
+                "note": "${event.n}",
+                "level": "${self.bat}"
+              }
+            }
+          ]
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "deliver_pack",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "deliver_pack",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "deliver_pack",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e12",
+          "n": "detect.person",
+          "src": "u2",
+          "t": 1700000012000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.004,
+              31.004
+            ],
+            "conf": 0.9
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.004,
+            31.004
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {}
+        }
+      },
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30,
+              31,
+              60
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.004,
+              31.004,
+              60
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.004,
+              31.004,
+              15
+            ]
+          },
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              10,
+              0,
+              0,
+              0,
+              30.004,
+              31.004,
+              15
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.004,
+              31.004,
+              60
+            ]
+          },
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "deliver_pack",
+            "step": "gen:climb_first",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 1,
+            "on": "reached",
+            "mission": "deliver_pack",
+            "step": "gen:climb_first",
+            "kind": "action",
+            "do": "camera.capture",
+            "with": {
+              "note": "detect.person",
+              "level": 78
+            }
+          },
+          {
+            "seq": 2,
+            "mission": "deliver_pack",
+            "step": "gen:dest",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 2,
+            "on": "reached",
+            "mission": "deliver_pack",
+            "step": "gen:dest",
+            "kind": "action",
+            "do": "camera.capture",
+            "with": {
+              "note": "detect.person",
+              "level": 78
+            }
+          },
+          {
+            "seq": 3,
+            "mission": "deliver_pack",
+            "step": "gen:drop",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 3,
+            "on": "reached",
+            "mission": "deliver_pack",
+            "step": "gen:drop",
+            "kind": "action",
+            "do": "camera.capture",
+            "with": {
+              "note": "detect.person",
+              "level": 78
+            }
+          },
+          {
+            "seq": 4,
+            "mission": "deliver_pack",
+            "step": "gen:drop_hold",
+            "kind": "gen.loiter"
+          },
+          {
+            "at_seq": 4,
+            "on": "reached",
+            "mission": "deliver_pack",
+            "step": "gen:drop_hold",
+            "kind": "action",
+            "do": "camera.capture",
+            "with": {
+              "note": "detect.person",
+              "level": 78
+            }
+          },
+          {
+            "seq": 5,
+            "mission": "deliver_pack",
+            "step": "gen:climb",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 5,
+            "on": "reached",
+            "mission": "deliver_pack",
+            "step": "gen:climb",
+            "kind": "action",
+            "do": "camera.capture",
+            "with": {
+              "note": "detect.person",
+              "level": 78
+            }
+          },
+          {
+            "seq": 6,
+            "mission": "deliver_pack",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 7,
+            "mission": "deliver_pack",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 8,
+            "mission": "deliver_pack",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "hash": "sha256:9d0d68925e63459f611c964e4247c72d3acf5f4b57a150fe1121419173dd4e28",
+        "once_key": "deliver_pack|target|d1"
+      }
+    },
+    {
+      "name": "orbit: literal params pass through unchanged",
+      "mission": "hold_point",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "manual_call"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": [
+              30.002,
+              31.002
+            ],
+            "r": 25,
+            "turns": 2,
+            "alt": 50
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "hold_point",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "hold_point",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "hold_point",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e13",
+          "n": "manual_call",
+          "src": "gcs1",
+          "t": 1700000013000
+        },
+        "target": null,
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {}
+        }
+      },
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0022248,
+              31.002,
+              50
+            ]
+          },
+          {
+            "c": 18,
+            "ft": 3,
+            "mv": [
+              2,
+              0,
+              25,
+              0,
+              30.002,
+              31.002,
+              50
+            ]
+          },
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "hold_point",
+            "step": "gen:entry",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 2,
+            "mission": "hold_point",
+            "step": "gen:orbit",
+            "kind": "gen.loiter"
+          },
+          {
+            "seq": 3,
+            "mission": "hold_point",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 4,
+            "mission": "hold_point",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 5,
+            "mission": "hold_point",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "hash": "sha256:05c69c22d37f1407d583e90a19f9764f80db39239e3ff608f20e89644c42970a"
+      }
+    },
+    {
+      "name": "gen param expression error is an error result",
+      "mission": "orbit_track",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": "${1 / 0}",
+            "turns": 3,
+            "alt": 42
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e14",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000014000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.001,
+              31.001
+            ]
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {}
+        }
+      },
+      "expect": {
+        "error": "EXPR_ERR div_zero src:2"
+      }
+    },
+    {
+      "name": "generator domain error is a GEN_ERR",
+      "mission": "orbit_track",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": 30,
+            "turns": 21,
+            "alt": 42
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "orbit_track",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e15",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000015000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.001,
+              31.001
+            ]
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.001,
+            31.001
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {}
+        }
+      },
+      "expect": {
+        "error": "GEN_ERR orbit: turns must be an integer in 1..20"
+      }
+    },
+    {
+      "name": "unknown generator type is a GEN_ERR",
+      "mission": "mystery",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "survey_grid",
+          "params": {}
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "mystery",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "mystery",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "mystery",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e16",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000016000
+        },
+        "target": null,
+        "self": {
+          "pos": [
+            30,
+            31,
+            42
+          ],
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {}
+        }
+      },
+      "expect": {
+        "error": "GEN_ERR unknown generator 'survey_grid'"
+      }
+    },
+    {
+      "name": "transit with no self.pos encodes 'here' as lat/lng 0 (current position)",
+      "mission": "go_target",
+      "template": {
+        "trigger": {
+          "type": "event",
+          "event": "sys.target_new"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": false,
+        "gen": {
+          "type": "transit",
+          "params": {
+            "to": "${target.pos}",
+            "alt": 40
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "post_rows": [
+          {
+            "seq": 1,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 2,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 3,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": {
+          "id": "e17",
+          "n": "sys.target_new",
+          "src": "u2",
+          "t": 1700000017000,
+          "tgt": "d1",
+          "p": {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              30.004,
+              31.004
+            ]
+          }
+        },
+        "target": {
+          "tid": "d1",
+          "cls": "person",
+          "pos": [
+            30.004,
+            31.004
+          ],
+          "unc_m": 8,
+          "conf": 0.9,
+          "st": "confirmed",
+          "members": [
+            "d1"
+          ],
+          "srcs": [
+            "u2"
+          ]
+        },
+        "self": {
+          "bat": 78,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 0
+        },
+        "op": {
+          "params": {}
+        }
+      },
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              0,
+              0,
+              40
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.004,
+              31.004,
+              40
+            ]
+          },
+          {
+            "c": 19,
+            "ft": 3,
+            "mv": [
+              120,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 20,
+            "ft": 2,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "c": 17,
+            "ft": 3,
+            "mv": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "go_target",
+            "step": "gen:climb_first",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 2,
+            "mission": "go_target",
+            "step": "gen:dest",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 3,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.hold"
+          },
+          {
+            "seq": 4,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.contingency"
+          },
+          {
+            "seq": 5,
+            "mission": "go_target",
+            "step": "end",
+            "kind": "end.guard"
+          }
+        ],
+        "hash": "sha256:83ad92b6600dc77127aa467a7ceea0be252984352be42cf583e0dbb5e8b533da"
+      }
+    }
+  ]
+}
