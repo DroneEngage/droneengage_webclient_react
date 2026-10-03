@@ -25,5 +25,8 @@
   "adoptFenceTip": "adopt this drawn fence into the current operation",
   "adoptFenceTitle": "Operation fence",
   "adoptFenceDone": "Fence '{{id}}' added to the operation",
-  "adoptFenceBadShape": "This shape cannot be used as an operation fence"
+  "adoptFenceBadShape": "This shape cannot be used as an operation fence",
+  "adoptFenceUpdate": "Update operation fence",
+  "adoptFenceTipUpd": "update this fence in the current operation",
+  "adoptFenceDoneUpd": "Fence '{{id}}' updated in the operation"
 }

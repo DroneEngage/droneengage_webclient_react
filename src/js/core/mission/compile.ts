@@ -351,7 +351,7 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
  * and "0".."c-1" {a: lat, g: lng}. `l` (alt) is never emitted — v2 fences
  * carry no altitude.
  */
-function fn_fenceWire(p_fence: OpFence): PkgFence {
+export function fn_fenceWire(p_fence: OpFence): PkgFence {
     const wire: PkgFence = {
         n: p_fence.id,
         a: p_fence.hard === true ? 1 : 0,

@@ -25,5 +25,8 @@
   "adoptFenceTip": "adopter cette barrière dessinée dans l'opération courante",
   "adoptFenceTitle": "Barrière d'opération",
   "adoptFenceDone": "Barrière '{{id}}' ajoutée à l'opération",
-  "adoptFenceBadShape": "Cette forme ne peut pas servir de barrière d'opération"
+  "adoptFenceBadShape": "Cette forme ne peut pas servir de barrière d'opération",
+  "adoptFenceUpdate": "Mettre à jour la barrière d'opération",
+  "adoptFenceTipUpd": "mettre à jour cette barrière dans l'opération courante",
+  "adoptFenceDoneUpd": "Barrière '{{id}}' mise à jour dans l'opération"
 }

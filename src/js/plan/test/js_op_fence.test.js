@@ -159,6 +159,34 @@ describe('js_operation — fences', () => {
         expect(js_operation.fn_removeFence('nope').ok).toBe(false);
     });
 
+    it('fn_upsertFence replaces a same-id fence in place instead of duplicating', () => {
+        js_operation.fn_addFence(c_poly);
+        js_operation.fn_addFence({ ...c_poly, id: 'second' });
+        const res = js_operation.fn_upsertFence({ ...c_poly, keep: 'outside' });
+        expect(res.ok).toBe(true);
+        expect(res.updated).toBe(true);
+        expect(res.fence.keep).toBe('outside');
+        const c_list = js_operation.fn_fenceList();
+        expect(c_list.map((f) => f.id)).toEqual(['home_area', 'second']);
+        expect(c_list[0].keep).toBe('outside');
+    });
+
+    it('fn_upsertFence drops p_previousId on a rename and appends a new id', () => {
+        js_operation.fn_addFence(c_poly);
+        js_operation.fn_addFence({ ...c_poly, id: 'second' });
+        const res = js_operation.fn_upsertFence({ ...c_poly, id: 'renamed' }, 'home_area');
+        expect(res.ok).toBe(true);
+        expect(res.updated).toBe(false);
+        expect(js_operation.fn_fenceList().map((f) => f.id)).toEqual(['second', 'renamed']);
+    });
+
+    it('fn_upsertFence creates a fence-only op when none is loaded', () => {
+        const res = js_operation.fn_upsertFence(c_poly);
+        expect(res.ok).toBe(true);
+        expect(res.updated).toBe(false);
+        expect(js_operation.fn_fenceList()).toEqual([c_poly]);
+    });
+
     it('an invalid fence fails validation and leaves the op untouched', () => {
         js_operation.fn_loadFromText(JSON.stringify(minimalOp));
         const before = js_operation.fn_exportText();

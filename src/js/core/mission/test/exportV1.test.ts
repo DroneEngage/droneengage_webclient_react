@@ -309,3 +309,38 @@ describe('fn_exportPlanV1 — sensor missions and the static binding (SU-01)', (
             && w.includes('sensor missions have no v1 form'))).toBe(true);
     });
 });
+
+describe('fn_exportPlanV1 — op fences to de_geoFence (P4A-12)', () => {
+    it('all op fences land in de_geoFence in v1 wire form (v1 has no roles)', () => {
+        const op = opWith({
+            m1: {
+                trigger: 'op.start', end: 'hold',
+                steps: [{ id: 's1', nav: 'wp', pos: [30.0, 31.0, 30] }],
+            },
+        }, {
+            fences: [
+                { id: 'zone', shape: 'polygon', keep: 'outside', hard: true, points: [[1, 2], [3, 4], [5, 6]], roles: ['other'] },
+                { id: 'loop', shape: 'circle', keep: 'inside', hard: false, center: [10, 20], radius_m: 50 },
+            ],
+        });
+        (op as { roles: Record<string, unknown> }).roles.other = { count: 1 };
+        const res = fn_exportPlanV1(op, BIND);
+        expect(res.errors).toEqual([]);
+        expect(res.plan?.de_geoFence).toEqual([
+            { n: 'zone', a: 1, o: 1, r: 0, t: 2, c: 3, '0': { a: 1, g: 2 }, '1': { a: 3, g: 4 }, '2': { a: 5, g: 6 } },
+            { n: 'loop', a: 0, o: 0, r: 50, t: 3, c: 1, '0': { a: 10, g: 20 } },
+        ]);
+    });
+
+    it('no fences exports an empty de_geoFence', () => {
+        const op = opWith({
+            m1: {
+                trigger: 'op.start', end: 'hold',
+                steps: [{ id: 's1', nav: 'wp', pos: [30.0, 31.0, 30] }],
+            },
+        });
+        const res = fn_exportPlanV1(op, BIND);
+        expect(res.errors).toEqual([]);
+        expect(res.plan?.de_geoFence).toEqual([]);
+    });
+});

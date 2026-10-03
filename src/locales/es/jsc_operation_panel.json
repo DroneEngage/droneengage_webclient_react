@@ -25,5 +25,8 @@
   "adoptFenceTip": "adoptar esta cerca dibujada en la operación actual",
   "adoptFenceTitle": "Geocerca de operación",
   "adoptFenceDone": "Cerca '{{id}}' añadida a la operación",
-  "adoptFenceBadShape": "Esta forma no puede usarse como geocerca de operación"
+  "adoptFenceBadShape": "Esta forma no puede usarse como geocerca de operación",
+  "adoptFenceUpdate": "Actualizar geocerca de operación",
+  "adoptFenceTipUpd": "actualizar esta cerca en la operación actual",
+  "adoptFenceDoneUpd": "Cerca '{{id}}' actualizada en la operación"
 }

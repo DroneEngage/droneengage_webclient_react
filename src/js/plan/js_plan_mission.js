@@ -10,7 +10,6 @@ import { js_leafletmap } from "../maps/js_leafletmap.js";
 
 import * as js_andruavMessages from "../protocol/messages/js_andruavMessages.js";
 import { js_andruavAuth } from "../protocol/auth/js_andruav_auth.js";
-import { ClssAndruavFencePlan } from "./js_plan_fence.js";
 import { fn_encodeDEMissionV1, fn_decodeDEMissionV1 } from "./js_plan_de_v1_codec.js";
 import { fn_planHash } from "./js_plan_hash.js";
 import { mavlink20 } from "../js_mavlink_v2.js";
@@ -497,15 +496,6 @@ export class ClssAndruavMissionPlan {
   }
 
   /**
-   * Export fences as json text in DE-format - similar to QGC
-   * Note: fences are handles out of Ardupilot.
-   */
-  fn_exportFencesToDE_V1() {
-    const v = new ClssAndruavFencePlan(1);
-    return v.fn_generateAndruavFenceData(js_session.fn_getMapShapes());
-  }
-
-  /**
    * Exports mission as json text in DE-format - similar to QGC.
    * @param {*} andruavUnit : can be null
    * @returns
@@ -520,7 +510,7 @@ export class ClssAndruavMissionPlan {
       },
       version: 1,
 
-      de_geoFence: {},
+      de_geoFence: [],
 
       de_mission: {
         "mav_waypoints": [],
@@ -542,8 +532,6 @@ export class ClssAndruavMissionPlan {
         };
       }
     }
-
-    output_plan["de_geoFence"] = this.fn_exportFencesToDE_V1();
 
     const len = this.m_all_mission_items_shaps.length;
     const items = [];

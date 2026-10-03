@@ -18,16 +18,17 @@
 import { fn_encodeDEMissionV1 } from '../../plan/js_plan_de_v1_codec.js';
 import { fn_planHash } from '../../plan/js_plan_hash.js';
 import { validateOperation, fn_missionIsSensor } from './validate';
-import type { RoleBinding } from './compile';
+import { fn_fenceWire, type RoleBinding } from './compile';
 import type {
-    EmitStep, GateStep, Mission, NavStep, Operation, Pos, SetStep, StepAction,
+    EmitStep, GateStep, Mission, NavStep, Operation, PkgFence, Pos, SetStep, StepAction,
 } from './types';
 
 export interface PlanV1 {
     fileType: 'de_plan';
     version: 1;
     unit: Record<string, unknown>;
-    de_geoFence: Record<string, unknown>;
+    /** P4A-12 — the operation's fences in v1 wire form (all of them; a v1 plan has no roles). */
+    de_geoFence: PkgFence[];
     de_mission: unknown;
     plan_hash?: string;
 }
@@ -421,7 +422,7 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
         fileType: 'de_plan',
         version: 1,
         unit,
-        de_geoFence: {},
+        de_geoFence: (op.fences ?? []).map(fn_fenceWire),
         de_mission,
     };
     plan.plan_hash = fn_planHash(plan);

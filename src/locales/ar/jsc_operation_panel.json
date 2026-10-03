@@ -25,5 +25,8 @@
   "adoptFenceTip": "اعتماد هذا السياج المرسوم في العملية الحالية",
   "adoptFenceTitle": "سياج العملية",
   "adoptFenceDone": "أُضيف السياج '{{id}}' إلى العملية",
-  "adoptFenceBadShape": "لا يمكن استخدام هذا الشكل كسياج عملية"
+  "adoptFenceBadShape": "لا يمكن استخدام هذا الشكل كسياج عملية",
+  "adoptFenceUpdate": "تحديث سياج العملية",
+  "adoptFenceTipUpd": "تحديث هذا السياج في العملية الحالية",
+  "adoptFenceDoneUpd": "تم تحديث السياج '{{id}}' في العملية"
 }

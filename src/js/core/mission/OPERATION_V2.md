@@ -962,8 +962,11 @@ the order `gate → emit → set speed → set yaw → nav`:
   rest, `with` merged in); `on:'reached'` → `moduleTrigger:'reached'`.
   `actions:[]` survives as an empty `{c:[], ls}` row, which is how the
   wire bytes round-trip a legacy plan's empty module rows.
-- Output: `{fileType:'de_plan', version:1, unit, de_geoFence:{},
+- Output: `{fileType:'de_plan', version:1, unit, de_geoFence,
   de_mission, plan_hash}` with `plan_hash` from `fn_planHash`.
+  `de_geoFence` carries **all** `op.fences` in the v1 wire form (P4A-12) —
+  a v1 plan has no roles, so the `roles` filter does not apply here and
+  every fence is emitted.
 
 ## Appendix G — Sensor missions and static units (SU-01)
 
@@ -1211,8 +1214,8 @@ fence would be ignored. Geometry keys that do not match the shape
 
 Each package carries only the fences applying to its role (`roles`
 absent or containing the package's role); a **static binding gets none**.
-The compiled form is the v1 fence object verbatim
-(`js_plan_fence.js` emits the same):
+The compiled form is the v1 fence object verbatim (the same shape
+`fn_fenceWire` emits for the package and `exportV1`'s `de_geoFence`):
 
 ```jsonc
 {"n": "home_zone", "a": 1, "o": 0, "r": 250, "t": 2, "c": 4,
@@ -1233,3 +1236,21 @@ no new `de.package/` rev — an older loader ignores the field and simply
 installs no fences (safe: today's behaviour is already "whatever fences
 an operator or a v1 plan put on the unit"). Unload/ABORT leaves
 installed fences in place (a flying vehicle must not lose them).
+
+### GCS authoring (the fence editor)
+
+The WebClient's fence tab is the authoring surface: a drawn shape is the
+operation fence's editable geometry, and the card's commit upserts it
+into `op.fences` (linked via `shape.m_opFenceId`; a re-commit updates,
+never duplicates). Restricted/Hard toggles and vertex edits re-sync the
+linked fence automatically; deleting the shape removes its fence.
+
+Fences apply to **every flying role** — the editor never sets `roles`,
+so a drawn fence goes into every bound package, stays installed on each
+unit's fence manager for the whole operation run, and is **not** tied to
+any particular mission of that role.
+
+Per-role fences are a feasible follow-up — `roles` is already honoured
+end-to-end (schema, validator, compiler, deploy-matrix count and the
+op-panel roles badge). The missing piece is only a role checklist on the
+fence card fed from `js_operation.fn_roles()`.

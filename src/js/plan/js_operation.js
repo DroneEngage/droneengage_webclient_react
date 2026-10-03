@@ -660,6 +660,40 @@ class ClssOperation {
         return (c_res.ok === true) ? { ...c_res, fence: c_op.fences[c_op.fences.length - 1] } : c_res;
     }
 
+    /**
+     * Upsert an OpFence: a fence with the same id is replaced in place
+     * (keeping its document order), a new id is appended. p_previousId is
+     * the id a re-edited shape was stored under - a rename drops the old
+     * entry so the fence moves to its new id instead of duplicating.
+     * With no op loaded a fence-only op is created, same as fn_addFence.
+     * @returns the shared {ok, errors, warnings} result + {fence, updated}
+     */
+    fn_upsertFence(p_fence, p_previousId) {
+        this.m_compileResult = null;
+        if (p_fence === null || typeof p_fence !== 'object') {
+            return this.fn_editError('fences', 'no fence to add');
+        }
+        const c_op = (this.m_operation === null)
+            ? { fileType: 'de_operation', schema: 'de.operation/2', op: 'operation' }
+            : JSON.parse(JSON.stringify(this.m_operation));
+        if (!Array.isArray(c_op.fences)) c_op.fences = [];
+        const v_id = (typeof p_fence.id === 'string' && p_fence.id !== '') ? p_fence.id : 'fence';
+        if (typeof p_previousId === 'string' && p_previousId !== '' && p_previousId !== v_id) {
+            const c_prev = c_op.fences.findIndex((f) => f !== null && f.id === p_previousId);
+            if (c_prev >= 0) c_op.fences.splice(c_prev, 1);
+        }
+        const c_idx = c_op.fences.findIndex((f) => f !== null && f.id === v_id);
+        if (c_idx >= 0) c_op.fences[c_idx] = { ...p_fence, id: v_id };
+        else c_op.fences.push({ ...p_fence, id: v_id });
+        if (this.m_operation === null) {
+            this.m_source = 'map fence';
+            this.m_cloudId = null;
+        }
+        const c_res = this.fn_commitEdit(c_op);
+        const c_stored = (c_idx >= 0) ? c_op.fences[c_idx] : c_op.fences[c_op.fences.length - 1];
+        return (c_res.ok === true) ? { ...c_res, fence: c_stored, updated: c_idx >= 0 } : c_res;
+    }
+
     /** remove an op fence by id; the fences key is dropped when the last one goes */
     fn_removeFence(p_id) {
         if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');

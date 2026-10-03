@@ -14,63 +14,6 @@ import i18n from '../../../js/i18n.js'
 
 
 const DEFAULT_DISTANCE = 10;
-class ClssFenceAction extends React.Component {
-
-
-    constructor(props)
-    {
-        super(props);
-        this.state={
-            m_update: 0
-        };
-
-        this.m_flag_mounted = false;
-        
-    }
-
-    componentDidMount () 
-    {
-        this.m_flag_mounted = true;
-    }
-
-    
-    /**
-     * When checkbox item is selected.
-     * @param {*} e 
-     */
-    fn_onSelect(e)
-    {
-        this.props.shape.m_geofenceInfo.isHardFence=e.target.value; 
-        
-        if (this.m_flag_mounted === false)return ;
-        this.setState({'m_update': this.state.m_update +1});
-    }
-
-    fn_update ()
-    {
-        	//(this.props.hardClssFenceAction==null)?$('#geo #sel').val(0):$('#geo #sel').val(this.props.hardClssFenceAction);
-	
-    }
-    
-
-    render ()
-    {
-        const selected_value = ((this.props.shape.m_geofenceInfo.isHardFence === null ||  this.props.shape.m_geofenceInfo.isHardFence === undefined)?0:this.props.shape.m_geofenceInfo.isHardFence);
-        return (
-                <div className="form-group text-left"><label className="control-label">Fence Action </label>
-                <select id='sel' className="form-control" onChange={(e) => this.fn_onSelect(e)} value={selected_value}>
-                                                          <option value="0" >Soft Fence</option>
-														  <option value="2" >Make RTL</option>
-														  <option value="12">Make LAND</option>
-														  <option value="10">Make LOITER</option>
-                                                          <option value="17">Make BRAKE/HOLD</option>
-                                                          <option value="21">Make Smart RTL</option>
-                                                          </select>
-			    </div>
-        );
-    }
-
-}
 
 class ClssShapeControl extends React.Component {
     constructor()
@@ -90,6 +33,7 @@ class ClssShapeControl extends React.Component {
         // only attached by the subclasses that render those fields.
         this.nameRef = React.createRef();
         this.chkRef = React.createRef();
+        this.hardRef = React.createRef();
         this.distanceRef = React.createRef();
         this.radiusRef = React.createRef();
     }
@@ -133,6 +77,38 @@ class ClssShapeControl extends React.Component {
         this.fn_updateCheckBox (e.target);
 
         this.fn_editShape();
+        this.fn_syncOpFence();
+    }
+
+    /**
+     * Hard-fence checkbox: a breach reports GEOFenceHit and the
+     * operation's geofence handler decides the response (the v1 onboard
+     * action codes are gone - v2 `hard` is a bool).
+     */
+    fn_onHardCheck (e)
+    {
+        this.props.shape.m_geofenceInfo.isHardFence = e.target.checked ? 1 : 0;
+
+        this.fn_editShape();
+        this.fn_syncOpFence();
+    }
+
+    /** re-upsert when this shape already backs an operation fence */
+    fn_syncOpFence ()
+    {
+        if (this.props.shape.m_opFenceId === null || this.props.shape.m_opFenceId === undefined) return;
+        this.fn_adoptAsOpFence(true);
+    }
+
+    /** "Hard fence" checkbox shared by all shape cards */
+    fn_renderHardFenceCheck ()
+    {
+        return (
+            <div className="form-check form-switch">
+                <input className="form-check-input " type="checkbox" id='chk_hard_fence' ref={this.hardRef} onChange={(e) => this.fn_onHardCheck(e)}/>
+                <label className="form-check-label" htmlFor="chk_hard_fence">Hard fence</label>
+            </div>
+        );
     }
 
     fn_displayShapeData ()
@@ -141,7 +117,7 @@ class ClssShapeControl extends React.Component {
             if (this.nameRef.current) this.nameRef.current.value = this.props.shape.m_geofenceInfo.m_geoFenceName;
             if (this.chkRef.current) this.chkRef.current.checked = this.props.shape.m_geofenceInfo.m_shouldKeepOutside;
             this.fn_updateCheckBox(this.chkRef.current);
-			//(this.props.shape.m_geofenceInfo.isHardFence==null)?$('#geo #sel').val(0):$('#geo #sel').val(this.props.shape.m_geofenceInfo.isHardFence);
+            if (this.hardRef.current) this.hardRef.current.checked = (parseInt(this.props.shape.m_geofenceInfo.isHardFence) || 0) !== 0;
 		}
 
      }
@@ -171,27 +147,40 @@ class ClssShapeControl extends React.Component {
      }
 
      /**
-      * TASK-P4A-12 — adopt this shape as an operation fence: commits the
-      * edited fields first (name / restricted / action / distance), then
-      * converts and stores it on the operation (one is created when none
-      * is loaded). The drawn shape stays a plan fence.
+      * TASK-P4A-12 — the fence card's commit: the drawn shape IS the
+      * operation fence's editable geometry. Commits the edited fields
+      * (name / restricted / hard / distance), converts the shape and
+      * upserts it into op.fences — a shape that was already applied
+      * updates its existing fence (tracked by shape.m_opFenceId) instead
+      * of duplicating it; a rename moves the fence to the new id.
+      * p_silent suppresses the result dialog for the auto-sync calls
+      * (restricted/hard toggles and map geometry edits).
       */
-     fn_adoptAsOpFence ()
+     fn_adoptAsOpFence (p_silent)
      {
         this.fn_editShape();
         const c_fence = fn_opFenceFromShape(this.props.shape);
         if (c_fence === null)
         {
-            fn_do_modal_alert(i18n.t('opPanel:adoptFenceTitle'), i18n.t('opPanel:adoptFenceBadShape'));
+            if (p_silent !== true)
+            {
+                fn_do_modal_alert(i18n.t('opPanel:adoptFenceTitle'), i18n.t('opPanel:adoptFenceBadShape'));
+            }
             return;
         }
-        const c_res = js_operation.fn_addFence(c_fence);
+        const c_res = js_operation.fn_upsertFence(c_fence, this.props.shape.m_opFenceId);
         if (c_res.ok === true)
         {
-            fn_do_modal_alert(i18n.t('opPanel:adoptFenceTitle'),
-                i18n.t('opPanel:adoptFenceDone', { id: c_res.fence?.id ?? c_fence.id }));
+            this.props.shape.m_opFenceId = c_res.fence.id;
+            if (p_silent !== true)
+            {
+                fn_do_modal_alert(i18n.t('opPanel:adoptFenceTitle'),
+                    i18n.t(c_res.updated === true ? 'opPanel:adoptFenceDoneUpd' : 'opPanel:adoptFenceDone', { id: c_res.fence.id }));
+            }
+            // flip the commit button to "Update operation fence"
+            this.setState({'m_update': (this.state.m_update ?? 0) + 1});
         }
-        else
+        else if (p_silent !== true)
         {
             fn_do_modal_alert(i18n.t('opPanel:adoptFenceTitle'),
                 (c_res.errors ?? []).map((d) => ((d.path ?? '') !== '' ? d.path + ' — ' : '') + d.message).join('\n'));
@@ -199,17 +188,19 @@ class ClssShapeControl extends React.Component {
      }
 
      /**
-      * "Use as operation fence" button (TASK-P4A-12) — only with the v2
-      * operation feature on, next to the survey button.
+      * The card's single commit button (TASK-P4A-12): "Use as operation
+      * fence" first, then "Update operation fence" once the shape is
+      * linked. Only with the v2 operation feature on.
       */
      fn_renderOpFenceButton ()
      {
         if (CONST_EXPERIMENTAL_FEATURES_ENABLED !== true) return null;
+        const c_linked = this.props.shape.m_opFenceId !== null && this.props.shape.m_opFenceId !== undefined;
         return (
             <button className="button btn-info ms-2" id='btn_fence_op'
-                title={i18n.t('opPanel:adoptFenceTip')}
+                title={i18n.t(c_linked ? 'opPanel:adoptFenceTipUpd' : 'opPanel:adoptFenceTip')}
                 onClick={ () => this.fn_adoptAsOpFence()}>
-                <i className="bi bi-diagram-3 me-1"></i>{i18n.t('opPanel:adoptFence')}
+                <i className="bi bi-diagram-3 me-1"></i>{i18n.t(c_linked ? 'opPanel:adoptFenceUpdate' : 'opPanel:adoptFence')}
             </button>
         );
      }
@@ -222,11 +213,6 @@ class ClssShapeControl extends React.Component {
         	let v_name = this.nameRef.current ? this.nameRef.current.value : undefined;
             if (v_name === "" || v_name === null || v_name === undefined) v_name = ('fence_' + js_common.fn_generateRandomString(4));
 			this.props.shape.m_geofenceInfo.m_geoFenceName      = v_name;
-			// #sel is rendered by the ClssFenceAction child component, so it
-			// has no ref here; look it up by id. It always exists when a fence
-			// control is rendered, and getElementById matches the legacy
-			// #geo #sel selection (ids are unique in the document).
-			this.props.shape.m_geofenceInfo.isHardFence       = parseInt(document.getElementById('sel') ? document.getElementById('sel').value : undefined);
 			this.props.shape.m_geofenceInfo.m_maximumDistance   = 0;
 
 			let color;
@@ -295,8 +281,7 @@ class ClssPolygonControl extends ClssShapeControl {
                 <input className="form-check-input " type="checkbox" id='chk_restricted_area' ref={this.chkRef} onChange={(e) => this.fn_onCheck(e)}/>
                 <label className="form-check-label" htmlFor="chk_restricted_area">Restricted Area</label>
                 </div>
-                <ClssFenceAction shape={this.props.shape} hardClssFenceAction={this.props.shape.m_geofenceInfo && this.props.shape.m_geofenceInfo.isHardFence!=null?this.props.shape.m_geofenceInfo.isHardFence:0}/>
-                <button className="button btn-primary" id='btn_fence_apply'  onClick={ (e) => this.fn_editShape()}>Apply</button>
+                {this.fn_renderHardFenceCheck()}
                 {this.fn_renderSurveyButton()}
                 {this.fn_renderOpFenceButton()}
                 </div> 
@@ -363,9 +348,8 @@ class ClssPolylineControl extends ClssShapeControl {
                     <input className="form-check-input " type="checkbox" id='chk' ref={this.chkRef} onChange={(e) => this.fn_onCheck(e)}/>
                     <label className="form-check-label" htmlFor="chk">Restricted Area</label>
                 </div>
-                <ClssFenceAction shape={this.props.shape} hardClssFenceAction={this.props.shape.m_geofenceInfo && this.props.shape.m_geofenceInfo.isHardFence!=null?this.props.shape.m_geofenceInfo.isHardFence:0}/>
+                {this.fn_renderHardFenceCheck()}
                 <div className="form-group text-left"><label className="control-label">Minimum Distance</label> <div className="form-inline text-left"><input type='number' 		id='distance' ref={this.distanceRef} className="form-control" /> &nbsp; meters</div></div>
-		        <button className="button btn-primary" id='btn'  onClick={ (e) => this.fn_editShape()}>Apply</button>
                 {this.fn_renderOpFenceButton()}
                 </div> 
             </div> 
@@ -428,14 +412,13 @@ class ClssCircleControl extends ClssShapeControl {
                 <input className="form-check-input " type="checkbox" id='chk' ref={this.chkRef} onChange={(e) => this.fn_onCheck(e)}/>
                 <label className="form-check-label" htmlFor="chk">Restricted Area</label>
                 </div>
-		        <ClssFenceAction shape={this.props.shape} hardClssFenceAction={this.props.shape.m_geofenceInfo && this.props.shape.m_geofenceInfo.isHardFence!=null?this.props.shape.m_geofenceInfo.isHardFence:0}/>
+		        {this.fn_renderHardFenceCheck()}
                 <div className="form-group text-left">
                         <label className="control-label">Radius</label> 
                         <div className="form-inline text-left">
                         <input type='number' id='radius' ref={this.radiusRef} className="form-control" readOnly/> &nbsp; meters
                         </div>
                 </div>
-	            <button className="button btn-primary" id='btn'  onClick={ (e) => this.fn_editShape()}>Apply</button>
                 {this.fn_renderSurveyButton()}
                 {this.fn_renderOpFenceButton()}
                 </div> 
@@ -482,8 +465,7 @@ class ClssRectangleControl extends ClssShapeControl {
                 <input className="form-check-input " type="checkbox" id='chk' ref={this.chkRef} onChange={(e) => this.fn_onCheck(e)}/>
                 <label className="form-check-label" htmlFor="chk">Restricted Area</label>
                 </div>
-		        <ClssFenceAction shape={this.props.shape} hardClssFenceAction={this.props.shape.m_geofenceInfo && this.props.shape.m_geofenceInfo.isHardFence!=null?this.props.shape.m_geofenceInfo.isHardFence:0}/>
-                <button className="button btn-primary" id='btn'  onClick={ (e) => this.fn_editShape()}>Apply</button>
+		        {this.fn_renderHardFenceCheck()}
                 {this.fn_renderSurveyButton()}
                 {this.fn_renderOpFenceButton()}
                 </div>
@@ -553,6 +535,17 @@ export default class ClssFence_Shape_Control extends React.Component {
     fn_onShapeEdited(p_shape)
     {
         if (p_shape.pm.m_shape_type === 'Marker') return;
+        // a shape that backs an operation fence stays in sync on the map:
+        // vertex edits rebuild the fence's geometry into op.fences
+        if (p_shape.m_opFenceId !== null && p_shape.m_opFenceId !== undefined)
+        {
+            const c_fence = fn_opFenceFromShape(p_shape);
+            if (c_fence !== null)
+            {
+                const c_res = js_operation.fn_upsertFence(c_fence, p_shape.m_opFenceId);
+                if (c_res.ok === true) p_shape.m_opFenceId = c_res.fence.id;
+            }
+        }
         this.setState({m_shape: p_shape});
     }
 
@@ -560,6 +553,13 @@ export default class ClssFence_Shape_Control extends React.Component {
     {
         if (p_shape.pm.m_shape_type === 'Marker') return;
 
+        // the shape was the operation fence's editable geometry — its
+        // deletion removes the fence from the operation too
+        if (p_shape.m_opFenceId !== null && p_shape.m_opFenceId !== undefined)
+        {
+            js_operation.fn_removeFence(p_shape.m_opFenceId);
+            p_shape.m_opFenceId = null;
+        }
         if (p_shape.m_geofenceInfo!= null)
         {
             p_shape.m_geofenceInfo.m_deleted = true;

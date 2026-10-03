@@ -26,7 +26,6 @@ import * as js_andruavUnit from '../model/js_andruavUnit.js'
 import * as js_andruav_ws from '../protocol/server_comm/js_andruav_ws.js'
 import * as js_andruav_parser from '../protocol/server_comm/js_andruav_parser.js'
 import * as js_andruav_facade from '../protocol/server_comm/js_andruav_facade.js'
-import { ClssAndruavFencePlan } from '../plan/js_plan_fence.js'
 import { js_operation } from '../plan/js_operation.js'
 import { js_andruavAuth } from '../protocol/auth/js_andruav_auth'
 import { js_leafletmap } from '../maps/js_leafletmap.js'
@@ -3678,57 +3677,6 @@ export function fn_connect(p_email, p_access_code) {
 		fn_login(p_email, p_access_code);
 	}
 };
-
-
-export function fn_deleteShapesinDB() {
-	js_session.fn_getAndruavFacade().API_disableGeoFenceTasks(js_andruavAuth.m_username, js_session.fn_getAndruavWS().m_groupName, null, '_drone_', 1);
-
-	js_session.fn_getAndruavFacade().API_requestDeleteGeoFences(null, null); // deattach drones from all fences in the group
-	setTimeout(function () {
-		// because it can take time to update database so an early relead in vehicle will be false.
-		js_session.fn_getAndruavFacade().API_requestReloadLocalGroupGeoFenceTasks(null);
-	}, 3000);
-}
-
-
-
-export function fn_submitShapes() {
-	const len = js_session.fn_getMapShapes().length;
-
-	for (let i = 0; i < len; ++i) {
-		if (
-			((js_session.fn_getMapShapes()[i].m_geofenceInfo.m_valid !== true)
-				&& (js_session.fn_getMapShapes()[i].m_geofenceInfo.m_deleted !== true))
-		) {
-			fn_do_modal_confirmation('Missing Information', 'Please enter missing fence data.');
-			js_session.fn_getMapShapes()[i].setStyle({
-				color: '#FE8030'
-			});
-			return;  // shape is not configured
-		}
-	}
-
-	js_session.fn_getAndruavFacade().API_requestDeleteGeoFences(null, null); // deattach drones from all fences in the group
-	js_session.fn_getAndruavFacade().API_disableGeoFenceTasks(js_andruavAuth.m_username, js_session.fn_getAndruavWS().m_groupName, null, '_drone_', 1);
-
-	// new instance
-	const fence_plan = new ClssAndruavFencePlan(1);
-
-	const res = fence_plan.fn_generateAndruavFenceData(js_session.fn_getMapShapes());
-	const len_res = res.length;
-	for (let i = 0; i < len_res; ++i) {
-		if ((js_session.fn_getAndruavClient() !== null) && (js_session.fn_getAndruavWS().fn_isRegistered() === true)) {
-			js_session.fn_getAndruavFacade().API_saveGeoFenceTasks(js_andruavAuth.m_username, js_session.fn_getAndruavWS().m_groupName, null, '_drone_', 1, res[i]);
-		}
-	}
-
-
-	setTimeout(function () {
-		js_session.fn_getAndruavFacade().API_requestReloadLocalGroupGeoFenceTasks(null);
-	}, 3000);
-}
-
-
 
 
 let fn_on_ready_called = false;
