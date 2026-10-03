@@ -12,7 +12,7 @@
  * C++ twin: droneengage_communication
  *   src/de_mission_supervisor/bus/ev_cover.{hpp,cpp}
  * Both are pinned by the shared conformance vectors
- *   src/js/core/mission/__fixtures__/fact_cover_vectors.json
+ *   src/js/core/mission/test/__fixtures__/fact_cover_vectors.json
  * (synced to de_comm src/test/fixtures/ by sync_fixtures.sh).
  *
  * No DOM, no globals — the callers feed it plain data.

@@ -28,7 +28,7 @@ import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_operation } from '../plan/js_operation.js';
 import { js_fleetClock } from './js_fleetClock.js';
 import * as js_session from '../state/session.js';
-import { js_andruav_facade } from '../protocol/server_comm/js_andruav_facade.js';
+import * as js_andruav_facade from '../protocol/server_comm/js_andruav_facade.js';
 
 const CONST_FLEET_ALL = '_GD_';
 const SERVE_GAP_MS = 100;           // <=10 replays/s per requester
@@ -183,7 +183,7 @@ class CFactLog {
             // the original envelope verbatim + rl = us (the receiver's
             // relay rule needs rl == the stamped sender)
             const out = Object.assign({}, e, { st: 1, rl: this.fn_ownParty(), ack: true });
-            js_andruav_facade.API_sendEvent(party, out);
+            js_andruav_facade.AndruavClientFacade.API_sendEvent(party, out);
             active = true;
         }
         for (const [party, s] of Object.entries(this.m_serve)) {
@@ -204,7 +204,7 @@ class CFactLog {
         const key = this.m_oh + '|' + p_run;
         const seq = (this.m_seq[key] = (this.m_seq[key] ?? 0) + 1);
         const fleet = js_fleetClock.fn_nowFleet();
-        js_andruav_facade.API_sendEvent(p_target, {
+        js_andruav_facade.AndruavClientFacade.API_sendEvent(p_target, {
             v: 1, op: this.m_op, oh: this.m_oh, run: p_run,
             id: this.fn_uuid(), src: this.fn_ownParty(), seq,
             t: fleet.tq >= 1 ? Math.round(fleet.ms) : 0,
@@ -237,7 +237,7 @@ class CFactLog {
         if (typeof p_target === 'string' && p_target !== '') env.tgt = p_target;
         // our own fire joins the log so requests see it
         this.fn_noteEvent({ entry: env, senderID: env.src, receivedAt: Date.now() });
-        js_andruav_facade.API_sendEvent(CONST_FLEET_ALL, env);
+        js_andruav_facade.AndruavClientFacade.API_sendEvent(CONST_FLEET_ALL, env);
         return env;
     }
 

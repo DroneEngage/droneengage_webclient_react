@@ -1,3 +1,5 @@
+//TODO:MHefny needs translation.
+            
 import React from 'react';
 import * as js_session from '../../../js/state/session.js';
 import * as js_andruavUnit from '../../../js/model/js_andruavUnit.js'

@@ -1,0 +1,358 @@
+/**
+ * TASK-P3-04 — registry-driven validation/compilation.
+ *
+ * The injected CapRegistry replaces the hard-wired Phase-1 stub:
+ *   - fn_registryFromStub   — wraps PHASE1_ACTIONS (untyped params)
+ *   - fn_registryFromUnitCaps — the unit's merged 1089 view: real adverts
+ *     plus bridge-only stub entries for telemetry/comm/swarm/p2p
+ *   - fn_checkParams        — action `with` against the advert schema
+ *                             (types, limits, enum, required, defaults)
+ *
+ * The validator/compiler emit the same diagnostics as Phase 1 when the
+ * stub is used, and typed/path-addressed errors against a unit registry.
+ */
+
+import {
+    fn_registryFromStub, fn_registryFromUnitCaps, fn_checkParams,
+} from '../capRegistry';
+import { validateOperation } from '../validate';
+import { compileOperation } from '../compile';
+import { PHASE1_ACTIONS, PHASE1_NAMESPACES } from '../capabilities.stub';
+import type { CapAction, UnitCapabilities } from '../capTypes';
+import minimalOp from './__golden__/minimal.op.json';
+
+/* eslint-disable no-unused-vars -- declaration signatures only */
+declare function describe(name: string, fn: () => void): void;
+declare function it(name: string, fn: () => void): void;
+declare function expect(actual: unknown): any;
+/* eslint-enable no-unused-vars */
+
+/** A camera advert as the P3-01 example module publishes it. */
+function fn_unitCaps(p_extra?: Partial<UnitCapabilities>): UnitCapabilities {
+    return {
+        caps: {
+            camera: {
+                ch: 'h1', module: 'cap_camera', ver: '1.0',
+                advert: {
+                    schema: 'de.cap/1', ns: 'camera', module: 'cap_camera', ver: '1.0',
+                    actions: {
+                        capture: {
+                            params: {
+                                count: { type: 'int', min: 1, max: 100 },
+                                interval_ms: { type: 'int', min: 0, default: 0 },
+                                mode: { type: 'enum', values: ['jpg', 'raw'], optional: true },
+                            },
+                        },
+                        stream: { params: { on: { type: 'bool' } } },
+                    },
+                    events: {
+                        captured: {
+                            payload: {
+                                file: { type: 'string' },
+                                pos: { type: 'geo', optional: true },
+                            },
+                        },
+                    },
+                },
+            },
+            telemetry: { src: 'bridge', actions: ['pause', 'resume'] },
+            comm: { src: 'bridge', actions: ['set'] },
+            swarm: { src: 'bridge', actions: ['make', 'follow'] },
+            p2p: { src: 'bridge', actions: ['pause_telemetry', 'resume_telemetry', 'make_swarm'] },
+        },
+        state: { camera: { mode: 'idle' } },
+        t: 1,
+        ...p_extra,
+    } as UnitCapabilities;
+}
+
+/** minimal op + one nav action row ({on, do, with?}). */
+function fn_opWithAction(p_action: Record<string, unknown>, p_extra?: Record<string, unknown>): Record<string, unknown> {
+    const op = JSON.parse(JSON.stringify(minimalOp));
+    delete op._test;
+    op.missions.solo.main.steps[1].actions = [p_action];
+    Object.assign(op, p_extra ?? {});
+    return op;
+}
+
+describe('capRegistry — stub', () => {
+    it('wraps PHASE1_ACTIONS with untyped hint params', () => {
+        const reg = fn_registryFromStub();
+        expect(reg.source).toBe('stub');
+        expect(reg.namespaces()).toEqual(PHASE1_NAMESPACES);
+        for (const name of Object.keys(PHASE1_ACTIONS)) {
+            expect(reg.action(name)).not.toBeUndefined();
+        }
+        const capture = reg.action('camera.capture');
+        expect(capture?.params).toBeUndefined();
+        const say = reg.action('sound.say');
+        expect(say?.params?.text?.type).toBeUndefined();
+        expect(reg.action('bogus.act')).toBeUndefined();
+        expect(reg.event('camera.captured')).toBeUndefined();
+    });
+});
+
+describe('capRegistry — unit', () => {
+    it('resolves a renamed action by its deprecated_alias', () => {
+        const caps = {
+            caps: { camera: { ch: 'x', module: 'm', ver: '1', advert: {
+                schema: 'de.cap/1', ns: 'camera', module: 'm', ver: '1',
+                actions: { capture: { deprecated_alias: 'take_photo', params: { count: { type: 'int', default: 1 } } } },
+            } } },
+            state: {},
+        } as unknown as UnitCapabilities;
+        const reg = fn_registryFromUnitCaps(caps, 'cam1');
+        expect(reg.action('camera.take_photo')).toBe(reg.action('camera.capture'));
+        expect(reg.action('camera.nope')).toBeUndefined();
+    });
+
+    it('exposes advert actions, events and bridge namespaces', () => {
+        const reg = fn_registryFromUnitCaps(fn_unitCaps(), 'cam1');
+        expect(reg.source).toBe('unit');
+        expect(reg.unit).toBe('cam1');
+        const ns = reg.namespaces();
+        for (const n of ['camera', 'telemetry', 'comm', 'swarm', 'p2p']) {
+            expect(ns.has(n)).toBe(true);
+        }
+        expect(reg.action('camera.capture')?.params?.count?.max).toBe(100);
+        expect(reg.action('camera.stream')?.params?.on?.type).toBe('bool');
+        expect(reg.event('camera.captured')?.payload?.file?.type).toBe('string');
+        // bridge actions resolve with src:'bridge' and untyped hints
+        const pause = reg.action('telemetry.pause');
+        expect(pause?.src).toBe('bridge');
+        expect(reg.action('comm.set')?.params?.ws?.type).toBeUndefined();
+        expect(reg.action('p2p.make_swarm')?.src).toBe('bridge');
+        expect(reg.action('swarm.follow')?.src).toBe('bridge');
+    });
+
+    it('adds bridge namespaces even when the report lacks them', () => {
+        const caps = fn_unitCaps();
+        for (const ns of ['telemetry', 'comm', 'swarm', 'p2p']) {
+            delete (caps.caps as Record<string, unknown>)[ns];
+        }
+        const reg = fn_registryFromUnitCaps(caps);
+        for (const n of ['telemetry', 'comm', 'swarm', 'p2p']) {
+            expect(reg.namespaces().has(n)).toBe(true);
+        }
+        expect(reg.action('telemetry.pause')?.src).toBe('bridge');
+        expect(reg.action('p2p.make_swarm')?.src).toBe('bridge');
+    });
+
+    it('a unit advert wins over a bridge namespace', () => {
+        const caps = fn_unitCaps();
+        (caps.caps as Record<string, unknown>).telemetry = {
+            ch: 'h2', module: 'cap_tel', ver: '2.0',
+            advert: {
+                schema: 'de.cap/1', ns: 'telemetry', module: 'cap_tel', ver: '2.0',
+                actions: { rate: { params: { hz: { type: 'int', min: 1 } } } },
+            },
+        };
+        const reg = fn_registryFromUnitCaps(caps);
+        expect(reg.action('telemetry.rate')?.params?.hz?.min).toBe(1);
+        // bridge stub names no longer resolve for the advertised namespace
+        expect(reg.action('telemetry.pause')).toBeUndefined();
+    });
+});
+
+describe('fn_checkParams', () => {
+    const act = (params: CapAction['params']): CapAction => ({ params });
+
+    it('accepts any `with` when the advert declares no params', () => {
+        const r = fn_checkParams({}, { anything: [1, 2] });
+        expect(r.errors).toEqual([]);
+        expect(r.filled).toEqual({ anything: [1, 2] });
+    });
+
+    it('rejects unknown params and non-object `with`', () => {
+        const r = fn_checkParams(act({ a: { type: 'int' } }), { a: 1, bogus: 2 });
+        expect(r.errors).toEqual([{ path: 'bogus', message: 'unknown param' }]);
+        const r2 = fn_checkParams(act({ a: { type: 'int' } }), 42);
+        expect(r2.errors).toEqual([
+            { path: 'with', message: 'expected an object' },
+            { path: 'a', message: 'missing required param' },
+        ]);
+    });
+
+    it('requires non-optional params and fills defaults', () => {
+        const a = act({
+            must: { type: 'string' },
+            opt: { type: 'int', optional: true },
+            dflt: { type: 'number', default: 2.5 },
+        });
+        const r = fn_checkParams(a, {});
+        expect(r.errors).toEqual([{ path: 'must', message: 'missing required param' }]);
+        expect(r.filled).toEqual({ dflt: 2.5 });
+        const r2 = fn_checkParams(a, { must: 'x' });
+        expect(r2.errors).toEqual([]);
+        expect(r2.filled).toEqual({ must: 'x', dflt: 2.5 });
+    });
+
+    it('checks each scalar type', () => {
+        const a = act({
+            b: { type: 'bool' }, i: { type: 'int' }, n: { type: 'number' },
+            s: { type: 'string' }, g: { type: 'geo' },
+            arr: { type: 'array' }, o: { type: 'object' },
+        });
+        expect(fn_checkParams(a, {
+            b: true, i: 3, n: 1.5, s: 'x', g: [1, 2, 3], arr: [1], o: {},
+        }).errors).toEqual([]);
+        const bad = fn_checkParams(a, {
+            b: 1, i: 1.5, n: 'x', s: 7, g: [1, 2], arr: {}, o: [],
+        }).errors;
+        const paths = bad.map((e) => e.path);
+        expect(paths).toEqual(['b', 'i', 'n', 's', 'g', 'arr', 'o']);
+    });
+
+    it('enforces min/max and enum values', () => {
+        const a = act({
+            count: { type: 'int', min: 1, max: 100 },
+            mode: { type: 'enum', values: ['jpg', 'raw'] },
+        });
+        const r = fn_checkParams(a, { count: 500, mode: 'png' });
+        expect(r.errors).toEqual([
+            { path: 'count', message: 'must be ≤ 100' },
+            { path: 'mode', message: 'not one of the allowed values' },
+        ]);
+        expect(fn_checkParams(a, { count: 0 }).errors[0].message).toBe('must be ≥ 1');
+    });
+
+    it('accepts any member of a type list (union)', () => {
+        const a = act({ pin: { type: ['string', 'int'] } });
+        expect(fn_checkParams(a, { pin: 'GPIO17' }).errors).toEqual([]);
+        expect(fn_checkParams(a, { pin: 17 }).errors).toEqual([]);
+        expect(fn_checkParams(a, { pin: true }).errors).toEqual([
+            { path: 'pin', message: 'expected string|int' },
+        ]);
+    });
+
+    it('applies min/max to the union member the value matched', () => {
+        const a = act({ pin: { type: ['string', 'int'], min: 0, max: 40 } });
+        expect(fn_checkParams(a, { pin: 'drop_servo' }).errors).toEqual([]);
+        expect(fn_checkParams(a, { pin: 7 }).errors).toEqual([]);
+        expect(fn_checkParams(a, { pin: 99 }).errors).toEqual([{ path: 'pin', message: 'must be ≤ 40' }]);
+    });
+
+    it('checks array items and object fields recursively', () => {
+        const a = act({
+            path: { type: 'array', items: { type: 'int' } },
+            area: { type: 'object', fields: { center: { type: 'geo' }, r: { type: 'number' } } },
+        });
+        const bad = fn_checkParams(a, { path: [1, 'x'], area: { center: [1, 2, 3] } }).errors;
+        expect(bad).toEqual([
+            { path: 'path[1]', message: 'expected int' },
+            { path: 'area.r', message: 'missing required field' },
+        ]);
+    });
+});
+
+describe('validateOperation — registry injection', () => {
+    const reg = () => fn_registryFromUnitCaps(fn_unitCaps(), 'cam1');
+
+    it('accepts an advertised action and checks `with` at the exact path', () => {
+        const op = fn_opWithAction({ on: 'reached', do: 'camera.capture', with: { count: 500 } });
+        const v = validateOperation(op, { registry: reg() });
+        expect(v.errors).toEqual([
+            { path: 'missions.solo.main.steps[1].actions[0].with.count', message: 'must be ≤ 100' },
+        ]);
+        const ok = fn_opWithAction({ on: 'reached', do: 'camera.capture', with: { count: 3 } });
+        const v2 = validateOperation(ok, { registry: reg() });
+        expect(v2.errors).toEqual([]);
+    });
+
+    it('fills nothing into the operation — defaults are a compiler concern', () => {
+        const op = fn_opWithAction({ on: 'reached', do: 'camera.capture', with: { count: 3 } });
+        const v = validateOperation(op, { registry: reg() });
+        expect(v.ok).toBe(true);
+        const step = (v.operation as any).missions.solo.main.steps[1];
+        expect(step.actions[0].with).toEqual({ count: 3 });
+    });
+
+    it('reports unknown actions/namespaces against the unit name', () => {
+        const op = fn_opWithAction({ on: 'reached', do: 'laser.zap' });
+        const v = validateOperation(op, { registry: reg() });
+        expect(v.errors).toEqual([
+            { path: 'missions.solo.main.steps[1].actions[0].do', message: "unknown action 'laser.zap' on unit cam1" },
+        ]);
+        const op2 = fn_opWithAction({ on: 'reached', do: 'camera.capture', with: { count: 3 } },
+            { roles: { solo: { count: 1, vehicle: 'copter', requires: ['laser'] } } });
+        const v2 = validateOperation(op2, { registry: reg() });
+        expect(v2.errors).toEqual([
+            { path: 'roles.solo.requires[0]', message: "unknown capability namespace 'laser' on unit cam1" },
+        ]);
+    });
+
+    it('bridge actions validate untyped against a unit registry', () => {
+        const op = fn_opWithAction({ on: 'reached', do: 'telemetry.pause' });
+        const v = validateOperation(op, { registry: reg() });
+        expect(v.ok).toBe(true);
+        const op2 = fn_opWithAction({ on: 'reached', do: 'comm.set', with: { ws: true } });
+        expect(validateOperation(op2, { registry: reg() }).ok).toBe(true);
+    });
+
+    it('warns when a declared event payload shape differs from the advert', () => {
+        const op = fn_opWithAction({ on: 'reached', do: 'camera.capture', with: { count: 3 } }, {
+            roles: { solo: { count: 1, vehicle: 'copter', requires: ['camera'] } },
+            events: {
+                'camera.captured': { payload: { file: 'number', extra: 'string' } },
+            },
+        });
+        const v = validateOperation(op, { registry: reg() });
+        expect(v.ok).toBe(true);
+        expect(v.warnings).toEqual([
+            { path: 'events.camera.captured.payload.file', message: "declared 'number' but the 'camera.captured' advert says 'string'" },
+            { path: 'events.camera.captured.payload.extra', message: "field is not in the advertised 'camera.captured' event payload" },
+        ]);
+    });
+
+    it('is unchanged without a registry (Phase 1 stub)', () => {
+        const op = fn_opWithAction({ on: 'reached', do: 'camera.capture', with: { count: 500 } });
+        const v = validateOperation(op);
+        expect(v.ok).toBe(true);   // untyped stub — no max check
+        const op2 = fn_opWithAction({ on: 'reached', do: 'laser.zap' });
+        const v2 = validateOperation(op2);
+        expect(v2.errors).toEqual([
+            { path: 'missions.solo.main.steps[1].actions[0].do', message: "unknown action 'laser.zap' (Phase 1 stub)" },
+        ]);
+    });
+});
+
+describe('compileOperation — registry injection', () => {
+    const reg = () => fn_registryFromUnitCaps(fn_unitCaps(), 'cam1');
+    const binding = { role: 'solo', vehicle: 'copter' as const };
+
+    it('writes advert defaults into the manifest row `with`', () => {
+        const op = fn_opWithAction({ on: 'reached', do: 'camera.capture', with: { count: 3 } });
+        const r = compileOperation(op, binding, { registry: reg() });
+        expect(r.ok).toBe(true);
+        expect(r.registry_source).toBe('unit');
+        expect(r.registry_unit).toBe('cam1');
+        const row = (r.package as any).manifest.find((m: any) => m.kind === 'action');
+        expect(row.do).toBe('camera.capture');
+        expect(row.with).toEqual({ count: 3, interval_ms: 0 });
+    });
+
+    it('fails compile on advert violations and carries registry_source', () => {
+        const op = fn_opWithAction({ on: 'reached', do: 'camera.capture', with: { count: 500 } });
+        const r = compileOperation(op, binding, { registry: reg() });
+        expect(r.ok).toBe(false);
+        expect(r.registry_source).toBe('unit');
+        expect(r.errors.some((e) => e.path.endsWith('with.count'))).toBe(true);
+    });
+
+    it('compiles bridge actions untyped', () => {
+        const op = fn_opWithAction({ on: 'reached', do: 'swarm.make', with: { a: 1, b: 2, h: 10, v: 5 } });
+        const r = compileOperation(op, binding, { registry: reg() });
+        expect(r.ok).toBe(true);
+        const row = (r.package as any).manifest.find((m: any) => m.kind === 'action');
+        expect(row.with).toEqual({ a: 1, b: 2, h: 10, v: 5 });
+    });
+
+    it('keeps Phase 1 output without a registry', () => {
+        const op = fn_opWithAction({ on: 'reached', do: 'camera.capture', with: { count: 500 } });
+        const r = compileOperation(op, binding);
+        expect(r.ok).toBe(true);
+        expect(r.registry_source).toBe('stub');
+        const row = (r.package as any).manifest.find((m: any) => m.kind === 'action');
+        expect(row.with).toEqual({ count: 500 });   // no defaults, no checks
+    });
+});

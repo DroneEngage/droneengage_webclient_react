@@ -12,7 +12,7 @@
  * C++ twin: droneengage_communication
  *   src/de_mission_supervisor/world/wm_core.{hpp,cpp}
  * Both are pinned by the shared conformance vectors
- *   src/js/core/mission/__fixtures__/wm_vectors.json
+ *   src/js/core/mission/test/__fixtures__/wm_vectors.json
  * (synced to de_comm src/test/fixtures/ by sync_fixtures.sh).
  *
  * No imports, no DOM, no globals — the callers feed it plain data.

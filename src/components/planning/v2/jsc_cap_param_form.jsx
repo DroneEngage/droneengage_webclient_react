@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import React from 'react';
+import { withTranslation } from 'react-i18next';
 import { fn_checkParams } from '../../../js/core/mission/capRegistry';
 import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 
@@ -26,6 +26,8 @@ import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
  * No jQuery.
  */
 
+const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
+
 /** coerce a free-text field to a scalar the type list accepts */
 function fn_coerce(p_text, p_types) {
     if (p_text === '') return undefined;
@@ -44,182 +46,223 @@ function fn_coerce(p_text, p_types) {
 }
 
 /** one param row's control, by type */
-function ParamControl({ p_name, p_param, p_value, p_onValue, p_t }) {
-    const types = p_param?.type === undefined ? []
-        : (Array.isArray(p_param.type) ? p_param.type : [p_param.type]);
-    const single = types.length === 1 ? types[0] : null;
-    const [m_jsonDraft, setJsonDraft] = useState(null);
-    const [m_jsonBad, setJsonBad] = useState(false);
-    const [m_picking, setPicking] = useState(false);
-    const cancelRef = useRef(null);
-    useEffect(() => () => { if (cancelRef.current != null) cancelRef.current(); }, []);
+class ClssCapParamControl extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { m_jsonDraft: null, m_jsonBad: false, m_picking: false };
+        this.m_cancelPick = null;
+    }
 
-    const emit = (v) => p_onValue(p_name, v);
-    const inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
-    const title = p_param?.desc;
+    componentWillUnmount() {
+        if (this.m_cancelPick != null) this.m_cancelPick();
+    }
 
-    if (single === 'bool') {
+    fn_emit(p_v) {
+        this.props.p_onValue(this.props.p_name, p_v);
+    }
+
+    fn_types() {
+        const c_type = this.props.p_param?.type;
+        if (c_type === undefined) return [];
+        return Array.isArray(c_type) ? c_type : [c_type];
+    }
+
+    fn_pick(p_geo) {
+        if (js_leafletmap.m_Map == null) return;
+        this.setState({ m_picking: true });
+        this.m_cancelPick = js_leafletmap.fn_pickMapPoint((pt) => {
+            this.fn_emit([pt.lat, pt.lng, p_geo[2] ?? 0]);
+            this.m_cancelPick = null;
+            this.setState({ m_picking: false });
+        });
+        if (this.m_cancelPick == null) this.setState({ m_picking: false });
+    }
+
+    fn_onJsonChange(p_text) {
+        this.setState({ m_jsonDraft: p_text });
+        try {
+            const c_parsed = JSON.parse(p_text);
+            this.setState({ m_jsonBad: false });
+            this.fn_emit(c_parsed);
+        } catch (ex) {
+            this.setState({ m_jsonBad: true });
+        }
+    }
+
+    fn_renderBool(p_title) {
         return (
-            <input type="checkbox" className="form-check-input" data-role={`param-${p_name}`}
-                title={title} checked={p_value === true}
-                onChange={(e) => emit(e.target.checked)} />
+            <input type="checkbox" className="form-check-input" data-role={`param-${this.props.p_name}`}
+                title={p_title} checked={this.props.p_value === true}
+                onChange={(e) => this.fn_emit(e.target.checked)} />
         );
     }
 
-    if (single === 'int' || single === 'number') {
+    fn_renderNumber(p_title, p_single) {
+        const p_name = this.props.p_name;
+        const p_param = this.props.p_param;
+        const p_value = this.props.p_value;
         return (
             <React.Fragment>
-                <input type="number" className={inputCls} style={{ width: '110px' }}
-                    data-role={`param-${p_name}`} title={title}
-                    step={single === 'int' ? 1 : 'any'}
+                <input type="number" className={c_inputCls} style={{ width: '110px' }}
+                    data-role={`param-${p_name}`} title={p_title}
+                    step={p_single === 'int' ? 1 : 'any'}
                     min={p_param?.min} max={p_param?.max}
                     value={p_value === undefined || p_value === null ? '' : p_value}
-                    onChange={(e) => emit(e.target.value === '' ? undefined : Number(e.target.value))} />
+                    onChange={(e) => this.fn_emit(e.target.value === '' ? undefined : Number(e.target.value))} />
                 {p_param?.unit != null && <span className="text-muted">{p_param.unit}</span>}
             </React.Fragment>
         );
     }
 
-    if (single === 'string') {
+    fn_renderString(p_title) {
+        const p_value = this.props.p_value;
         return (
-            <input type="text" className={inputCls} data-role={`param-${p_name}`} title={title}
+            <input type="text" className={c_inputCls} data-role={`param-${this.props.p_name}`} title={p_title}
                 value={p_value === undefined || p_value === null ? '' : String(p_value)}
-                onChange={(e) => emit(e.target.value)} />
+                onChange={(e) => this.fn_emit(e.target.value)} />
         );
     }
 
-    if (single === 'enum') {
-        const values = p_param?.values ?? [];
+    fn_renderEnum(p_title) {
+        const p_name = this.props.p_name;
+        const p_value = this.props.p_value;
+        const c_values = this.props.p_param?.values ?? [];
         return (
             <select className="form-select form-select-sm w-auto txt-theme-aware bg-dark"
-                data-role={`param-${p_name}`} title={title}
+                data-role={`param-${p_name}`} title={p_title}
                 value={p_value === undefined ? '' : String(p_value)}
                 onChange={(e) => {
-                    const raw = values.find((v) => String(v) === e.target.value);
-                    emit(e.target.value === '' ? undefined : raw);
+                    const c_raw = c_values.find((v) => String(v) === e.target.value);
+                    this.fn_emit(e.target.value === '' ? undefined : c_raw);
                 }}>
                 <option value=""></option>
-                {values.map((v, i) => <option key={i} value={String(v)}>{String(v)}</option>)}
+                {c_values.map((v, i) => <option key={i} value={String(v)}>{String(v)}</option>)}
             </select>
         );
     }
 
-    if (single === 'geo') {
-        const geo = Array.isArray(p_value) ? p_value : [];
-        const setPart = (i, raw) => {
-            const next = [geo[0], geo[1], geo[2]];
-            next[i] = raw === '' ? undefined : Number(raw);
-            emit(next);
-        };
-        const pick = () => {
-            if (js_leafletmap.m_Map == null) return;
-            setPicking(true);
-            cancelRef.current = js_leafletmap.fn_pickMapPoint((pt) => {
-                emit([pt.lat, pt.lng, geo[2] ?? 0]);
-                setPicking(false);
-                cancelRef.current = null;
-            });
-            if (cancelRef.current == null) setPicking(false);
+    fn_renderGeo(p_title) {
+        const { p_name, p_value, p_t } = this.props;
+        const c_geo = Array.isArray(p_value) ? p_value : [];
+        const fn_setPart = (p_i, p_raw) => {
+            const c_next = [c_geo[0], c_geo[1], c_geo[2]];
+            c_next[p_i] = p_raw === '' ? undefined : Number(p_raw);
+            this.fn_emit(c_next);
         };
         return (
             <React.Fragment>
-                <input type="number" className={inputCls} style={{ width: '90px' }} step="any"
-                    data-role={`param-${p_name}-lat`} placeholder={p_t('lat')} title={title}
-                    value={geo[0] === undefined ? '' : geo[0]} onChange={(e) => setPart(0, e.target.value)} />
-                <input type="number" className={inputCls} style={{ width: '90px' }} step="any"
-                    data-role={`param-${p_name}-lng`} placeholder={p_t('lng')} title={title}
-                    value={geo[1] === undefined ? '' : geo[1]} onChange={(e) => setPart(1, e.target.value)} />
-                <input type="number" className={inputCls} style={{ width: '70px' }} step="any"
-                    data-role={`param-${p_name}-alt`} placeholder={p_t('alt')} title={title}
-                    value={geo[2] === undefined ? '' : geo[2]} onChange={(e) => setPart(2, e.target.value)} />
+                <input type="number" className={c_inputCls} style={{ width: '90px' }} step="any"
+                    data-role={`param-${p_name}-lat`} placeholder={p_t('lat')} title={p_title}
+                    value={c_geo[0] === undefined ? '' : c_geo[0]} onChange={(e) => fn_setPart(0, e.target.value)} />
+                <input type="number" className={c_inputCls} style={{ width: '90px' }} step="any"
+                    data-role={`param-${p_name}-lng`} placeholder={p_t('lng')} title={p_title}
+                    value={c_geo[1] === undefined ? '' : c_geo[1]} onChange={(e) => fn_setPart(1, e.target.value)} />
+                <input type="number" className={c_inputCls} style={{ width: '70px' }} step="any"
+                    data-role={`param-${p_name}-alt`} placeholder={p_t('alt')} title={p_title}
+                    value={c_geo[2] === undefined ? '' : c_geo[2]} onChange={(e) => fn_setPart(2, e.target.value)} />
                 <button type="button" className="btn btn-outline-info btn-sm"
                     data-role={`param-${p_name}-pick`} title={p_t('pickHint')}
-                    disabled={js_leafletmap.m_Map == null || m_picking}
-                    onClick={pick}>{m_picking ? '…' : p_t('pickOnMap')}</button>
+                    disabled={js_leafletmap.m_Map == null || this.state.m_picking}
+                    onClick={() => this.fn_pick(c_geo)}>{this.state.m_picking ? '…' : p_t('pickOnMap')}</button>
             </React.Fragment>
         );
     }
 
-    if (single === 'array' || single === 'object') {
-        const draft = m_jsonDraft !== null ? m_jsonDraft
+    fn_renderJson(p_title) {
+        const p_name = this.props.p_name;
+        const p_value = this.props.p_value;
+        const c_draft = this.state.m_jsonDraft !== null ? this.state.m_jsonDraft
             : (p_value === undefined ? '' : JSON.stringify(p_value, null, 1));
         return (
             <div className="flex-grow-1">
-                <textarea className={inputCls} rows={2} data-role={`param-${p_name}`} title={title}
-                    value={draft}
-                    onChange={(e) => {
-                        const text = e.target.value;
-                        setJsonDraft(text);
-                        try {
-                            const parsed = JSON.parse(text);
-                            setJsonBad(false);
-                            emit(parsed);
-                        } catch (ex) {
-                            setJsonBad(true);
-                        }
-                    }} />
-                {m_jsonBad && <div className="text-danger" data-role={`param-${p_name}-jsonerr`}>{p_t('invalidJson')}</div>}
+                <textarea className={c_inputCls} rows={2} data-role={`param-${p_name}`} title={p_title}
+                    value={c_draft}
+                    onChange={(e) => this.fn_onJsonChange(e.target.value)} />
+                {this.state.m_jsonBad && <div className="text-danger" data-role={`param-${p_name}-jsonerr`}>{this.props.p_t('invalidJson')}</div>}
             </div>
         );
     }
 
-    // union or untyped — free text with scalar coercion
-    return (
-        <input type="text" className={inputCls} data-role={`param-${p_name}`} title={title}
-            value={p_value === undefined || p_value === null ? '' : String(p_value)}
-            onChange={(e) => emit(fn_coerce(e.target.value, types))} />
-    );
+    render() {
+        const c_types = this.fn_types();
+        const c_single = c_types.length === 1 ? c_types[0] : null;
+        const c_title = this.props.p_param?.desc;
+
+        if (c_single === 'bool') return this.fn_renderBool(c_title);
+        if (c_single === 'int' || c_single === 'number') return this.fn_renderNumber(c_title, c_single);
+        if (c_single === 'string') return this.fn_renderString(c_title);
+        if (c_single === 'enum') return this.fn_renderEnum(c_title);
+        if (c_single === 'geo') return this.fn_renderGeo(c_title);
+        if (c_single === 'array' || c_single === 'object') return this.fn_renderJson(c_title);
+
+        // union or untyped — free text with scalar coercion
+        const p_value = this.props.p_value;
+        return (
+            <input type="text" className={c_inputCls} data-role={`param-${this.props.p_name}`} title={c_title}
+                value={p_value === undefined || p_value === null ? '' : String(p_value)}
+                onChange={(e) => this.fn_emit(fn_coerce(e.target.value, c_types))} />
+        );
+    }
 }
 
-export function ClssCapParamForm({ p_action, p_value, p_onChange }) {
-    const { t } = useTranslation('capForm');
-    const params = p_action?.params ?? {};
-    const names = Object.keys(params);
-    const errors = fn_checkParams(p_action ?? {}, p_value).errors;
-    const value = (p_value !== null && typeof p_value === 'object') ? p_value : {};
-
-    if (names.length === 0) {
-        return <div className="text-muted" data-role="capform-empty">{t('noParams')}</div>;
+class ClssCapParamForm extends React.Component {
+    fn_value() {
+        const p_value = this.props.p_value;
+        return (p_value !== null && typeof p_value === 'object') ? p_value : {};
     }
 
-    const onValue = (name, v) => {
-        const next = { ...value };
-        if (v === undefined) delete next[name];
-        else next[name] = v;
-        p_onChange(next);
-    };
+    fn_onValue(p_name, p_v) {
+        const c_next = { ...this.fn_value() };
+        if (p_v === undefined) delete c_next[p_name];
+        else c_next[p_name] = p_v;
+        this.props.p_onChange(c_next);
+    }
 
-    const errOf = (name) => errors.filter((e) => e.path === name || e.path.startsWith(name + '.') || e.path.startsWith(name + '['));
+    render() {
+        const t = this.props.t;
+        const c_params = this.props.p_action?.params ?? {};
+        const c_names = Object.keys(c_params);
+        const c_errors = fn_checkParams(this.props.p_action ?? {}, this.props.p_value).errors;
+        const c_value = this.fn_value();
 
-    return (
-        <div data-role="cap-param-form" style={{ fontSize: '12px' }}>
-            {names.map((name) => {
-                const param = params[name];
-                const required = param?.optional !== true && param?.default === undefined;
-                const fieldErrors = errOf(name);
-                return (
-                    <div key={name} className="mb-1" data-role={`row-${name}`}>
-                        <div className="d-flex flex-wrap align-items-center gap-1">
-                            <span className={'txt-theme-aware' + (fieldErrors.length > 0 ? ' text-danger' : '')}
-                                style={{ minWidth: '90px' }} title={param?.desc}>
-                                {name}{required && <span className="text-danger" title={t('required')}> *</span>}
-                            </span>
-                            <ParamControl p_name={name} p_param={param}
-                                p_value={value[name]} p_onValue={onValue} p_t={t} />
+        if (c_names.length === 0) {
+            return <div className="text-muted" data-role="capform-empty">{t('noParams')}</div>;
+        }
+
+        const fn_errOf = (p_name) => c_errors.filter((e) => e.path === p_name || e.path.startsWith(p_name + '.') || e.path.startsWith(p_name + '['));
+
+        return (
+            <div data-role="cap-param-form" style={{ fontSize: '12px' }}>
+                {c_names.map((name) => {
+                    const c_param = c_params[name];
+                    const c_required = c_param?.optional !== true && c_param?.default === undefined;
+                    const c_fieldErrors = fn_errOf(name);
+                    return (
+                        <div key={name} className="mb-1" data-role={`row-${name}`}>
+                            <div className="d-flex flex-wrap align-items-center gap-1">
+                                <span className={'txt-theme-aware' + (c_fieldErrors.length > 0 ? ' text-danger' : '')}
+                                    style={{ minWidth: '90px' }} title={c_param?.desc}>
+                                    {name}{c_required && <span className="text-danger" title={t('required')}> *</span>}
+                                </span>
+                                <ClssCapParamControl p_name={name} p_param={c_param}
+                                    p_value={c_value[name]} p_onValue={(n, v) => this.fn_onValue(n, v)} p_t={t} />
+                            </div>
+                            {c_fieldErrors.map((e, i) => (
+                                <div key={i} className="text-danger" data-role="param-error"
+                                    style={{ marginLeft: '92px' }}>{`${e.path}: ${e.message}`}</div>
+                            ))}
                         </div>
-                        {fieldErrors.map((e, i) => (
-                            <div key={i} className="text-danger" data-role="param-error"
-                                style={{ marginLeft: '92px' }}>{`${e.path}: ${e.message}`}</div>
-                        ))}
-                    </div>
-                );
-            })}
-            {errors.filter((e) => !names.some((n) => e.path === n || e.path.startsWith(n + '.') || e.path.startsWith(n + '[')))
-                .map((e, i) => (
-                    <div key={'extra' + i} className="text-danger" data-role="param-error">{`${e.path}: ${e.message}`}</div>
-                ))}
-        </div>
-    );
+                    );
+                })}
+                {c_errors.filter((e) => !c_names.some((n) => e.path === n || e.path.startsWith(n + '.') || e.path.startsWith(n + '[')))
+                    .map((e, i) => (
+                        <div key={'extra' + i} className="text-danger" data-role="param-error">{`${e.path}: ${e.message}`}</div>
+                    ))}
+            </div>
+        );
+    }
 }
 
-export default ClssCapParamForm;
+const ClssCapParamFormTranslated = withTranslation('capForm')(ClssCapParamForm);
+export { ClssCapParamFormTranslated as ClssCapParamForm };
+export default ClssCapParamFormTranslated;

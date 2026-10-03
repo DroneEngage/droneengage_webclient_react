@@ -36,7 +36,7 @@ import { js_operation } from '../plan/js_operation.js';
 import { js_fleetRoster } from './js_fleetRoster.js';
 import { js_fleetClock } from './js_fleetClock.js';
 import * as js_session from '../state/session.js';
-import { js_andruav_facade } from '../protocol/server_comm/js_andruav_facade.js';
+import * as js_andruav_facade from '../protocol/server_comm/js_andruav_facade.js';
 
 const CONST_FLEET_ALL = '_GD_';          // group address: every party incl. GCSs
 const WM_WATCH_MS = 1000;                // resend-watch tick
