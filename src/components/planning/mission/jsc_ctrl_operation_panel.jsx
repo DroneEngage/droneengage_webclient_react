@@ -24,6 +24,7 @@ import {
 } from '../../../js/core/mission/capRegistry'
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx'
 import { ClssSensorMissionEditor } from './jsc_ctrl_sensor_mission_editor.jsx'
+import { ClssTemplatePreview } from './jsc_ctrl_template_preview.jsx'
 import i18n from '../../../js/i18n.js'
 import { fn_exportPlanV1 } from '../../../js/core/mission/exportV1'
 import { fn_opHash, fn_packageWire } from '../../../js/core/mission/packageHash'
@@ -1327,6 +1328,12 @@ export class ClssOperationPanel extends React.Component {
                 {this.fn_renderFences(c_key)}
                 {this.fn_renderEvents(c_key)}
                 {this.fn_renderActions(c_role, c_key)}
+                {c_result !== null && c_result.ok === true && (
+                    <ClssTemplatePreview
+                        key={'optpl' + c_key}
+                        p_package={c_result.package}
+                        p_selected_unit={this.props.m_selected_unit} />
+                )}
                 <div className="css_margin_top_small"
                     style={{ maxHeight: '120px', overflowY: 'auto', fontSize: '12px' }}>
                     {v_status}
