@@ -6,6 +6,11 @@ import * as js_andruavMessages from '../../../js/protocol/messages/js_andruavMes
 import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 import { js_andruavAuth } from '../../../js/protocol/auth/js_andruav_auth.js'
 import { js_surveyManager } from '../../../js/plan/js_survey_manager.js'
+import { js_operation } from '../../../js/plan/js_operation.js'
+import { fn_opFenceFromShape } from '../../../js/plan/js_op_fence.js'
+import { fn_do_modal_alert } from '../../../js/app/js_main.js'
+import { CONST_EXPERIMENTAL_FEATURES_ENABLED } from '../../../js/config/constants.js'
+import i18n from '../../../js/i18n.js'
 
 
 const DEFAULT_DISTANCE = 10;
@@ -165,6 +170,50 @@ class ClssShapeControl extends React.Component {
         );
      }
 
+     /**
+      * TASK-P4A-12 — adopt this shape as an operation fence: commits the
+      * edited fields first (name / restricted / action / distance), then
+      * converts and stores it on the operation (one is created when none
+      * is loaded). The drawn shape stays a plan fence.
+      */
+     fn_adoptAsOpFence ()
+     {
+        this.fn_editShape();
+        const c_fence = fn_opFenceFromShape(this.props.shape);
+        if (c_fence === null)
+        {
+            fn_do_modal_alert(i18n.t('opPanel:adoptFenceTitle'), i18n.t('opPanel:adoptFenceBadShape'));
+            return;
+        }
+        const c_res = js_operation.fn_addFence(c_fence);
+        if (c_res.ok === true)
+        {
+            fn_do_modal_alert(i18n.t('opPanel:adoptFenceTitle'),
+                i18n.t('opPanel:adoptFenceDone', { id: c_res.fence?.id ?? c_fence.id }));
+        }
+        else
+        {
+            fn_do_modal_alert(i18n.t('opPanel:adoptFenceTitle'),
+                (c_res.errors ?? []).map((d) => ((d.path ?? '') !== '' ? d.path + ' — ' : '') + d.message).join('\n'));
+        }
+     }
+
+     /**
+      * "Use as operation fence" button (TASK-P4A-12) — only with the v2
+      * operation feature on, next to the survey button.
+      */
+     fn_renderOpFenceButton ()
+     {
+        if (CONST_EXPERIMENTAL_FEATURES_ENABLED !== true) return null;
+        return (
+            <button className="button btn-info ms-2" id='btn_fence_op'
+                title={i18n.t('opPanel:adoptFenceTip')}
+                onClick={ () => this.fn_adoptAsOpFence()}>
+                <i className="bi bi-diagram-3 me-1"></i>{i18n.t('opPanel:adoptFence')}
+            </button>
+        );
+     }
+
      fn_editShape ()
      {
             if (this.props.shape.m_geofenceInfo == null) {this.props.shape.m_geofenceInfo= {};}
@@ -249,6 +298,7 @@ class ClssPolygonControl extends ClssShapeControl {
                 <ClssFenceAction shape={this.props.shape} hardClssFenceAction={this.props.shape.m_geofenceInfo && this.props.shape.m_geofenceInfo.isHardFence!=null?this.props.shape.m_geofenceInfo.isHardFence:0}/>
                 <button className="button btn-primary" id='btn_fence_apply'  onClick={ (e) => this.fn_editShape()}>Apply</button>
                 {this.fn_renderSurveyButton()}
+                {this.fn_renderOpFenceButton()}
                 </div> 
             </div> 
             );
@@ -316,6 +366,7 @@ class ClssPolylineControl extends ClssShapeControl {
                 <ClssFenceAction shape={this.props.shape} hardClssFenceAction={this.props.shape.m_geofenceInfo && this.props.shape.m_geofenceInfo.isHardFence!=null?this.props.shape.m_geofenceInfo.isHardFence:0}/>
                 <div className="form-group text-left"><label className="control-label">Minimum Distance</label> <div className="form-inline text-left"><input type='number' 		id='distance' ref={this.distanceRef} className="form-control" /> &nbsp; meters</div></div>
 		        <button className="button btn-primary" id='btn'  onClick={ (e) => this.fn_editShape()}>Apply</button>
+                {this.fn_renderOpFenceButton()}
                 </div> 
             </div> 
                     );
@@ -386,6 +437,7 @@ class ClssCircleControl extends ClssShapeControl {
                 </div>
 	            <button className="button btn-primary" id='btn'  onClick={ (e) => this.fn_editShape()}>Apply</button>
                 {this.fn_renderSurveyButton()}
+                {this.fn_renderOpFenceButton()}
                 </div> 
             </div> 
                     );
@@ -433,6 +485,7 @@ class ClssRectangleControl extends ClssShapeControl {
 		        <ClssFenceAction shape={this.props.shape} hardClssFenceAction={this.props.shape.m_geofenceInfo && this.props.shape.m_geofenceInfo.isHardFence!=null?this.props.shape.m_geofenceInfo.isHardFence:0}/>
                 <button className="button btn-primary" id='btn'  onClick={ (e) => this.fn_editShape()}>Apply</button>
                 {this.fn_renderSurveyButton()}
+                {this.fn_renderOpFenceButton()}
                 </div>
             </div>
  		

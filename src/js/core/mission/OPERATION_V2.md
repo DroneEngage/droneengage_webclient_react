@@ -27,6 +27,7 @@ the file.
 | `missions` | object | * | per-role mission library |
 | `phases` | array | — | grouping, carried to the package; no execution semantics in P1 |
 | `handlers` | object | — | contingency actions |
+| `fences` | array | — | operation geofences (P4A-12, Appendix I) — compiled into every package |
 
 `*` `roles` may be omitted only when `missions` is omitted too (an empty op
 is legal). If `missions.<role>` exists, `roles.<role>` must be declared.
@@ -1166,3 +1167,69 @@ index rows by seq, not by event name.
 
 Sensor-mission `gate.hold` steps carry the same `cond` (see Appendix G);
 `arrive_at` is rejected there.
+
+## Appendix I — Operation fences (P4A-12)
+
+An operation may declare **geofences** — the same DE fences a v1 plan
+carries, authored under readable field names. The compiler emits them
+into every bound package in the **v1 wire form** so de_comm needs no
+conversion: it installs them through the existing DE fence path at
+load/PREPARE, and the Phase 5 verifier checks geometry against them.
+
+```jsonc
+"fences": [
+  {"id": "home_zone", "shape": "polygon", "keep": "inside",  "hard": true,
+   "points": [[30.0, 31.0], [30.0, 31.5], [30.5, 31.5], [30.5, 31.0]],
+   "max_dist_m": 250},
+  {"id": "no_fly",   "shape": "circle",  "keep": "outside", "hard": false,
+   "center": [30.25, 31.25], "radius_m": 150},
+  {"id": "lane",     "shape": "line",    "keep": "inside",  "hard": false,
+   "points": [[29.9, 31.0], [30.55, 31.6]], "roles": ["strike"]}
+]
+```
+
+| field | type | req | meaning |
+|---|---|---|---|
+| `id` | id | yes | unique across fences (`^[a-z][a-z0-9_]*$`); the wire `n` name |
+| `shape` | `polygon` \| `circle` \| `line` | yes | geometry kind |
+| `points` | `[lat,lng][]` | shape | polygon ≥ 3, line ≥ 2 vertices |
+| `center` | `[lat,lng]` | circle | circle centre |
+| `radius_m` | number > 0 | circle | circle radius, metres |
+| `keep` | `inside` \| `outside` | yes | `inside` = stay inside (inclusion); `outside` = keep out (exclusion) |
+| `hard` | bool | yes | `true` = a breach triggers the `geofence` handler; `false` = report only |
+| `max_dist_m` | number ≥ 0 | — | polygon/line only: metres past the fence (wire `r`, default 0) |
+| `roles` | role names | — | the fence applies to these roles only; **absent = all flying roles** |
+
+Validator: ids unique; `points` count per shape; `radius_m > 0`; every
+`roles` entry a declared role. A fence whose `roles` covers **static
+roles only** is a *warning* — a static unit has no fence manager and the
+fence would be ignored. Geometry keys that do not match the shape
+(`points` on a circle, `center`/`radius_m` on a polygon/line,
+`max_dist_m` on a circle) are ignored with a warning.
+
+### The package `fences`
+
+Each package carries only the fences applying to its role (`roles`
+absent or containing the package's role); a **static binding gets none**.
+The compiled form is the v1 fence object verbatim
+(`js_plan_fence.js` emits the same):
+
+```jsonc
+{"n": "home_zone", "a": 1, "o": 0, "r": 250, "t": 2, "c": 4,
+ "0": {"a": 30.0, "g": 31.0}, "1": {"a": 30.0, "g": 31.5},
+ "2": {"a": 30.5, "g": 31.5}, "3": {"a": 30.5, "g": 31.0}}
+```
+
+`n` id · `a` hard (1\|0) · `o` keep-outside (1\|0) · `r` int metres
+(circle `radius_m`; polygon/line `max_dist_m` or 0) · `t` `FENCETYPE_*`
+(**1** LinearFence, **2** PolygonFence, **3** CylindersFence) · `c` vertex
+count · `"0".."c-1"` `{a: lat, g: lng}`. `l` (alt) is never emitted — v2
+fences carry no altitude.
+
+`fences` is **part of the hashed package content** (it lands in the
+package before `fn_packageHash` runs). Its presence does **not** bump any
+schema version: the operation stays `de.operation/2` and the package adds
+no new `de.package/` rev — an older loader ignores the field and simply
+installs no fences (safe: today's behaviour is already "whatever fences
+an operator or a v1 plan put on the unit"). Unload/ABORT leaves
+installed fences in place (a flying vehicle must not lose them).

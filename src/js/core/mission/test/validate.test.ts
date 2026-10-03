@@ -1334,6 +1334,129 @@ describe('P4A-02 phases, end and peer_lost', () => {
 });
 
 /* ------------------------------------------------------------------ *
+ *  P4A-12 — operation fences                                           *
+ * ------------------------------------------------------------------ */
+
+const FENCE_POLY = { id: 'zone', shape: 'polygon', keep: 'inside', hard: true, points: [[30, 31], [30, 31.5], [30.5, 31.5]], max_dist_m: 250 };
+const FENCE_CIRC = { id: 'tower', shape: 'circle', keep: 'outside', hard: false, center: [30.2, 31.2], radius_m: 150 };
+const FENCE_LINE = { id: 'river', shape: 'line', keep: 'outside', hard: true, points: [[29.9, 31], [30.9, 31]] };
+
+describe('P4A-12 operation fences', () => {
+    it('accepts all three shapes plus a role-scoped fence', () => {
+        const op = clone(FLEET_TINY);
+        op.fences = [FENCE_POLY, FENCE_CIRC, FENCE_LINE,
+            { id: 'lane', shape: 'line', keep: 'inside', hard: true, points: [[30, 31], [30.5, 31]], roles: ['r', 'aux'] }];
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expect(res.warnings).toEqual([]);
+    });
+
+    it('rejects a non-array fences and a non-object fence', () => {
+        const op = clone(FLEET_TINY);
+        op.fences = FENCE_POLY;
+        expectErrAt(validateOperation(op), 'fences');
+        const op2 = clone(FLEET_TINY);
+        op2.fences = ['zone'];
+        expectErrAt(validateOperation(op2), 'fences[0]');
+    });
+
+    it('rejects a bad id and a duplicate id', () => {
+        const op = clone(FLEET_TINY);
+        op.fences = [{ ...FENCE_POLY, id: 'Bad Id' }];
+        expectErrAt(validateOperation(op), 'fences[0].id');
+        const op2 = clone(FLEET_TINY);
+        op2.fences = [FENCE_POLY, { ...FENCE_CIRC, id: 'zone' }];
+        expectErrAt(validateOperation(op2), 'fences[1].id');
+    });
+
+    it('rejects an unknown shape / keep and a missing hard', () => {
+        const op = clone(FLEET_TINY);
+        op.fences = [{ ...FENCE_POLY, shape: 'box' }];
+        expectErrAt(validateOperation(op), 'fences[0].shape');
+        const op2 = clone(FLEET_TINY);
+        op2.fences = [{ ...FENCE_POLY, keep: 'around' }];
+        expectErrAt(validateOperation(op2), 'fences[0].keep');
+        const op3 = clone(FLEET_TINY);
+        op3.fences = [{ id: 'zone', shape: 'polygon', keep: 'inside', points: FENCE_POLY.points }];
+        expectErrAt(validateOperation(op3), 'fences[0].hard');
+    });
+
+    it('rejects a polygon under 3 points and a line under 2', () => {
+        const op = clone(FLEET_TINY);
+        op.fences = [{ ...FENCE_POLY, points: [[30, 31], [30.5, 31.5]] }];
+        expectErrAt(validateOperation(op), 'fences[0].points');
+        const op2 = clone(FLEET_TINY);
+        op2.fences = [{ ...FENCE_LINE, points: [[30, 31]] }];
+        expectErrAt(validateOperation(op2), 'fences[0].points');
+        const op3 = clone(FLEET_TINY);
+        op3.fences = [{ id: 'zone', shape: 'polygon', keep: 'inside', hard: true }];
+        expectErrAt(validateOperation(op3), 'fences[0].points');
+    });
+
+    it('rejects a circle without center or with radius_m <= 0', () => {
+        const op = clone(FLEET_TINY);
+        op.fences = [{ id: 'tower', shape: 'circle', keep: 'outside', hard: true, radius_m: 150 }];
+        expectErrAt(validateOperation(op), 'fences[0].center');
+        const op2 = clone(FLEET_TINY);
+        op2.fences = [{ ...FENCE_CIRC, radius_m: 0 }];
+        expectErrAt(validateOperation(op2), 'fences[0].radius_m');
+        const op3 = clone(FLEET_TINY);
+        op3.fences = [{ id: 'tower', shape: 'circle', keep: 'outside', hard: true, center: [30.2, 31.2] }];
+        expectErrAt(validateOperation(op3), 'fences[0].radius_m');
+    });
+
+    it('rejects a malformed fence point and a negative max_dist_m', () => {
+        const op = clone(FLEET_TINY);
+        op.fences = [{ ...FENCE_POLY, points: [[30, 31, 50], [30, 31.5], [30.5, 31.5]] }];
+        expectErrAt(validateOperation(op), 'fences[0].points[0]');
+        const op2 = clone(FLEET_TINY);
+        op2.fences = [{ ...FENCE_POLY, points: [[95, 31], [30, 31.5], [30.5, 31.5]] }];
+        expectErrAt(validateOperation(op2), 'fences[0].points[0][0]');
+        const op3 = clone(FLEET_TINY);
+        op3.fences = [{ ...FENCE_POLY, max_dist_m: -5 }];
+        expectErrAt(validateOperation(op3), 'fences[0].max_dist_m');
+    });
+
+    it('rejects an undeclared role in roles', () => {
+        const op = clone(FLEET_TINY);
+        op.fences = [{ ...FENCE_LINE, roles: ['r', 'ghost'] }];
+        expectErrAt(validateOperation(op), 'fences[0].roles[1]');
+        const op2 = clone(FLEET_TINY);
+        op2.fences = [{ ...FENCE_LINE, roles: [] }];
+        expectErrAt(validateOperation(op2), 'fences[0].roles');
+        const op3 = clone(FLEET_TINY);
+        op3.fences = [{ ...FENCE_LINE, roles: 'r' }];
+        expectErrAt(validateOperation(op3), 'fences[0].roles');
+    });
+
+    it('warns (not errors) when roles covers only static roles', () => {
+        const op = clone(FLEET_TINY);
+        op.fences = [{ ...FENCE_LINE, roles: ['mast'] }];
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expectWarnAt(res, 'fences[0].roles');
+        // mixed static + flying stays clean
+        const op2 = clone(FLEET_TINY);
+        op2.fences = [{ ...FENCE_LINE, roles: ['mast', 'r'] }];
+        const res2 = validateOperation(op2);
+        expect(res2.warnings.filter((w) => w.path === 'fences[0].roles')).toEqual([]);
+    });
+
+    it('warns on geometry keys that do not match the shape', () => {
+        const op = clone(FLEET_TINY);
+        op.fences = [{ ...FENCE_CIRC, points: [[30, 31]] }];
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expectWarnAt(res, 'fences[0].points');
+        const op2 = clone(FLEET_TINY);
+        op2.fences = [{ ...FENCE_POLY, center: [30, 31], bogus: 1 }];
+        const res2 = validateOperation(op2);
+        expectWarnAt(res2, 'fences[0].center');
+        expectWarnAt(res2, 'fences[0].bogus');
+    });
+});
+
+/* ------------------------------------------------------------------ *
  *  P4F-01 — sticky facts: persist, max_age_s, sticky emit in a loop    *
  * ------------------------------------------------------------------ */
 

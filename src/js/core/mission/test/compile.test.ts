@@ -10,6 +10,7 @@
 import { compileOperation, CompileResult } from '../compile';
 import * as M from '../mavConst';
 import { mavlink20 } from '../../../js_mavlink_v2.js';
+import * as js_andruavMessages from '../../../protocol/messages/js_andruavMessages.js';
 import { fn_encodeDEMissionV1 } from '../../../plan/js_plan_de_v1_codec.js';
 import type { MissionSegment } from '../types';
 
@@ -478,6 +479,88 @@ describe('loiter radius and emit anchoring on never-reached items', () => {
             expect(row?.on).toBe('start');
             expect(row?.at_seq).toBe(2);
         }
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  P4A-12 — operation fences                                           *
+ * ------------------------------------------------------------------ */
+
+describe('operation fences (P4A-12)', () => {
+    const FENCES = [
+        { id: 'zone', shape: 'polygon', keep: 'inside', hard: true,
+            points: [[30, 31], [30, 31.5], [30.5, 31.5]], max_dist_m: 250 },
+        { id: 'tower', shape: 'circle', keep: 'outside', hard: false,
+            center: [30.2, 31.2], radius_m: 150 },
+        { id: 'river', shape: 'line', keep: 'outside', hard: true,
+            points: [[29.9, 31], [30.9, 31]] },
+    ];
+
+    /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+    function fencedOp(fences: unknown[]): any {
+        const op = opWith([{ id: 't', nav: 'takeoff', alt: 10 }, { id: 'w', nav: 'wp', pos: [30, 31, 50] }]);
+        op.fences = fences;
+        return op;
+    }
+
+    it('emits the v1 wire form verbatim — n/a/o/r/t/c plus "0".."c-1" {a,g}', () => {
+        const res = compile(fencedOp(FENCES));
+        expect(res.ok).toBe(true);
+        expect(res.package?.fences).toEqual([
+            { n: 'zone', a: 1, o: 0, r: 250, t: 2, c: 3,
+                '0': { a: 30, g: 31 }, '1': { a: 30, g: 31.5 }, '2': { a: 30.5, g: 31.5 } },
+            { n: 'tower', a: 0, o: 1, r: 150, t: 3, c: 1,
+                '0': { a: 30.2, g: 31.2 } },
+            { n: 'river', a: 1, o: 1, r: 0, t: 1, c: 2,
+                '0': { a: 29.9, g: 31 }, '1': { a: 30.9, g: 31 } },
+        ]);
+    });
+
+    it('the t values are the protocol FENCETYPE_* constants', () => {
+        const res = compile(fencedOp(FENCES));
+        const fences = res.package?.fences ?? [];
+        expect(fences[0].t).toBe(js_andruavMessages.FENCETYPE_PolygonFence);
+        expect(fences[1].t).toBe(js_andruavMessages.FENCETYPE_CylindersFence);
+        expect(fences[2].t).toBe(js_andruavMessages.FENCETYPE_LinearFence);
+    });
+
+    it('a package carries only the fences naming its role or no roles', () => {
+        const op = fencedOp([
+            { id: 'all', shape: 'line', keep: 'inside', hard: false, points: [[30, 31], [30.5, 31]] },
+            { id: 'aux_only', shape: 'circle', keep: 'outside', hard: true, center: [30, 31], radius_m: 100, roles: ['aux'] },
+            { id: 'r_only', shape: 'circle', keep: 'inside', hard: true, center: [30, 31], radius_m: 100, roles: ['r'] },
+        ]);
+        op.roles.aux = { count: 1 };
+        op.missions.aux = {
+            m2: { trigger: 'manual', steps: [{ id: 'w', nav: 'wp', pos: [30, 32, 50] }], end: 'hold' },
+        };
+        const rRes = compileOperation(op, { role: 'r', vehicle: 'copter' });
+        expect(rRes.package?.fences?.map((f) => f.n)).toEqual(['all', 'r_only']);
+        const auxRes = compileOperation(op, { role: 'aux', vehicle: 'copter' });
+        expect(auxRes.package?.fences?.map((f) => f.n)).toEqual(['all', 'aux_only']);
+    });
+
+    it('a static binding gets no fences (no fence manager)', () => {
+        // an emit-only mission is a sensor mission — legal on a static unit
+        const op = opWith([{ id: 'e', emit: 'ev.one' }]);
+        op.roles.r.vehicle = 'static';
+        op.fences = FENCES;
+        const res = compileOperation(op, { role: 'r', vehicle: 'static' });
+        expect(res.ok).toBe(true);
+        expect(res.package?.fences).toBe(undefined);
+    });
+
+    it('the package hash covers fences — changing a fence changes the hash', () => {
+        const a = compile(fencedOp(FENCES));
+        const b = compile(fencedOp(FENCES.map((f, i) => (i === 0 ? { ...f, max_dist_m: 300 } : f))));
+        expect(a.ok && b.ok).toBe(true);
+        expect(a.package?.hash).not.toBe(b.package?.hash);
+    });
+
+    it('an op without fences emits no fences key (byte-identical packages)', () => {
+        const res = compile(opWith([{ id: 'w', nav: 'wp', pos: [30, 31, 50] }]));
+        expect(res.ok).toBe(true);
+        expect(res.package !== undefined && 'fences' in res.package).toBe(false);
     });
 });
 

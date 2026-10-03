@@ -148,6 +148,8 @@ class ClssOpDeployDialog extends ClssModalDialogBase {
                     <span className="text-muted small">
                         {role?.vehicle ?? 'any'}
                         {(role?.requires ?? []).length > 0 && ` · ${T('requires','requires')} ${role.requires.join(', ')}`}
+                        {(() => { const n = js_opDeploy.fn_fenceCount(roleName, null);
+                            return n > 0 ? ` · ${T('fencesTag','fences')} ${n}` : ''; })()}
                     </span>
                 </div>
                 <div className="list-group" style={{ maxHeight: '160px', overflowY: 'auto' }}>
@@ -180,7 +182,9 @@ class ClssOpDeployDialog extends ClssModalDialogBase {
                 <table className="table table-sm table-dark mb-0 mt-1">
                     <thead>
                         <tr>
-                            <th>{this.T('colVehicle','vehicle')}</th><th>{this.T('colRole','role')}</th><th>{this.T('colState','state')}</th>
+                            <th>{this.T('colVehicle','vehicle')}</th><th>{this.T('colRole','role')}</th>
+                            <th title={this.T('fencesTip','operation fences installed at PREPARE')}>{this.T('colFences','fences')}</th>
+                            <th>{this.T('colState','state')}</th>
                             <th>{this.T('colArmed','armed')}</th><th>{this.T('colDetail','detail')}</th><th></th>
                         </tr>
                     </thead>
@@ -189,6 +193,9 @@ class ClssOpDeployDialog extends ClssModalDialogBase {
                             <tr key={u.party}>
                                 <td>{u.party}</td>
                                 <td><span className="badge bg-secondary">{u.role}</span></td>
+                                <td><span className="badge bg-secondary" data-role="fence-count"
+                                    title={this.T('fencesTip','operation fences installed at PREPARE')}>
+                                    {js_opDeploy.fn_fenceCount(u.role, u.party)}</span></td>
                                 <td><span className={`badge ${PHASE_BADGE[u.phase] ?? 'bg-secondary'}`}>
                                     {u.phase}</span></td>
                                 <td>{u.needsArm

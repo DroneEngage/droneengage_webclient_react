@@ -55,6 +55,11 @@
                 "anyOf": [ { "$ref": "#/$defs/handlerAction" }, { "$ref": "#/$defs/peerLostAction" } ],
                 "description": "'hold_gates' is legal on peer_lost only (validator-enforced)."
             }
+        },
+        "fences": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/fence" },
+            "description": "P4A-12 — operation geofences compiled into every bound package in the v1 wire form (de_comm installs them through the existing DE fence path). Additive: presence does NOT bump the schema version — older loaders ignore it and simply install no fences."
         }
     },
     "$defs": {
@@ -426,6 +431,43 @@
                     "$ref": "#/$defs/eventRef",
                     "description": "P4A-02 — when this event is first seen in the run the phase becomes current (P4A-11). Without it the phase stays grouping-only."
                 }
+            }
+        },
+        "fenceShape": {
+            "enum": ["polygon", "circle", "line"],
+            "description": "P4A-12 — fence geometry: polygon/line carry `points`, circle carries `center` + `radius_m`."
+        },
+        "fenceKeep": {
+            "enum": ["inside", "outside"],
+            "description": "P4A-12 — 'inside' = stay inside the fence (inclusion); 'outside' = keep out of it (exclusion)."
+        },
+        "fencePoint": {
+            "type": "array",
+            "description": "A fence vertex / circle center: [lat, lng]. lat in [-90,90], lng in [-180,180].",
+            "prefixItems": [
+                { "type": "number", "minimum": -90, "maximum": 90 },
+                { "type": "number", "minimum": -180, "maximum": 180 }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": false
+        },
+        "fence": {
+            "type": "object",
+            "required": ["id", "shape", "keep", "hard"],
+            "additionalProperties": true,
+            "description": "P4A-12 — one operation geofence: the v1 DE fence fields under readable names. polygon needs >= 3 points, line >= 2 (validator-enforced); circle needs center + radius_m. `roles` absent = all flying roles.",
+            "properties": {
+                "id":      { "$ref": "#/$defs/stepId", "description": "unique across fences; the wire `n` name." },
+                "shape":   { "$ref": "#/$defs/fenceShape" },
+                "points":  { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 2 },
+                "center":  { "$ref": "#/$defs/fencePoint" },
+                "radius_m": { "type": "number", "exclusiveMinimum": 0, "description": "circle only, metres — fills the wire `r`." },
+                "keep":    { "$ref": "#/$defs/fenceKeep" },
+                "hard":    { "type": "boolean", "description": "true = a breach triggers the geofence handler; false = report only." },
+                "max_dist_m": { "type": "number", "minimum": 0, "description": "polygon/line only: metres past the fence (wire `r`, default 0)." },
+                "roles":   { "type": "array", "items": { "$ref": "#/$defs/stepId" }, "minItems": 1,
+                             "description": "declared role names the fence applies to; absent = all flying roles." }
             }
         }
     }

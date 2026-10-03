@@ -28,6 +28,7 @@ import {
     fn_vehicleFitsRole, fn_validateBinding, fn_suggestBinding,
     fn_roleVehicleClass, fn_roleMissions, fn_roleNeedsArm,
 } from '../core/mission/deploy/binding';
+import { fn_opFenceAppliesToRole } from './js_op_fence.js';
 import {
     CDeploySession, fn_prepareMsg, fn_startMsg, fn_abortMsg, fn_statusMsg,
     DEPLOY_START_IN_MS,
@@ -143,6 +144,24 @@ class ClssOpDeploy {
         const op = js_operation.m_operation;
         if (op === null) return { ok: false, errors: [{ path: 'operation', message: 'no operation loaded' }], partyRole: {}, roleClass: {} };
         return fn_validateBinding(op, this.m_binding, this.fn_vehicles());
+    }
+
+    /**
+     * TASK-P4A-12 — the op fences a bound vehicle installs at PREPARE:
+     * every fence applying to its role (roles absent = all flying roles).
+     * A static binding installs none - a static unit has no fence
+     * manager. p_party may be null (the role-level count of the bind
+     * section, before a vehicle is chosen).
+     */
+    fn_fenceCount(p_role, p_party) {
+        const op = js_operation.m_operation;
+        if (op === null || !Array.isArray(op.fences)) return 0;
+        if (op.roles?.[p_role]?.vehicle === 'static') return 0;
+        if (typeof p_party === 'string' && p_party !== '') {
+            const v = this.fn_vehicleByParty(p_party);
+            if (v !== null && v.isStatic === true) return 0;
+        }
+        return op.fences.reduce((n, f) => n + (fn_opFenceAppliesToRole(f, p_role) ? 1 : 0), 0);
     }
 
     // ------------------------------------------------------------ compile

@@ -193,6 +193,21 @@ class ClssOperation {
                 if (c_op[c_key][k] === undefined) c_op[c_key][k] = c_new[c_key][k];
             }
         }
+        // TASK-P4A-12 — fences merge like missions: appended; a colliding
+        // id is suffixed so no incoming fence is lost
+        const c_fenceIds = new Set((Array.isArray(c_op.fences) ? c_op.fences : []).map((f) => f.id));
+        for (const c_f of (Array.isArray(c_new.fences) ? c_new.fences : [])) {
+            if (c_f === null || typeof c_f !== 'object') continue;
+            let v_fid = c_f.id;
+            if (c_fenceIds.has(v_fid)) {
+                let v_n = 2;
+                while (c_fenceIds.has(`${v_fid}_${v_n}`)) v_n += 1;
+                v_fid = `${v_fid}_${v_n}`;
+            }
+            c_fenceIds.add(v_fid);
+            if (!Array.isArray(c_op.fences)) c_op.fences = [];
+            c_op.fences.push({ ...c_f, id: v_fid });
+        }
 
         const v2 = validateOperation(c_op);
         if (v2.ok !== true) {
@@ -597,6 +612,63 @@ class ClssOperation {
             // a fact never expires — the two meanings cannot coexist
             if (c_decl.persist === 'run') delete c_decl.ttl_s;
         }
+        return this.fn_commitEdit(c_op);
+    }
+
+    // ------------------------------------------------------------------
+    // TASK-P4A-12 — operation fences (op.fences): a fence shape drawn on
+    // the map adopted into the operation ("use as operation fence" in the
+    // fence editor). Same clone+validate+commit path as every other op
+    // edit; a fence-only op is created when none is loaded.
+    // ------------------------------------------------------------------
+
+    /** the operation's fences in document order: [{id, shape, keep, hard, ...}] */
+    fn_fenceList() {
+        const c_f = this.m_operation?.fences;
+        return Array.isArray(c_f) ? c_f : [];
+    }
+
+    /**
+     * Adopt an OpFence (see js_op_fence.fn_opFenceFromShape). With no op
+     * loaded a fence-only op is created (missions/roles come later). A
+     * colliding id is suffixed (_2, _3, ...) - fence ids must be unique.
+     * @returns the shared {ok, errors, warnings} result
+     */
+    fn_addFence(p_fence) {
+        this.m_compileResult = null;
+        if (p_fence === null || typeof p_fence !== 'object') {
+            return this.fn_editError('fences', 'no fence to add');
+        }
+        const c_op = (this.m_operation === null)
+            ? { fileType: 'de_operation', schema: 'de.operation/2', op: 'operation' }
+            : JSON.parse(JSON.stringify(this.m_operation));
+        if (!Array.isArray(c_op.fences)) c_op.fences = [];
+        const c_ids = new Set(c_op.fences.map((f) => f.id));
+        let v_id = typeof p_fence.id === 'string' && p_fence.id !== '' ? p_fence.id : 'fence';
+        if (c_ids.has(v_id)) {
+            let v_n = 2;
+            while (c_ids.has(`${v_id}_${v_n}`)) v_n += 1;
+            v_id = `${v_id}_${v_n}`;
+        }
+        c_op.fences.push({ ...p_fence, id: v_id });
+        if (this.m_operation === null) {
+            this.m_source = 'map fence';
+            this.m_cloudId = null;
+        }
+        const c_res = this.fn_commitEdit(c_op);
+        // the stored fence (renamed id included) for the caller's feedback
+        return (c_res.ok === true) ? { ...c_res, fence: c_op.fences[c_op.fences.length - 1] } : c_res;
+    }
+
+    /** remove an op fence by id; the fences key is dropped when the last one goes */
+    fn_removeFence(p_id) {
+        if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
+        const c_op = JSON.parse(JSON.stringify(this.m_operation));
+        const c_idx = (Array.isArray(c_op.fences) ? c_op.fences : [])
+            .findIndex((f) => f !== null && f.id === p_id);
+        if (c_idx < 0) return this.fn_editError('fences', `no fence '${p_id}'`);
+        c_op.fences.splice(c_idx, 1);
+        if (c_op.fences.length === 0) delete c_op.fences;
         return this.fn_commitEdit(c_op);
     }
 

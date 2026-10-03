@@ -119,6 +119,8 @@ const HANDLER_ACTIONS = fn_enumSet('handlerAction');
 const PEER_LOST_ACTIONS = fn_enumSet('peerLostAction');
 const END_THEN_ACTIONS = fn_enumSet('endThenAction');
 const PAYLOAD_TYPES = fn_enumSet('payloadType');
+const FENCE_SHAPES = fn_enumSet('fenceShape');
+const FENCE_KEEPS = fn_enumSet('fenceKeep');
 
 const ROOT_KEYS = new Set(Object.keys(SCHEMA.properties));
 const ROLE_KEYS = fn_allowedKeys('role');
@@ -136,6 +138,7 @@ const OP_END_KEYS = fn_allowedKeys('opEnd');
 const BRANCH_KEYS = fn_allowedKeys('branchSpec');
 const ON_EXIT_KEYS = fn_allowedKeys('onExitAction');
 const PHASE_KEYS = fn_allowedKeys('phase');
+const FENCE_KEYS = fn_allowedKeys('fence');
 
 /** P4A-02 — gate forms: exactly one must be present. */
 const GATE_FORMS = ['event', 'all_of', 'any_of', 'time_at', 'arrive_at'] as const;
@@ -1050,6 +1053,118 @@ function fn_validateMission(mission: unknown, path: string, missionId: string, r
     }
 }
 
+/* ------------------------------------------------------------------ *
+ *  P4A-12 — operation fences                                           *
+ * ------------------------------------------------------------------ */
+
+/** One fence vertex / circle center: exactly [lat,lng] (no alt — the wire form carries none). */
+function fn_validateFencePoint(point: unknown, path: string, err: Sink): void {
+    if (!Array.isArray(point) || point.length !== 2) {
+        err(path, 'a fence point must be [lat,lng]');
+        return;
+    }
+    fn_validatePos(point, path, err);
+}
+
+/**
+ * P4A-12 — the operation's geofences: {id, shape, keep, hard, geometry,
+ * roles?}. ids are unique across fences; polygon needs >= 3 points, line
+ * >= 2; circle needs center + radius_m > 0; `roles` entries must be
+ * declared role names (a list covering static roles only warns — a static
+ * unit has no fence manager). `roleVehicle` maps each declared role to its
+ * vehicle class ('any' when undeclared — it may bind a flying vehicle).
+ */
+function fn_validateFences(fences: unknown, roleVehicle: ReadonlyMap<string, string>, err: Sink, warn: Sink): void {
+    if (!Array.isArray(fences)) {
+        err('fences', 'fences must be an array of {id, shape, keep, hard, geometry}');
+        return;
+    }
+    const seenIds = new Set<string>();
+    for (let i = 0; i < fences.length; ++i) {
+        const path = `fences[${i}]`;
+        const fence = fences[i];
+        if (!fn_isObject(fence)) {
+            err(path, 'fence must be an object {id, shape, keep, hard, geometry}');
+            continue;
+        }
+        fn_warnUnknownKeys(fence, FENCE_KEYS, path, warn);
+        if (typeof fence.id !== 'string' || !RE_ID.test(fence.id)) {
+            err(`${path}.id`, `fence id must match ${RE_ID.source}`);
+        } else if (seenIds.has(fence.id)) {
+            err(`${path}.id`, `duplicate fence id '${fence.id}'`);
+        } else {
+            seenIds.add(fence.id);
+        }
+        const shape = fence.shape;
+        if (typeof shape !== 'string' || !FENCE_SHAPES.has(shape)) {
+            err(`${path}.shape`, `shape must be one of ${[...FENCE_SHAPES].join('|')}`);
+        }
+        if (typeof fence.keep !== 'string' || !FENCE_KEEPS.has(fence.keep)) {
+            err(`${path}.keep`, `keep must be one of ${[...FENCE_KEEPS].join('|')}`);
+        }
+        if (typeof fence.hard !== 'boolean') {
+            err(`${path}.hard`, 'hard is required: true = a breach triggers the geofence handler, false = report only');
+        }
+        if (shape === 'circle') {
+            if (fence.center === undefined) {
+                err(`${path}.center`, 'a circle fence needs center [lat,lng]');
+            } else {
+                fn_validateFencePoint(fence.center, `${path}.center`, err);
+            }
+            if (!fn_isNum(fence.radius_m) || fence.radius_m <= 0) {
+                err(`${path}.radius_m`, 'a circle fence needs radius_m > 0 (metres)');
+            }
+            if (fence.points !== undefined) {
+                warn(`${path}.points`, 'points on a circle fence is ignored — a circle uses center + radius_m');
+            }
+            if (fence.max_dist_m !== undefined) {
+                warn(`${path}.max_dist_m`, 'max_dist_m on a circle fence is ignored — radius_m fills the wire r');
+            }
+        } else if (shape === 'polygon' || shape === 'line') {
+            const minPoints = shape === 'polygon' ? 3 : 2;
+            if (!Array.isArray(fence.points)) {
+                err(`${path}.points`, `a ${shape} fence needs points [[lat,lng],…] (>= ${minPoints})`);
+            } else {
+                if (fence.points.length < minPoints) {
+                    err(`${path}.points`, `a ${shape} fence needs at least ${minPoints} points`);
+                }
+                for (let j = 0; j < fence.points.length; ++j) {
+                    fn_validateFencePoint(fence.points[j], `${path}.points[${j}]`, err);
+                }
+            }
+            if (fence.center !== undefined) {
+                warn(`${path}.center`, `center on a ${shape} fence is ignored — use points`);
+            }
+            if (fence.radius_m !== undefined) {
+                warn(`${path}.radius_m`, `radius_m on a ${shape} fence is ignored — use max_dist_m`);
+            }
+            if (fence.max_dist_m !== undefined && (!fn_isNum(fence.max_dist_m) || fence.max_dist_m < 0)) {
+                err(`${path}.max_dist_m`, 'max_dist_m must be a number >= 0 (metres, default 0)');
+            }
+        }
+        if (fence.roles !== undefined) {
+            if (!Array.isArray(fence.roles) || fence.roles.length === 0
+                || fence.roles.some((r) => typeof r !== 'string')) {
+                err(`${path}.roles`, 'roles must be a non-empty array of declared role names (absent = all flying roles)');
+            } else {
+                let staticOnly = true;
+                for (let j = 0; j < fence.roles.length; ++j) {
+                    const name = fence.roles[j] as string;
+                    if (!roleVehicle.has(name)) {
+                        err(`${path}.roles[${j}]`, `fence role '${name}' is not a declared role`);
+                        staticOnly = false;
+                    } else if (roleVehicle.get(name) !== 'static') {
+                        staticOnly = false;
+                    }
+                }
+                if (staticOnly) {
+                    warn(`${path}.roles`, 'fence covers static role(s) only — a static unit has no fence manager; the fence is ignored');
+                }
+            }
+        }
+    }
+}
+
 function fn_validateRole(role: unknown, path: string, registry: CapRegistry, err: Sink, warn: Sink): void {
     if (!fn_isObject(role)) {
         err(path, 'role must be an object {count, vehicle?, requires?}');
@@ -1285,12 +1400,17 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     // {event, from, n}: the declared int, or count.max of {min,max}.
     const roleNames = new Set<string>(roles === undefined ? [] : Object.keys(roles));
     const roleMax: Record<string, number> = {};
+    // P4A-12 — each role's declared vehicle class for the fence rules
+    // ('any'/absent counts as flying: it may bind a flying vehicle).
+    const roleVehicle = new Map<string, string>();
     if (roles !== undefined) {
         for (const name of Object.keys(roles)) {
             const r = roles[name];
             const c = fn_isObject(r) ? r.count : undefined;
             if (fn_isInt(c) && c >= 1) roleMax[name] = c;
             else if (fn_isObject(c) && fn_isInt(c.max) && c.max >= 1) roleMax[name] = c.max;
+            roleVehicle.set(name,
+                fn_isObject(r) && typeof r.vehicle === 'string' ? r.vehicle : 'any');
         }
     }
 
@@ -1527,6 +1647,11 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                 }
             }
         }
+    }
+
+    // P4A-12 — operation geofences (role-filtered into packages by the compiler).
+    if (doc.fences !== undefined) {
+        fn_validateFences(doc.fences, roleVehicle, err, warn);
     }
 
     const ok = errors.length === 0;

@@ -30,7 +30,7 @@ import {
     SYS_EVENT_PAYLOADS,
     RESERVED_STEP_ID,
     type FleetMeta, type ManifestRow, type Mission, type MissionSegment, type NavStep, type OnExitAction,
-    type Operation, type Package,
+    type OpFence, type Operation, type Package, type PkgFence,
     type Pos, type SensorMissionSegment, type SensorStep, type SetStep,
     type Step, type VehicleClass,
 } from './types';
@@ -57,6 +57,15 @@ export interface CompileResult {
 }
 
 const VEHICLE_CLASSES: readonly string[] = ['copter', 'plane', 'rover', 'static'];
+
+/**
+ * P4A-12 — FENCETYPE_* wire values; mirrors
+ * src/js/protocol/messages/js_andruavMessages.js (kept local — this module
+ * stays free of the protocol bundle, like mavConst.ts).
+ */
+const FENCE_TYPE_LINEAR = 1;
+const FENCE_TYPE_POLYGON = 2;
+const FENCE_TYPE_CYLINDER = 3;
 
 /**
  * ArduPilot boards hold on the order of ~700 mission items — a package
@@ -332,6 +341,41 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
         on_exit,
         steps,
     };
+}
+
+/**
+ * P4A-12 — an operation fence in the v1 wire form the v1 plan path
+ * already emits (js_plan_fence.js) and de_comm installs verbatim:
+ * n fence id, a hard (1|0), o keep-outside (1|0), r int metres (circle
+ * radius_m; polygon/line max_dist_m or 0), t FENCETYPE_*, c vertex count
+ * and "0".."c-1" {a: lat, g: lng}. `l` (alt) is never emitted — v2 fences
+ * carry no altitude.
+ */
+function fn_fenceWire(p_fence: OpFence): PkgFence {
+    const wire: PkgFence = {
+        n: p_fence.id,
+        a: p_fence.hard === true ? 1 : 0,
+        o: p_fence.keep === 'outside' ? 1 : 0,
+        r: 0,
+        t: FENCE_TYPE_POLYGON,
+        c: 0,
+    };
+    if (p_fence.shape === 'circle') {
+        wire.t = FENCE_TYPE_CYLINDER;
+        wire.r = Math.round(p_fence.radius_m ?? 0);
+        wire.c = 1;
+        const center = p_fence.center ?? [0, 0];
+        wire['0'] = { a: center[0], g: center[1] };
+    } else {
+        wire.t = p_fence.shape === 'line' ? FENCE_TYPE_LINEAR : FENCE_TYPE_POLYGON;
+        wire.r = Math.round(p_fence.max_dist_m ?? 0);
+        const points = p_fence.points ?? [];
+        wire.c = points.length;
+        for (let i = 0; i < points.length; ++i) {
+            wire[`${i}`] = { a: points[i][0], g: points[i][1] };
+        }
+    }
+    return wire;
 }
 
 /**
@@ -620,6 +664,19 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
             if (anchored === undefined || anchored.c >= MAV_CMD_NAV_LAST) {
                 err('manifest', `internal: at_seq ${row.at_seq} does not point at a NAV item (compiler bug)`);
             }
+        }
+    }
+
+    // P4A-12 — the op fences that apply to this role (`roles` absent =
+    // every flying role), in the v1 wire form de_comm installs verbatim.
+    // A static binding has no fence manager — it gets none. Emitted into
+    // the package before hashing: the package hash covers them.
+    if (p_binding.vehicle !== 'static') {
+        const fences = (op.fences ?? [])
+            .filter((fence) => fence.roles === undefined || fence.roles.includes(p_binding.role))
+            .map(fn_fenceWire);
+        if (fences.length > 0) {
+            pkg.fences = fences;
         }
     }
 

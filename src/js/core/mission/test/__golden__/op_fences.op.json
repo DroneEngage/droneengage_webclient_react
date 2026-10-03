@@ -1,0 +1,78 @@
+{
+    "_note": "P4A-12 — operation fences: all three shapes, keep inside/outside, hard on and off, all-roles fences and role-scoped ones. The strike package carries every fence whose roles is absent or names 'strike'; 'scout_box' is filtered out. Two roles -> fleet block -> de.package/2.2.",
+    "_test": { "role": "strike", "vehicle": "copter" },
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "op_fences",
+    "roles": {
+        "scout": { "count": 1, "vehicle": "copter" },
+        "strike": { "count": 1, "vehicle": "copter" }
+    },
+    "fences": [
+        {
+            "id": "home_zone",
+            "shape": "polygon",
+            "keep": "inside",
+            "hard": true,
+            "points": [[30.0, 31.0], [30.0, 31.5], [30.5, 31.5], [30.5, 31.0]],
+            "max_dist_m": 250
+        },
+        {
+            "id": "no_fly",
+            "shape": "circle",
+            "keep": "outside",
+            "hard": false,
+            "center": [30.25, 31.25],
+            "radius_m": 150
+        },
+        {
+            "id": "river_line",
+            "shape": "line",
+            "keep": "outside",
+            "hard": true,
+            "points": [[30.0, 31.2], [30.6, 31.2]]
+        },
+        {
+            "id": "scout_box",
+            "shape": "polygon",
+            "keep": "outside",
+            "hard": false,
+            "points": [[30.6, 31.6], [30.6, 31.9], [30.9, 31.9]],
+            "roles": ["scout"]
+        },
+        {
+            "id": "strike_lane",
+            "shape": "line",
+            "keep": "inside",
+            "hard": false,
+            "points": [[29.9, 31.0], [29.9, 31.6], [30.55, 31.6]],
+            "roles": ["strike"]
+        }
+    ],
+    "missions": {
+        "scout": {
+            "stage": {
+                "trigger": "op.start",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 60] },
+                    { "id": "l", "nav": "loiter", "pos": [30.1, 31.1, 60], "unlim": true }
+                ],
+                "end": "hold"
+            }
+        },
+        "strike": {
+            "attack": {
+                "trigger": "op.start",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.0, 31.0, 60] },
+                    { "id": "w2", "nav": "wp", "pos": [30.5, 31.5, 60] },
+                    { "id": "home", "nav": "rtl" }
+                ],
+                "end": "rtl",
+                "end_backstop": { "timeout": 600, "then": "rtl" }
+            }
+        }
+    }
+}

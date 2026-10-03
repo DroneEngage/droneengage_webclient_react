@@ -4,6 +4,17 @@
  * server (pre P1F-01) ignores kind and files the op as a v1 plan: that must
  * surface as an error, not a silent "saved".
  */
+/* eslint-disable testing-library/no-unnecessary-act */
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../../../../js/i18n.js';
+import * as js_session from '../../../../js/state/session.js';
+import fixtureA from '../../../../js/plan/test/__fixtures__/de_v1_A_legacy.json';
+import { fn_do_modal_alert, fn_do_modal_confirmation, fn_do_modal_apply_all, fn_do_modal_class_pick } from '../../../../js/app/js_main.js';
+import { ClssOperationPanel } from '../jsc_ctrl_operation_panel.jsx';
+import { js_operation } from '../../../../js/plan/js_operation.js';
+import { AndruavClientFacade } from '../../../../js/protocol/server_comm/js_andruav_facade.js';
+
 jest.mock('../../../../js/app/js_main.js', () => ({
     fn_do_modal_alert: jest.fn(),
     fn_do_modal_confirmation: jest.fn(),
@@ -22,17 +33,6 @@ jest.mock('../../../../js/state/session.js', () => ({
 jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
     js_leafletmap: { m_Map: null, fn_pickMapPoint: jest.fn() },
 }));
-
-/* eslint-disable testing-library/no-unnecessary-act */
-import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import '../../../../js/i18n.js';
-import * as js_session from '../../../../js/state/session.js';
-import fixtureA from '../../../../js/plan/test/__fixtures__/de_v1_A_legacy.json';
-import { fn_do_modal_alert, fn_do_modal_confirmation, fn_do_modal_apply_all, fn_do_modal_class_pick } from '../../../../js/app/js_main.js';
-import { ClssOperationPanel } from '../jsc_ctrl_operation_panel.jsx';
-import { js_operation } from '../../../../js/plan/js_operation.js';
-import { AndruavClientFacade } from '../../../../js/protocol/server_comm/js_andruav_facade.js';
 
 function makePanel() {
     const panel = new ClssOperationPanel({ p_mission: null, m_selected_unit: null });
@@ -107,7 +107,7 @@ describe('Missions list (several named missions in one operation)', () => {
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
         act(() => { setter.call(inp, v); inp.dispatchEvent(new Event('input', { bubbles: true })); });
     };
-    const addBtn = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Add from map');
+    const addBtn = () => container.querySelector('button[data-role="add-mission"]');
 
     test('Add from map builds the operation mission by mission, each with its own name', () => {
         render();
@@ -141,7 +141,7 @@ describe('Missions list (several named missions in one operation)', () => {
         js_operation.fn_importMissionIntoOperation(fakeMap, null, 'solo', 'search');
         js_operation.fn_importMissionIntoOperation(fakeMap, null, 'solo', 'orbit');
         render();
-        const btn = [...container.querySelectorAll('[data-mission="orbit"] button')].find((b) => b.textContent === 'Map');
+        const btn = container.querySelector('[data-mission="orbit"] [data-role="open-map"]');
         act(() => { btn.click(); });
         expect(fakeMap.fn_deleteAll).toHaveBeenCalled();
         expect(fakeMap.fn_importAsDE_V1.mock.calls.at(-1)[1].fileType).toBe('de_plan');
@@ -519,13 +519,13 @@ describe('sensor missions UI (SU-05)', () => {
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
         act(() => { setter.call(inp, v); inp.dispatchEvent(new Event('input', { bubbles: true })); });
     };
-    const btn = (label) => [...container.querySelectorAll('button')].find((b) => b.textContent === label);
+    const sensorBtn = () => container.querySelector('button[data-role="add-sensor"]');
     const editor = () => container.querySelector('[data-role="sensor-editor"]');
 
     test('"+ sensor" creates a sensor mission and opens its step editor', () => {
         render();
         typeName('watch');
-        act(() => { btn('+ sensor').click(); });
+        act(() => { sensorBtn().click(); });
         const row = container.querySelector('[data-mission="watch"]');
         expect(row).not.toBeNull();
         expect(row.querySelector('[data-role="sensor-mission"]')).not.toBeNull();
@@ -542,7 +542,7 @@ describe('sensor missions UI (SU-05)', () => {
     test('the editor adds a do step through js_operation', () => {
         render();
         typeName('watch');
-        act(() => { btn('+ sensor').click(); });
+        act(() => { sensorBtn().click(); });
         act(() => { editor().querySelector('[data-role="add-do"]').click(); });
         expect(editor().querySelectorAll('[data-role="sensor-step"]')).toHaveLength(2);
         const m = js_operation.m_operation.missions.solo.watch;
@@ -555,8 +555,8 @@ describe('sensor missions UI (SU-05)', () => {
         render({ ...fakeMap, m_vehicleClass: 'static' });
         expect(container.querySelector('[data-role="static-tab"]')).not.toBeNull();
         expect(container.querySelector('[data-role="static-note"]')).not.toBeNull();
-        expect(btn('Add from map')).toBeUndefined();
-        expect(btn('+ sensor')).toBeDefined();
+        expect(container.querySelector('button[data-role="add-mission"]')).toBeNull();
+        expect(sensorBtn()).not.toBeNull();
         for (const role of ['clear-map', 'read-fc', 'map-state']) {
             expect(container.querySelector(`[data-role="${role}"]`)).toBeNull();
         }

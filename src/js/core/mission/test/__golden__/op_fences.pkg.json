@@ -1,0 +1,253 @@
+{
+  "schema": "de.package/2.2",
+  "op": "op_fences",
+  "op_hash": "sha256:395a72ad6cd49092492601c2905b842f248606349216097c74167e7bfe75e501",
+  "role": "strike",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        40
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30,
+        31,
+        60
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.5,
+        31.5,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        600,
+        0,
+        0,
+        0,
+        0,
+        0,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        60
+      ]
+    }
+  ],
+  "missions": {
+    "attack": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 7
+      },
+      "end_state": "rtl",
+      "end_backstop": {
+        "timeout": 600,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "attack",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "attack",
+      "step": "w",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "attack",
+      "step": "w2",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 4,
+      "mission": "attack",
+      "step": "home",
+      "kind": "nav.rtl"
+    },
+    {
+      "seq": 5,
+      "mission": "attack",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 6,
+      "mission": "attack",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 7,
+      "mission": "attack",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {},
+  "handlers": {},
+  "fleet": {
+    "roles": {
+      "scout": {
+        "count": 1
+      },
+      "strike": {
+        "count": 1
+      }
+    },
+    "phases": [],
+    "event_ttl": {}
+  },
+  "fences": [
+    {
+      "0": {
+        "a": 30,
+        "g": 31
+      },
+      "1": {
+        "a": 30,
+        "g": 31.5
+      },
+      "2": {
+        "a": 30.5,
+        "g": 31.5
+      },
+      "3": {
+        "a": 30.5,
+        "g": 31
+      },
+      "n": "home_zone",
+      "a": 1,
+      "o": 0,
+      "r": 250,
+      "t": 2,
+      "c": 4
+    },
+    {
+      "0": {
+        "a": 30.25,
+        "g": 31.25
+      },
+      "n": "no_fly",
+      "a": 0,
+      "o": 1,
+      "r": 150,
+      "t": 3,
+      "c": 1
+    },
+    {
+      "0": {
+        "a": 30,
+        "g": 31.2
+      },
+      "1": {
+        "a": 30.6,
+        "g": 31.2
+      },
+      "n": "river_line",
+      "a": 1,
+      "o": 1,
+      "r": 0,
+      "t": 1,
+      "c": 2
+    },
+    {
+      "0": {
+        "a": 29.9,
+        "g": 31
+      },
+      "1": {
+        "a": 29.9,
+        "g": 31.6
+      },
+      "2": {
+        "a": 30.55,
+        "g": 31.6
+      },
+      "n": "strike_lane",
+      "a": 0,
+      "o": 0,
+      "r": 0,
+      "t": 1,
+      "c": 3
+    }
+  ],
+  "hash": "sha256:b23f7938eab74705801aa5ca5de85b6d05580c13b8d495a9852c5b73b05392c1"
+}

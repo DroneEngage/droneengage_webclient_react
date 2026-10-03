@@ -12,6 +12,7 @@
     "colState": "state",
     "colArmed": "armed",
     "colDetail": "detail",
+    "colFences": "fences",
     "armed": "armed",
     "disarmed": "disarmed",
     "armNa": "n/a",
@@ -32,5 +33,7 @@
     "confirmAbortTitle": "Abort fleet deploy",
     "confirmAbortBody": "Abort the deploy on every bound vehicle?",
     "confirmAbortBtn": "Abort",
-    "notArmed": "not armed"
+    "notArmed": "not armed",
+    "fencesTag": "fences",
+    "fencesTip": "operation fences installed at PREPARE"
 }

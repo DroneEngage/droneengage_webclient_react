@@ -303,6 +303,36 @@ export interface OperationEnd {
     then: Record<string, EndThenAction>;
 }
 
+/** P4A-12 — operation fence shapes ($defs.fenceShape). */
+export type FenceShape = 'polygon' | 'circle' | 'line';
+
+/** P4A-12 — fence keep direction ($defs.fenceKeep). */
+export type FenceKeep = 'inside' | 'outside';
+
+/**
+ * P4A-12 — one operation geofence: the v1 DE fence fields under readable
+ * names. `points` ([lat,lng] vertices) for polygon/line; `center` +
+ * `radius_m` for circle. `roles` absent = all flying roles; present = only
+ * the listed roles' packages carry the fence.
+ */
+export interface OpFence {
+    /** unique across fences; the wire `n` name. */
+    id: string;
+    shape: FenceShape;
+    points?: [number, number][];
+    /** circle only. */
+    center?: [number, number];
+    /** circle only, metres > 0 — fills the wire `r`. */
+    radius_m?: number;
+    keep: FenceKeep;
+    /** true = a breach triggers the geofence handler; false = report only. */
+    hard: boolean;
+    /** polygon/line only: metres past the fence (wire `r`, default 0). */
+    max_dist_m?: number;
+    /** declared role names; absent = all flying roles. */
+    roles?: string[];
+}
+
 export interface Operation {
     fileType: 'de_operation';
     schema: 'de.operation/2';
@@ -321,6 +351,8 @@ export interface Operation {
     phases?: Phase[];
     /** P4A-02 — the operation end rule. */
     end?: OperationEnd;
+    /** P4A-12 — operation geofences; compiled into each package role-filtered. */
+    fences?: OpFence[];
     handlers?: {
         comm_lost?: HandlerAction;
         battery_low?: HandlerAction;
@@ -497,6 +529,25 @@ export interface FleetMeta {
     wm_min_unc_m?: number;
 }
 
+/**
+ * P4A-12 — a compiled fence in the v1 wire form (js_plan_fence.js emits
+ * the same object): n fence name, a hard (1|0), o keep-outside (1|0),
+ * r int metres (circle radius_m; polygon/line max_dist_m or 0),
+ * t FENCETYPE_* (1 LinearFence | 2 PolygonFence | 3 CylindersFence),
+ * c vertex count and "0".."c-1" {a: lat, g: lng}. de_comm installs it
+ * verbatim through the existing DE fence path.
+ */
+export interface PkgFence {
+    n: string;
+    a: number;
+    o: number;
+    r: number;
+    t: number;
+    c: number;
+    /** "0".."c-1" vertex entries {a: lat, g: lng}. */
+    [vertex: string]: unknown;
+}
+
 /** The compiled per-vehicle package, hashed with fn_packageHash. */
 export interface Package {
     /**
@@ -529,6 +580,13 @@ export interface Package {
     handlers: Record<string, string>;
     /** P4A-02 — present iff the op is multi-role or uses a Phase 4A feature. */
     fleet?: FleetMeta;
+    /**
+     * P4A-12 — the op fences applying to this role (`roles` absent or
+     * containing it), in the v1 wire form. Omitted when none apply or the
+     * binding is static (a static unit has no fence manager). Part of the
+     * hashed content.
+     */
+    fences?: PkgFence[];
     /** filled by fn_packageHash at the end */
     hash?: string;
 }

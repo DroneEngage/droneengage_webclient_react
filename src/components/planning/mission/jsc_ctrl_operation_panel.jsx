@@ -15,6 +15,7 @@ import {
     fn_do_modal_class_pick,
 } from '../../../js/app/js_main.js'
 import { js_operation } from '../../../js/plan/js_operation.js'
+import '../../../js/plan/js_op_fence_view.js'   // TASK-P4A-12 — draws op.fences on the map
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js'
 import { fn_classFromAndruav, fn_isStaticUnit } from '../../../js/core/mission/vehicleClass'
 import { fn_missionIsSensor } from '../../../js/core/mission/validate'
@@ -625,7 +626,7 @@ export class ClssOperationPanel extends React.Component {
                         {c_static === false && c_sensor === false && (
                             <React.Fragment>
                                 <button type="button" className={'btn btn-outline-info btn-sm' + (c_mapId === m.id ? ' active' : '')}
-                                    aria-pressed={c_mapId === m.id}
+                                    aria-pressed={c_mapId === m.id} data-role="open-map"
                                     title="Open this mission in the map editor" onClick={() => this.fn_onMissionShow(p_role, m.id)}><i className="bi bi-map"></i></button>
                                 <button type="button" className="btn btn-outline-warning btn-sm"
                                     title="Store the plan drawn on the map into this mission" onClick={() => this.fn_onMissionSaveMap(p_role, m.id)}><i className="bi bi-save"></i></button>
@@ -663,7 +664,7 @@ export class ClssOperationPanel extends React.Component {
                         value={this.state.m_newMission}
                         onChange={(e) => this.setState({ m_newMission: e.target.value })} />
                     {c_static === false && (
-                        <button type="button" className="btn btn-success btn-sm"
+                        <button type="button" className="btn btn-success btn-sm" data-role="add-mission"
                             title="Add the plan drawn on the map to the operation as a new mission"
                             onClick={() => this.fn_onAddMission()}><i className="bi bi-plus-lg"></i></button>
                     )}
@@ -723,6 +724,60 @@ export class ClssOperationPanel extends React.Component {
                                     { persist: e.target.checked ? 'run' : null })} />
                             {t('fact')}
                         </label>
+                    </div>
+                ))}
+            </div>
+        );
+    }
+
+    /**
+     * TASK-P4A-12 — the operation's fences (op.fences), one row each:
+     * id, shape, keep-inside/outside and hard tags, the roles it limits
+     * to (absent = every flying role) and a remove button. js_opFenceView
+     * draws them on the map; adding one happens from a drawn fence shape
+     * ("Use as operation fence" in the fence editor).
+     */
+    fn_renderFences(p_key) {
+        if (js_operation.m_operation === null) return null;
+        const t = (k, o) => i18n.t(k, { ns: 'opPanel', ...o });
+        const c_fences = js_operation.fn_fenceList();
+        const Me = this;
+        return (
+            <div key={'opfn' + p_key} className="css_margin_top_small" style={{ fontSize: '12px' }} data-role="op-fences">
+                <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                    <strong className="txt-theme-aware">{t('fences')}</strong>
+                    <span className="text-muted">{t('fencesTip')}</span>
+                </div>
+                {c_fences.length === 0 && (
+                    <div className="text-muted">{t('noFences')}</div>
+                )}
+                {c_fences.map((f) => (
+                    <div key={'opfnr' + f.id + p_key} data-role="fence-row" data-fence={f.id}
+                        className="d-flex flex-wrap align-items-center gap-1 mb-1 ps-1">
+                        <span className="txt-theme-aware">{f.id}</span>
+                        <span className="badge bg-secondary" data-role="fence-shape">{f.shape}</span>
+                        <span className={'badge ' + (f.keep === 'outside' ? 'bg-danger' : 'bg-success')}
+                            data-role="fence-keep"
+                            title={t(f.keep === 'outside' ? 'keepOutsideTip' : 'keepInsideTip')}>
+                            {t(f.keep === 'outside' ? 'keepOutside' : 'keepInside')}
+                        </span>
+                        {f.hard === true && (
+                            <span className="badge bg-warning text-dark" data-role="fence-hard"
+                                title={t('hardTip')}>{t('hard')}</span>)}
+                        {Array.isArray(f.roles) && f.roles.length > 0 && (
+                            <span className="text-muted" data-role="fence-roles"
+                                title={t('rolesTip')}>{f.roles.join(', ')}</span>)}
+                        <button type="button" className="btn btn-outline-danger btn-sm"
+                            title={t('deleteFenceTip')}
+                            onClick={() => {
+                                fn_do_modal_confirmation(t('deleteFenceTitle'),
+                                    t('deleteFenceBody', { id: f.id }),
+                                    function (p_approved) {
+                                        if (p_approved !== true) return;
+                                        js_operation.fn_removeFence(f.id);
+                                        Me.fn_bump();
+                                    }, 'YES', 'bg-danger txt-theme-aware');
+                            }}><i className="bi bi-trash"></i></button>
                     </div>
                 ))}
             </div>
@@ -1269,6 +1324,7 @@ export class ClssOperationPanel extends React.Component {
                         type="button" onClick={() => js_dialogs.fn_showOpDeploy()} >Op:Deploy</button>
                 </div>
                 {this.fn_renderMissions(c_role, c_key)}
+                {this.fn_renderFences(c_key)}
                 {this.fn_renderEvents(c_key)}
                 {this.fn_renderActions(c_role, c_key)}
                 <div className="css_margin_top_small"
