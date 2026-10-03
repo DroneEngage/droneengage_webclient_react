@@ -37,9 +37,30 @@ missing/wrong `fileType`/`schema` at the root, which is an error.
 
 ### Reserved `${…}` syntax
 
-String values (and object keys) may not contain `${` in Phase 1 —
-the expression syntax is reserved for Phase 4B and is a **validation error**
-("expressions are reserved for Phase 4B").
+A string value that is **exactly** `"${…}"` is a Phase 4B *expression*
+(P4B-02): it is parsed at validation and evaluated at template
+instantiation. There is **no string interpolation** — `${` must span the
+whole value. Expressions are allowed **only** in this whitelist
+(P4B-01); anywhere else — including object keys — the Phase 1 error stays
+("expressions are reserved for Phase 4B"):
+
+| field | notes |
+|---|---|
+| `gen.params.*` | template generator params |
+| `allocate.*` (except `policy`) | sector partition fields |
+| `precheck[]` | boolean gate expressions |
+| `trigger.when` | template/sensor trigger predicate |
+| `each_point.actions[].with.*` | template point actions |
+| nav-step `pos` / `alt` inside a template | (templates take no `steps` in 4B) |
+| sensor `do.with.*` | only when the sensor mission's trigger is an event |
+
+Roots available per context (validator-checked): `event` (trigger event:
+`n`, `p`, `src`, `t`, `tgt`), `target` (on `sys.target_*`/target-bearing
+events: `tid`, `cls`, `pos`, `unc_m`, `conf`, `st`), `self` (`pos`,
+`bat`, `role`, `party`, `alt_layer`), `op` (`area`, `params`), and
+`alloc` — **only inside a template that declares `allocate`**
+(`sector`, `index`, `n`, `layer`, `layer_alt`). Sensor expressions never
+see `alloc`.
 
 ### Reserved namespaces
 
@@ -87,8 +108,13 @@ A `sys.*` (or `op.*`) name not in this list may still be *referenced*
 | field | type | req | meaning |
 |---|---|---|---|
 | `count` | int ≥ 1, or `{"min": int≥1, "max": int≥1}` | yes | vehicles bound at deploy time; object form needs `min ≤ max` |
-| `vehicle` | `copter` \| `plane` \| `rover` \| `any` | — | default `"any"` |
+| `vehicle` | `copter` \| `plane` \| `rover` \| `any` \| `static` | — | default `"any"`; `static` = no flight lane (sensor missions only) |
 | `requires` | string[] | — | capability namespace ids (bind-time check, TASK-05 / Phase 3) |
+| `start` | `air` \| `ground` | — | **P4B-09** — default `air`; `ground` roles sit until a template activation launches them |
+| `auto_launch` | bool | — | **P4B-09** — `start:"ground"` only; the supervisor may launch after a launch approval |
+| `layer` | int ≥ 0 | — | **P4B-07** — reserved altitude-layer index (`< alt_layers.count`, unique per role) |
+
+A `static` role may not set `start`, `auto_launch` or `layer`.
 
 Role names match `^[a-z][a-z0-9_]*$`.
 
@@ -118,6 +144,7 @@ Two optional declaration fields were added in Phase 4A:
 | `ttl_s` | int 1..86400, default **300** | event time-to-live: receivers ignore the event after `t + ttl_s` (P4A-04) |
 | `target` | class name `^[a-z][a-z0-9_]*$` | the event is a **detection** of that class and feeds the world model (P4A-08). Its payload **must** declare `pos:"geo"`; `unc_m`/`conf` (`number`) are conventional |
 | `persist` | `"run"` \| `"ttl"`, default `"ttl"` | **P4F-01** — `"run"` declares the event a **fact** (below). An event with `target` is implicitly a fact. |
+| `serves` | class name `^[a-z][a-z0-9_]*$` | **P4B-08** — emitting this event marks the named target class **served** (e.g. `payload.dropped` serves `"person"`). The payload **must** declare `tid:"string"`. |
 
 ### Facts and signals (P4F-01)
 
@@ -198,14 +225,67 @@ Where an event name is expected, the accepted sets differ:
 
 | field | type | req | meaning |
 |---|---|---|---|
-| `trigger` | string \| `{"event": name}` | yes | activation: `manual`, `op.start`, declared/reserved/v1 event |
+| `trigger` | string \| `{"event": name, "when"?, "once_per"?}` | yes | activation: `manual`, `op.start`, declared/reserved/v1 event. **P4B-01** adds `when` (a `"${…}"` boolean predicate over the event) and `once_per` (`target` \| `event` \| `run` dedup; `target` needs a `sys.target_*`/target-bearing event) — event triggers only |
 | `priority` | int | — | default 0; used by the supervisor for preemption |
 | `params` | object | — | per-mission literal constants |
-| `steps` | array | yes | ≥ 1 step |
+| `steps` | array | yes\* | ≥ 1 step; \*forbidden together with `gen` (P4B-01) |
+| `gen` | `{type, params?}` | templates | **P4B-01** — a P4B-03 generator (`lawnmower`, `expanding_square`, `orbit`, `transit`, `deliver`); makes this mission a **template** (below) |
+| `allocate` | `{policy, split, region, clip?, max_n, bid_window_s}` | — | **P4B-01** — partition the trigger region among bidders; absent = the triggered vehicle flies the whole body |
+| `precheck` | `"${…}"`[] | — | **P4B-01** — boolean expressions; all must be true to bid/activate |
+| `each_point` | `{actions: [{on, do, with?, approval?}]}` | — | **P4B-01** — actions anchored to every generated point (`on: reached\|start`) |
+| `approval` | `auto` \| `operator` \| `{auto_with_veto: s}` | — | **P4B-09** — template activation approval; default `auto`, resolved to `operator` when the template carries `payload.*` actions or the role starts on the ground |
+| `transit` | bool | — | **P4B-07** — prepend a climb-first transit to the generated body (default `true` when `allocate` is present) |
 | `end` | `hold` \| `rtl` \| `land` \| `repeat` | yes | what the **supervisor** does on completion; `repeat` is sensor missions only (Appendix G) |
 | `end_backstop` | `{timeout: s>0, then: rtl\|land}` | — | what the **FC** does if the companion never acts; default `{timeout:300, then:"rtl"}`; illegal in sensor missions |
 | `on_exit` | `[{do, with?}]` | — | **sensor missions only**: capability actions run best-effort when the pass exits (before repeat/end) |
 | `repeat_min_s` | number ≥ 1 | — | **sensor missions only**: minimum seconds between repeat starts when `end:"repeat"`; default 5 |
+
+### Mission templates (P4B-01)
+
+A mission with `gen` is a **template**: it has no static `steps` — the
+route is generated at activation from the trigger event, the allocation
+result and the operation context. The compiler emits **no `fc_items`**
+for it; the recipe ships in the package's `templates` map
+(`de.package/2.3`) plus a position-independent end block
+(`post_items`/`post_rows`: timed hold → contingency → unbounded guard at
+lat/lng 0 = "current position").
+
+```jsonc
+"sector_scan": {
+  "trigger": { "event": "sys.target_new", "when": "${target.cls == 'phone'}", "once_per": "target" },
+  "priority": 30,
+  "precheck": ["${self.bat >= 40}"],
+  "allocate": { "policy": "partition", "split": "strips",
+                "region": "${square_around(target.pos, max(300, 3 * target.unc_m))}",
+                "clip": "op.area", "max_n": 6, "bid_window_s": 5 },
+  "gen": { "type": "lawnmower",
+           "params": { "area": "${alloc.sector}",
+                       "spacing": "${footprint_spacing(alloc.layer_alt, 62.2, 0.3)}",
+                       "alt": "${alloc.layer_alt}" } },
+  "each_point": { "actions": [ { "on": "reached", "do": "camera.capture" } ] },
+  "approval": "auto",
+  "end": "hold", "end_backstop": { "timeout": 120, "then": "rtl" }
+}
+```
+
+Template rules: `gen` xor `steps`; `allocate.policy` is `partition`;
+`split` is `strips`|`grid`; `region`/`clip` are `"${…}"` polygon
+expressions or the literal `op.area`; `precheck`/`gen.params`/
+`each_point.actions[].with`/`allocate.*` are the whitelisted expression
+fields (§1). An action whose `approval` ≠ `auto` must anchor on a hold
+item — for templates only `deliver`'s generated `drop_hold` qualifies,
+and `hover_s ≥ params.approval_timeout_s`. Sensor missions never carry
+`gen`/`allocate`/`each_point` ("sensor missions generate no geometry")
+and may not run `payload.*` actions (B1 — no hold anchor).
+
+### Operation-level additions (P4B-01/07/08/09)
+
+| field | type | meaning |
+|---|---|---|
+| `area` | `[[lat,lng],…]` | the convex search boundary (3..200 points, ≤ 20 km across); `allocate` clips to it as `op.area` |
+| `alt_layers` | `{base, step, count}` | shared altitude layers (relative frame): layer i flies at `base + i·step`; `step ≥ params.min_vsep_m` |
+| `confirm` | `{<class>: policy}` | **P4B-08** — per-target-class confirmation: `operator_confirm` \| `k_sources_within` (`k`, `d_m` req) \| `auto` (`min_conf`?) \| `{auto_with_veto: s}`; keys must be declared `target` classes |
+| `params` | `{name: literal}` | op-level constants readable as `op.params.x` — also the typed defaults: `min_hsep_m` (20), `min_vsep_m` (5), `sep_policy` (`alert`\|`block_new`), `approval_timeout_s` (120), `launch_min_bat` (60) |
 
 ## 5. Steps
 

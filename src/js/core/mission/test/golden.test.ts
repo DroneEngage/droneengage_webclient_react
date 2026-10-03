@@ -87,6 +87,12 @@ import sticky_fact_pkg from './__golden__/sticky_fact.pkg.json';
 import import_v1_a_op from './__golden__/import_v1_a.op.json';
 import import_v1_a_pkg from './__golden__/import_v1_a.pkg.json';
 import export_v1_b_op from './__golden__/export_v1_b.op.json';
+// eslint-disable-next-line camelcase -- the P4B-01 template goldens
+import op_sar_full_op from './__golden__/op_sar_full.op.json';
+import op_sar_full_pkg from './__golden__/op_sar_full.pkg.json';
+// eslint-disable-next-line camelcase -- the P4B-01 sensor-expression golden
+import sensor_expr_watch_op from './__golden__/sensor_expr_watch.op.json';
+import sensor_expr_watch_pkg from './__golden__/sensor_expr_watch.pkg.json';
 
 // jest injects describe/it/expect at runtime; no @types/jest is installed.
 // process/__dirname/require are provided by jest's node sandbox.
@@ -171,6 +177,9 @@ describe('golden packages — compile', () => {
         // P4A-12 — operation fences
         { name: 'op_fences', op: op_fences_op, pkg: op_fences_pkg },
         { name: 'sticky_fact', op: sticky_fact_op, pkg: sticky_fact_pkg },
+        // P4B-01 — mission templates (de.package/2.3) + sensor expressions
+        { name: 'op_sar_full', op: op_sar_full_op, pkg: op_sar_full_pkg },
+        { name: 'sensor_expr_watch', op: sensor_expr_watch_op, pkg: sensor_expr_watch_pkg },
     ];
 
     for (const c of cases) {

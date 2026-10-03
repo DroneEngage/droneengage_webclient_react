@@ -29,10 +29,11 @@ import {
     RESERVED_MISSION_TARGET,
     SYS_EVENT_PAYLOADS,
     RESERVED_STEP_ID,
-    type FleetMeta, type ManifestRow, type Mission, type MissionSegment, type NavStep, type OnExitAction,
-    type OpFence, type Operation, type Package, type PkgFence,
-    type Pos, type SensorMissionSegment, type SensorStep, type SetStep,
-    type Step, type VehicleClass,
+    type Approval, type EachPointSpec, type FcItem, type FleetMeta, type GenSpec,
+    type ManifestRow, type Mission, type MissionSegment, type NavStep, type OnExitAction,
+    type OpFence, type Operation, type Package, type PackageTemplate, type PkgFence,
+    type Pos, type Role, type SensorMissionSegment, type SensorStep, type SetStep,
+    type Step, type StepAction, type VehicleClass,
 } from './types';
 
 export interface RoleBinding {
@@ -213,8 +214,11 @@ function fn_arriveLeg(steps: Step[], from: number): { pos: Pos; speed?: number }
 }
 
 function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: Diag, warn: Diag): void {
-    for (let i = 0; i < mission.steps.length; ++i) {
-        const step = mission.steps[i];
+    // P4B-01 — steps is optional on the type (templates carry none); the
+    // validator guarantees them here — the `?? []` is belt.
+    const steps = mission.steps ?? [];
+    for (let i = 0; i < steps.length; ++i) {
+        const step = steps[i];
         const spath = `${mpath}.steps[${i}]`;
         if ('nav' in step) {
             const firstSeq = ctx.fc_items.length + 1;
@@ -245,7 +249,7 @@ function fn_compileMission(mission: Mission, mpath: string, ctx: WalkCtx, err: D
             fn_compileEmitStep(step, spath, ctx, err);
         } else if ('gate' in step) {
             fn_compileGateStep(step, spath,
-                step.gate.arrive_at !== undefined ? fn_arriveLeg(mission.steps, i) : null, ctx, err, warn);
+                step.gate.arrive_at !== undefined ? fn_arriveLeg(steps, i) : null, ctx, err, warn);
         } else if ('branch' in step) {
             fn_compileBranchStep(step, spath, ctx, err, warn);
         }
@@ -270,8 +274,8 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
     const markEvent = (name: string): void => {
         if (ctx.declaredEvents.has(name)) ctx.usedEvents.add(name);
     };
-    for (let i = 0; i < mission.steps.length; ++i) {
-        const step = mission.steps[i];
+    for (let i = 0; i < (mission.steps ?? []).length; ++i) {
+        const step = (mission.steps as Step[])[i];
         const spath = `${mpath}.steps[${i}]`;
         if ('do' in step) {
             const resolved = fn_capWithArgs(step.do, step.with, spath, ctx, err);
@@ -344,6 +348,72 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
 }
 
 /**
+ * P4B-01 — a mission TEMPLATE compiles to static metadata only: no
+ * fc_items, no manifest rows, no segment. The generated body does not
+ * exist until the supervisor instantiates it (P4B-04), so the package
+ * carries the trigger/precheck/approval plus the allocate/gen/each_point
+ * recipe — and a position-independent end block (post_items/post_rows):
+ * the timed hold -> contingency -> unbounded guard built on lat/lng 0 =
+ * "current position" (TASK-04 SITL check 5b). post_rows seqs are relative
+ * to the post block (1..n); the instantiator shifts them behind the
+ * generated items.
+ */
+function fn_compileTemplate(mission: Mission, mid: string, mpath: string,
+    ctx: WalkCtx, role: Role, err: Diag): PackageTemplate {
+    // each_point actions resolve like nav-step actions, but their `with`
+    // may carry "${…}" expressions — whitelisted, typed at instantiation.
+    const eachActions: StepAction[] = [];
+    for (let i = 0; i < (mission.each_point?.actions ?? []).length; ++i) {
+        const a = (mission.each_point as EachPointSpec).actions[i];
+        const resolved = fn_capWithArgs(a.do, a.with, `${mpath}.each_point.actions[${i}]`, ctx, err, true);
+        eachActions.push({
+            on: a.on, do: a.do,
+            ...(resolved.with !== undefined ? { with: resolved.with } : {}),
+            ...(a.approval !== undefined ? { approval: a.approval } : {}),
+        });
+    }
+    // Activation approval: explicit `approval`, else 'operator' when the
+    // template touches payloads or the role starts on the ground — a
+    // physical effect (or a launch) never auto-approves; plain generated
+    // geometry defaults to 'auto' (P4B-09).
+    const approval: Approval = mission.approval
+        ?? (eachActions.some((a) => a.do.split('.')[0] === 'payload') || role.start === 'ground'
+            ? 'operator' : 'auto');
+    const bs = fn_endBackstop(mission);
+    const holdPos: Pos = [0, 0, 0];
+    const post_items: FcItem[] = [
+        fn_holdItem(ctx.vehicle, bs.timeout, holdPos, 0, MAV_FRAME_GLOBAL_RELATIVE_ALT),
+        fn_contingencyItem(bs.then, holdPos),
+        fn_holdItem(ctx.vehicle, null, holdPos, 0, MAV_FRAME_GLOBAL_RELATIVE_ALT),
+    ];
+    const postKinds = ['end.hold', 'end.contingency', 'end.guard'];
+    const post_rows: ManifestRow[] = post_items.map((_, i) => ({
+        seq: i + 1, mission: mid, step: RESERVED_STEP_ID, kind: postKinds[i],
+    }));
+    // the template's trigger event counts as "used" like any mission's.
+    const trigName = typeof mission.trigger === 'string' ? mission.trigger : mission.trigger.event;
+    if (ctx.declaredEvents.has(trigName)) ctx.usedEvents.add(trigName);
+    return {
+        trigger: fn_normalizeTrigger(mission.trigger),
+        priority: mission.priority ?? 0,
+        precheck: mission.precheck ?? [],
+        approval,
+        ...(mission.allocate !== undefined ? { allocate: { ...mission.allocate } } : {}),
+        transit: mission.transit ?? mission.allocate !== undefined,
+        gen: {
+            type: (mission.gen as GenSpec).type,
+            ...((mission.gen as GenSpec).params !== undefined
+                ? { params: { ...(mission.gen as GenSpec).params } } : {}),
+        },
+        each_point: { actions: eachActions },
+        post_items,
+        post_rows,
+        end_state: mission.end as PackageTemplate['end_state'],
+        end_backstop: bs,
+    };
+}
+
+/**
  * P4A-12 — an operation fence in the v1 wire form the v1 plan path
  * already emits (js_plan_fence.js) and de_comm installs verbatim:
  * n fence id, a hard (1|0), o keep-outside (1|0), r int metres (circle
@@ -398,7 +468,7 @@ function fn_usesFleetFeature(op: Operation): boolean {
         for (const m of Object.values(lib)) {
             const trig = typeof m.trigger === 'string' ? m.trigger : m.trigger?.event;
             if (trig !== undefined && isSys(trig)) return true;
-            for (const s of m.steps) {
+            for (const s of m.steps ?? []) {
                 if ('gate' in s) {
                     const g = s.gate;
                     if (g.all_of !== undefined || g.any_of !== undefined
@@ -480,6 +550,8 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
     // 'standby' parks at the owning mission's end.hold — recorded per mission
     const pendingTargets: PendingTarget[] = [];
     const endHoldSeqOf = new Map<string, number>();
+    // P4B-01 — compiled templates (mission id -> metadata); no fc_items.
+    const templates: Record<string, PackageTemplate> = {};
     let hasSensor = false;
     for (const mid of Object.keys(lib)) {
         const mission = lib[mid];
@@ -503,6 +575,16 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
             declaredEvents,
             registry,
         };
+        // P4B-01 — templates skip the FC layout entirely: they emit static
+        // metadata only (the generated body belongs to the instantiator).
+        if (mission.gen !== undefined) {
+            if (p_binding.vehicle === 'static') {
+                err(mpath, `static unit cannot fly: template '${mid}' generates flight geometry`);
+            } else {
+                templates[mid] = fn_compileTemplate(mission, mid, mpath, ctx, role, err);
+            }
+            continue;
+        }
         // SU-01 — sensor missions skip the FC layout entirely: no fc_items,
         // no manifest rows, and the flight seq numbers are unaffected.
         if (fn_missionIsSensor(mission)) {
@@ -610,6 +692,28 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         }
         pkg.fleet = fleet;
         pkg.schema = 'de.package/2.2';
+    }
+
+    // P4B-01 — templates + dynamic-mission metadata: schema 'de.package/2.3'
+    // iff the bound role's library carries a template. Everything below is
+    // emitted only then — an op without templates stays byte-identical to
+    // Phase 4A output.
+    if (Object.keys(templates).length > 0) {
+        pkg.templates = templates;
+        pkg.schema = 'de.package/2.3';
+        // op-level metadata the instantiator/allocator reads at runtime.
+        if (op.area !== undefined) {
+            pkg.area = op.area.map((p) => [p[0], p[1]] as [number, number]);
+        }
+        if (op.alt_layers !== undefined) pkg.alt_layers = { ...op.alt_layers };
+        if (op.confirm !== undefined) pkg.confirm = JSON.parse(JSON.stringify(op.confirm));
+        if (op.params !== undefined) pkg.params = { ...op.params };
+        // P4B-09/P4B-07 — the bound role's start state and auto-launch
+        // flag are always present in a 2.3 package (defaults applied);
+        // role_layer is the reserved altitude layer when the role claims one.
+        pkg.role_start = role.start ?? 'air';
+        pkg.auto_launch = role.auto_launch ?? false;
+        if (role.layer !== undefined) pkg.role_layer = role.layer;
     }
 
     // ---- pass 2: resolve branch exits -----------------------------------

@@ -70,7 +70,7 @@ const itemsC = [
 ];
 
 function soloSteps(op: Operation): unknown[] {
-    return (op.missions?.solo?.main as Mission).steps;
+    return (op.missions?.solo?.main as Mission).steps ?? [];
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 

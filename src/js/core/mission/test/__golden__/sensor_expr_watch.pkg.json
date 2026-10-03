@@ -1,0 +1,70 @@
+{
+  "schema": "de.package/2.2",
+  "op": "sensor_expr_watch",
+  "op_hash": "sha256:64b3dde03398b184a3b882308c4d62c5e5e3d8245b7cd976fd49ac2205e28486",
+  "role": "watcher",
+  "vehicle": {
+    "type": "static"
+  },
+  "requires": [
+    "camera"
+  ],
+  "fc_items": [],
+  "missions": {
+    "zoom_watch": {
+      "trigger": {
+        "type": "event",
+        "event": "detect.person",
+        "when": "${target.conf >= op.params.min_conf}",
+        "once_per": "target"
+      },
+      "priority": 0,
+      "sensor": true,
+      "end_state": "hold",
+      "claims": [
+        "camera"
+      ],
+      "on_exit": [],
+      "steps": [
+        {
+          "id": "snap",
+          "k": "do",
+          "do": "camera.capture",
+          "with": {
+            "tag": "${target.tid}"
+          },
+          "timeout": 10,
+          "on_error": "end"
+        }
+      ]
+    }
+  },
+  "manifest": [],
+  "events": {
+    "detect.person": {
+      "target": "person",
+      "payload": {
+        "tid": "string",
+        "pos": "geo",
+        "conf": "number"
+      }
+    }
+  },
+  "handlers": {},
+  "fleet": {
+    "roles": {
+      "watcher": {
+        "count": 1
+      }
+    },
+    "phases": [],
+    "event_ttl": {},
+    "event_targets": {
+      "detect.person": "person"
+    },
+    "event_sticky": [
+      "detect.person"
+    ]
+  },
+  "hash": "sha256:9e112d3ab96e00a98e9b38aac455aa0211dcf672f11b7bcb435d817f841e76cf"
+}

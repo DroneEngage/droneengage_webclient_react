@@ -79,6 +79,84 @@ export const GEO_MAX_REGION_M = 20000;
 export const GEO_MIN_SPACING_M = 2;
 export const GEO_DEFAULT_ACCEPT_M = 5;
 
+/* ------------------------------------------------------------------ *
+ *  P4B-01 — parameter contracts                                       *
+ *                                                                     *
+ *  The structural shape of each generator's params, so the validator  *
+ *  can check a template's gen.params statically (required keys,       *
+ *  literal-value shapes, unknown keys) without evaluating `${…}`      *
+ *  expressions. This table is the single source of truth — the        *
+ *  readers above must stay in sync with it.                           *
+ * ------------------------------------------------------------------ */
+
+export type GenParamShape = 'num' | 'pos' | 'poly' | 'str' | 'numlist';
+
+export interface GenParamSpec {
+    /** required parameter when true (absent = optional). */
+    req?: boolean;
+    shape: GenParamShape;
+}
+
+export const GEN_PARAMS: Record<string, Record<string, GenParamSpec>> = {
+    lawnmower: {
+        area: { req: true, shape: 'poly' },
+        spacing: { req: true, shape: 'num' },
+        alt: { req: true, shape: 'num' },
+        from: { shape: 'pos' },
+        heading: { shape: 'num' },
+        accept: { shape: 'num' },
+        skip_lanes: { shape: 'numlist' },
+    },
+    expanding_square: {
+        center: { req: true, shape: 'pos' },
+        step: { req: true, shape: 'num' },
+        max_r: { req: true, shape: 'num' },
+        alt: { req: true, shape: 'num' },
+        heading: { req: true, shape: 'num' },
+    },
+    orbit: {
+        center: { req: true, shape: 'pos' },
+        r: { req: true, shape: 'num' },
+        turns: { req: true, shape: 'num' },
+        alt: { req: true, shape: 'num' },
+    },
+    transit: {
+        to: { req: true, shape: 'pos' },
+        alt: { req: true, shape: 'num' },
+    },
+    deliver: {
+        to: { req: true, shape: 'pos' },
+        transit_alt: { req: true, shape: 'num' },
+        drop_alt: { req: true, shape: 'num' },
+        hover_s: { req: true, shape: 'num' },
+    },
+    sector_split: {
+        region: { req: true, shape: 'poly' },
+        k: { req: true, shape: 'num' },
+        method: { req: true, shape: 'str' },
+        clip: { shape: 'poly' },
+    },
+    footprint_spacing: {
+        alt: { req: true, shape: 'num' },
+        hfov_deg: { req: true, shape: 'num' },
+        overlap: { req: true, shape: 'num' },
+    },
+};
+
+/**
+ * Generators that produce helper results instead of a route — they are
+ * not legal as a template `gen` body (sector_split feeds the allocator,
+ * footprint_spacing is an expression function).
+ */
+export const GEN_NO_ROUTE: ReadonlySet<string> = new Set(['sector_split', 'footprint_spacing']);
+
+/**
+ * Generators whose route contains a `loiter_time` hold item — the only
+ * anchor an approval-gated each_point action may use (P4B-09; 'deliver'
+ * emits its `drop_hold` loiter_time).
+ */
+export const GEN_HAS_HOLD: ReadonlySet<string> = new Set(['deliver']);
+
 /** fixed-iteration equal-area cut search (40 iters, ~1e-3 m^2 tolerance). */
 const STRIP_ITERATIONS = 40;
 
@@ -162,8 +240,9 @@ function fn_emptyResult(): GenResult {
     return { items: [], sectors: [], value: null, method: null, note: null, warnings: [] };
 }
 
-/** max pairwise distance of an ENU ring (region size limit). */
-function fn_spanM(p_pts: Xy[]): number {
+/** max pairwise distance of an ENU ring (region size limit). Exported for
+ *  the validator's op-area span check (P4B-01). */
+export function fn_spanM(p_pts: Xy[]): number {
     let span = 0;
     for (let i = 0; i < p_pts.length; ++i) {
         for (let j = i + 1; j < p_pts.length; ++j) {
