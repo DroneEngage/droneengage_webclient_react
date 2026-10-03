@@ -14,7 +14,7 @@
  * must agree line-for-line: same error codes, same round-half-even,
  * same -0 normalization, code-point string order.
  *
- * No imports (beyond the geo stub table), no DOM, no globals.
+ * No imports (beyond the geo builtin table), no DOM, no globals.
  */
 
 import { EXPR_GEO_BUILTINS } from './exprGeo';
@@ -567,8 +567,8 @@ const EXPR_BUILTINS: Record<string, ExprBuiltinDef> = {
     } },
 };
 
-/** the closed builtin table = core math/collections + the geo stub
- *  layer (exprGeo.ts — P4B-03 replaces those bodies). */
+/** the closed builtin table = core math/collections + the geo builtins
+ *  (exprGeo.ts — the P4B-03 geo core lives there). */
 const EXPR_ALL_BUILTINS: Record<string, ExprBuiltinDef> = {
     ...EXPR_BUILTINS,
     ...EXPR_GEO_BUILTINS,

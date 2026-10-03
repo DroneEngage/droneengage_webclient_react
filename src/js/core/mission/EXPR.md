@@ -139,15 +139,18 @@ right; the first argument error wins.
 | `len(a)` | 1 | array → element count; string → **code-point** count; else `type` |
 | `in(x, a)` | 2 | `a` must be an array else `type`; `true` iff some element deep-equals `x` under the §5 rules — **mixed-type elements are simply unequal**, never an error |
 
-**Geo (P4B-03, stubbed):** `dist(a,b)` m · `bearing(a,b)` deg ·
+**Geo (P4B-03):** `dist(a,b)` m · `bearing(a,b)` deg ·
 `offset(p, bearing_deg, dist_m)` · `square_around(p, side_m)` → polygon ·
 `circle_poly(p, r_m, n)` · `area_m2(poly)` · `centroid(poly)` ·
 `contains(poly, p)` · `footprint_spacing(alt_m, hfov_deg, overlap)`.
-Until the P4B-03 geo core lands, every geo call (arity checked as
-above) evaluates its arguments and returns `not_implemented`. The stubs
-live in exactly one file per language (`exprGeo.ts`,
-`de_expr_geo.cpp`) — wiring the real core is a one-file change. Geo
-functions round their outputs to 1e-7 degrees and 0.01 m (P4B-03).
+Every geo call (arity checked as above) evaluates its arguments, then
+calls the geo core — the builtins live in exactly one file per language
+(`exprGeo.ts`, `de_expr_geo.cpp`) and delegate to the core's
+`GEO_FUNCTIONS`/`geo::` surface. A geo argument is a `[lat,lng]` or
+`[lat,lng,alt]` array of finite numbers; a polygon is an array of geo —
+anything else is `type`; `footprint_spacing` overlap outside `[0, 0.9]`
+is `domain`. Geo functions round their outputs to 1e-7 degrees and
+0.01 m.
 
 ## 8. Determinism
 
@@ -203,8 +206,8 @@ as `internal`).
 `test/__fixtures__/expr_vectors.json`: `{v, comment, cases[]}`; each
 case `{name, src, ctx?, expect?|error?, roots?, geo?, skip?}`.
 `ctx` defaults to `{}`. `roots` pins `fn_exprRoots` when present.
-`skip` marks cases pending a later task (geo cases carry
-`"skip": "P4B-03"`). Both suites run every non-skipped case and must
+`skip` marks cases pending a later task; `geo` flags the P4B-03 geo
+builtin cases. Both suites run every non-skipped case and must
 agree exactly (value or error code). de_comm reads the synced copy at
 `src/test/fixtures/expr_vectors.json`.
 

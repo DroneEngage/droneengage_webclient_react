@@ -49,6 +49,7 @@ import { positionSmoother } from '../services/motion/positionSmoother.js'
 import { js_geoFenceRegistry } from '../services/geo/geoFenceRegistry.js'
 import { js_dialogs } from './dialogService.js'
 import { mapPopupService } from '../services/map/mapPopupService.js'
+import '../core/mission/geo/geoPreview' // side-effect: exposes window.__geoPreview (P4B-03 dev preview)
 // eslint-disable-next-line no-unused-vars
 import { js_websocket_bridge } from '../CPC/js_websocket_bridge.js'
 import { js_stillImageStore } from '../storage/js_stillImageStore.js'

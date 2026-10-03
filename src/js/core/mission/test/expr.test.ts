@@ -4,8 +4,8 @@
  * The vectors in __fixtures__/expr_vectors.json are the contract shared
  * with the C++ twin (de_comm src/de_mission_supervisor/expr/de_expr):
  * the same src + ctx must produce the identical value — or the identical
- * error code — in both languages. Cases marked "skip" wait for the
- * P4B-03 geo core.
+ * error code — in both languages. The geo cases exercise the real
+ * P4B-03 geo builtins (exprGeo.ts -> geoCore.ts GEO_FUNCTIONS).
  */
 import vectors from './__fixtures__/expr_vectors.json';
 import {
@@ -60,19 +60,17 @@ function fn_runCase(c: VectorCase): void {
 }
 
 describe('P4B-02 DE-EXPR/1 — conformance vectors', () => {
-    const skipped: string[] = [];
+    let geoCases = 0;
     for (const c of CASES) {
-        if (c.skip !== undefined) {
-            skipped.push(`${c.name} (${c.skip})`);
-            continue;
-        }
+        if (c.skip !== undefined) continue;
+        if (c.geo === true) ++geoCases;
         // eslint-disable-next-line jest/valid-title -- dynamic vector names
         test(c.name, () => {
             fn_runCase(c);
         });
     }
-    test('skipped cases wait for their task (P4B-03 geo)', () => {
-        expect(skipped.length).toBeGreaterThan(0);
+    test('geo builtins are covered by the vectors (P4B-03)', () => {
+        expect(geoCases).toBeGreaterThan(0);
     });
 });
 
@@ -93,14 +91,14 @@ describe('P4B-02 DE-EXPR/1 — fn_isExpr surface form', () => {
     });
 });
 
-describe('P4B-02 DE-EXPR/1 — geo stub layer (until P4B-03)', () => {
-    test('geo builtins evaluate args then return not_implemented', () => {
+describe('P4B-03 DE-EXPR/1 — geo builtins (real layer)', () => {
+    test('geo builtins evaluate args then call the geo core', () => {
         const p = fn_parseExpr('dist([31, 35], [31, 35.1])');
         expect(p.ok).toBe(true);
         const r = p.ok ? fn_evalExpr(p.ast, {}) : p;
-        expect(r).toMatchObject({ ok: false, error: 'not_implemented' });
+        expect(r).toMatchObject({ ok: true, value: 9531.28 });
     });
-    test('geo arity is checked before the stub', () => {
+    test('geo arity is checked after argument evaluation', () => {
         const p = fn_parseExpr('dist(a)');
         expect(p.ok).toBe(true);
         const r = p.ok ? fn_evalExpr(p.ast, {}) : p;

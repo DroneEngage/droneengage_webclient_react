@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "comment": "P4B-02 DE-EXPR/1 conformance vectors. src = the inner text of ${...}; ctx defaults to {}. Each case has either expect (eval must succeed with exactly this JSON value) or error (parse or eval must fail with this DE-EXPR/1 error code). roots pins fn_exprRoots/de::expr::roots when present. geo+skip cases are stubbed until the P4B-03 geo core lands ('not_implemented' today; real expectations then).",
+  "comment": "P4B-02 DE-EXPR/1 conformance vectors. src = the inner text of ${...}; ctx defaults to {}. Each case has either expect (eval must succeed with exactly this JSON value) or error (parse or eval must fail with this DE-EXPR/1 error code). roots pins fn_exprRoots/de::expr::roots when present. geo cases exercise the P4B-03 geo builtins (real values in both languages).",
   "cases": [
     {
       "name": "literal int",
@@ -2561,7 +2561,7 @@
     },
     {
       "name": "len string codepoints",
-      "src": "len('héllo')",
+      "src": "len('h\u00e9llo')",
       "expect": 5
     },
     {
@@ -2887,67 +2887,223 @@
       "error": "arity"
     },
     {
-      "name": "geo stub dist",
+      "name": "geo dist type error",
       "src": "dist(a, b)",
       "geo": true,
-      "skip": "P4B-03",
-      "error": "not_implemented"
+      "error": "type"
     },
     {
-      "name": "geo stub bearing",
+      "name": "geo bearing",
       "src": "bearing([31, 35], [31, 35.1])",
       "geo": true,
-      "skip": "P4B-03",
-      "error": "not_implemented"
+      "expect": 89.9742481
     },
     {
-      "name": "geo stub offset",
+      "name": "geo offset",
       "src": "offset([31, 35], 90, 100)",
       "geo": true,
-      "skip": "P4B-03",
-      "error": "not_implemented"
+      "expect": [
+        31,
+        35.0010492
+      ]
     },
     {
-      "name": "geo stub square_around",
+      "name": "geo square_around",
       "src": "square_around([31, 35], 100)",
       "geo": true,
-      "skip": "P4B-03",
-      "error": "not_implemented"
+      "expect": [
+        [
+          30.9995503,
+          34.9994754
+        ],
+        [
+          30.9995503,
+          35.0005246
+        ],
+        [
+          31.0004497,
+          35.0005246
+        ],
+        [
+          31.0004497,
+          34.9994754
+        ]
+      ]
     },
     {
-      "name": "geo stub circle_poly",
+      "name": "geo circle_poly",
       "src": "circle_poly([31, 35], 100, 12)",
       "geo": true,
-      "skip": "P4B-03",
-      "error": "not_implemented"
+      "expect": [
+        [
+          31.0008993,
+          35
+        ],
+        [
+          31.0007788,
+          35.0005246
+        ],
+        [
+          31.0004497,
+          35.0009086
+        ],
+        [
+          31,
+          35.0010492
+        ],
+        [
+          30.9995503,
+          35.0009086
+        ],
+        [
+          30.9992212,
+          35.0005246
+        ],
+        [
+          30.9991007,
+          35
+        ],
+        [
+          30.9992212,
+          34.9994754
+        ],
+        [
+          30.9995503,
+          34.9990914
+        ],
+        [
+          31,
+          34.9989508
+        ],
+        [
+          31.0004497,
+          34.9990914
+        ],
+        [
+          31.0007788,
+          34.9994754
+        ]
+      ]
     },
     {
-      "name": "geo stub area_m2",
+      "name": "geo area_m2 degenerate",
       "src": "area_m2([[31, 35], [31, 36]])",
       "geo": true,
-      "skip": "P4B-03",
-      "error": "not_implemented"
+      "expect": 0
     },
     {
-      "name": "geo stub centroid",
+      "name": "geo centroid degenerate",
       "src": "centroid([[31, 35], [31, 36]])",
       "geo": true,
-      "skip": "P4B-03",
-      "error": "not_implemented"
+      "expect": [
+        31,
+        35.5
+      ]
     },
     {
-      "name": "geo stub contains",
+      "name": "geo contains degenerate",
       "src": "contains([[31, 35], [31, 36]], [31, 35.5])",
       "geo": true,
-      "skip": "P4B-03",
-      "error": "not_implemented"
+      "expect": false
     },
     {
-      "name": "geo stub footprint_spacing",
+      "name": "geo footprint_spacing",
       "src": "footprint_spacing(100, 60, 0.2)",
       "geo": true,
-      "skip": "P4B-03",
-      "error": "not_implemented"
+      "expect": 92.38
+    },
+    {
+      "name": "geo dist",
+      "src": "dist([31, 35], [31, 36])",
+      "geo": true,
+      "expect": 95312.47
+    },
+    {
+      "name": "geo dist accepts [lat,lng,alt]",
+      "src": "dist([31, 35, 100], [31, 36, 200])",
+      "geo": true,
+      "expect": 95312.47
+    },
+    {
+      "name": "geo dist bad pos",
+      "src": "dist([31], [31, 36])",
+      "geo": true,
+      "error": "type"
+    },
+    {
+      "name": "geo offset bad number",
+      "src": "offset([31, 35], 'e', 100)",
+      "geo": true,
+      "error": "type"
+    },
+    {
+      "name": "geo square_around bad side",
+      "src": "square_around([31, 35], 'x')",
+      "geo": true,
+      "error": "type"
+    },
+    {
+      "name": "geo circle_poly fractional n",
+      "src": "circle_poly([31, 35], 50, 4.5)",
+      "geo": true,
+      "expect": [
+        [
+          31.0004497,
+          35
+        ],
+        [
+          31.0000781,
+          35.0005166
+        ],
+        [
+          30.9995775,
+          35.0001794
+        ],
+        [
+          30.9997752,
+          34.9995457
+        ],
+        [
+          31.0003445,
+          34.9996628
+        ]
+      ]
+    },
+    {
+      "name": "geo area_m2 square",
+      "src": "area_m2(square_around([31, 35], 100))",
+      "geo": true,
+      "expect": 10001.1
+    },
+    {
+      "name": "geo contains inside",
+      "src": "contains(square_around([31, 35], 100), [31, 35])",
+      "geo": true,
+      "expect": true
+    },
+    {
+      "name": "geo contains bad poly",
+      "src": "contains([1, 2, 3], [31, 35])",
+      "geo": true,
+      "error": "type"
+    },
+    {
+      "name": "geo footprint_spacing overlap domain",
+      "src": "footprint_spacing(100, 60, 0.95)",
+      "geo": true,
+      "error": "domain"
+    },
+    {
+      "name": "geo footprint_spacing negative overlap domain",
+      "src": "footprint_spacing(100, 60, -0.1)",
+      "geo": true,
+      "error": "domain"
+    },
+    {
+      "name": "geo nested",
+      "src": "dist(centroid(square_around([31, 35], 200)), [31, 35])",
+      "geo": true,
+      "expect": 0
     },
     {
       "name": "geo dist arity",
@@ -3201,7 +3357,7 @@
     },
     {
       "name": "limit: length utf8 counts bytes",
-      "src": "'éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé'",
+      "src": "'\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9'",
       "error": "length"
     },
     {
