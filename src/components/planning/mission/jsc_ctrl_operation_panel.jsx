@@ -594,6 +594,8 @@ export class ClssOperationPanel extends React.Component {
                         {c_sensor === true && (
                             <span className="badge bg-info" data-role="sensor-mission"
                                 title="A sensor mission - no nav/set steps; it runs on the unit's own step cursor">sensor</span>)}
+                        <button type="button" className="btn btn-outline-secondary btn-sm"
+                            title="Rename this mission" onClick={() => this.fn_onMissionRename(p_role, m.id)}><i className="bi bi-pencil"></i></button>
                         {c_unitMissions !== null && (c_unitMissions.includes(m.id)
                             ? <span className="badge bg-success" data-role="unit-state" title="The unit's loaded package has a mission with this name">on unit</span>
                             : <span className="badge bg-secondary" data-role="unit-state" title="Not on the unit yet - Op:Upload sends it">not uploaded</span>)}
@@ -622,10 +624,11 @@ export class ClssOperationPanel extends React.Component {
                             }} />
                         {c_static === false && c_sensor === false && (
                             <React.Fragment>
-                                <button type="button" className="btn btn-outline-info btn-sm"
-                                    title="Open this mission in the map editor" onClick={() => this.fn_onMissionShow(p_role, m.id)}>Map</button>
+                                <button type="button" className={'btn btn-outline-info btn-sm' + (c_mapId === m.id ? ' active' : '')}
+                                    aria-pressed={c_mapId === m.id}
+                                    title="Open this mission in the map editor" onClick={() => this.fn_onMissionShow(p_role, m.id)}><i className="bi bi-map"></i></button>
                                 <button type="button" className="btn btn-outline-warning btn-sm"
-                                    title="Store the plan drawn on the map into this mission" onClick={() => this.fn_onMissionSaveMap(p_role, m.id)}>Save map</button>
+                                    title="Store the plan drawn on the map into this mission" onClick={() => this.fn_onMissionSaveMap(p_role, m.id)}><i className="bi bi-save"></i></button>
                             </React.Fragment>
                         )}
                         {c_sensor === true && (
@@ -634,10 +637,8 @@ export class ClssOperationPanel extends React.Component {
                                 onClick={() => this.setState({ m_sensorExpanded: { ...this.state.m_sensorExpanded, [m.id]: !c_stepsOpen } })}>
                                 {c_stepsOpen ? 'Steps ▾' : 'Steps ▸'}</button>
                         )}
-                        <button type="button" className="btn btn-outline-secondary btn-sm"
-                            title="Rename this mission" onClick={() => this.fn_onMissionRename(p_role, m.id)}>Rename</button>
                         <button type="button" className="btn btn-outline-danger btn-sm"
-                            title="Remove this mission from the operation" onClick={() => this.fn_onMissionDelete(p_role, m.id)}>✕</button>
+                            title="Remove this mission from the operation" onClick={() => this.fn_onMissionDelete(p_role, m.id)}><i className="bi bi-trash"></i></button>
                         </div>
                         {c_sensor === true && c_stepsOpen === true && (
                             <ClssSensorMissionEditor
@@ -664,13 +665,13 @@ export class ClssOperationPanel extends React.Component {
                     {c_static === false && (
                         <button type="button" className="btn btn-success btn-sm"
                             title="Add the plan drawn on the map to the operation as a new mission"
-                            onClick={() => this.fn_onAddMission()}>Add from map</button>
+                            onClick={() => this.fn_onAddMission()}><i className="bi bi-plus-lg"></i></button>
                     )}
                     <button type="button" className="btn btn-success btn-sm" data-role="add-sensor"
                         title={c_static === true
                             ? 'Add a sensor mission - the only kind a static (FC-less) unit runs'
                             : 'Add a sensor mission (no flight plan - it runs on the unit\'s own step cursor, alongside flight missions)'}
-                        onClick={() => this.fn_onAddSensor()}>+ sensor</button>
+                        onClick={() => this.fn_onAddSensor()}><i className="bi bi-camera"></i></button>
                 </div>
                 {c_static === true && (
                     <div className="mt-1 text-muted" data-role="static-note">

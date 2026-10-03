@@ -33,10 +33,10 @@ describe('P4A-07 fleet roster store', () => {
         const r = new CFleetRoster();
         expect(r.fn_note(rosterMs('u2'), 'u2', 1000)).toBe(true);
         expect(r.fn_size()).toBe(1);
-        const rows = r.fn_entries({ run: 'run-1' }, 1100);
+        const rows = r.fn_entries({ run_id: 'run-1' }, 1100);
         expect(rows.length).toBe(1);
-        expect(rows[0].party).toBe('u2');
-        expect(rows[0].bat).toBe(80);
+        expect(rows[0].party_id).toBe('u2');
+        expect(rows[0].battery_pct).toBe(80);
         expect(rows[0].state).toBe('alive');
         expect(rows[0].age_ms).toBe(100);
     });
@@ -59,34 +59,34 @@ describe('P4A-07 fleet roster store', () => {
         const older = rosterMs('u2');
         older.st = 'READY';
         expect(r.fn_note(older, 'u2', 4000)).toBe(false);      // rx older than stored
-        expect(r.fn_entries({ run: 'run-1' }, 5000)[0].st).toBe('RUNNING');
+        expect(r.fn_entries({ run_id: 'run-1' }, 5000)[0].supervisor_state).toBe('RUNNING');
     });
 
     test('age computes stale then lost', () => {
         const r = new CFleetRoster();
         r.fn_note(rosterMs('u2'), 'u2', 0);
-        expect(r.fn_entries({ run: 'run-1' }, FLEET_ROSTER_STALE_MS - 1)[0].state).toBe('alive');
-        expect(r.fn_entries({ run: 'run-1' }, FLEET_ROSTER_STALE_MS + 1)[0].state).toBe('stale');
-        expect(r.fn_entries({ run: 'run-1' }, FLEET_ROSTER_LOST_MS + 1)[0].state).toBe('lost');
+        expect(r.fn_entries({ run_id: 'run-1' }, FLEET_ROSTER_STALE_MS - 1)[0].state).toBe('alive');
+        expect(r.fn_entries({ run_id: 'run-1' }, FLEET_ROSTER_STALE_MS + 1)[0].state).toBe('stale');
+        expect(r.fn_entries({ run_id: 'run-1' }, FLEET_ROSTER_LOST_MS + 1)[0].state).toBe('lost');
         // a fresh note revives the row (peer back)
         r.fn_note(rosterMs('u2'), 'u2', FLEET_ROSTER_LOST_MS + 1);
-        expect(r.fn_entries({ run: 'run-1' }, FLEET_ROSTER_LOST_MS + 2)[0].state).toBe('alive');
+        expect(r.fn_entries({ run_id: 'run-1' }, FLEET_ROSTER_LOST_MS + 2)[0].state).toBe('alive');
     });
 
     test('runs stay separate; op filter folds them with latest-rx wins', () => {
         const r = new CFleetRoster();
         r.fn_note(rosterMs('u2', 'run-a'), 'u2', 0);
         r.fn_note(rosterMs('u3', 'run-b'), 'u3', 0);
-        expect(r.fn_entries({ run: 'run-a' }, 0).length).toBe(1);
-        expect(r.fn_entries({ run: 'run-b' }, 0).length).toBe(1);
+        expect(r.fn_entries({ run_id: 'run-a' }, 0).length).toBe(1);
+        expect(r.fn_entries({ run_id: 'run-b' }, 0).length).toBe(1);
 
         // READY-window view: same unit in two runs keeps the newest entry
         const newer = rosterMs('u2', 'run-b');
         newer.st = 'READY';
         r.fn_note(newer, 'u2', 100);
-        const rows = r.fn_entries({ op: 'op1' }, 200);
+        const rows = r.fn_entries({ operation_name: 'op1' }, 200);
         expect(rows.length).toBe(2);
-        expect(rows.find((e) => e.party === 'u2')?.st).toBe('READY');
+        expect(rows.find((e) => e.party_id === 'u2')?.supervisor_state).toBe('READY');
     });
 
     test('op filter ignores other operations', () => {
@@ -95,9 +95,9 @@ describe('P4A-07 fleet roster store', () => {
         const other = rosterMs('u9');
         other.op = 'op2';
         r.fn_note(other, 'u9', 0);
-        const rows = r.fn_entries({ op: 'op1' }, 0);
+        const rows = r.fn_entries({ operation_name: 'op1' }, 0);
         expect(rows.length).toBe(1);
-        expect(rows[0].party).toBe('u2');
+        expect(rows[0].party_id).toBe('u2');
     });
 
     test('prune drops long-lost entries and empty runs', () => {
@@ -105,7 +105,7 @@ describe('P4A-07 fleet roster store', () => {
         r.fn_note(rosterMs('u2'), 'u2', 0);
         // a later note far in the future prunes u2's run
         r.fn_note(rosterMs('u7', 'run-9'), 'u7', 200000);
-        expect(r.fn_entries({ run: 'run-1' }, 200000).length).toBe(0);
+        expect(r.fn_entries({ run_id: 'run-1' }, 200000).length).toBe(0);
         expect(r.fn_size()).toBe(1);
     });
 

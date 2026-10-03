@@ -251,9 +251,9 @@ class CWorldModelStore {
             active = true;
             const own = this.fn_digest(run);
             const differing = js_fleetRoster.fn_getPeers(run)
-                .filter((p) => p.state !== 'lost' && typeof p.wm === 'string' &&
-                               p.wm !== '' && p.wm !== own)
-                .map((p) => p.party).sort();
+                .filter((p) => p.state !== 'lost' && typeof p.world_model_digest === 'string' &&
+                               p.world_model_digest !== '' && p.world_model_digest !== own)
+                .map((p) => p.party_id).sort();
             const sig = differing.join(',');
             let st = this.m_resend[run];
             if (sig === '') {
@@ -325,9 +325,9 @@ class CWorldModelStore {
     fn_divergedPeers(p_run) {
         const own = this.fn_digest(p_run);
         return js_fleetRoster.fn_getPeers(p_run)
-            .filter((p) => p.state !== 'lost' && typeof p.wm === 'string' &&
-                           p.wm !== '' && p.wm !== own)
-            .map((p) => p.party);
+            .filter((p) => p.state !== 'lost' && typeof p.world_model_digest === 'string' &&
+                           p.world_model_digest !== '' && p.world_model_digest !== own)
+            .map((p) => p.party_id);
     }
 
     fn_clear() {

@@ -15,6 +15,8 @@ import { ClssCtrlSupervisor, SV_JOURNAL_PAGE_GAP_MS } from '../jsc_ctrl_supervis
 import * as js_session from '../../../js/state/session.js';
 import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
+import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
+import { js_worldModel } from '../../../js/fleet/js_worldModel.js';
 
 function makeUnit(sv) {
     const u = new CAndruavUnitObject();
@@ -279,6 +281,101 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
 
         spyConfirm.mockRestore();
         spyFacade.mockRestore();
+    });
+
+    describe('P4A-11 phase banner + operation ended', () => {
+        let spyPeers;
+        let spyNames;
+        let spyWmDiv;
+
+        const PEER = (party_id, extra) => ({
+            party_id, operation_name: 'survey', operation_hash: 'oh-1',
+            run_id: 'run-1234567890', role: 'r',
+            supervisor_state: 'RUNNING', mission_id: 'wide_search',
+            mission_state: 'ACTIVE', battery_pct: 80,
+            fleet_time_ms: 0, clock_quality: 2, clock_error_ms: 0,
+            received_at_ms: 0, age_ms: 200, state: 'alive',
+            ...extra,
+        });
+
+        beforeEach(() => {
+            spyNames = jest.spyOn(js_fleetRoster, 'fn_unitName').mockImplementation((p) => p);
+            spyWmDiv = jest.spyOn(js_worldModel, 'fn_divergedPeers').mockReturnValue([]);
+        });
+
+        afterEach(() => {
+            if (spyPeers) spyPeers.mockRestore();
+            spyPeers = null;
+            spyNames.mockRestore();
+            spyWmDiv.mockRestore();
+        });
+
+        function renderFleet(sv, peers) {
+            spyPeers = jest.spyOn(js_fleetRoster, 'fn_getPeers').mockReturnValue(peers);
+            const unit = makeUnit(sv);
+            act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
+            return container;
+        }
+
+        test('majority phase is shown; agreeing viewed unit -> no warning', () => {
+            renderFleet({ ...V2, st: 'RUNNING', ph: 'localize' },
+                [PEER('u1', { phase_id: 'localize' }), PEER('u2', { phase_id: 'localize' }), PEER('u3', { phase_id: 'search' })]);
+            const banner = container.querySelector('[data-role="op-phase"]');
+            expect(banner).not.toBeNull();
+            expect(banner.textContent).toContain('localize');
+            expect(banner.querySelector('.text-warning')).toBeNull();
+            expect(container.querySelector('[data-role="op-ended"]')).toBeNull();
+        });
+
+        test('viewed unit differing from the majority shows the warning', () => {
+            renderFleet({ ...V2, st: 'RUNNING', ph: 'search' },
+                [PEER('u1', { phase_id: 'localize' }), PEER('u2', { phase_id: 'localize' }), PEER('u3', { phase_id: 'localize' })]);
+            const banner = container.querySelector('[data-role="op-phase"]');
+            expect(banner.textContent).toContain('localize');
+            expect(banner.querySelector('.text-warning')).not.toBeNull();
+        });
+
+        test('no majority (three-way split) warns and shows no phase id', () => {
+            renderFleet({ ...V2, st: 'RUNNING', ph: 'search' },
+                [PEER('u1', { phase_id: 'localize' }), PEER('u2', { phase_id: 'deliver' })]);
+            const banner = container.querySelector('[data-role="op-phase"]');
+            expect(banner).not.toBeNull();
+            expect(banner.querySelector('.text-warning')).not.toBeNull();
+            expect(banner.textContent).not.toContain('localize');
+            expect(banner.textContent).not.toContain('deliver');
+            expect(banner.textContent).not.toContain('search');
+        });
+
+        test('"operation ended" from sv.oend; fleet table stays visible', () => {
+            renderFleet({ ...V2, st: 'COMPLETED', oend: true, ph: 'search' },
+                [PEER('u1', { phase_id: 'search' }), PEER('u2', { phase_id: 'search' })]);
+            const ended = container.querySelector('[data-role="op-ended"]');
+            expect(ended).not.toBeNull();
+            expect(ended.textContent).toContain('operation ended');
+            // the table is not hidden by the end of the operation
+            expect(container.querySelector('[data-role="fleet"]')).not.toBeNull();
+            expect(container.querySelectorAll('[data-role="fleet-row"]')).toHaveLength(2);
+            expect(container.querySelector('[data-role="op-phase"]').textContent).toContain('search');
+        });
+
+        test('"operation ended" from the roster majority', () => {
+            renderFleet({ ...V2, st: 'RUNNING' },
+                [PEER('u1', { operation_ended: true }), PEER('u2', { operation_ended: true }), PEER('u3')]);
+            expect(container.querySelector('[data-role="op-ended"]')).not.toBeNull();
+            expect(container.querySelectorAll('[data-role="fleet-row"]')).toHaveLength(3);
+        });
+
+        test('a minority of ended peers does not end the operation', () => {
+            renderFleet({ ...V2, st: 'RUNNING' },
+                [PEER('u1', { operation_ended: true }), PEER('u2'), PEER('u3')]);
+            expect(container.querySelector('[data-role="op-ended"]')).toBeNull();
+            expect(container.querySelectorAll('[data-role="fleet-row"]')).toHaveLength(3);
+        });
+
+        test('no peers and nothing to report -> the fleet section stays hidden', () => {
+            renderFleet({ ...V2, st: 'RUNNING' }, []);
+            expect(container.querySelector('[data-role="fleet"]')).toBeNull();
+        });
     });
 
     describe('P2-12 journal download pacing', () => {

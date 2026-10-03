@@ -26,30 +26,31 @@ export const FLEET_ROSTER_PRUNE_MS = 120000;  // drop lost rows for good
 
 export type FleetPeerState = 'alive' | 'stale' | 'lost';
 
-/** one 1092 DE_ROSTER entry as stored (wire fields verbatim + rx stamp) */
+/** one 1092 DE_ROSTER entry as stored (decoded wire fields + rx stamp) */
 export interface FleetPeerEntry {
-    party: string;              // ms.src (== envelope sender)
-    op: string;                 // operation name
-    oh: string;                 // operation hash
-    run: string;                // run id (store key)
-    role: string;
-    st: string;                 // supervisor state: READY/RUNNING/PAUSED/...
-    mis: string;                // active mission id
-    mst: string;                // mission state
-    bat: number;                // battery % (-1 = unknown, e.g. static units)
-    t: number;                  // fleet-ms stamp of the entry (0 when tq 0)
-    tq: number;                 // clock quality 0/1/2
-    terr: number;               // clock error estimate ms
-    pos?: number[];             // [lat, lng, alt_rel_m]
-    hdg?: number;
-    fly?: boolean;
-    arm?: boolean;
-    cap?: string;
-    wm?: string;
-    ph?: string;
-    hz?: number;                // the sender's roster rate (thresholds)
-    sensors?: string[];         // static units: active sensor-lane missions
-    rx: number;                 // local receive stamp (ms)
+    party_id: string;            // ms.src (== envelope sender)
+    operation_name: string;      // ms.op
+    operation_hash: string;      // ms.oh
+    run_id: string;              // ms.run (store key)
+    role: string;                // ms.role
+    supervisor_state: string;    // ms.st: READY/RUNNING/PAUSED/...
+    mission_id: string;          // ms.mis: active mission id
+    mission_state: string;       // ms.mst
+    battery_pct: number;         // ms.bat: battery % (-1 = unknown, e.g. static units)
+    fleet_time_ms: number;       // ms.t: fleet-ms stamp of the entry (0 when tq 0)
+    clock_quality: number;       // ms.tq: 0/1/2
+    clock_error_ms: number;      // ms.terr: clock error estimate ms
+    position?: number[];         // ms.pos: [lat, lng, alt_rel_m]
+    heading?: number;            // ms.hdg
+    is_flying?: boolean;         // ms.fly
+    is_armed?: boolean;          // ms.arm
+    capability_digest?: string;  // ms.cap: 16-hex capability-namespaces digest
+    world_model_digest?: string; // ms.wm: 16-hex world-model digest
+    phase_id?: string;           // ms.ph — P4A-11: current operation phase id
+    operation_ended?: boolean;   // ms.oend — P4A-11: the operation end condition fired
+    roster_rate_hz?: number;     // ms.hz: the sender's roster rate (thresholds)
+    sensor_missions?: string[];  // ms.sensors — static units: active sensor-lane missions
+    received_at_ms: number;      // local receive stamp (ms)
 }
 
 export interface FleetPeerView extends FleetPeerEntry {
@@ -58,12 +59,12 @@ export interface FleetPeerView extends FleetPeerEntry {
 }
 
 /** peer state from the entry's age at `now_ms` (ms clock of the caller);
- *  `hz` = the sender's advertised roster rate (default 0.2) */
-export function fn_fleetPeerState(rx: number, now_ms: number, hz?: number): FleetPeerState {
-    const rate = (typeof hz === 'number' && hz > 0) ? hz : FLEET_ROSTER_HZ_DEFAULT;
+ *  `roster_rate_hz` = the sender's advertised roster rate (default 0.2) */
+export function fn_fleetPeerState(received_at_ms: number, now_ms: number, roster_rate_hz?: number): FleetPeerState {
+    const rate = (typeof roster_rate_hz === 'number' && roster_rate_hz > 0) ? roster_rate_hz : FLEET_ROSTER_HZ_DEFAULT;
     const stale = 3000 / rate;
     const lost = Math.max(FLEET_ROSTER_LOST_FLOOR_MS, 2 * stale);
-    const age = now_ms - rx;
+    const age = now_ms - received_at_ms;
     if (age > lost) return 'lost';
     if (age > stale) return 'stale';
     return 'alive';
@@ -93,32 +94,33 @@ export class CFleetRoster {
             this.m_runs.set(ms.run, run);
         }
         const prev = run.get(src);
-        if (prev !== undefined && prev.rx > rx_ms) return false;  // out-of-order replay
+        if (prev !== undefined && prev.received_at_ms > rx_ms) return false;  // out-of-order replay
 
         const entry: FleetPeerEntry = {
-            party: src,
-            op: typeof ms.op === 'string' ? ms.op : '',
-            oh: ms.oh,
-            run: ms.run,
+            party_id: src,
+            operation_name: typeof ms.op === 'string' ? ms.op : '',
+            operation_hash: ms.oh,
+            run_id: ms.run,
             role: typeof ms.role === 'string' ? ms.role : '',
-            st: typeof ms.st === 'string' ? ms.st : '',
-            mis: typeof ms.mis === 'string' ? ms.mis : '',
-            mst: typeof ms.mst === 'string' ? ms.mst : '',
-            bat: typeof ms.bat === 'number' ? ms.bat : -1,
-            t: typeof ms.t === 'number' ? ms.t : 0,
-            tq: typeof ms.tq === 'number' ? ms.tq : 0,
-            terr: typeof ms.terr === 'number' ? ms.terr : 0,
-            rx: rx_ms,
+            supervisor_state: typeof ms.st === 'string' ? ms.st : '',
+            mission_id: typeof ms.mis === 'string' ? ms.mis : '',
+            mission_state: typeof ms.mst === 'string' ? ms.mst : '',
+            battery_pct: typeof ms.bat === 'number' ? ms.bat : -1,
+            fleet_time_ms: typeof ms.t === 'number' ? ms.t : 0,
+            clock_quality: typeof ms.tq === 'number' ? ms.tq : 0,
+            clock_error_ms: typeof ms.terr === 'number' ? ms.terr : 0,
+            received_at_ms: rx_ms,
         };
-        if (Array.isArray(ms.pos)) entry.pos = ms.pos;
-        if (typeof ms.hdg === 'number') entry.hdg = ms.hdg;
-        if (typeof ms.fly === 'boolean') entry.fly = ms.fly;
-        if (typeof ms.arm === 'boolean') entry.arm = ms.arm;
-        if (typeof ms.cap === 'string') entry.cap = ms.cap;
-        if (typeof ms.wm === 'string') entry.wm = ms.wm;
-        if (typeof ms.hz === 'number' && ms.hz > 0) entry.hz = ms.hz;
-        if (typeof ms.ph === 'string') entry.ph = ms.ph;
-        if (Array.isArray(ms.sensors)) entry.sensors = ms.sensors;
+        if (Array.isArray(ms.pos)) entry.position = ms.pos;
+        if (typeof ms.hdg === 'number') entry.heading = ms.hdg;
+        if (typeof ms.fly === 'boolean') entry.is_flying = ms.fly;
+        if (typeof ms.arm === 'boolean') entry.is_armed = ms.arm;
+        if (typeof ms.cap === 'string') entry.capability_digest = ms.cap;
+        if (typeof ms.wm === 'string') entry.world_model_digest = ms.wm;
+        if (typeof ms.hz === 'number' && ms.hz > 0) entry.roster_rate_hz = ms.hz;
+        if (typeof ms.ph === 'string') entry.phase_id = ms.ph;
+        if (ms.oend === true) entry.operation_ended = true;
+        if (Array.isArray(ms.sensors)) entry.sensor_missions = ms.sensors;
         run.set(src, entry);
 
         this.fn_prune(rx_ms);
@@ -126,39 +128,40 @@ export class CFleetRoster {
     }
 
     /**
-     * Entries for one run (`p_run`) or, when no run is given, every entry of
-     * an operation name (`p_op`) - the READY window where units have no run
-     * yet. Each entry comes back with its computed age + peer state.
+     * Entries for one run (`p_filter.run_id`) or, when no run is given,
+     * every entry of an operation name (`p_filter.operation_name`) - the
+     * READY window where units have no run yet. Each entry comes back
+     * with its computed age + peer state.
      */
-    fn_entries(p_filter: { run?: string; op?: string }, now_ms: number): FleetPeerView[] {
+    fn_entries(p_filter: { run_id?: string; operation_name?: string }, now_ms: number): FleetPeerView[] {
         const out: FleetPeerView[] = [];
         const seen = new Set<string>();
         const collect = (run: Map<string, FleetPeerEntry> | undefined) => {
             if (run === undefined) return;
             for (const e of run.values()) {
-                if (seen.has(e.party)) continue;
-                seen.add(e.party);
-                out.push({ ...e, age_ms: Math.max(0, now_ms - e.rx), state: fn_fleetPeerState(e.rx, now_ms, e.hz) });
+                if (seen.has(e.party_id)) continue;
+                seen.add(e.party_id);
+                out.push({ ...e, age_ms: Math.max(0, now_ms - e.received_at_ms), state: fn_fleetPeerState(e.received_at_ms, now_ms, e.roster_rate_hz) });
             }
         };
-        if (typeof p_filter.run === 'string' && p_filter.run !== '') {
-            collect(this.m_runs.get(p_filter.run));
-        } else if (typeof p_filter.op === 'string' && p_filter.op !== '') {
+        if (typeof p_filter.run_id === 'string' && p_filter.run_id !== '') {
+            collect(this.m_runs.get(p_filter.run_id));
+        } else if (typeof p_filter.operation_name === 'string' && p_filter.operation_name !== '') {
             // READY units have no run yet: fold every run of the operation;
             // a unit appearing in two runs keeps its newest entry
             const best = new Map<string, FleetPeerEntry>();
             for (const run of this.m_runs.values()) {
                 for (const e of run.values()) {
-                    if (e.op !== p_filter.op) continue;
-                    const prev = best.get(e.party);
-                    if (prev === undefined || prev.rx < e.rx) best.set(e.party, e);
+                    if (e.operation_name !== p_filter.operation_name) continue;
+                    const prev = best.get(e.party_id);
+                    if (prev === undefined || prev.received_at_ms < e.received_at_ms) best.set(e.party_id, e);
                 }
             }
             for (const e of best.values()) {
-                out.push({ ...e, age_ms: Math.max(0, now_ms - e.rx), state: fn_fleetPeerState(e.rx, now_ms, e.hz) });
+                out.push({ ...e, age_ms: Math.max(0, now_ms - e.received_at_ms), state: fn_fleetPeerState(e.received_at_ms, now_ms, e.roster_rate_hz) });
             }
         }
-        out.sort((a, b) => a.party < b.party ? -1 : (a.party > b.party ? 1 : 0));
+        out.sort((a, b) => a.party_id < b.party_id ? -1 : (a.party_id > b.party_id ? 1 : 0));
         return out;
     }
 
@@ -166,7 +169,7 @@ export class CFleetRoster {
     fn_prune(now_ms: number): void {
         for (const [runId, run] of this.m_runs) {
             for (const [party, e] of run) {
-                if (now_ms - e.rx > FLEET_ROSTER_PRUNE_MS) run.delete(party);
+                if (now_ms - e.received_at_ms > FLEET_ROSTER_PRUNE_MS) run.delete(party);
             }
             if (run.size === 0) this.m_runs.delete(runId);
         }

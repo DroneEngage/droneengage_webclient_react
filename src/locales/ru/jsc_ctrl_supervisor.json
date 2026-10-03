@@ -66,5 +66,8 @@
   "fleetBat": "бат",
   "fleetTq": "tq",
   "fleetWmDiverged": "расхождение модели мира",
-  "fleetAge": "возраст"
+  "fleetAge": "возраст",
+  "opPhase": "фаза",
+  "opPhaseDiverged": "расхождение фазы",
+  "opEnded": "операция завершена"
 }

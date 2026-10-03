@@ -399,6 +399,8 @@ export interface SupervisorStatusPayload {
     fcmode?: string;            // last reported FC mode
     err?: string;               // last error
     t?: number;                 // supervisor unix time (s)
+    ph?: string;                // P4A-11: current operation phase id
+    oend?: boolean;             // P4A-11: the operation end condition fired
     /** SU-02 — active sensor-lane slots (only present when the package has
      *  sensor missions); absent on older de_comm */
     sensors?: SupervisorSensorStatus[];
@@ -447,6 +449,7 @@ export interface RosterPayload {
     cap?: string;               // 16-hex capability hash
     wm?: string;                // 16-hex world-model digest
     ph?: string;                // current phase id
+    oend?: boolean;             // P4A-11: the operation end condition fired
     t?: number;                 // fleet-ms stamp (0 when tq 0)
     tq?: number;                // clock quality 0/1/2 (CLOCK.md T3)
     terr?: number;              // clock error estimate ms

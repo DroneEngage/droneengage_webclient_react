@@ -16,6 +16,7 @@ import { subscribeUnitField } from '../../js/store/unitStore.js';
 import { EventBridge } from '../../js/hooks/EventBridge.jsx';
 import { fn_do_modal_confirmation } from '../../js/app/js_main.js';
 import { js_fleetRoster } from '../../js/fleet/js_fleetRoster.js';
+import { fn_fleetOpStatus } from '../../js/core/fleet/fleetOpStatus';
 import { js_worldModel } from '../../js/fleet/js_worldModel.js';
 import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadgets/jsc_ctrl_supervisor_mission_map.jsx';
 
@@ -203,7 +204,15 @@ class ClssCtrlSupervisor extends React.Component {
 
     fn_renderFleet(t, sv) {
         const peers = js_fleetRoster.fn_getPeers(sv.run || '', sv.op || '');
-        if (peers.length === 0) return null;
+        // P4A-11: the phase banner + the end state vote over the alive
+        // roster rows plus the viewed unit's own 1087 report (sv.ph /
+        // sv.oend). Nothing hides the table on op end - it stays until the
+        // roster rows expire or the operator clears them.
+        const opStatus = fn_fleetOpStatus(
+            peers.filter((e) => e.state === 'alive'),
+            { party_id: this.props.p_unit.getPartyID(), phase_id: sv.ph, operation_ended: sv.oend === true });
+        const showStatus = (opStatus.phase !== null) || opStatus.diverged || opStatus.ended;
+        if (peers.length === 0 && showStatus !== true) return null;
         // P4A-08: flag a peer whose world-model table diverges - as this
         // vehicle reports it (1087 wm.div: vehicle vs vehicle, > 10 s) and
         // as the GCS sees it (its roster "wm" vs our own table)
@@ -213,37 +222,52 @@ class ClssCtrlSupervisor extends React.Component {
         }
         return (
             <div className="mb-1" data-role="fleet">
-                <span className="text-muted">{t('fleet')}:</span>
-                <table className="table table-sm mb-0">
-                    <thead>
-                        <tr>
-                            <th>{t('fleetUnit')}</th>
-                            <th>{t('fleetRole')}</th>
-                            <th>{t('fleetState')}</th>
-                            <th>{t('fleetMission')}</th>
-                            <th>{t('fleetBat')}</th>
-                            <th>{t('fleetTq')}</th>
-                            <th>{t('fleetAge')}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {peers.map((e) =>
-                            <tr key={e.party}
-                                data-role="fleet-row"
-                                className={e.state === 'stale' ? 'table-warning' : (e.state === 'lost' ? 'table-danger' : '')}>
-                                <td className="txt-theme-aware">{js_fleetRoster.fn_unitName(e.party)}
-                                    {diverged.has(e.party) &&
-                                        <span className="text-warning ms-1" title={t('fleetWmDiverged')}>⚠</span>}
-                                </td>
-                                <td>{e.role || ''}</td>
-                                <td><span className={SV_ENGINE_BADGE[e.st] || 'badge bg-secondary'}>{e.st || '?'}</span></td>
-                                <td>{e.mis || ''}</td>
-                                <td>{e.bat >= 0 ? e.bat + '%' : '—'}</td>
-                                <td>{e.tq}</td>
-                                <td>{Math.round(e.age_ms / 1000)}s</td>
-                            </tr>)}
-                    </tbody>
-                </table>
+                {(opStatus.phase !== null || opStatus.diverged) &&
+                    <div className="mb-1" data-role="op-phase">
+                        <span className="text-muted">{t('opPhase')}:</span>
+                        {opStatus.phase !== null &&
+                            <span className={'ms-1 badge ' + (opStatus.diverged ? 'bg-warning text-dark' : 'bg-info text-dark')}>{opStatus.phase}</span>}
+                        {opStatus.diverged &&
+                            <span className="text-warning ms-1" title={t('opPhaseDiverged')}>⚠</span>}
+                    </div>}
+                {opStatus.ended &&
+                    <div className="mb-1" data-role="op-ended">
+                        <span className="badge bg-secondary">{t('opEnded')}</span>
+                    </div>}
+                {peers.length > 0 &&
+                    <React.Fragment>
+                        <span className="text-muted">{t('fleet')}:</span>
+                        <table className="table table-sm mb-0">
+                            <thead>
+                                <tr>
+                                    <th>{t('fleetUnit')}</th>
+                                    <th>{t('fleetRole')}</th>
+                                    <th>{t('fleetState')}</th>
+                                    <th>{t('fleetMission')}</th>
+                                    <th>{t('fleetBat')}</th>
+                                    <th>{t('fleetTq')}</th>
+                                    <th>{t('fleetAge')}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {peers.map((e) =>
+                                    <tr key={e.party_id}
+                                        data-role="fleet-row"
+                                        className={e.state === 'stale' ? 'table-warning' : (e.state === 'lost' ? 'table-danger' : '')}>
+                                        <td className="txt-theme-aware">{js_fleetRoster.fn_unitName(e.party_id)}
+                                            {diverged.has(e.party_id) &&
+                                                <span className="text-warning ms-1" title={t('fleetWmDiverged')}>⚠</span>}
+                                        </td>
+                                        <td>{e.role || ''}</td>
+                                        <td><span className={SV_ENGINE_BADGE[e.supervisor_state] || 'badge bg-secondary'}>{e.supervisor_state || '?'}</span></td>
+                                        <td>{e.mission_id || ''}</td>
+                                        <td>{e.battery_pct >= 0 ? e.battery_pct + '%' : '—'}</td>
+                                        <td>{e.clock_quality}</td>
+                                        <td>{Math.round(e.age_ms / 1000)}s</td>
+                                    </tr>)}
+                            </tbody>
+                        </table>
+                    </React.Fragment>}
             </div>
         );
     }

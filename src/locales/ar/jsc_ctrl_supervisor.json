@@ -66,5 +66,8 @@
   "fleetBat": "بطارية",
   "fleetTq": "tq",
   "fleetWmDiverged": "تباين نموذج العالم",
-  "fleetAge": "العمر"
+  "fleetAge": "العمر",
+  "opPhase": "المرحلة",
+  "opPhaseDiverged": "تباين المرحلة",
+  "opEnded": "انتهت العملية"
 }

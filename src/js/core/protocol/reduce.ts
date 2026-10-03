@@ -794,6 +794,9 @@ function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult 
             wait: p.wait ?? null, paged: p.paged === true,
             pause: p.pause ?? null, reason: p.reason ?? null,
             fcmode: p.fcmode ?? null, err: p.err ?? null, t: p.t ?? null,
+            // P4A-11 — operation phase + end condition (omitted on the wire
+            // while the run has none)
+            ph: p.ph ?? null, oend: p.oend === true,
             // SU-05 — the sensor lane's active slots (de.package/2.1);
             // absent on older de_comm reports
             sensors: Array.isArray(p.sensors) ? p.sensors : [],

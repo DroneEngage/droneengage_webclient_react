@@ -66,5 +66,8 @@
   "fleetBat": "bat",
   "fleetTq": "tq",
   "fleetWmDiverged": "world model diverged",
-  "fleetAge": "age"
+  "fleetAge": "age",
+  "opPhase": "phase",
+  "opPhaseDiverged": "phase reports diverged",
+  "opEnded": "operation ended"
 }

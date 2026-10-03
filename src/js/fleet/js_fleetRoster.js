@@ -33,7 +33,7 @@ class CFleetRosterStore {
      * row carries age_ms + state (alive/stale/lost) computed now.
      */
     fn_getPeers(p_run, p_op) {
-        return this.m_roster.fn_entries({ run: p_run, op: p_op }, Date.now());
+        return this.m_roster.fn_entries({ run_id: p_run, operation_name: p_op }, Date.now());
     }
 
     /** party id -> display name via the unit list (falls back to the id) */

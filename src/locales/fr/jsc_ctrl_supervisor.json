@@ -66,5 +66,8 @@
   "fleetBat": "bat",
   "fleetTq": "tq",
   "fleetWmDiverged": "modèle du monde divergent",
-  "fleetAge": "âge"
+  "fleetAge": "âge",
+  "opPhase": "phase",
+  "opPhaseDiverged": "phases divergentes",
+  "opEnded": "opération terminée"
 }
