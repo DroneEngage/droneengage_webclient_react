@@ -593,6 +593,14 @@ export const SYS_EVENT_PAYLOADS: Record<string, Record<string, string>> = {
     'sys.target_new':    { tid: 'string', cls: 'string', pos: 'geo', unc_m: 'number', conf: 'number' },
     'sys.target_update': { tid: 'string', cls: 'string', pos: 'geo', unc_m: 'number', conf: 'number' },
     'sys.target_state':  { tid: 'string', cls: 'string', st: 'string' },
+    // P4B-05 — allocation traffic over the event bus (never a fact,
+    // never a trigger: vehicles and the GCS coordinator handle them in
+    // their allocation state machines).
+    'sys.alloc.bid':      { aid: 'string', party: 'string', pos: 'geo', bat: 'number', cur_prio: 'number', idle: 'boolean', t: 'number' },
+    'sys.alloc.assign':   { aid: 'string', prec: 'number', coord: 'string' },
+    'sys.alloc.claim':    { aid: 'string', index: 'number', party: 'string', bidset_hash: 'string' },
+    'sys.alloc.release':  { aid: 'string', index: 'number', party: 'string' },
+    'sys.alloc.progress': { aid: 'string', index: 'number', party: 'string', done: 'number' },
 };
 
 /** The known op.* events (emitted by the operation/supervisor itself). */

@@ -90,6 +90,15 @@ phase `enter_on` and `end.on`; **never** in `emit`):
 | `sys.target_new` | `{tid, cls, pos, unc_m, conf}` | the world model adds a detection |
 | `sys.target_update` | `{tid, cls, pos, unc_m, conf}` | the world model tracks a detection |
 | `sys.target_state` | `{tid, cls, st}` | a tracked target changes state |
+| `sys.alloc.bid` | `{aid, party, pos, bat, cur_prio, idle, t}` | **P4B-05** — an eligible vehicle bids for an allocated template firing |
+| `sys.alloc.assign` | `{aid, prec, coord, bidset, bidset_hash, region, sectors}` | **P4B-05** — the coordinator (GCS `prec:2`, lowest bidder `prec:1`) publishes the sector split |
+| `sys.alloc.claim` | `{aid, index, party, bidset_hash}` | **P4B-05** — an assigned vehicle claims its sector |
+| `sys.alloc.release` | `{aid, index, party}` | **P4B-05** — a claimant withdraws its sector (lost claim conflict) |
+| `sys.alloc.progress` | `{aid, index, party, done}` | **P4B-05** — reserved (P4B-06 reassignment) |
+
+The `sys.alloc.*` events are never facts and never latch — they are
+allocation state-machine traffic between the vehicles and the GCS
+coordinator; the aid is `sha256("<mid>|<mid>|<eid|0>")` first 16 hex.
 
 A `sys.*` (or `op.*`) name not in this list may still be *referenced*
 (forward compatibility — a newer system may emit it) but the validator

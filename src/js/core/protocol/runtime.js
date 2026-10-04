@@ -34,6 +34,7 @@ import { fn_auditMessageTypes } from '../../protocol/parserAudit.js';
 import { js_fleetRoster } from '../../fleet/js_fleetRoster.js';
 import { js_worldModel } from '../../fleet/js_worldModel.js';
 import { js_factLog } from '../../fleet/js_factLog.js';
+import { js_allocCoord } from '../../fleet/js_allocCoord.js';
 import { js_opDeploy } from '../../plan/js_opDeploy.js';
 import { CONST_TYPE_AndruavMessage_CommSignalsStatus,
          CONST_TYPE_AndruavMessage_ExternalGeoFence,
@@ -153,6 +154,7 @@ export function fn_handleFrame(p_frame, evt) {
             if (ev.name === '__fleetEvent') {
                 js_worldModel.fn_noteEvent(ev.payload);
                 js_factLog.fn_noteEvent(ev.payload);      // P4F-03: the GCS fact log
+                js_allocCoord.fn_noteEvent(ev.payload);   // P4B-05: the GCS allocation coordinator
                 continue;
             }
             if (ev.name === '__fleetWorld') {

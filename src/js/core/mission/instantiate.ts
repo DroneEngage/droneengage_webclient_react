@@ -64,12 +64,19 @@ export type InstSelf = Record<string, unknown> | null;
 /** operation data: {area, params}. */
 export type InstOp = Record<string, unknown> | null;
 
-/** the evaluation context expressions run against (roots: event/target/self/op). */
+/**
+ * P4B-05 — the alloc.* root: present only while instantiating an
+ * allocated template. {sector:[[lat,lng],...], index, n, layer, layer_alt}.
+ */
+export type InstAlloc = Record<string, unknown> | null;
+
+/** the evaluation context expressions run against (roots: event/target/self/op/alloc). */
 export interface InstCtx {
     event: InstEvent;
     target: InstTarget;
     self: InstSelf;
     op: InstOp;
+    alloc: InstAlloc;
 }
 
 /**
@@ -84,6 +91,7 @@ export function fn_buildInstCtx(p_in: {
     targets?: Record<string, unknown>[] | Record<string, Record<string, unknown>>;
     self?: InstSelf;
     op?: InstOp;
+    alloc?: InstAlloc;
 }): InstCtx {
     const event = p_in.event ?? null;
     let target = p_in.target ?? null;
@@ -104,6 +112,7 @@ export function fn_buildInstCtx(p_in: {
         target,
         self: p_in.self ?? null,
         op: p_in.op ?? null,
+        alloc: p_in.alloc ?? null,
     };
 }
 

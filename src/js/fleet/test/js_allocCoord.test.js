@@ -1,0 +1,206 @@
+/**
+ * TASK-P4B-05 — js_allocCoord tests: the GCS allocation coordinator.
+ *
+ * Mocks cut every socket/session import: fn_sendSys captures the wire
+ * copies, the op doc supplies one allocated template, the world model is
+ * empty, the fleet clock is unsynced.
+ */
+import { js_allocCoord } from '../js_allocCoord.js';
+import { fn_opHash } from '../../core/mission/packageHash';
+
+const c_sent = [];
+const c_dispatched = [];
+
+jest.mock('../../protocol/server_comm/js_andruav_facade.js', () => ({
+    AndruavClientFacade: { API_sendEvent: () => {} },
+}));
+jest.mock('../../state/session.js', () => ({
+    fn_getAndruavWS: () => ({ partyID: 'GCS1' }),
+}));
+jest.mock('../js_fleetClock.js', () => ({
+    js_fleetClock: { fn_nowFleet: () => ({ ms: 0, tq: 0, err_ms: 0 }) },
+}));
+jest.mock('../js_factLog.js', () => ({
+    js_factLog: {
+        fn_sendSys: (target, run, name, p) => c_sent.push({ target, run, name, p }),
+    },
+}));
+jest.mock('../js_worldModel.js', () => ({
+    js_worldModel: { fn_targets: () => [] },
+}));
+jest.mock('../../events/js_eventEmitter.js', () => ({
+    js_eventEmitter: {
+        fn_subscribe: () => {},
+        fn_dispatch: (n, p) => c_dispatched.push({ n, p }),
+    },
+}));
+jest.mock('../../events/js_eventList.js', () => ({
+    EVENTS: {
+        EE_operationUpdated: 'EE_operationUpdated',
+        EE_allocUpdated: 'EE_allocUpdated',
+    },
+}));
+
+const C_OP = {
+    fileType: 'de_operation', schema: 'de.operation/2', op: 'test_op',
+    events: { 'found': {} },
+    area: [[30, 31], [30, 31.02], [30.02, 31.02], [30.02, 31]],
+    alt_layers: { base: 100, step: 20 },
+    missions: {
+        scout: {
+            sweep: {
+                trigger: { event: 'found' },
+                gen: { type: 'survey', params: {} },
+                allocate: {
+                    policy: 'partition', split: 'strips',
+                    region: 'op.area', max_n: 3, bid_window_s: 0.05,
+                },
+                end: { type: 'land' },
+            },
+        },
+    },
+};
+
+jest.mock('../../plan/js_operation.js', () => ({
+    js_operation: { m_operation: C_OP },
+}));
+
+const OH = fn_opHash(C_OP);
+
+function fn_env(p_n, p_p, p_over) {
+    return {
+        v: 1, op: 'test_op', oh: OH, run: 'run-1',
+        id: 'e-' + Math.floor(Math.random() * 1e9),
+        src: 'u1', seq: 1, t: 1000, age: 0, ttl: 60,
+        n: p_n, p: p_p,
+        ...p_over,
+    };
+}
+
+function fn_note(env) {
+    js_allocCoord.fn_noteEvent({ entry: env, senderID: env.src, receivedAt: Date.now() });
+}
+
+function fn_bid(p_aid, p_party, p_pos, p_over) {
+    return fn_env('sys.alloc.bid',
+        { aid: p_aid, party: p_party, pos: p_pos, bat: 80, cur_prio: 0, idle: true, t: 1000 },
+        { src: p_party, ...p_over });
+}
+
+function fn_sleep(ms) {
+    return new Promise((r) => setTimeout(r, ms));
+}
+
+beforeEach(() => {
+    c_sent.length = 0;
+    c_dispatched.length = 0;
+    js_allocCoord.m_coordinate = true;
+    js_allocCoord.fn_reset();               // drop states between cases
+    js_allocCoord.fn_syncOperation(true);   // rebuild the template tables
+});
+
+test('three bidders -> one prec:2 assign with three sectors after the window', async () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_bid(aid, 'u3', [30.0, 31.0]));
+    fn_note(fn_bid(aid, 'u1', [30.0, 31.02]));
+    fn_note(fn_bid(aid, 'u2', [30.02, 31.0]));
+
+    await fn_sleep(120);
+
+    expect(c_sent.length).toBe(1);
+    expect(c_sent[0].name).toBe('sys.alloc.assign');
+    expect(c_sent[0].target).toBe('_GD_');
+    expect(c_sent[0].p.aid).toBe(aid);
+    expect(c_sent[0].p.prec).toBe(2);
+    expect(c_sent[0].p.coord).toBe('GCS1');
+    expect(c_sent[0].p.sectors.length).toBe(3);
+    const parties = c_sent[0].p.sectors.map((s) => s.party).sort();
+    expect(parties).toEqual(['u1', 'u2', 'u3']);
+    expect(typeof c_sent[0].p.bidset_hash).toBe('string');
+
+    const rows = js_allocCoord.fn_allocations();
+    expect(rows.length).toBe(1);
+    expect(rows[0].outcome).toBe('assigned');
+    expect(rows[0].bidders).toEqual(['u1', 'u2', 'u3']);
+});
+
+test('a bid before its trigger is buffered and joined when the trigger arrives', async () => {
+    // compute the aid the trigger will produce, bid "early"
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_bid(aid, 'u1', [30.0, 31.0]));
+    expect(js_allocCoord.fn_allocations().length).toBe(0);   // orphan
+
+    fn_note(trigger);                                        // the trigger arrives
+    await fn_sleep(120);
+
+    expect(c_sent.length).toBe(1);
+    expect(c_sent[0].p.sectors.length).toBe(1);
+    expect(c_sent[0].p.sectors[0].party).toBe('u1');
+});
+
+test('a vehicle-coordinator assign suppresses the GCS publish', async () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_bid(aid, 'u1', [30.0, 31.0]));
+    fn_note(fn_env('sys.alloc.assign',
+        { aid, prec: 1, coord: 'u1', bidset: ['u1'], bidset_hash: 'x',
+          region: C_OP.area, sectors: [{ index: 0, poly: C_OP.area, party: 'u1', layer: 0, layer_alt: 100 }] },
+        { src: 'u1' }));
+
+    await fn_sleep(120);
+    expect(c_sent.length).toBe(0);
+    const rows = js_allocCoord.fn_allocations();
+    expect(rows[0].assign.coord).toBe('u1');
+    expect(rows[0].assign.prec).toBe(1);
+});
+
+test('coordination off: bids are still tracked but nothing is published', async () => {
+    js_allocCoord.fn_setCoordinate(false);
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_bid(aid, 'u1', [30.0, 31.0]));
+    fn_note(fn_bid(aid, 'u2', [30.02, 31.0]));
+
+    await fn_sleep(120);
+    expect(c_sent.length).toBe(0);
+    const rows = js_allocCoord.fn_allocations();
+    expect(rows[0].outcome).toBe('bidding');
+    expect(rows[0].bidders).toEqual(['u1', 'u2']);
+});
+
+test('two claims on one index surface as a conflict', () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_env('sys.alloc.claim', { aid, index: 0, party: 'u1', bidset_hash: 'h' }, { src: 'u1' }));
+    fn_note(fn_env('sys.alloc.claim', { aid, index: 0, party: 'u2', bidset_hash: 'h' }, { src: 'u2' }));
+
+    const rows = js_allocCoord.fn_allocations();
+    expect(rows[0].outcome).toBe('conflict');
+    expect(rows[0].conflicts.length).toBe(1);
+    expect(rows[0].conflicts[0].parties).toEqual(['u1', 'u2']);
+    expect(rows[0].claims[0].party).toBe('u2');   // latest claim stands
+});
+
+test('a release clears the claim for that index', () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_env('sys.alloc.claim', { aid, index: 0, party: 'u1', bidset_hash: 'h' }, { src: 'u1' }));
+    fn_note(fn_env('sys.alloc.release', { aid, index: 0, party: 'u1' }, { src: 'u1' }));
+
+    const rows = js_allocCoord.fn_allocations();
+    expect(Object.keys(rows[0].claims).length).toBe(0);
+});
+
+test('envelopes of another operation are ignored', () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] }, { oh: 'other' });
+    fn_note(trigger);
+    fn_note(fn_bid('x'.repeat(16), 'u1', [30, 31], { oh: 'other' }));
+    expect(js_allocCoord.fn_allocations().length).toBe(0);
+});
