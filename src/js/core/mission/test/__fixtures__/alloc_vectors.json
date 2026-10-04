@@ -1,0 +1,1907 @@
+{
+  "v": 1,
+  "comment": "TASK-P4B-05 allocation assignment conformance vectors. Expected values are produced by the TS reference (alloc/assign.ts); the C++ twin in de_comm must agree exactly — identical bidset, bidset_hash, region and sector/party/layer rows.",
+  "cases": [
+    {
+      "name": "three strips: nearest corner wins",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.0005,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_b",
+          "pos": [
+            30.002,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_c",
+          "pos": [
+            30.0035,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 3,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_a",
+          "u_b",
+          "u_c"
+        ],
+        "bidset_hash": "c018138a7b299d89",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.0006667
+              ]
+            ],
+            "party": "u_a",
+            "layer": 0,
+            "layer_alt": 40
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30.004,
+                31.0006667
+              ],
+              [
+                30.004,
+                31.0013333
+              ]
+            ],
+            "party": "u_c",
+            "layer": 1,
+            "layer_alt": 46
+          },
+          {
+            "index": 2,
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30.004,
+                31.0013333
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_b",
+            "layer": 2,
+            "layer_alt": 52
+          }
+        ]
+      }
+    },
+    {
+      "name": "unsorted bids sort by party",
+      "bids": [
+        {
+          "party": "u_c",
+          "pos": [
+            30.0035,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_a",
+          "pos": [
+            30.0005,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_b",
+          "pos": [
+            30.002,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 3,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_a",
+          "u_b",
+          "u_c"
+        ],
+        "bidset_hash": "c018138a7b299d89",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.0006667
+              ]
+            ],
+            "party": "u_a",
+            "layer": 0,
+            "layer_alt": 40
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30.004,
+                31.0006667
+              ],
+              [
+                30.004,
+                31.0013333
+              ]
+            ],
+            "party": "u_c",
+            "layer": 1,
+            "layer_alt": 46
+          },
+          {
+            "index": 2,
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30.004,
+                31.0013333
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_b",
+            "layer": 2,
+            "layer_alt": 52
+          }
+        ]
+      }
+    },
+    {
+      "name": "grid 2x2 assigns four corners",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.0005,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_b",
+          "pos": [
+            30.0005,
+            31.0008
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_c",
+          "pos": [
+            30.0035,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_d",
+          "pos": [
+            30.0035,
+            31.0008
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "grid",
+      "max_n": 4,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_a",
+          "u_b",
+          "u_c",
+          "u_d"
+        ],
+        "bidset_hash": "481435d06da5653f",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30.002,
+                31.001
+              ],
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.002,
+                31
+              ]
+            ],
+            "party": "u_a",
+            "layer": 0,
+            "layer_alt": 40
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30.002,
+                31.001
+              ],
+              [
+                30.002,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.001
+              ]
+            ],
+            "party": "u_c",
+            "layer": 1,
+            "layer_alt": 46
+          },
+          {
+            "index": 2,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30.002,
+                31.001
+              ],
+              [
+                30.002,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_b",
+            "layer": 2,
+            "layer_alt": 52
+          },
+          {
+            "index": 3,
+            "poly": [
+              [
+                30.002,
+                31.001
+              ],
+              [
+                30.004,
+                31.001
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30.002,
+                31.002
+              ]
+            ],
+            "party": "u_d",
+            "layer": 3,
+            "layer_alt": 58
+          }
+        ]
+      }
+    },
+    {
+      "name": "idle bidders win over busy ones",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.0005,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_b",
+          "pos": [
+            30.0035,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 1,
+          "idle": false
+        },
+        {
+          "party": "u_c",
+          "pos": [
+            30.0005,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_d",
+          "pos": [
+            30.0035,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 2,
+          "idle": false
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 2,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_a",
+          "u_c"
+        ],
+        "bidset_hash": "3dd4dbf51c993f95",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.001
+              ]
+            ],
+            "party": "u_a",
+            "layer": 0,
+            "layer_alt": 40
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30.004,
+                31.001
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_c",
+            "layer": 1,
+            "layer_alt": 46
+          }
+        ]
+      }
+    },
+    {
+      "name": "busy bidders rank by prio then battery",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.0005,
+            30.9995
+          ],
+          "bat": 90,
+          "cur_prio": 5,
+          "idle": false
+        },
+        {
+          "party": "u_b",
+          "pos": [
+            30.0035,
+            31.0005
+          ],
+          "bat": 40,
+          "cur_prio": 1,
+          "idle": false
+        },
+        {
+          "party": "u_c",
+          "pos": [
+            30.002,
+            31.0005
+          ],
+          "bat": 70,
+          "cur_prio": 1,
+          "idle": false
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 2,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_b",
+          "u_c"
+        ],
+        "bidset_hash": "8b1a38daed46add5",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.001
+              ]
+            ],
+            "party": "u_b",
+            "layer": 0,
+            "layer_alt": 40
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30.004,
+                31.001
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_c",
+            "layer": 1,
+            "layer_alt": 46
+          }
+        ]
+      }
+    },
+    {
+      "name": "equal rank falls back to party id",
+      "bids": [
+        {
+          "party": "u_b",
+          "pos": [
+            30.0005,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_a",
+          "pos": [
+            30.0035,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_c",
+          "pos": [
+            30.002,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 2,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_a",
+          "u_b"
+        ],
+        "bidset_hash": "2283f655217510e5",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.001
+              ]
+            ],
+            "party": "u_b",
+            "layer": 0,
+            "layer_alt": 40
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30.004,
+                31.001
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_a",
+            "layer": 1,
+            "layer_alt": 46
+          }
+        ]
+      }
+    },
+    {
+      "name": "max_n larger than the bid count",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.0005,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_c",
+          "pos": [
+            30.0035,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 5,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_a",
+          "u_c"
+        ],
+        "bidset_hash": "3dd4dbf51c993f95",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.001
+              ]
+            ],
+            "party": "u_a",
+            "layer": 0,
+            "layer_alt": 40
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30.004,
+                31.001
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_c",
+            "layer": 1,
+            "layer_alt": 46
+          }
+        ]
+      }
+    },
+    {
+      "name": "k = 1 hands the whole region to one bidder",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.0005,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_b",
+          "pos": [
+            30.0035,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_c",
+          "pos": [
+            30.002,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 1,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_a"
+        ],
+        "bidset_hash": "2e7955ff19a82e08",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_a",
+            "layer": 0,
+            "layer_alt": 40
+          }
+        ]
+      }
+    },
+    {
+      "name": "identical costs pick the identity pairing",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.002,
+            31.001
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_b",
+          "pos": [
+            30.002,
+            31.001
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_c",
+          "pos": [
+            30.002,
+            31.001
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 3,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_a",
+          "u_b",
+          "u_c"
+        ],
+        "bidset_hash": "f85fa82fd1619957",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.0006667
+              ]
+            ],
+            "party": "u_a",
+            "layer": 0,
+            "layer_alt": 40
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30.004,
+                31.0006667
+              ],
+              [
+                30.004,
+                31.0013333
+              ]
+            ],
+            "party": "u_b",
+            "layer": 1,
+            "layer_alt": 46
+          },
+          {
+            "index": 2,
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30.004,
+                31.0013333
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_c",
+            "layer": 2,
+            "layer_alt": 52
+          }
+        ]
+      }
+    },
+    {
+      "name": "bidders without a position take the leftover sector",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.0005,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_b",
+          "pos": null,
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_c",
+          "pos": [
+            30.0035,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 3,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_a",
+          "u_b",
+          "u_c"
+        ],
+        "bidset_hash": "c018138a7b299d89",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.0006667
+              ]
+            ],
+            "party": "u_a",
+            "layer": 0,
+            "layer_alt": 40
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30,
+                31.0006667
+              ],
+              [
+                30.004,
+                31.0006667
+              ],
+              [
+                30.004,
+                31.0013333
+              ]
+            ],
+            "party": "u_c",
+            "layer": 1,
+            "layer_alt": 46
+          },
+          {
+            "index": 2,
+            "poly": [
+              [
+                30,
+                31.0013333
+              ],
+              [
+                30.004,
+                31.0013333
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_b",
+            "layer": 2,
+            "layer_alt": 52
+          }
+        ]
+      }
+    },
+    {
+      "name": "clip narrows the split region",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.0025,
+            30.9998
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_b",
+          "pos": [
+            30.0035,
+            31.0008
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 2,
+      "clip": [
+        [
+          30.002,
+          30.999
+        ],
+        [
+          30.005,
+          30.999
+        ],
+        [
+          30.005,
+          31.003
+        ],
+        [
+          30.002,
+          31.003
+        ]
+      ],
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "expect": {
+        "bidset": [
+          "u_a",
+          "u_b"
+        ],
+        "bidset_hash": "827ac3f51de7b742",
+        "region": [
+          [
+            30.002,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30.002,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30.002,
+                31.001
+              ],
+              [
+                30.002,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.001
+              ]
+            ],
+            "party": "u_a",
+            "layer": 0,
+            "layer_alt": 40
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30.002,
+                31.001
+              ],
+              [
+                30.004,
+                31.001
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30.002,
+                31.002
+              ]
+            ],
+            "party": "u_b",
+            "layer": 1,
+            "layer_alt": 46
+          }
+        ]
+      }
+    },
+    {
+      "name": "no alt_layers -> layer_alt 0",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.0005,
+            30.9995
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        },
+        {
+          "party": "u_b",
+          "pos": [
+            30.0035,
+            31.0005
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 2,
+      "expect": {
+        "bidset": [
+          "u_a",
+          "u_b"
+        ],
+        "bidset_hash": "252302c8d5b076f3",
+        "region": [
+          [
+            30,
+            31
+          ],
+          [
+            30.004,
+            31
+          ],
+          [
+            30.004,
+            31.002
+          ],
+          [
+            30,
+            31.002
+          ]
+        ],
+        "sectors": [
+          {
+            "index": 0,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30,
+                31
+              ],
+              [
+                30.004,
+                31
+              ],
+              [
+                30.004,
+                31.001
+              ]
+            ],
+            "party": "u_a",
+            "layer": 0,
+            "layer_alt": 0
+          },
+          {
+            "index": 1,
+            "poly": [
+              [
+                30,
+                31.001
+              ],
+              [
+                30.004,
+                31.001
+              ],
+              [
+                30.004,
+                31.002
+              ],
+              [
+                30,
+                31.002
+              ]
+            ],
+            "party": "u_b",
+            "layer": 1,
+            "layer_alt": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "no bids is an error",
+      "bids": [],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 3,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "error": "alloc: no bids"
+    },
+    {
+      "name": "bad split is an error",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.002,
+            31.001
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "spiral",
+      "max_n": 1,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "error": "alloc: split must be 'strips' or 'grid'"
+    },
+    {
+      "name": "max_n 0 is an error",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.002,
+            31.001
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 0,
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "error": "alloc: max_n must be a positive integer"
+    },
+    {
+      "name": "disjoint clip is an error",
+      "bids": [
+        {
+          "party": "u_a",
+          "pos": [
+            30.002,
+            31.001
+          ],
+          "bat": 80,
+          "cur_prio": 0,
+          "idle": true
+        }
+      ],
+      "region": [
+        [
+          30,
+          31
+        ],
+        [
+          30.004,
+          31
+        ],
+        [
+          30.004,
+          31.002
+        ],
+        [
+          30,
+          31.002
+        ]
+      ],
+      "split": "strips",
+      "max_n": 1,
+      "clip": [
+        [
+          31,
+          32
+        ],
+        [
+          31.001,
+          32
+        ],
+        [
+          31.001,
+          32.001
+        ],
+        [
+          31,
+          32.001
+        ]
+      ],
+      "alt_layers": {
+        "base": 40,
+        "step": 6
+      },
+      "error": "sector_split: empty region/clip intersection"
+    }
+  ]
+}

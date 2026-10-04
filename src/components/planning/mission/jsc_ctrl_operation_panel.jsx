@@ -16,6 +16,8 @@ import {
 } from '../../../js/app/js_main.js'
 import { js_operation } from '../../../js/plan/js_operation.js'
 import '../../../js/plan/js_op_fence_view.js'   // TASK-P4A-12 — draws op.fences on the map
+import '../../../js/plan/js_op_alloc_view.js'   // TASK-P4B-05 — draws assigned alloc sectors on the map
+import { js_allocCoord } from '../../../js/fleet/js_allocCoord.js'
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js'
 import { fn_classFromAndruav, fn_isStaticUnit } from '../../../js/core/mission/vehicleClass'
 import { fn_missionIsSensor } from '../../../js/core/mission/validate'
@@ -786,6 +788,52 @@ export class ClssOperationPanel extends React.Component {
     }
 
     /**
+     * TASK-P4B-05 — live allocation status: one row per aid with its
+     * bidders, the accepted assignment (coordinator + precedence) and
+     * claim conflicts. Hidden until the first allocation begins.
+     */
+    fn_renderAllocs(p_key) {
+        const c_allocs = js_allocCoord.fn_allocations();
+        if (c_allocs.length === 0) return null;
+        const c_outcomeCls = (o) => (
+            o === 'conflict' ? 'bg-danger' :
+            o === 'error' ? 'bg-danger' :
+            o === 'claimed' ? 'bg-success' :
+            o === 'assigned' ? 'bg-info text-dark' :
+            o === 'bidding' ? 'bg-warning text-dark' : 'bg-secondary');
+        return (
+            <div key={'opal' + p_key} className="css_margin_top_small" style={{ fontSize: '12px' }} data-role="op-allocs">
+                {c_allocs.map((a) => (
+                    <div key={'opalr' + a.aid + p_key} data-role="alloc-row" data-aid={a.aid}
+                        className="d-flex flex-wrap align-items-center gap-1 mb-1 ps-1">
+                        <span className="txt-theme-aware" title={'aid ' + a.aid}>{a.mid}</span>
+                        <span className={'badge ' + c_outcomeCls(a.outcome)} data-role="alloc-outcome">{a.outcome}</span>
+                        <span className="text-muted" data-role="alloc-bids"
+                            title={'bidders: ' + a.bidders.join(', ')}>
+                            bids {a.bidders.length}{a.bidders.length > 0 ? ` (${a.bidders.join(', ')})` : ''}
+                        </span>
+                        {a.assign !== null && a.assign !== undefined && (
+                            <span className="text-muted" data-role="alloc-assign"
+                                title={'sectors ' + (a.assign.sectors?.length ?? 0)}>
+                                {`assign by ${a.assign.coord} prec ${a.assign.prec} · ${a.assign.sectors?.length ?? 0} sector(s)`}
+                            </span>
+                        )}
+                        {a.conflicts.length > 0 && (
+                            <span className="badge bg-danger" data-role="alloc-conflict"
+                                title={a.conflicts.map((c) => `#${c.index}: ${c.parties.join(' vs ')}`).join('; ')}>
+                                {`${a.conflicts.length} claim conflict(s)`}
+                            </span>
+                        )}
+                        {a.error !== null && a.error !== undefined && (
+                            <span className="text-danger" data-role="alloc-error">{a.error}</span>
+                        )}
+                    </div>
+                ))}
+            </div>
+        );
+    }
+
+    /**
      * TASK-P3-04 — an action's `with` edited in the inspector form:
      * update the stored op (validated + .deop-persistent) and re-run the
      * compile so the diags below reflect the new params.
@@ -1278,6 +1326,7 @@ export class ClssOperationPanel extends React.Component {
                 <EventBridge eventName={js_event.EE_mapMissionUpdate} onEvent={() => this.fn_bump()} />
                 <EventBridge eventName={js_event.EE_onShapeEdited} onEvent={() => this.fn_bump()} />
                 <EventBridge eventName={js_event.EE_msgFromUnit_WayPoints} onEvent={(p) => this.fn_onUnitWayPoints(p)} />
+                <EventBridge eventName={js_event.EE_allocUpdated} onEvent={() => this.fn_bump()} />
                 <div className="d-flex flex-wrap gap-1 align-items-center">
                     <button id='op_btn_reset' key={'op1b' + c_key} className="btn btn-danger btn-sm ctrlbtn"
                         title="Remove all plans from the map and clear the loaded operation"
@@ -1323,7 +1372,15 @@ export class ClssOperationPanel extends React.Component {
                     <button id='op_btn_deploy' key={'op9' + c_key} className="btn btn-primary btn-sm ctrlbtn"
                         title="P4A-09: bind vehicles to roles and two-phase deploy the fleet (1094 PREPARE/START)"
                         type="button" onClick={() => js_dialogs.fn_showOpDeploy()} >Op:Deploy</button>
+                    <label className="form-check-label d-flex align-items-center gap-1 text-muted"
+                        title="P4B-05: this GCS collects sys.alloc.bid traffic and publishes the sector assignment (prec 2). Off = vehicles coordinate among themselves (prec 1)">
+                        <input type="checkbox" className="form-check-input mt-0" data-role="alloc-coordinate"
+                            checked={js_allocCoord.m_coordinate}
+                            onChange={(e) => js_allocCoord.fn_setCoordinate(e.target.checked)} />
+                        <small>Coordinate allocations</small>
+                    </label>
                 </div>
+                {this.fn_renderAllocs(c_key)}
                 {this.fn_renderMissions(c_role, c_key)}
                 {this.fn_renderFences(c_key)}
                 {this.fn_renderEvents(c_key)}
