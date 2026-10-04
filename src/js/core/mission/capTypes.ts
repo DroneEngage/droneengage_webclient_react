@@ -7,7 +7,7 @@
  * UNIT_CAPABILITIES (1089). These types describe both sides: what a
  * module declares and what the registry reports.
  *
- * Normative wire docs: Tasks/mission_planner/Phase-3-Tasks/PROTOCOL.md
+ * Normative wire docs: Tasks/mission_planner/PROTOCOL.md
  * and Tasks/mission_planner/Phase-3-Tasks/CAPABILITY_SCHEMA.md.
  * Pure types only — no runtime code, no imports.
  */

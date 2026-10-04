@@ -180,7 +180,7 @@ export const CONST_TYPE_AndruavMessage_Chat = 1082;
 export const CONST_TYPE_AndruavMessage_Viewlink_Telemetry = 1083;
 
 // Phase-2 mission planner (de.operation/2 Supervisor) — TASK-P2-01.
-// Wire formats are normative in Tasks/mission_planner/Phase-2-Tasks/PROTOCOL.md.
+// Wire formats are normative in Tasks/mission_planner/PROTOCOL.md.
 export const CONST_TYPE_AndruavMessage_DE_Package_Upload = 1085;      // GCS -> de_comm: v2 package upload
 export const CONST_TYPE_AndruavMessage_DE_Supervisor_Action = 1086;   // GCS -> de_comm: start/stop/pause/resume/activate/fire/clear/status/journal
 export const CONST_TYPE_AndruavMessage_DE_Supervisor_Status = 1087;   // de_comm -> GCS: supervisor state report
@@ -188,7 +188,7 @@ export const CONST_TYPE_AndruavMessage_DE_Supervisor_Journal = 1088;  // de_comm
 export const CONST_TYPE_AndruavMessage_Unit_Capabilities = 1089;      // GCS <-> de_comm: per-unit capability registry request/report (Phase-3)
 
 // Phase-4A coordination fabric (TASK-P4A-01) — no handlers yet; wire
-// formats are normative in Tasks/mission_planner/Phase-4A-Tasks/PROTOCOL.md.
+// formats are normative in Tasks/mission_planner/PROTOCOL.md.
 export const CONST_TYPE_AndruavMessage_DE_Event = 1090;        // unit -> fleet (+GCS); GCS -> units (manual fire): reliable event envelope
 export const CONST_TYPE_AndruavMessage_DE_Event_Ack = 1091;    // unit -> unit: event ack batch (units only)
 export const CONST_TYPE_AndruavMessage_DE_Roster = 1092;       // unit -> all: roster heartbeat (latest_wins on the server)
