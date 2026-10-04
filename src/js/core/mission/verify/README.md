@@ -80,6 +80,9 @@ import './<name>';
      `VerifyCtx` sidecar (JSON-able keys only: `binding`, `fleet`,
      `fences`, `now`, `seed`; `registries` carries serialized 1089
      `UnitCapabilities` — the CAP rules normalize either form)
+   - a per-kind sidecar `<RULE>.<bad|good>.ctx.json` wins over the shared
+     one for that kind (P5-06 uses it to point the `ctx.dynamic.mock`
+     seams — 'overlap' / 'nondet' — at the bad fixture only)
 
 ## Rules of the house
 
