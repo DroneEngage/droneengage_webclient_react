@@ -775,6 +775,12 @@ export interface FleetMeta {
      * references that event name.
      */
     event_targets?: Record<string, string>;
+    /**
+     * P4B-08 — every serves-declared event name -> the target class it
+     * serves. Op-wide like event_targets: a vehicle must classify a
+     * peer's serve mark even when its own role never uses that event.
+     */
+    event_serves?: Record<string, string>;
     /** P4A-08 — detection merge floor, metres (default 25). */
     wm_merge_min_m?: number;
     /** P4A-08 — fused-uncertainty floor, metres (default 3). */

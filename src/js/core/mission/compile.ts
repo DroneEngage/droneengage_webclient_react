@@ -695,12 +695,14 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
                 then: { ...op.end.then },
             };
         }
-        // P4F-01 — facts (persist:'run' or a target detection) go to
-        // event_sticky; event_ttl keeps the TTL events only (disjoint).
+        // P4F-01 — facts (persist:'run', a target detection, or a serves
+        // mark) go to event_sticky; event_ttl keeps the TTL events only
+        // (disjoint).
         const sticky: string[] = [];
         for (const name of Object.keys(op.events ?? {})) {
             const decl = (op.events as NonNullable<Operation['events']>)[name];
-            if (decl.persist === 'run' || decl.target !== undefined) {
+            if (decl.persist === 'run' || decl.target !== undefined ||
+                decl.serves !== undefined) {
                 sticky.push(name);
             } else {
                 fleet.event_ttl[name] = decl.ttl_s ?? 300;
@@ -709,6 +711,11 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
             // so every vehicle can classify any peer's detection
             if (decl.target !== undefined) {
                 (fleet.event_targets ??= {})[name] = decl.target;
+            }
+            // P4B-08 — serves declarations ride the same op-wide map:
+            // a peer's payload drop marks the target served everywhere
+            if (decl.serves !== undefined) {
+                (fleet.event_serves ??= {})[name] = decl.serves;
             }
         }
         if (sticky.length > 0) {
@@ -720,6 +727,12 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         }
         pkg.fleet = fleet;
         pkg.schema = 'de.package/2.2';
+    }
+
+    // P4B-08 — per-class confirmation policies ride any fleet package
+    // (2.2 or 2.3); a non-fleet op has no 1090 bus to evaluate them on
+    if (op.confirm !== undefined && pkg.fleet !== undefined) {
+        pkg.confirm = JSON.parse(JSON.stringify(op.confirm));
     }
 
     // P4B-01 — templates + dynamic-mission metadata: schema 'de.package/2.3'
@@ -734,7 +747,6 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
             pkg.area = op.area.map((p) => [p[0], p[1]] as [number, number]);
         }
         if (op.alt_layers !== undefined) pkg.alt_layers = { ...op.alt_layers };
-        if (op.confirm !== undefined) pkg.confirm = JSON.parse(JSON.stringify(op.confirm));
         if (op.params !== undefined) pkg.params = { ...op.params };
         // P4B-09/P4B-07 — the bound role's start state and auto-launch
         // flag are always present in a 2.3 package (defaults applied);

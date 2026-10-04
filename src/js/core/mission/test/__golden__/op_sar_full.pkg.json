@@ -40,17 +40,29 @@
       }
     },
     "phases": [],
-    "event_ttl": {
-      "payload.dropped": 300
-    },
+    "event_ttl": {},
     "event_targets": {
       "detect.phone": "phone",
       "detect.person": "person"
     },
+    "event_serves": {
+      "payload.dropped": "person"
+    },
     "event_sticky": [
       "detect.person",
-      "detect.phone"
+      "detect.phone",
+      "payload.dropped"
     ]
+  },
+  "confirm": {
+    "phone": {
+      "policy": "operator_confirm"
+    },
+    "person": {
+      "policy": "k_sources_within",
+      "k": 2,
+      "d_m": 50
+    }
   },
   "templates": {
     "sector_scan": {
@@ -273,16 +285,6 @@
     "step": 6,
     "count": 8
   },
-  "confirm": {
-    "phone": {
-      "policy": "operator_confirm"
-    },
-    "person": {
-      "policy": "k_sources_within",
-      "k": 2,
-      "d_m": 50
-    }
-  },
   "params": {
     "min_hsep_m": 25,
     "min_vsep_m": 6,
@@ -294,5 +296,5 @@
   "role_start": "air",
   "auto_launch": false,
   "role_layer": 1,
-  "hash": "sha256:01f0a5cd5e5b5b18baab9bfc5cfd6c16296523ae80ccb54eaed53135fc3ed36e"
+  "hash": "sha256:471a62870c37558315efb9a76bf49c1a50fc438b14a512e21f546b5f0550d9e3"
 }
