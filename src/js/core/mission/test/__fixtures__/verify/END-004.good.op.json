@@ -1,0 +1,22 @@
+{
+    "_note": "P5-05 — END-004 GOOD: the only role is a static sensor mast — it never flies, so there is no estimate row.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "end004_good",
+    "roles": { "sense": { "count": 1, "vehicle": "static", "requires": ["sdr"] } },
+    "events": { "sdr.signal": {}, "phone.signal": { "payload": { "pos": "geo" } } },
+    "missions": {
+        "sense": {
+            "watch": {
+                "trigger": "op.start",
+                "steps": [
+                    { "id": "scan", "do": "sdr.scan", "with": { "f_start": 868000000, "f_end": 870000000 } },
+                    { "id": "listen", "gate": { "event": "sdr.signal" }, "timeout": 600, "on_timeout": "end" },
+                    { "id": "report", "emit": "phone.signal", "payload_from": "listen" }
+                ],
+                "end": "repeat",
+                "repeat_min_s": 30
+            }
+        }
+    }
+}

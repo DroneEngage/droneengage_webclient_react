@@ -440,8 +440,60 @@ function fn_validateParams(params: unknown, path: string, err: Sink): void {
     }
     for (const k of Object.keys(params)) {
         const v = params[k];
+        if (path === 'params' && k === 'airframe') {
+            // P5-05 — op-level reserved key: {role: AirframeOverride}.
+            fn_validateAirframeOverrides(v, fn_join(path, k), err);
+            continue;
+        }
         if (!(fn_isNum(v) || typeof v === 'string' || typeof v === 'boolean')) {
             err(fn_join(path, k), `param '${k}' must be a number, string or boolean literal`);
+        }
+    }
+}
+
+/** P5-05 — the airframe override fields accepted in op.params.airframe.<role>. */
+const AIRFRAME_OVERRIDE_FIELDS: ReadonlySet<string> = new Set([
+    'cls', 'cruise_mps', 'climb_mps', 'sink_mps', 'max_mps',
+    'endurance_s', 'reserve_pct', 'hover_factor',
+]);
+const AIRFRAME_CLASSES: ReadonlySet<string> = new Set(['copter', 'plane', 'rover', 'static']);
+
+/**
+ * P5-05 — validate `op.params.airframe` (op-level only): an object
+ * {role: {field: value}} of partial airframe profiles — a typo'd field
+ * would silently drop an endurance assumption, so unknown fields error.
+ */
+function fn_validateAirframeOverrides(v: unknown, path: string, err: Sink): void {
+    if (!fn_isObject(v)) {
+        err(path, 'params.airframe must be an object {role: {field: value}}');
+        return;
+    }
+    for (const role of Object.keys(v)) {
+        const o = v[role];
+        if (!fn_isObject(o)) {
+            err(fn_join(path, role), 'airframe override must be an object {field: value}');
+            continue;
+        }
+        for (const f of Object.keys(o)) {
+            const val = o[f];
+            if (!AIRFRAME_OVERRIDE_FIELDS.has(f)) {
+                err(fn_join(fn_join(path, role), f), `unknown airframe field '${f}'`);
+                continue;
+            }
+            if (f === 'cls') {
+                if (typeof val !== 'string' || !AIRFRAME_CLASSES.has(val)) {
+                    err(fn_join(fn_join(path, role), f),
+                        `airframe cls must be one of ${[...AIRFRAME_CLASSES].join('|')}`);
+                }
+                continue;
+            }
+            if (!fn_isNum(val) || val <= 0) {
+                err(fn_join(fn_join(path, role), f), `airframe field '${f}' must be a number > 0`);
+                continue;
+            }
+            if (f === 'reserve_pct' && val >= 1) {
+                err(fn_join(fn_join(path, role), f), 'airframe reserve_pct must be in [0,1)');
+            }
         }
     }
 }

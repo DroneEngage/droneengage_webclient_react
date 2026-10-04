@@ -129,6 +129,32 @@ export type Pos = [number, number] | [number, number, number];
 /** Literal constants; ${...} expressions are reserved for Phase 4B. */
 export type ParamValue = number | string | boolean;
 
+/**
+ * P5-05 — a per-role airframe endurance-model override, carried inside
+ * `op.params.airframe.<role>` (fields and defaults: verify/ESTIMATES.md).
+ * Every field is optional — the class default fills what is absent, and
+ * `ctx.airframes[unit]` (the bound unit's own profile) overrides both.
+ */
+export interface AirframeOverride {
+    cls?: VehicleClass;
+    cruise_mps?: number;
+    climb_mps?: number;
+    sink_mps?: number;
+    max_mps?: number;
+    /** seconds at 100 % battery, cruise speed, no payload. */
+    endurance_s?: number;
+    /** battery fraction held back, [0,1). */
+    reserve_pct?: number;
+    /** hold/dwell time costs hover_factor x cruise time. */
+    hover_factor?: number;
+}
+
+/**
+ * An `op.params` value: literal constants (ParamValue) plus the reserved
+ * `airframe` key holding a role -> AirframeOverride map (P5-05).
+ */
+export type OpParamValue = ParamValue | Record<string, AirframeOverride>;
+
 export interface StepAction {
     on: ActionOn;
     /** capability action id, dotted namespace (e.g. "camera.capture"). */
@@ -553,7 +579,11 @@ export interface Operation {
     schema: 'de.operation/2';
     op: string;
     comment?: string;
-    params?: Record<string, ParamValue>;
+    /**
+     * Literal operation params. Typed key: `airframe` (P5-05 override
+     * map — a {role: AirframeOverride} object).
+     */
+    params?: Record<string, OpParamValue>;
     roles?: Record<string, Role>;
     /**
      * P4A-08 — world-model tuning for the whole fleet. Compiles to
@@ -878,8 +908,9 @@ export interface Package {
      * P4B-01 — the op's literal params, passed through only when the
      * operation uses expressions (templates / sensor do.with) that may
      * reference them as op.params.* — older packages stay byte-identical.
+     * Widened to OpParamValue for the P5-05 `airframe` override map.
      */
-    params?: Record<string, ParamValue>;
+    params?: Record<string, OpParamValue>;
     /**
      * P4B-09 — the bound role's start state ('air' default) and
      * auto-launch flag; always present in a 2.3 package. `role_layer`

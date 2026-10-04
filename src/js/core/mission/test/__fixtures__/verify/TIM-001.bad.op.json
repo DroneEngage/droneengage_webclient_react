@@ -1,0 +1,56 @@
+{
+    "_note": "P5-05 — TIM-001 BAD: 3-role barrier — scout emits 'ready.go' ~46 s in but overwatch emits 'area.clear' ~358 s in (~1.7 km out, far past what the 60 s timeout allows); the striker reaches the barrier at ~46 s.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "tim001_bad",
+    "roles": {
+        "scout": { "count": 1, "vehicle": "copter" },
+        "overwatch": { "count": 1, "vehicle": "copter" },
+        "striker": { "count": 1, "vehicle": "copter" }
+    },
+    "events": { "ready.go": { "ttl_s": 600 }, "area.clear": { "ttl_s": 600 } },
+    "missions": {
+        "scout": {
+            "recon": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.001, 31.0, 60] },
+                    { "id": "mark", "emit": "ready.go" }
+                ]
+            }
+        },
+        "overwatch": {
+            "sweep": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.015, 31.0, 60] },
+                    { "id": "mark", "emit": "area.clear" }
+                ]
+            }
+        },
+        "striker": {
+            "hit": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.001, 31.0, 60] },
+                    {
+                        "id": "barrier",
+                        "gate": { "all_of": [
+                            { "event": "ready.go", "from": "scout", "n": 1 },
+                            { "event": "area.clear", "from": "overwatch", "n": 1 }
+                        ] },
+                        "timeout": 60,
+                        "on_timeout": "continue"
+                    },
+                    { "id": "hit", "nav": "wp", "pos": [30.002, 31.0, 60] }
+                ]
+            }
+        }
+    }
+}

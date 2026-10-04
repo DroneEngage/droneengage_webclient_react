@@ -131,8 +131,19 @@
         },
         "params": {
             "type": "object",
-            "description": "Literal constants only. The ${...} expression syntax is reserved for Phase 4B; any '${' in a string value is a validation error in Phase 1.",
+            "description": "Literal constants only. The ${...} expression syntax is reserved for Phase 4B; any '${' in a string value is a validation error in Phase 1. P5-05: at op level the reserved `airframe` key holds a {role: AirframeOverride} endurance-model map (verify/ESTIMATES.md); mission params stay scalar.",
+            "properties": {
+                "airframe": { "$ref": "#/$defs/airframeOverrides" }
+            },
             "additionalProperties": { "type": ["number", "string", "boolean"] }
+        },
+        "airframeOverrides": {
+            "type": "object",
+            "description": "P5-05 — op-level only: {role: partial Airframe}. Each role entry may carry cls (copter|plane|rover|static), cruise_mps, climb_mps, sink_mps, max_mps, endurance_s, reserve_pct ([0,1)) and hover_factor — all numbers > 0 except the cls string; absent fields fall back to the class defaults in verify/ESTIMATES.md.",
+            "additionalProperties": {
+                "type": "object",
+                "additionalProperties": { "type": ["number", "string"] }
+            }
         },
         "navKind": {
             "enum": ["takeoff", "wp", "loiter", "land", "rtl", "guided"]

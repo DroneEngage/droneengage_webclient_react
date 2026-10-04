@@ -1,0 +1,21 @@
+{
+    "_note": "P5-05 — TIM-004 GOOD: the 600 s timeout outlasts the ~158 s nominal wait until T=200.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "tim004_good",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 30 },
+                    { "id": "w1", "nav": "wp", "pos": [30.001, 31.0, 50] },
+                    { "id": "g", "gate": { "time_at": { "after_start_s": 200 } }, "timeout": 600, "on_timeout": "continue" },
+                    { "id": "w2", "nav": "wp", "pos": [30.002, 31.0, 50] }
+                ]
+            }
+        }
+    }
+}

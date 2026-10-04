@@ -1,0 +1,4 @@
+{
+    "binding": { "solo": ["u1"] },
+    "fleet": { "u1": { "cls": "copter", "home": [30.0, 31.0, 0] } }
+}

@@ -1,0 +1,22 @@
+{
+    "_note": "P5-05 — END-002 GOOD: same plan with a 60 s gate timeout — worst ~500 s inside the 900 s available.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "end002_good",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "events": { "go.ahead": {} },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 30 },
+                    { "id": "w1", "nav": "wp", "pos": [30.001, 31.0, 50] },
+                    { "id": "g", "gate": { "event": "go.ahead" }, "timeout": 60, "on_timeout": "continue" },
+                    { "id": "w2", "nav": "wp", "pos": [30.002, 31.0, 50] }
+                ]
+            }
+        }
+    }
+}

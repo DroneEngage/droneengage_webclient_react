@@ -1,0 +1,21 @@
+{
+    "_note": "P5-05 — TIM-003 GOOD: arrive_at T=900 leaves ~858 s for the ~2.7 km leg — ~3 m/s, well under max 12.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "tim003_good",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 30 },
+                    { "id": "w1", "nav": "wp", "pos": [30.001, 31.0, 50] },
+                    { "id": "g", "gate": { "arrive_at": { "after_start_s": 900 } }, "timeout": 900, "on_timeout": "continue" },
+                    { "id": "w2", "nav": "wp", "pos": [30.025, 31.0, 50] }
+                ]
+            }
+        }
+    }
+}

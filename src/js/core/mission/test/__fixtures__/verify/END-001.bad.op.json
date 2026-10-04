@@ -1,0 +1,20 @@
+{
+    "_note": "P5-05 — END-001 BAD: a 4000 s loiter burns ~4400 endurance-s, far past the copter default available 900 s (1200 s - 25% reserve).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "end001_bad",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.001, 31.0, 50] },
+                    { "id": "lt", "nav": "loiter", "pos": [30.001, 31.0, 50], "time": 4000 }
+                ]
+            }
+        }
+    }
+}

@@ -27,6 +27,8 @@
  */
 
 // --- rule modules (add one import per file) ---
+import './endurance';
+import './timing';
 import './geometry';
 import './liveness';
 import './ver010';

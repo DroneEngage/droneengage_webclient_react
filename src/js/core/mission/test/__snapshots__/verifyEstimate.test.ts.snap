@@ -1,0 +1,131 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`SAR op — estimates snapshot END/TIM findings for op_sar_full are stable 1`] = `
+Array [
+  Object {
+    "assumptions": Array [
+      "airframe: copter defaults",
+      "cruise legs at the in-force set speed (else cruise); holds/dwells x hover_factor",
+      "template mission(s) [deliver_med] not estimated — P5-06 checks the worst generated body",
+    ],
+    "data": Object {
+      "available_s": 900,
+      "cls": "copter",
+      "dist_m": 0,
+      "extra": Array [],
+      "margin_pct": 100,
+      "nominal": Array [],
+      "nominal_s": 0,
+      "unit": "a1",
+      "worst_s": 0,
+    },
+    "msg": "role 'ambulance' unit a1: estimated dist ~0 m, nominal ~0 s, worst ~0 s, available ~900 s, margin ~100%",
+    "path": "missions.ambulance",
+    "rule": "END-004",
+    "sev": "info",
+    "where": Object {
+      "role": "ambulance",
+    },
+  },
+  Object {
+    "assumptions": Array [
+      "airframe: copter defaults",
+      "cruise legs at the in-force set speed (else cruise); holds/dwells x hover_factor",
+      "template mission(s) [orbit_track, sector_scan] not estimated — P5-06 checks the worst generated body",
+    ],
+    "data": Object {
+      "available_s": 900,
+      "cls": "copter",
+      "dist_m": 0,
+      "extra": Array [],
+      "margin_pct": 100,
+      "nominal": Array [],
+      "nominal_s": 0,
+      "unit": "s1",
+      "worst_s": 0,
+    },
+    "msg": "role 'searcher' unit s1: estimated dist ~0 m, nominal ~0 s, worst ~0 s, available ~900 s, margin ~100%",
+    "path": "missions.searcher",
+    "rule": "END-004",
+    "sev": "info",
+    "where": Object {
+      "role": "searcher",
+    },
+  },
+  Object {
+    "assumptions": Array [
+      "airframe: copter defaults",
+      "cruise legs at the in-force set speed (else cruise); holds/dwells x hover_factor",
+      "template mission(s) [orbit_track, sector_scan] not estimated — P5-06 checks the worst generated body",
+    ],
+    "data": Object {
+      "available_s": 900,
+      "cls": "copter",
+      "dist_m": 0,
+      "extra": Array [],
+      "margin_pct": 100,
+      "nominal": Array [],
+      "nominal_s": 0,
+      "unit": "s2",
+      "worst_s": 0,
+    },
+    "msg": "role 'searcher' unit s2: estimated dist ~0 m, nominal ~0 s, worst ~0 s, available ~900 s, margin ~100%",
+    "path": "missions.searcher",
+    "rule": "END-004",
+    "sev": "info",
+    "where": Object {
+      "role": "searcher",
+    },
+  },
+  Object {
+    "assumptions": Array [
+      "airframe: copter defaults",
+      "cruise legs at the in-force set speed (else cruise); holds/dwells x hover_factor",
+      "template mission(s) [orbit_track, sector_scan] not estimated — P5-06 checks the worst generated body",
+    ],
+    "data": Object {
+      "available_s": 900,
+      "cls": "copter",
+      "dist_m": 0,
+      "extra": Array [],
+      "margin_pct": 100,
+      "nominal": Array [],
+      "nominal_s": 0,
+      "unit": "s3",
+      "worst_s": 0,
+    },
+    "msg": "role 'searcher' unit s3: estimated dist ~0 m, nominal ~0 s, worst ~0 s, available ~900 s, margin ~100%",
+    "path": "missions.searcher",
+    "rule": "END-004",
+    "sev": "info",
+    "where": Object {
+      "role": "searcher",
+    },
+  },
+  Object {
+    "assumptions": Array [
+      "airframe: copter defaults",
+      "cruise legs at the in-force set speed (else cruise); holds/dwells x hover_factor",
+      "template mission(s) [orbit_confirm] not estimated — P5-06 checks the worst generated body",
+    ],
+    "data": Object {
+      "available_s": 900,
+      "cls": "copter",
+      "dist_m": 0,
+      "extra": Array [],
+      "margin_pct": 100,
+      "nominal": Array [],
+      "nominal_s": 0,
+      "unit": "p1",
+      "worst_s": 0,
+    },
+    "msg": "role 'spotter' unit p1: estimated dist ~0 m, nominal ~0 s, worst ~0 s, available ~900 s, margin ~100%",
+    "path": "missions.spotter",
+    "rule": "END-004",
+    "sev": "info",
+    "where": Object {
+      "role": "spotter",
+    },
+  },
+]
+`;

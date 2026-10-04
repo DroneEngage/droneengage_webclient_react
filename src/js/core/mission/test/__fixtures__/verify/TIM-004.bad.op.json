@@ -1,0 +1,21 @@
+{
+    "_note": "P5-05 — TIM-004 BAD: time_at T=200 is ~158 s past the nominal gate arrival, but the 100 s timeout fires the backstop first.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "tim004_bad",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 30 },
+                    { "id": "w1", "nav": "wp", "pos": [30.001, 31.0, 50] },
+                    { "id": "g", "gate": { "time_at": { "after_start_s": 200 } }, "timeout": 100, "on_timeout": "continue" },
+                    { "id": "w2", "nav": "wp", "pos": [30.002, 31.0, 50] }
+                ]
+            }
+        }
+    }
+}

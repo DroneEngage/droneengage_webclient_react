@@ -1,0 +1,20 @@
+{
+    "_note": "P5-05 — END-001 GOOD: the same plan with a 60 s loiter — nominal ~120 s well inside the 900 s available.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "end001_good",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.001, 31.0, 50] },
+                    { "id": "lt", "nav": "loiter", "pos": [30.001, 31.0, 50], "time": 60 }
+                ]
+            }
+        }
+    }
+}

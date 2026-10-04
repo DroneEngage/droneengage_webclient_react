@@ -1,0 +1,21 @@
+{
+    "_note": "P5-05 — TIM-003 BAD: arrive_at T=200 with a ~2.7 km leg and ~158 s left needs ~17 m/s > the copter max 12 m/s.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "tim003_bad",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 30 },
+                    { "id": "w1", "nav": "wp", "pos": [30.001, 31.0, 50] },
+                    { "id": "g", "gate": { "arrive_at": { "after_start_s": 200 } }, "timeout": 600, "on_timeout": "continue" },
+                    { "id": "w2", "nav": "wp", "pos": [30.025, 31.0, 50] }
+                ]
+            }
+        }
+    }
+}

@@ -75,6 +75,11 @@ export interface FleetFacts {
     cls: VehicleClass;
     /** reported home position ([lat,lng] or [lat,lng,alt]); home elevation feeds AGL. */
     home?: Pos;
+    /**
+     * P5-05 — current battery percent [0,100] when the unit reports it;
+     * scales `available` in the endurance rules (Phase-6 live check).
+     */
+    battery_pct?: number;
 }
 
 /**
