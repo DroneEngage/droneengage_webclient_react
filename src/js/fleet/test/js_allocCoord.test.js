@@ -10,6 +10,7 @@ import { fn_opHash } from '../../core/mission/packageHash';
 
 const c_sent = [];
 const c_dispatched = [];
+const c_roster = {};   // party -> {state} fake roster entries (P4B-06 orphans)
 
 jest.mock('../../protocol/server_comm/js_andruav_facade.js', () => ({
     AndruavClientFacade: { API_sendEvent: () => {} },
@@ -28,6 +29,12 @@ jest.mock('../js_factLog.js', () => ({
 jest.mock('../js_worldModel.js', () => ({
     js_worldModel: { fn_targets: () => [] },
 }));
+jest.mock('../js_fleetRoster.js', () => ({
+    js_fleetRoster: {
+        fn_entryForParty: (p) => c_roster[p] ?? null,
+        fn_unitName: (p) => p,
+    },
+}));
 jest.mock('../../events/js_eventEmitter.js', () => ({
     js_eventEmitter: {
         fn_subscribe: () => {},
@@ -38,6 +45,7 @@ jest.mock('../../events/js_eventList.js', () => ({
     EVENTS: {
         EE_operationUpdated: 'EE_operationUpdated',
         EE_allocUpdated: 'EE_allocUpdated',
+        EE_fleetRosterUpdated: 'EE_fleetRosterUpdated',
     },
 }));
 
@@ -94,6 +102,7 @@ function fn_sleep(ms) {
 beforeEach(() => {
     c_sent.length = 0;
     c_dispatched.length = 0;
+    for (const k of Object.keys(c_roster)) delete c_roster[k];
     js_allocCoord.m_coordinate = true;
     js_allocCoord.fn_reset();               // drop states between cases
     js_allocCoord.fn_syncOperation(true);   // rebuild the template tables
@@ -203,4 +212,130 @@ test('envelopes of another operation are ignored', () => {
     fn_note(trigger);
     fn_note(fn_bid('x'.repeat(16), 'u1', [30, 31], { oh: 'other' }));
     expect(js_allocCoord.fn_allocations().length).toBe(0);
+});
+
+/* ------------------------------------------------------------- P4B-06 */
+
+function fn_claim(p_aid, p_party, p_index, p_over) {
+    return fn_env('sys.alloc.claim',
+        { aid: p_aid, index: p_index, party: p_party, bidset_hash: 'h', ...p_over },
+        { src: p_party });
+}
+
+function fn_progress(p_aid, p_party, p_index, p_done, p_total, p_over) {
+    return fn_env('sys.alloc.progress',
+        { aid: p_aid, index: p_index, party: p_party, done: p_done, total: p_total, t: 1000, ...p_over },
+        { src: p_party });
+}
+
+test('P4B-06 progress merges done lanes and reports the % complete', () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_claim(aid, 'u1', 0));
+    fn_note(fn_progress(aid, 'u1', 0, ['lane0', 'lane1_a'], 4));
+    fn_note(fn_progress(aid, 'u1', 0, ['lane2'], 4));
+
+    const sec = js_allocCoord.fn_allocations()[0].sectors[0];
+    expect(sec.owner).toBe('u1');
+    expect(sec.claimed_by).toBe('u1');
+    expect(sec.done_n).toBe(3);            // lane0, lane1 (a-end id), lane2
+    expect(sec.total).toBe(4);
+    expect(sec.pct).toBe(75);
+    expect(sec.complete).toBe(false);
+    expect(sec.orphan).toBe(false);
+});
+
+test('P4B-06 the final progress message marks the sector complete', () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_claim(aid, 'u1', 0));
+    fn_note(fn_progress(aid, 'u1', 0, ['lane0', 'lane1'], 2, { complete: true }));
+
+    const sec = js_allocCoord.fn_allocations()[0].sectors[0];
+    expect(sec.complete).toBe(true);
+    expect(sec.pct).toBe(100);
+    expect(sec.orphan).toBe(false);
+});
+
+test('P4B-06 a voluntary release keeps done lanes and orphans the sector', () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_claim(aid, 'u1', 0));
+    fn_note(fn_progress(aid, 'u1', 0, ['lane0'], 4));
+    fn_note(fn_env('sys.alloc.release',
+        { aid, index: 0, party: 'u1', done: ['lane0', 'lane1'], reason: 'mission_end' },
+        { src: 'u1' }));
+
+    const sec = js_allocCoord.fn_allocations()[0].sectors[0];
+    expect(sec.released.party).toBe('u1');
+    expect(sec.done_n).toBe(2);
+    expect(sec.claimed_by).toBe(null);
+    expect(sec.orphan).toBe(true);
+    expect(sec.orphan_reason).toBe('released');
+});
+
+test('P4B-06 a takeover claim after release is not a conflict and merges skip lanes', () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_claim(aid, 'u1', 0));
+    fn_note(fn_env('sys.alloc.release',
+        { aid, index: 0, party: 'u1', done: ['lane0'], reason: 'mission_end' },
+        { src: 'u1' }));
+    fn_note(fn_claim(aid, 'u2', 0, { part: 'remaining', skip: ['lane0', 'lane1'] }));
+
+    const row = js_allocCoord.fn_allocations()[0];
+    expect(row.conflicts.length).toBe(0);               // takeover, not a conflict
+    const sec = row.sectors[0];
+    expect(sec.takeover).toEqual({ from: 'u1', by: 'u2' });
+    expect(sec.claimed_by).toBe('u2');
+    expect(sec.done_n).toBe(2);                          // skip lanes merged
+    expect(sec.orphan).toBe(false);
+});
+
+test('P4B-06 a roster-lost owner orphans the sector; the next claim takes over', () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_claim(aid, 'u1', 0));
+    fn_note(fn_progress(aid, 'u1', 0, ['lane0'], 3));
+    c_roster['u1'] = { state: 'lost' };
+
+    let sec = js_allocCoord.fn_allocations()[0].sectors[0];
+    expect(sec.orphan).toBe(true);
+    expect(sec.orphan_reason).toBe('lost');
+
+    // the takeover claim over the lost owner is no conflict
+    fn_note(fn_claim(aid, 'u2', 0, { part: 'remaining', skip: ['lane0'] }));
+    const row = js_allocCoord.fn_allocations()[0];
+    sec = row.sectors[0];
+    expect(row.conflicts.length).toBe(0);
+    expect(sec.takeover).toEqual({ from: 'u1', by: 'u2' });
+    expect(sec.orphan).toBe(false);
+});
+
+test('P4B-06 an alive owner again clears the orphan flag', () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_claim(aid, 'u1', 0));
+    c_roster['u1'] = { state: 'lost' };
+    expect(js_allocCoord.fn_allocations()[0].sectors[0].orphan).toBe(true);
+
+    c_roster['u1'] = { state: 'alive' };
+    expect(js_allocCoord.fn_allocations()[0].sectors[0].orphan).toBe(false);
+});
+
+test('P4B-06 a completed sector is never orphan even when the owner is lost', () => {
+    const trigger = fn_env('found', { pos: [30.01, 31.01] });
+    fn_note(trigger);
+    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    fn_note(fn_claim(aid, 'u1', 0));
+    fn_note(fn_progress(aid, 'u1', 0, ['lane0'], 1, { complete: true }));
+    c_roster['u1'] = { state: 'lost' };
+
+    expect(js_allocCoord.fn_allocations()[0].sectors[0].orphan).toBe(false);
 });

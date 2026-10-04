@@ -599,8 +599,11 @@ export const SYS_EVENT_PAYLOADS: Record<string, Record<string, string>> = {
     'sys.alloc.bid':      { aid: 'string', party: 'string', pos: 'geo', bat: 'number', cur_prio: 'number', idle: 'boolean', t: 'number' },
     'sys.alloc.assign':   { aid: 'string', prec: 'number', coord: 'string' },
     'sys.alloc.claim':    { aid: 'string', index: 'number', party: 'string', bidset_hash: 'string' },
-    'sys.alloc.release':  { aid: 'string', index: 'number', party: 'string' },
-    'sys.alloc.progress': { aid: 'string', index: 'number', party: 'string', done: 'number' },
+    // P4B-06 — release {done:[lane ids], reason}; a takeover claim adds
+    // {part:'remaining', skip:[lane ids]}; progress reports the done
+    // lane-id list and is flagged complete on the final one.
+    'sys.alloc.release':  { aid: 'string', index: 'number', party: 'string', done: 'string[]', reason: 'string' },
+    'sys.alloc.progress': { aid: 'string', index: 'number', party: 'string', done: 'string[]', total: 'number', t: 'number' },
 };
 
 /** The known op.* events (emitted by the operation/supervisor itself). */

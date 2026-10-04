@@ -16,6 +16,7 @@ import { subscribeUnitField } from '../../js/store/unitStore.js';
 import { EventBridge } from '../../js/hooks/EventBridge.jsx';
 import { fn_do_modal_confirmation } from '../../js/app/js_main.js';
 import { js_fleetRoster } from '../../js/fleet/js_fleetRoster.js';
+import { js_allocCoord } from '../../js/fleet/js_allocCoord.js';
 import { fn_fleetOpStatus } from '../../js/core/fleet/fleetOpStatus';
 import { js_worldModel } from '../../js/fleet/js_worldModel.js';
 import { js_operation } from '../../js/plan/js_operation.js';
@@ -307,6 +308,52 @@ class ClssCtrlSupervisor extends React.Component {
         );
     }
 
+    /**
+     * P4B-06 — sector coverage anomalies for the viewed unit's run:
+     * orphaned sectors (the owner released or went roster-'lost' with
+     * lanes unfinished) and takeovers (another party claimed the
+     * remaining lanes). Rows come from js_allocCoord's mirrored
+     * sys.alloc.progress/release/claim traffic.
+     */
+    fn_renderAlloc(t, sv) {
+        const allocs = js_allocCoord.fn_allocations();
+        const rows = [];
+        for (const a of allocs) {
+            if (typeof sv.run === 'string' && sv.run !== '' && a.run !== sv.run) continue;
+            for (const s of (Array.isArray(a.sectors) ? a.sectors : [])) {
+                if (s.orphan !== true &&
+                    (s.takeover === null || s.takeover === undefined)) continue;
+                rows.push({ aid: a.aid, mid: a.mid, s });
+            }
+        }
+        if (rows.length === 0) return null;
+        const nameOf = (p) => (typeof p === 'string' ? js_fleetRoster.fn_unitName(p) : '');
+        const pctOf = (s) => (typeof s.pct === 'number') ? `${s.pct}%` : '—';
+        return (
+            <div className="mb-1" data-role="coverage">
+                <span className="text-muted">{t('coverage')}:</span>
+                <ul className="mb-0 ps-3">
+                    {rows.map(({ aid, mid, s }) => (
+                        <li key={aid + '_' + s.index}>
+                            <span className={s.orphan === true ? 'badge bg-danger me-1' : 'badge bg-info text-dark me-1'}>#{s.index}</span>
+                            <span className="text-muted">{mid}</span>
+                            {s.orphan === true &&
+                                <span className="text-danger ms-1">{t('covOrphan', {
+                                    owner: nameOf(s.claimed_by ?? s.owner),
+                                    reason: s.orphan_reason === 'released' ? t('covReleased') : t('covLost'),
+                                })}</span>}
+                            {s.takeover !== null && s.takeover !== undefined &&
+                                <span className="text-info ms-1">{t('covTakeover', {
+                                    from: nameOf(s.takeover.from),
+                                    by: nameOf(s.takeover.by),
+                                })}</span>}
+                            <span className="text-muted ms-1">{pctOf(s)}</span>
+                        </li>))}
+                </ul>
+            </div>
+        );
+    }
+
     // ------------------------------------------------------------------
     // plan on the map lives in ClssCtrlSupervisorMissionMap (gadgets/) so
     // the same control can be hosted by unit pickers elsewhere.
@@ -342,6 +389,8 @@ class ClssCtrlSupervisor extends React.Component {
             <div key={unit.getPartyID() + '_sv'} className="sv_panel si-09x">
                 <EventBridge eventName={js_event.EE_unitSupervisorJournal} onEvent={(d) => this.fn_onJournalPage(d)} />
                 <EventBridge eventName={js_event.EE_fleetRosterUpdated} onEvent={() => this.fn_update()} />
+                {/* P4B-06: coverage rows follow sys.alloc.* traffic */}
+                <EventBridge eventName={js_event.EE_allocUpdated} onEvent={() => this.fn_update()} />
                 {/* P4A-08: the digest-warning icon tracks our own table too */}
                 <EventBridge eventName={js_event.EE_worldModelChanged} onEvent={() => this.fn_update()} />
                 <div className="d-flex align-items-center flex-wrap mb-1">
@@ -487,6 +536,7 @@ class ClssCtrlSupervisor extends React.Component {
                 </div>
 
                 {this.fn_renderFleet(t, sv)}
+                {this.fn_renderAlloc(t, sv)}
 
                 <ClssCtrlSupervisorMissionMap p_unit={unit} p_showUnload={false} />
             </div>

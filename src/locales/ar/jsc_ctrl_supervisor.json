@@ -72,5 +72,10 @@
   "fleetAge": "العمر",
   "opPhase": "المرحلة",
   "opPhaseDiverged": "تباين المرحلة",
-  "opEnded": "انتهت العملية"
+  "opEnded": "انتهت العملية",
+  "coverage": "التغطية",
+  "covOrphan": "يتيم - {{owner}} {{reason}}",
+  "covLost": "مفقود",
+  "covReleased": "تحرر",
+  "covTakeover": "استولى عليه {{by}} من {{from}}"
 }
