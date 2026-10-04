@@ -80,11 +80,12 @@ describe('ClssVerifyFindings', () => {
         // comm_lost warnings and the fence-less geofence info; VER-010
         // adds the summary info; GEO-000 (P5-04) reports the missing DEM
         // on a flying op; CAP-001..005 (P5-03) and END-001..004 (P5-05)
-        // each add one "not checked" info without binding/fleet ctx
+        // each add one "not checked" info without binding/fleet ctx; the
+        // eight DYN rules (P5-06) add theirs without ctx.dynamic
         expect(view.querySelector('[data-role="count-warning"]').textContent).toContain('5');
-        expect(view.querySelector('[data-role="count-info"]').textContent).toContain('12');
+        expect(view.querySelector('[data-role="count-info"]').textContent).toContain('20');
         const rows = view.querySelectorAll('[data-role="finding-row"]');
-        expect(rows.length).toBe(17);
+        expect(rows.length).toBe(25);
         expect(view.querySelector('[data-rule="SAF-010"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="LIV-002"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="GEO-000"]')).not.toBeNull();

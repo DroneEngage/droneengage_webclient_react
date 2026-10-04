@@ -1,0 +1,7 @@
+{
+  "dynamic": {
+    "anchors": 1,
+    "mock": "nondet"
+  },
+  "seed": 7
+}

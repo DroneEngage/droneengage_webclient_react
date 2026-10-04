@@ -11,5 +11,10 @@
     "noFindings": "no verifier findings",
     "verifyAckTip": "acknowledge each warning before deploy — the keys are stored with the package",
     "verifyErrTip": "verifier errors block deploy",
-    "verifyWarnTip": "acknowledge every warning first"
+    "verifyWarnTip": "acknowledge every warning first",
+    "dynCheck": "Check templates",
+    "dynRunning": "Sampling…",
+    "dynTip": "sample the templates through the real instantiation pipeline in a worker (P5-06)",
+    "previewCase": "Preview this case",
+    "previewTip": "open the template preview at this counterexample's anchor and fleet size"
 }

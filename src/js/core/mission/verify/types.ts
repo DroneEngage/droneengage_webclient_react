@@ -68,6 +68,38 @@ export interface VerifyCtx {
     now?: number;
     /** seed for seeded checks (P5-06 template properties). */
     seed?: number;
+    /**
+     * P5-06 — the dynamic template checks run ONLY when this key is
+     * present (decision V5: on demand via "Check templates" in the
+     * editor, and at deploy/CI — always inside a Worker or Node, never
+     * on the debounced live-verify path). Absent -> every DYN rule
+     * reports "not checked: no dynamic" through the needs mechanism.
+     */
+    dynamic?: DynCheckOpts;
+}
+
+/**
+ * P5-06 — knobs for the dynamic template sampler (JSON-able, so a ctx
+ * sidecar / the Worker message can carry it verbatim).
+ */
+export interface DynCheckOpts {
+    /**
+     * Uniform interior anchor count (spec: 20 at deploy, 8 in the live
+     * editor; default 20). The fixed anchors — area vertices, edge
+     * midpoints, centroid and one point 50 m outside every edge
+     * midpoint — always run on top of these.
+     */
+    anchors?: number;
+    /**
+     * Test seam for the properties the real pipeline can never produce
+     * (they guard regressions / TS<->C++ drift):
+     *   'overlap' — DYN-004: perturbs one split sector so it overlaps
+     *               its neighbour (> 1 m^2) and leaves a matching gap;
+     *   'nondet'  — DYN-008: perturbs the second instantiation run's
+     *               hash as if the pipeline were non-deterministic.
+     * Undefined = the real pipeline output, always.
+     */
+    mock?: 'overlap' | 'nondet';
 }
 
 /** Per-unit facts used by geometry/endurance rules (P5-04, P5-05). */

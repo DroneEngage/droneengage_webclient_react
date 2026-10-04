@@ -55,5 +55,6 @@
   "tplItems": "items",
   "tplPathM": "path",
   "tplEta": "eta",
-  "tplSkipped": "skipped"
+  "tplSkipped": "skipped",
+  "tplFleetN": "allocated previews: split the region across this many bidders (blank = the template's max_n)"
 }

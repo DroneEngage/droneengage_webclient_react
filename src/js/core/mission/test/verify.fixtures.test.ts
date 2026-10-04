@@ -9,7 +9,13 @@
  *   <RULE>.good.pkg.json
  *   <RULE>.ctx.json       optional VerifyCtx sidecar (JSON-able keys only:
  *                         binding, fleet, fences, now, seed — plus a `dem`
- *                         spec decoded by fn_demFromSpec, TASK-P5-04)
+ *                         spec decoded by fn_demFromSpec, TASK-P5-04, and
+ *                         the P5-06 `dynamic` sampler opts)
+ *   <RULE>.<bad|good>.ctx.json
+ *                         same shape, wins over <RULE>.ctx.json for that
+ *                         kind only (P5-06: the mock seams 'overlap' /
+ *                         'nondet' must reach the bad fixture but not the
+ *                         good one)
  *
  * …and the reverse: every registered rule MUST have a pair matching its
  * `level` — a rule without its fixture pair fails this suite.
@@ -58,8 +64,11 @@ function fn_loadJson(p_name: string): unknown {
     return JSON.parse(FS.readFileSync(PATH.join(FIXTURE_DIR, p_name), 'utf8'));
 }
 
-function fn_loadCtx(p_rule: string): VerifyCtx {
-    const c_file = PATH.join(FIXTURE_DIR, `${p_rule}.ctx.json`);
+function fn_loadCtx(p_rule: string, p_kind: 'bad' | 'good'): VerifyCtx {
+    const c_kind = PATH.join(FIXTURE_DIR, `${p_rule}.${p_kind}.ctx.json`);
+    const c_file = FS.existsSync(c_kind)
+        ? c_kind
+        : PATH.join(FIXTURE_DIR, `${p_rule}.ctx.json`);
     if (!FS.existsSync(c_file)) return {};
     const ctx = JSON.parse(FS.readFileSync(c_file, 'utf8')) as VerifyCtx;
     // TASK-P5-04 — a ctx.dem spec ({type:'none'|'const'|'grid', …}) decodes
@@ -85,7 +94,7 @@ function fn_discoverPairs(): FixturePair[] {
 
 function fn_verifyFixture(p_pair: FixturePair, p_kind: 'bad' | 'good') {
     const doc = fn_loadJson(`${p_pair.rule}.${p_kind}.${p_pair.level}.json`);
-    const ctx = fn_loadCtx(p_pair.rule);
+    const ctx = fn_loadCtx(p_pair.rule, p_kind);
     return (p_pair.level === 'op')
         ? fn_verifyOperation(doc as Operation, ctx)
         : fn_verifyPackage(doc as Package, ctx);

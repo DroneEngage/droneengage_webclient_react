@@ -26,8 +26,10 @@ import { js_worldModel } from '../../../js/fleet/js_worldModel.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
 import {
-    fn_buildInstCtx, fn_instantiate, fn_instRouteM,
+    fn_buildInstCtx, fn_evalTemplateExpr, fn_instantiate, fn_instRouteM,
 } from '../../../js/core/mission/instantiate';
+import { fn_allocAssign } from '../../../js/core/mission/alloc/assign';
+import { fn_centroid, fn_project } from '../../../js/core/mission/geo/geoCore';
 
 /** preview styling (same palette family as geo/geoPreview.ts). */
 const C_COLOR_TRACK = '#ffc107';
@@ -49,6 +51,8 @@ export class ClssTemplatePreview extends React.Component {
             m_selfLng: '',
             m_selfAlt: '',
             m_selfBat: '',
+            m_fleetN: '',              // allocated previews: bidders to split across ('' = max_n)
+            m_caseSector: null,        // a finding's sector index, when the case names one
             m_result: null,            // last InstResult
             m_routeM: null,
         };
@@ -231,6 +235,79 @@ export class ClssTemplatePreview extends React.Component {
     }
 
     /**
+     * TASK-P5-06 — a verifier finding's "Preview this case" link lands
+     * here (EE_templatePreviewCase): load the template, pin the target
+     * to the counterexample anchor, set the fleet size (and the sector
+     * when the finding names one) and run the preview.
+     */
+    fn_applyCase(p_case) {
+        if (p_case === null || typeof p_case !== 'object') return;
+        if (typeof p_case.template !== 'string') return;
+        if (!Array.isArray(p_case.anchor) || p_case.anchor.length < 2) return;
+        this.setState({
+            m_templateId: p_case.template,
+            m_targetSource: 'point',
+            m_point: [p_case.anchor[0], p_case.anchor[1]],
+            m_targetCls: (typeof p_case.cls === 'string') ? p_case.cls : this.state.m_targetCls,
+            m_fleetN: (Number.isInteger(p_case.n) && p_case.n >= 1) ? String(p_case.n) : '',
+            m_caseSector: (Number.isInteger(p_case.sector)) ? p_case.sector : null,
+        }, () => this.fn_onRun());
+    }
+
+    /**
+     * Evaluate an allocate polygon field ('op.area' | "${…}") — the same
+     * fn_evalTemplateExpr path the runtime takes.
+     */
+    fn_allocPoly(p_src, p_ctx, p_area) {
+        if (p_src === undefined || p_src === null || p_src === '') return null;
+        if (p_src === 'op.area') return Array.isArray(p_area) ? p_area : null;
+        const r = fn_evalTemplateExpr(p_src, p_ctx);
+        return (r.ok === true && Array.isArray(r.value)) ? r.value : null;
+    }
+
+    /**
+     * The alloc ctx for a split preview: run the REAL fn_allocAssign
+     * (P4B-05) over p_n synthetic bidders — homes on the same 20 m
+     * centroid spread the verifier samples — and take the sector the
+     * case names (else the first bidder's).
+     */
+    fn_allocFor(p_template, p_preCtx, p_pkg) {
+        const spec = p_template.allocate;
+        if (spec === undefined || spec === null) return null;
+        const n = (Number.isInteger(parseInt(this.state.m_fleetN, 10)) && parseInt(this.state.m_fleetN, 10) >= 1)
+            ? parseInt(this.state.m_fleetN, 10) : spec.max_n;
+        const c_area = Array.isArray(p_pkg.area) ? p_pkg.area : null;
+        const c_ref = c_area !== null ? fn_centroid(c_area)
+            : (this.state.m_point ?? [0, 0]);
+        const proj = fn_project(c_ref);
+        const bids = [];
+        for (let i = 0; i < n; ++i) {
+            const h = proj.toLla([((i % 5) - 2) * 20, Math.floor(i / 5) * 20]);
+            bids.push({ party: `dyn-${i}`, pos: [h[0], h[1], 0], bat: 90, cur_prio: 0, idle: true });
+        }
+        const r = fn_allocAssign({
+            bids,
+            region: this.fn_allocPoly(spec.region, p_preCtx, c_area) ?? [],
+            clip: this.fn_allocPoly(spec.clip, p_preCtx, c_area),
+            split: spec.split,
+            max_n: spec.max_n,
+            alt_layers: p_pkg.alt_layers ?? null,
+            reserved: p_pkg.reserved_layers ?? [],
+        });
+        if (r.ok !== true || r.assign === undefined) return { error: r.error ?? 'alloc failed' };
+        const secs = r.assign.sectors;
+        const wanted = this.state.m_caseSector;
+        const sc = (wanted !== null ? secs.find((s) => s.index === wanted) : undefined)
+            ?? secs.find((s) => s.party === 'dyn-0')
+            ?? secs[0];
+        if (sc === undefined) return { error: 'alloc produced no sector' };
+        return {
+            sector: sc.poly, index: sc.index, n: secs.length,
+            layer: sc.layer, layer_alt: sc.layer_alt,
+        };
+    }
+
+    /**
      * Run the shared pipeline: build the ctx (event envelope n = the
      * template's trigger event), instantiate, draw, and keep the result
      * for the metrics line. once_per starts fresh every run.
@@ -252,25 +329,48 @@ export class ClssTemplatePreview extends React.Component {
             typeof c_layers.base === 'number' && typeof c_layers.step === 'number' &&
             typeof c_pkg.role_layer === 'number')
             ? c_layers.base + c_pkg.role_layer * c_layers.step : null;
+        const c_opCtx = {
+            area: c_pkg.area ?? null, params: c_pkg.params ?? null,
+            alt_layers: c_pkg.alt_layers ?? null,
+        };
+        const c_self = {
+            ...(c_selfPos !== null ? { pos: c_selfPos } : {}),
+            bat: isFinite(c_bat) ? c_bat : 0,
+            role: c_pkg.role,
+            party: this.props.p_selected_unit,
+            alt_layer: c_pkg.role_layer ?? 0,
+            start: c_pkg.role_start ?? null,
+            auto_launch: c_pkg.auto_launch === true,
+            layer_alt: c_layerAlt,
+        };
+        // P4B-05 — allocated templates need their sector: run the real
+        // fn_allocAssign over the sampled fleet size (m_fleetN / max_n)
+        // and instantiate the sector the case named
+        let c_alloc = null;
+        let c_allocError = null;
+        if (c_template.allocate !== undefined && c_template.allocate !== null) {
+            const c_preCtx = fn_buildInstCtx({
+                event: c_et.event, target: c_et.target, self: c_self, op: c_opCtx,
+            });
+            const a = this.fn_allocFor(c_template, c_preCtx, c_pkg);
+            if (a !== null && a.sector !== undefined) {
+                c_alloc = a;
+                c_self.alt_layer = a.layer;
+                c_self.layer_alt = a.layer_alt;
+            } else {
+                c_allocError = a?.error ?? 'allocation failed';
+            }
+        }
         const c_ctx = fn_buildInstCtx({
             event: c_et.event,
             target: c_et.target,
-            self: {
-                ...(c_selfPos !== null ? { pos: c_selfPos } : {}),
-                bat: isFinite(c_bat) ? c_bat : 0,
-                role: c_pkg.role,
-                party: this.props.p_selected_unit,
-                alt_layer: c_pkg.role_layer ?? 0,
-                start: c_pkg.role_start ?? null,
-                auto_launch: c_pkg.auto_launch === true,
-                layer_alt: c_layerAlt,
-            },
-            op: {
-                area: c_pkg.area ?? null, params: c_pkg.params ?? null,
-                alt_layers: c_pkg.alt_layers ?? null,
-            },
+            self: c_self,
+            op: c_opCtx,
+            alloc: c_alloc,
         });
-        const c_result = fn_instantiate(this.state.m_templateId, c_template, c_ctx, []);
+        const c_result = (c_allocError !== null)
+            ? { ok: false, error: `alloc: ${c_allocError}` }
+            : fn_instantiate(this.state.m_templateId, c_template, c_ctx, []);
 
         // route/ETA over the drawn positions: 'here' resolves like the
         // FC items (self.pos), falling back to the map centre placeholder
@@ -340,6 +440,7 @@ export class ClssTemplatePreview extends React.Component {
             <div key={'optpl' + this.key} className="css_margin_top_small" style={{ fontSize: '12px' }}
                 data-role="template-preview">
                 <EventBridge eventName={js_event.EE_worldModelChanged} onEvent={() => this.forceUpdate()} />
+                <EventBridge eventName={js_event.EE_templatePreviewCase} onEvent={(c) => this.fn_applyCase(c)} />
                 <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
                     <strong className="txt-theme-aware">{t('tplPreview')}</strong>
                     <span className="text-muted">{t('tplPreviewTip')}</span>
@@ -424,6 +525,17 @@ export class ClssTemplatePreview extends React.Component {
                                 disabled={this.props.p_selected_unit === null || this.props.p_selected_unit === undefined
                                     || this.props.p_selected_unit === ''}
                                 onClick={() => this.fn_fillSelfFromUnit()}>{t('tplFromUnit')}</button>
+                            {(c_templates[this.state.m_templateId]?.allocate !== undefined) && (
+                                <React.Fragment>
+                                    <span className="text-muted">n</span>
+                                    <input className="form-control form-control-sm txt-theme-aware bg-dark"
+                                        style={{ width: '56px' }} type="number" step="1" min="1"
+                                        data-role="tpl-fleet-n" value={this.state.m_fleetN}
+                                        placeholder={String(c_templates[this.state.m_templateId].allocate.max_n)}
+                                        title={t('tplFleetN')}
+                                        onChange={(e) => this.setState({ m_fleetN: e.target.value, m_result: null })} />
+                                </React.Fragment>
+                            )}
                             <button type="button" className="btn btn-success btn-sm"
                                 data-role="tpl-run" title={t('tplRunTip')}
                                 disabled={this.state.m_templateId === '' || this.fn_eventTarget() === null}

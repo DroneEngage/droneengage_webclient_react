@@ -35,6 +35,15 @@ class ClssOpVerify {
         this.m_sig = null;
         this.m_timer = null;
         /**
+         * TASK-P5-06 — the "Check templates" worker run state. The DYN
+         * rules stay off the debounced path (V5): fn_checkTemplates runs
+         * the sample grid in a Web Worker on explicit operator request
+         * (live-editor set: 8 uniform anchors) and merges the DYN rows
+         * over the current findings. Re-verifying after an op edit
+         * drops them (stale counterexamples mislead).
+         */
+        this.m_dynRunning = false;
+        /**
          * role -> [party] provider for the editor binding: set by the
          * planning UI (jsc_ctrl_verify_findings module scope) so this
          * store never imports the heavy map/plan chain — js_opDeploy
@@ -138,6 +147,80 @@ class ClssOpVerify {
             js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
         }
         return this.m_findings;
+    }
+
+    /**
+     * TASK-P5-06 — run the dynamic template checks in a Web Worker.
+     * ctx.dynamic is what turns the DYN rules on (needs:['dynamic']);
+     * the live editor uses the small sample set (8 uniform anchors —
+     * the deploy/CI run takes the full 20 via scripts/verify-op.js).
+     * Returns false when a run is in flight, there is no op, or the
+     * platform has no Worker.
+     */
+    fn_checkTemplates() {
+        const op = js_operation.m_operation;
+        if (op === null || this.m_dynRunning === true) return false;
+        if (typeof Worker !== 'function') return false;
+        let worker = null;
+        try {
+            // lazy require: webpack needs the literal
+            // `new Worker(new URL(…, import.meta.url))` shape to emit
+            // the chunk; jest (CJS) must never parse `import.meta`, so
+            // the constructor lives in its own module
+            worker = require('./js_dynCheckWorker.js')();
+        } catch (e) {
+            return false;
+        }
+        const ctx = this.fn_buildCtx();
+        ctx.dynamic = { anchors: 8 };
+        this.m_dynRunning = true;
+        js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
+        const finish = () => {
+            this.m_dynRunning = false;
+            try { worker.terminate(); } catch (e) { /* gone */ }
+        };
+        worker.onmessage = (e) => {
+            const msg = e.data;
+            if (msg === null || typeof msg !== 'object') return;
+            if (msg.type === 'done') {
+                this.fn_mergeDynamic(msg.findings ?? []);
+                finish();
+                js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
+            } else if (msg.type === 'error') {
+                finish();
+                js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
+            }
+        };
+        worker.onerror = () => {
+            finish();
+            js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
+        };
+        worker.postMessage({ op, ctx });
+        return true;
+    }
+
+    /**
+     * Merge a worker run's DYN-* findings over the current list: the
+     * 'not checked: no dynamic' infos and any previous run's rows are
+     * replaced. Non-DYN findings are kept as the live verify left them.
+     */
+    fn_mergeDynamic(p_dynFindings) {
+        const dyn = (Array.isArray(p_dynFindings) ? p_dynFindings : [])
+            .filter((f) => typeof f?.rule === 'string' && f.rule.startsWith('DYN-'));
+        this.m_findings = [
+            ...this.m_findings.filter((f) => !(typeof f.rule === 'string' && f.rule.startsWith('DYN-'))),
+            ...dyn,
+        ];
+        // acks live only while their warning does
+        const live = new Set(this.m_findings
+            .filter((f) => f.sev === 'warning')
+            .map((f) => fn_ackKey(f)));
+        this.m_ack = new Set([...this.m_ack].filter((k) => live.has(k)));
+        this.m_sig = JSON.stringify(this.m_findings) + '|' + [...this.m_ack].sort().join(',');
+    }
+
+    fn_dynRunning() {
+        return this.m_dynRunning;
     }
 
     fn_findings() {

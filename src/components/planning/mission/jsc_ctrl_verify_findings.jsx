@@ -120,6 +120,14 @@ export class ClssVerifyFindings extends React.Component {
                     onClick={() => this.fn_goto(p_finding)}>
                     {`${p_finding.rule}: ${p_finding.msg}`}
                 </button>
+                {p_finding.data?.preview !== null && p_finding.data?.preview !== undefined && (
+                    <button type="button" className="btn btn-link btn-sm p-0 align-baseline text-info"
+                        data-role="finding-preview"
+                        title={this.T('previewTip', 'open the P4B-04 template preview at this sample')}
+                        onClick={() => js_eventEmitter.fn_dispatch(
+                            js_event.EE_templatePreviewCase, p_finding.data.preview)}>
+                        {this.T('previewCase', 'Preview this case')}
+                    </button>)}
             </div>
         );
     }
@@ -157,6 +165,15 @@ export class ClssVerifyFindings extends React.Component {
                         <span className="text-warning" data-role="pending-ack">
                             {this.T('pendingAck', { count: c_pending })}
                         </span>)}
+                    <button type="button" className="btn btn-outline-info btn-sm ms-auto py-0"
+                        data-role="check-templates"
+                        title={this.T('dynTip', 'sample the templates through the real instantiation pipeline (worker, off the UI thread)')}
+                        disabled={js_opVerify.fn_dynRunning()}
+                        onClick={() => js_opVerify.fn_checkTemplates()}>
+                        {js_opVerify.fn_dynRunning()
+                            ? this.T('dynRunning', 'Sampling…')
+                            : this.T('dynCheck', 'Check templates')}
+                    </button>
                 </div>
                 {c_findings.length === 0 && (
                     <div className="text-muted" data-role="no-findings">{this.T('noFindings')}</div>)}
