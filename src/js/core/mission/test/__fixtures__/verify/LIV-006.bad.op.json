@@ -1,0 +1,41 @@
+{
+    "_note": "P5-02 — LIV-006 BAD: (a) the phase's enter_on is 'sys.op_end' whose only driver (end.on 'sys.op_end') can never fire; (b) the gate needs 'staging.ready' from 2 scout vehicles but only the searcher ever emits it.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "liv006_bad",
+    "roles": {
+        "scout": { "count": 2, "vehicle": "copter" },
+        "searcher": { "count": 1, "vehicle": "copter" }
+    },
+    "events": { "staging.ready": {} },
+    "end": { "on": ["sys.op_end"], "then": { "*": "hold" } },
+    "phases": [
+        { "id": "p2", "missions": ["work", "watch"], "enter_on": "sys.op_end" }
+    ],
+    "missions": {
+        "searcher": {
+            "watch": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "e1", "emit": "staging.ready" },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        },
+        "scout": {
+            "work": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "g1", "gate": { "all_of": [ { "event": "staging.ready", "from": "scout", "n": 2 } ] }, "timeout": 300, "on_timeout": "rtl" },
+                    { "id": "w", "nav": "wp", "pos": [30.2, 31.2, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

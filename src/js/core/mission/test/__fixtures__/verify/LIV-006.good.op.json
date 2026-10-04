@@ -1,0 +1,54 @@
+{
+    "_note": "P5-02 — LIV-006 GOOD: 'staging.ready' is emitted inside the scout role (its 2 bound vehicles produce it — the n:2 term holds) and enter_on 'work.done' is emitted behind that gate.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "liv006_good",
+    "roles": {
+        "scout": { "count": 2, "vehicle": "copter" },
+        "searcher": { "count": 1, "vehicle": "copter" }
+    },
+    "events": {
+        "staging.ready": {},
+        "work.done": {}
+    },
+    "end": { "on": "work.done", "then": { "*": "hold" } },
+    "phases": [
+        { "id": "p2", "missions": ["work", "lead", "watch"], "enter_on": "work.done" }
+    ],
+    "missions": {
+        "scout": {
+            "lead": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "e1", "emit": "staging.ready" },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            },
+            "work": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "g1", "gate": { "all_of": [ { "event": "staging.ready", "from": "scout", "n": 2 } ] }, "timeout": 300, "on_timeout": "rtl" },
+                    { "id": "e2", "emit": "work.done" },
+                    { "id": "w", "nav": "wp", "pos": [30.2, 31.2, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        },
+        "searcher": {
+            "watch": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.3, 31.3, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

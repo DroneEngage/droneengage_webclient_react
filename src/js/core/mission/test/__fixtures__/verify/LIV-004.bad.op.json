@@ -1,0 +1,30 @@
+{
+    "_note": "P5-02 — LIV-004 BAD: 'cleaner' triggers on 'sys.op_end' while the end rule's own driver IS 'sys.op_end' — the trigger event can never fire.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "liv004_bad",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "end": { "on": ["sys.op_end"], "then": { "*": "hold" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            },
+            "cleaner": {
+                "trigger": "sys.op_end",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.2, 31.2, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

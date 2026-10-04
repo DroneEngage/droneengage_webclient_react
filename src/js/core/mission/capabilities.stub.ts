@@ -41,3 +41,21 @@ export const PHASE1_ACTIONS: Record<string, { params?: string[] }> = {
 export const PHASE1_NAMESPACES: ReadonlySet<string> = new Set(
     Object.keys(PHASE1_ACTIONS).map((a) => a.split('.')[0]),
 );
+
+/**
+ * TASK-P5-02 — the stub's module event adverts. Real adverts arrive per
+ * unit over UNIT_CAPABILITIES (1089, capRegistry.ts `event()`); when no
+ * unit is bound the verifier falls back to this static list so a module
+ * event (e.g. `sdr.signal` on an SDR mast) counts as an external
+ * producer rather than a GCS-fire-only one. Event names are the dotted
+ * `<ns>.<ev>` ids a module fires as Sync_EventFire.
+ */
+export const PHASE1_EVENTS: Record<string, { payload?: string[] }> = {
+    'detect.detected':   { payload: ['pos', 'conf'] },
+    'sdr.signal':        { payload: ['pos', 'rssi_dbm'] },
+    'camera.captured':   { payload: ['file'] },
+    'payload.released':  {},
+};
+
+/** Module event names known to the stub. */
+export const PHASE1_EVENT_NAMES: ReadonlySet<string> = new Set(Object.keys(PHASE1_EVENTS));

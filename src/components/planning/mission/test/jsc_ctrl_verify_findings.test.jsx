@@ -74,13 +74,16 @@ describe('ClssVerifyFindings', () => {
         js_operation.m_operation = OP_AMBIGUOUS;
         act(() => { js_opVerify.fn_verifyNow(); });
         const { view } = renderPanel();
-        // SAF-010 fires once on 'beta'; VER-010 adds the summary info;
-        // GEO-000 (P5-04) reports the missing DEM on a flying op
-        expect(view.querySelector('[data-role="count-warning"]').textContent).toContain('1');
+        // SAF-010 fires once on 'beta'; LIV-002 (P5-02) warns on both
+        // 'target.found' triggers — the plan never produces it, only a
+        // manual GCS fire can; VER-010 adds the summary info; GEO-000
+        // (P5-04) reports the missing DEM on a flying op
+        expect(view.querySelector('[data-role="count-warning"]').textContent).toContain('3');
         expect(view.querySelector('[data-role="count-info"]').textContent).toContain('2');
         const rows = view.querySelectorAll('[data-role="finding-row"]');
-        expect(rows.length).toBe(3);
+        expect(rows.length).toBe(5);
         expect(view.querySelector('[data-rule="SAF-010"]')).not.toBeNull();
+        expect(view.querySelector('[data-rule="LIV-002"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="GEO-000"]')).not.toBeNull();
         expect(view.textContent).toContain('scout › beta');
     });
@@ -90,13 +93,19 @@ describe('ClssVerifyFindings', () => {
         act(() => { js_opVerify.fn_verifyNow(); });
         expect(js_opVerify.fn_gate().ok).toBe(false);
         const { view } = renderPanel();
-        const box = view.querySelector('[data-role="finding-ack"]');
-        expect(box).not.toBeNull();
+        // P5-02 — three warnings now: the two LIV-002 operator-only
+        // trigger warnings plus the SAF-010 ambiguity one
+        const boxes = view.querySelectorAll('[data-role="finding-ack"]');
+        expect(boxes.length).toBe(3);
         act(() => {
-            box.click();
+            boxes.forEach((b) => b.click());
         });
         expect(js_opVerify.fn_gate().ok).toBe(true);
-        expect(js_opVerify.fn_ackKeys()).toEqual(['SAF-010@missions.scout.beta.priority']);
+        expect(js_opVerify.fn_ackKeys()).toEqual([
+            'LIV-002@missions.scout.alpha.trigger',
+            'LIV-002@missions.scout.beta.trigger',
+            'SAF-010@missions.scout.beta.priority',
+        ]);
     });
 
     test('renders nothing without an operation', () => {

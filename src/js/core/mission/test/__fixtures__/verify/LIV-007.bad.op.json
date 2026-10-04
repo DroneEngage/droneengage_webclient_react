@@ -1,0 +1,26 @@
+{
+    "_note": "P5-02 — LIV-007 BAD: 'never.used' is declared but nothing waits on it — it only fills the GCS event log.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "liv007_bad",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "events": {
+        "never.used": {},
+        "work.done": {}
+    },
+    "end": { "on": "work.done", "then": { "*": "hold" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "e1", "emit": "work.done" },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

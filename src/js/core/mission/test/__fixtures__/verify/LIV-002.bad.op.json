@@ -1,0 +1,22 @@
+{
+    "_note": "P5-02 — LIV-002 BAD: 'go.now' is declared but has no emit/system/module producer — only a manual GCS fire releases the gate.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "liv002_bad",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "events": { "go.now": {} },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "g1", "gate": { "event": "go.now" }, "timeout": 120, "on_timeout": "hold" },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

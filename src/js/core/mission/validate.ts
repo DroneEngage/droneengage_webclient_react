@@ -948,6 +948,11 @@ function fn_validateGateStep(step: Record<string, unknown>, path: string, ctx: S
                 fn_checkMaxAgeS(gate.max_age_s, gate.event, `${path}.gate.max_age_s`, ctx, err);
             }
         }
+        // TASK-P5-02 — 'operator' marks a deliberate operator checkpoint
+        // (the LIV-002 finding is downgraded to info).
+        if (gate.operator !== undefined && typeof gate.operator !== 'boolean') {
+            err(`${path}.gate.operator`, 'gate.operator must be true|false');
+        }
     }
     if (!fn_isNum(step.timeout) || step.timeout <= 0) {
         err(`${path}.timeout`, 'gate requires timeout (number > 0, seconds)');

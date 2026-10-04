@@ -439,6 +439,10 @@
                 "max_age_s": {
                     "type": "integer", "minimum": 1, "maximum": 86400,
                     "description": "P4F-01 — ignore a latched fact older than this (seconds since receipt on this unit). Valid on the simple {event} form only — for all_of/any_of put max_age_s on each condition term. Sticky events only (validator-enforced)."
+                },
+                "operator": {
+                    "type": "boolean",
+                    "description": "P5-02 — marks this gate a deliberate operator checkpoint: the LIV-002 'only a manual GCS fire releases it' finding is downgraded to info."
                 }
             }
         },

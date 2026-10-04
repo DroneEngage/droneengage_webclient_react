@@ -1,0 +1,37 @@
+{
+    "_note": "P5-02 — LIV-002 GOOD: 'go.now' is emitted inside the plan — the follower's gate releases without any operator fire.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "liv002_good",
+    "roles": {
+        "scout": { "count": 1, "vehicle": "copter" },
+        "worker": { "count": 1, "vehicle": "copter" }
+    },
+    "events": { "go.now": {} },
+    "missions": {
+        "scout": {
+            "lead": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "e1", "emit": "go.now" },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        },
+        "worker": {
+            "run": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "g1", "gate": { "event": "go.now" }, "timeout": 120, "on_timeout": "hold" },
+                    { "id": "w", "nav": "wp", "pos": [30.2, 31.2, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

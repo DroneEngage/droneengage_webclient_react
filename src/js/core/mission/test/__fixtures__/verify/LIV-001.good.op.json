@@ -1,0 +1,24 @@
+{
+    "_note": "P5-02 — LIV-001 GOOD: 'sys.op_end' is produced by the end rule — its 'work.done' driver is emitted in-mission before the gate.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "liv001_good",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "events": { "work.done": {} },
+    "end": { "on": "work.done", "then": { "*": "hold" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "e1", "emit": "work.done" },
+                    { "id": "g1", "gate": { "event": "sys.op_end" }, "timeout": 120, "on_timeout": "rtl" },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

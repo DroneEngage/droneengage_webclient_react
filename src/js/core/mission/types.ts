@@ -194,6 +194,12 @@ export interface GateSpec {
      * events only (validator-enforced).
      */
     max_age_s?: number;
+    /**
+     * P5-02 — marks this gate a deliberate operator checkpoint: the
+     * verifier's LIV-002 'only a manual GCS fire releases it' finding is
+     * downgraded to info instead of warning.
+     */
+    operator?: boolean;
 }
 
 export interface BranchSpec {
