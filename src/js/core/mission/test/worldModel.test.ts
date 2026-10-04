@@ -9,8 +9,9 @@
 import vectors from './__fixtures__/wm_vectors.json';
 import {
     fn_wmCompute, fn_wmDiff, fn_wmDigestInput, fn_wmCapDropIds,
-    fn_wmDetectionFromEvent, fn_wmDistM, WM_MERGE_MIN_M,
-    WmDetection, WmTarget, WmState,
+    fn_wmDetectionFromEvent, fn_wmDistM, fn_wmPolicyFromConfirm,
+    WM_MERGE_MIN_M,
+    WmDetection, WmTarget, WmState, WmPolicyMap, WmClock, WmServesMark,
 } from '../worldModel';
 
 // jest injects describe/test/expect at runtime; no @types/jest is
@@ -37,13 +38,22 @@ const { createHash } = require('crypto');
 interface VectorCase {
     name: string;
     detections: { id: string; cls: string; t: number; pos: [number, number];
-        unc_m: number; conf: number; src: string }[];
+        unc_m: number; conf: number; src: string; origin?: number }[];
     decisions: { tid_ref: string; st: WmState; t: number; by: string; q?: number }[];
     /** optional: capped-away detections (decision anchors) */
     tombstones?: { id: string; cls: string; t: number; pos: [number, number];
         unc_m: number; conf: number; src: string }[];
+    /** optional: raw pkg.confirm entries (parsed with
+     *  fn_wmPolicyFromConfirm — the C++ twin does the same) */
+    policies?: Record<string, unknown>;
+    /** optional: the instants time-based policies evaluate against */
+    clock?: WmClock;
+    /** optional: serves marks (payload tid anchors like tid_ref) */
+    serves?: WmServesMark[];
     expect: { targets: { tid: string; cls: string; pos: [number, number];
-        unc_m: number; conf: number; st: WmState; members: string[];
+        unc_m: number; conf: number; st: WmState;
+        state_by?: string; veto_clock?: string;
+        members: string[];
         srcs: string[] }[]; digest_input: string; digest: string };
 }
 
@@ -53,6 +63,20 @@ const CASES = VECTORS.cases;
 
 function fn_tombs(c: VectorCase): Map<string, WmDetection> | undefined {
     return c.tombstones === undefined ? undefined : new Map(c.tombstones.map((d) => [d.id, d]));
+}
+
+function fn_policies(c: VectorCase): WmPolicyMap | undefined {
+    if (c.policies === undefined) return undefined;
+    const out: WmPolicyMap = {};
+    for (const cls of Object.keys(c.policies)) {
+        out[cls] = fn_wmPolicyFromConfirm(c.policies[cls]);
+    }
+    return out;
+}
+
+function fn_compute(c: VectorCase): WmTarget[] {
+    return fn_wmCompute(c.detections, c.decisions, VECTORS.config,
+                        fn_tombs(c), fn_policies(c), c.clock, c.serves);
 }
 
 function fn_expectTargetsEqual(actual: WmTarget[], expected: VectorCase['expect']['targets']) {
@@ -68,6 +92,8 @@ function fn_expectTargetsEqual(actual: WmTarget[], expected: VectorCase['expect'
         expect(a.conf).toBeCloseTo(e.conf, 4);
         expect([...a.members].sort()).toEqual([...e.members].sort());
         expect([...a.srcs].sort()).toEqual([...e.srcs].sort());
+        if (e.state_by !== undefined) expect(a.state_by).toBe(e.state_by);
+        if (e.veto_clock !== undefined) expect(a.veto_clock).toBe(e.veto_clock);
     }
 }
 
@@ -86,7 +112,7 @@ describe('P4A-08 world model — conformance vectors', () => {
     for (const c of CASES) {
         // eslint-disable-next-line jest/valid-title -- dynamic vector names
         test(c.name, () => {
-            const targets = fn_wmCompute(c.detections, c.decisions, VECTORS.config, fn_tombs(c));
+            const targets = fn_compute(c);
             fn_expectTargetsEqual(targets, c.expect.targets);
             const digestInput = fn_wmDigestInput(targets);
             expect(digestInput).toBe(c.expect.digest_input);
@@ -99,12 +125,13 @@ describe('P4A-08 world model — conformance vectors', () => {
 describe('P4A-08 world model — order independence', () => {
     for (const c of CASES) {
         test(`permutations agree: ${c.name}`, () => {
-            const ref = fn_wmCompute(c.detections, c.decisions, VECTORS.config, fn_tombs(c));
+            const ref = fn_compute(c);
             for (let seed = 1; seed <= 8; ++seed) {
                 const t2 = fn_wmCompute(
                     fn_shuffle(c.detections, seed * 31 + 7),
                     fn_shuffle(c.decisions, seed * 17 + 3),
-                    VECTORS.config, fn_tombs(c));
+                    VECTORS.config, fn_tombs(c), fn_policies(c), c.clock,
+                    c.serves !== undefined ? fn_shuffle(c.serves, seed * 13 + 5) : undefined);
                 fn_expectTargetsEqual(t2, ref);
             }
         });

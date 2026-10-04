@@ -47,7 +47,7 @@ const WM_POS_DIGITS = 7;
 const WM_M_DIGITS = 2;
 const WM_CONF_DIGITS = 6;
 
-export type WmState = 'candidate' | 'confirmed' | 'dismissed';
+export type WmState = 'candidate' | 'confirmed' | 'dismissed' | 'served';
 
 /** One detection = one accepted target-declared fleet event. */
 export interface WmDetection {
@@ -67,6 +67,12 @@ export interface WmDetection {
     conf: number;
     /** envelope src (party id of the detecting unit). */
     src: string;
+    /** receiver-local origin instant, monotonic ms: the receiving node's
+     *  rx_mono minus the envelope's age — "when this detection happened"
+     *  on the local clock. Node-local (never shared, never digested);
+     *  the auto_with_veto local form measures s from it. 0/absent =
+     *  unknown. */
+    origin?: number;
 }
 
 /** One operator decision (1093 op "state"; st 'candidate' un-confirms).
@@ -85,6 +91,92 @@ export interface WmDecision {
     q?: number;
 }
 
+/** One serves mark = a delivered event whose declaration carries
+ *  "serves": "<cls>"; its payload tid names the target it served. The
+ *  mark anchors like a decision (target id or member/tombstone id) and
+ *  pins the cluster to 'served' — the drop already happened, so it
+ *  overrides 'confirmed' at any t; only a LATER 'dismissed' decision
+ *  (by t) can set the state afterwards. */
+export interface WmServesMark {
+    /** envelope id — the dedupe key. */
+    id: string;
+    /** payload tid — anchors like a decision's tid_ref. */
+    tid_ref: string;
+    /** event fleet ms. */
+    t: number;
+    /** envelope src (the serving unit's party id). */
+    src: string;
+    /** bus fact sequence — deterministic tie-break within one src. */
+    seq: number;
+}
+
+/** Confirmation policy kinds (pkg.confirm per class). */
+export type WmPolicyKind =
+    'operator_confirm' | 'auto' | 'k_sources_within' | 'auto_with_veto';
+
+export interface WmPolicy {
+    kind: WmPolicyKind;
+    /** k_sources_within: distinct src parties needed. */
+    k: number;
+    /** k_sources_within: a member counts when it sits within d_m of the
+     *  fused position (static units count too — every member's src is a
+     *  party id). */
+    d_m: number;
+    /** auto: fused-confidence threshold (default 0 = always confirms). */
+    min_conf: number;
+    /** auto_with_veto: veto window, seconds. */
+    s: number;
+}
+
+/** The class -> policy map read off pkg.confirm. */
+export type WmPolicyMap = Record<string, WmPolicy>;
+
+/** The instants the time-based rules evaluate against. */
+export interface WmClock {
+    /** fleet ms "now" (0 = the node has no fleet time). */
+    now_fleet: number;
+    /** fleet-clock quality: 2 synced, 1 holdover, 0 never synced. */
+    tq: number;
+    /** receiver monotonic ms "now" — the local veto form's clock. */
+    now_mono: number;
+}
+
+/** Which clock the auto_with_veto rule ran on ('' = not applicable). */
+export type WmVetoClock = 'fleet' | 'local' | '';
+
+/** Parse one pkg.confirm entry into a policy. Anything unreadable falls
+ *  back to operator_confirm (the declaration gate is the validator; a
+ *  hand-edited package must fail safe). */
+export function fn_wmPolicyFromConfirm(p_entry: unknown): WmPolicy {
+    const pol: WmPolicy = { kind: 'operator_confirm', k: 1, d_m: 0, min_conf: 0, s: 0 };
+    if (p_entry === null || typeof p_entry !== 'object') return pol;
+    const e = p_entry as Record<string, unknown>;
+    if (typeof e.auto_with_veto === 'number' &&
+        isFinite(e.auto_with_veto) && e.auto_with_veto > 0) {
+        pol.kind = 'auto_with_veto';
+        pol.s = e.auto_with_veto;
+        return pol;
+    }
+    if (e.policy === 'auto') {
+        pol.kind = 'auto';
+        if (typeof e.min_conf === 'number' && isFinite(e.min_conf)) {
+            pol.min_conf = Math.min(1, Math.max(0, e.min_conf));
+        }
+        return pol;
+    }
+    if (e.policy === 'k_sources_within') {
+        pol.kind = 'k_sources_within';
+        if (typeof e.k === 'number' && isFinite(e.k) && e.k > 0) {
+            pol.k = Math.floor(e.k);
+        }
+        if (typeof e.d_m === 'number' && isFinite(e.d_m) && e.d_m > 0) {
+            pol.d_m = e.d_m;
+        }
+        return pol;
+    }
+    return pol;
+}
+
 /** One fused cluster in the world-model table. */
 export interface WmTarget {
     /** the earliest member's (t, id) — stable while members join. */
@@ -97,6 +189,15 @@ export interface WmTarget {
     /** fused confidence (<= WM_CONF_MAX). */
     conf: number;
     st: WmState;
+    /** which rule produced `st`: 'operator' (a decision), 'serves' (a
+     *  serves mark), or the policy kind ('operator_confirm' | 'auto' |
+     *  'k_sources_within' | 'auto_with_veto'). Feeds the
+     *  "WM_STATE <tid> <st> by <rule>" journal line. */
+    state_by: string;
+    /** auto_with_veto only: the clock form the rule evaluated with —
+     *  'fleet' when the node has usable fleet time, 'local' otherwise.
+     *  '' for every other policy/state. */
+    veto_clock: WmVetoClock;
     /** member detection ids, sorted by (t, id). */
     members: string[];
     /** distinct member sources (party ids), sorted. */
@@ -156,6 +257,7 @@ export function fn_wmDistM(a: [number, number], b: [number, number]): number {
  *  (owner decision 2026-10-01). No "class" (sdr.signal) counts as before. */
 export function fn_wmDetectionFromEvent(p_fields: {
         id: string; src: string; t: number; n: string; p: unknown;
+        origin?: number;
     }, p_cls: string): WmDetection | null {
     const p = p_fields.p;
     if (p === null || typeof p !== 'object') return null;
@@ -180,6 +282,8 @@ export function fn_wmDetectionFromEvent(p_fields: {
         unc_m: unc,
         conf: conf,
         src: typeof p_fields.src === 'string' ? p_fields.src : '',
+        origin: (typeof p_fields.origin === 'number' && isFinite(p_fields.origin)) ?
+            p_fields.origin : 0,
     };
 }
 
@@ -316,7 +420,10 @@ function fn_fuseCluster(cls: string, members: WmDetection[], cfg: WmConfig): WmC
 export function fn_wmCompute(p_detections: WmDetection[],
                              p_decisions: WmDecision[],
                              p_cfg?: Partial<WmConfig>,
-                             p_tombstones?: Map<string, WmDetection>): WmTarget[] {
+                             p_tombstones?: Map<string, WmDetection>,
+                             p_policies?: WmPolicyMap,
+                             p_clock?: WmClock,
+                             p_serves?: WmServesMark[]): WmTarget[] {
     const cfg: WmConfig = { ...WM_DEFAULT_CONFIG, ...(p_cfg ?? {}) };
 
     // 1. per-class connected components of the merge graph
@@ -385,16 +492,97 @@ export function fn_wmCompute(p_detections: WmDetection[],
         if (c !== undefined) decisionOf.set(c, dec);   // sorted -> last write is latest
     }
 
+    // serves marks anchor exactly like decisions (member id first, then
+    // the tombstone's nearest reachable cluster); the latest by
+    // (t, src, seq, id) is the cluster's serves stamp
+    const sortedServes = [...(p_serves ?? [])].sort((a, b) => {
+        if (a.t !== b.t) return a.t - b.t;
+        if (a.src !== b.src) return a.src < b.src ? -1 : 1;
+        if (a.seq !== b.seq) return a.seq - b.seq;
+        return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+    });
+    const servesOf = new Map<WmCluster, WmServesMark>();
+    for (const mark of sortedServes) {
+        let c = clusterOf.get(mark.tid_ref);
+        if (c === undefined && p_tombstones !== undefined) {
+            const tomb = p_tombstones.get(mark.tid_ref);
+            if (tomb !== undefined) c = anchorTombstone(tomb);
+        }
+        if (c !== undefined) servesOf.set(c, mark);    // sorted -> last write is latest
+    }
+
+    // the class policy's automatic verdict — only consulted when no
+    // decision and no serves mark touched the cluster
+    const fn_policyState = (c: WmCluster): { st: WmState; veto_clock: WmVetoClock } => {
+        const pol = p_policies !== undefined ? p_policies[c.cls] : undefined;
+        if (pol === undefined || pol.kind === 'operator_confirm') {
+            return { st: 'candidate', veto_clock: '' };
+        }
+        if (pol.kind === 'auto') {
+            return { st: c.conf >= pol.min_conf ? 'confirmed' : 'candidate',
+                     veto_clock: '' };
+        }
+        if (pol.kind === 'k_sources_within') {
+            // >=k distinct src parties each with a member within d_m of
+            // the FUSED position — statics count, their src is a party id
+            const seen = new Set<string>();
+            for (const m of c.members) {
+                if (seen.has(m.src)) continue;
+                if (fn_wmDistM(m.pos, c.pos) <= pol.d_m) seen.add(m.src);
+            }
+            return { st: seen.size >= pol.k ? 'confirmed' : 'candidate',
+                     veto_clock: '' };
+        }
+        // auto_with_veto: confirm once the veto window has passed since
+        // the first detection. The FLEET form needs tq>=1 AND a real
+        // fleet stamp on the id detection; anything else falls back to
+        // the receiver-local origin instant (CLOCK.md).
+        const window_ms = pol.s * 1000;
+        if (p_clock !== undefined && p_clock.tq >= 1 && c.idDet.t > 0) {
+            return { st: p_clock.now_fleet >= c.idDet.t + window_ms ?
+                         'confirmed' : 'candidate',
+                     veto_clock: 'fleet' };
+        }
+        if (p_clock !== undefined && (c.idDet.origin ?? 0) > 0) {
+            return { st: p_clock.now_mono >= (c.idDet.origin ?? 0) + window_ms ?
+                         'confirmed' : 'candidate',
+                     veto_clock: 'local' };
+        }
+        return { st: 'candidate', veto_clock: '' };
+    };
+
     // 3. the table, sorted by tid
     const out: WmTarget[] = clusters.map((c) => {
         const dec = decisionOf.get(c);
+        const serve = servesOf.get(c);
+        let st: WmState;
+        let state_by: string;
+        let veto_clock: WmVetoClock = '';
+        if (serve !== undefined &&
+            !(dec !== undefined && dec.st === 'dismissed' && dec.t > serve.t)) {
+            // the payload already left the rail — 'served' overrides
+            // 'confirmed'/'candidate' at any t; only a LATER dismiss wins
+            st = 'served';
+            state_by = 'serves';
+        } else if (dec !== undefined) {
+            st = dec.st;
+            state_by = 'operator';
+        } else {
+            const pol = p_policies !== undefined ? p_policies[c.cls] : undefined;
+            const verdict = fn_policyState(c);
+            st = verdict.st;
+            state_by = pol !== undefined ? pol.kind : 'operator_confirm';
+            veto_clock = verdict.veto_clock;
+        }
         return {
             tid: c.idDet.id,
             cls: c.cls,
             pos: c.pos,
             unc_m: c.unc_m,
             conf: c.conf,
-            st: dec !== undefined ? dec.st : 'candidate',
+            st: st,
+            state_by: state_by,
+            veto_clock: veto_clock,
             members: c.members.map((m) => m.id),
             srcs: [...new Set(c.members.map((m) => m.src))].sort(),
         };

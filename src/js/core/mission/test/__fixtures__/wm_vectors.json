@@ -1303,6 +1303,875 @@
         "digest_input": "a:dismissed:1",
         "digest": "00550b1abcda33c9"
       }
+    },
+    {
+      "name": "auto policy confirms (default min_conf)",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.2,
+          "src": "u1"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "fire": {
+          "policy": "auto"
+        }
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.2,
+            "st": "confirmed",
+            "state_by": "auto",
+            "veto_clock": "",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:confirmed:1",
+        "digest": "9fe6e43939f035df"
+      }
+    },
+    {
+      "name": "auto min_conf gates the confirm",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.3,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 2000,
+          "pos": [
+            32,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u2"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "fire": {
+          "policy": "auto",
+          "min_conf": 0.5
+        }
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.3,
+            "st": "candidate",
+            "state_by": "auto",
+            "veto_clock": "",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          },
+          {
+            "tid": "d2",
+            "cls": "fire",
+            "pos": [
+              32,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.8,
+            "st": "confirmed",
+            "state_by": "auto",
+            "veto_clock": "",
+            "members": [
+              "d2"
+            ],
+            "srcs": [
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1;d2:confirmed:1",
+        "digest": "5628acd81db56288"
+      }
+    },
+    {
+      "name": "operator_confirm never confirms automatically",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.95,
+          "src": "u1"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "fire": {
+          "policy": "operator_confirm"
+        }
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.95,
+            "st": "candidate",
+            "state_by": "operator_confirm",
+            "veto_clock": "",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1",
+        "digest": "eb53f831d8f5fc15"
+      }
+    },
+    {
+      "name": "k_sources_within: two sources within d_m confirm",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "phone",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 30,
+          "conf": 0.5,
+          "src": "static1"
+        },
+        {
+          "id": "d2",
+          "cls": "phone",
+          "t": 2000,
+          "pos": [
+            31,
+            35.0004
+          ],
+          "unc_m": 30,
+          "conf": 0.5,
+          "src": "copter1"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "phone": {
+          "policy": "k_sources_within",
+          "k": 2,
+          "d_m": 60
+        }
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "phone",
+            "pos": [
+              31,
+              35.0002
+            ],
+            "unc_m": 21.21,
+            "conf": 0.75,
+            "st": "confirmed",
+            "state_by": "k_sources_within",
+            "veto_clock": "",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "copter1",
+              "static1"
+            ]
+          }
+        ],
+        "digest_input": "d1:confirmed:2",
+        "digest": "2e6c7115194e844e"
+      }
+    },
+    {
+      "name": "k_sources_within: one source twice does not reach k",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "phone",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 30,
+          "conf": 0.5,
+          "src": "copter1"
+        },
+        {
+          "id": "d2",
+          "cls": "phone",
+          "t": 2000,
+          "pos": [
+            31,
+            35.0004
+          ],
+          "unc_m": 30,
+          "conf": 0.5,
+          "src": "copter1"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "phone": {
+          "policy": "k_sources_within",
+          "k": 2,
+          "d_m": 60
+        }
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "phone",
+            "pos": [
+              31,
+              35.0002
+            ],
+            "unc_m": 21.21,
+            "conf": 0.75,
+            "st": "candidate",
+            "state_by": "k_sources_within",
+            "veto_clock": "",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "copter1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:2",
+        "digest": "13f0675d461e7bb8"
+      }
+    },
+    {
+      "name": "k_sources_within: members outside d_m do not count",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "phone",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 30,
+          "conf": 0.5,
+          "src": "static1"
+        },
+        {
+          "id": "d2",
+          "cls": "phone",
+          "t": 2000,
+          "pos": [
+            31,
+            35.0004
+          ],
+          "unc_m": 30,
+          "conf": 0.5,
+          "src": "copter1"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "phone": {
+          "policy": "k_sources_within",
+          "k": 2,
+          "d_m": 10
+        }
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "phone",
+            "pos": [
+              31,
+              35.0002
+            ],
+            "unc_m": 21.21,
+            "conf": 0.75,
+            "st": "candidate",
+            "state_by": "k_sources_within",
+            "veto_clock": "",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "copter1",
+              "static1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:2",
+        "digest": "13f0675d461e7bb8"
+      }
+    },
+    {
+      "name": "auto_with_veto fleet form: window not yet elapsed",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 50000,
+          "origin": 40000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "person": {
+          "auto_with_veto": 10
+        }
+      },
+      "clock": {
+        "now_fleet": 55000,
+        "tq": 2,
+        "now_mono": 80000
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.5,
+            "st": "candidate",
+            "state_by": "auto_with_veto",
+            "veto_clock": "fleet",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1",
+        "digest": "eb53f831d8f5fc15"
+      }
+    },
+    {
+      "name": "auto_with_veto fleet form: window elapsed",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 50000,
+          "origin": 40000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "person": {
+          "auto_with_veto": 10
+        }
+      },
+      "clock": {
+        "now_fleet": 65000,
+        "tq": 2,
+        "now_mono": 80000
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.5,
+            "st": "confirmed",
+            "state_by": "auto_with_veto",
+            "veto_clock": "fleet",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:confirmed:1",
+        "digest": "9fe6e43939f035df"
+      }
+    },
+    {
+      "name": "auto_with_veto local form: window not yet elapsed",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 0,
+          "origin": 40000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "person": {
+          "auto_with_veto": 10
+        }
+      },
+      "clock": {
+        "now_fleet": 0,
+        "tq": 0,
+        "now_mono": 45000
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.5,
+            "st": "candidate",
+            "state_by": "auto_with_veto",
+            "veto_clock": "local",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1",
+        "digest": "eb53f831d8f5fc15"
+      }
+    },
+    {
+      "name": "auto_with_veto local form: window elapsed",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 0,
+          "origin": 40000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "person": {
+          "auto_with_veto": 10
+        }
+      },
+      "clock": {
+        "now_fleet": 0,
+        "tq": 0,
+        "now_mono": 51000
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.5,
+            "st": "confirmed",
+            "state_by": "auto_with_veto",
+            "veto_clock": "local",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:confirmed:1",
+        "digest": "9fe6e43939f035df"
+      }
+    },
+    {
+      "name": "auto_with_veto falls back to local when t=0",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 0,
+          "origin": 40000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        }
+      ],
+      "decisions": [],
+      "policies": {
+        "person": {
+          "auto_with_veto": 10
+        }
+      },
+      "clock": {
+        "now_fleet": 90000,
+        "tq": 2,
+        "now_mono": 51000
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.5,
+            "st": "confirmed",
+            "state_by": "auto_with_veto",
+            "veto_clock": "local",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:confirmed:1",
+        "digest": "9fe6e43939f035df"
+      }
+    },
+    {
+      "name": "operator dismiss beats the auto-confirm",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.9,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d1",
+          "st": "dismissed",
+          "t": 5000,
+          "by": "g1"
+        }
+      ],
+      "policies": {
+        "fire": {
+          "policy": "auto"
+        }
+      },
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.9,
+            "st": "dismissed",
+            "state_by": "operator",
+            "veto_clock": "",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:dismissed:1",
+        "digest": "da92f760e35a9b74"
+      }
+    },
+    {
+      "name": "serves marks the confirmed target served",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d1",
+          "st": "confirmed",
+          "t": 1500,
+          "by": "g1"
+        }
+      ],
+      "serves": [
+        {
+          "id": "e7",
+          "tid_ref": "d1",
+          "t": 2000,
+          "src": "u2",
+          "seq": 3
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.5,
+            "st": "served",
+            "state_by": "serves",
+            "veto_clock": "",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:served:1",
+        "digest": "61ea1dd9f9bb145c"
+      }
+    },
+    {
+      "name": "served then dismiss -> dismissed",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d1",
+          "st": "dismissed",
+          "t": 3000,
+          "by": "g1"
+        }
+      ],
+      "serves": [
+        {
+          "id": "e7",
+          "tid_ref": "d1",
+          "t": 2000,
+          "src": "u2",
+          "seq": 3
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.5,
+            "st": "dismissed",
+            "state_by": "operator",
+            "veto_clock": "",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:dismissed:1",
+        "digest": "da92f760e35a9b74"
+      }
+    },
+    {
+      "name": "a later confirm does not un-serve",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.5,
+          "src": "u1"
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d1",
+          "st": "confirmed",
+          "t": 3000,
+          "by": "g1"
+        }
+      ],
+      "serves": [
+        {
+          "id": "e7",
+          "tid_ref": "d1",
+          "t": 2000,
+          "src": "u2",
+          "seq": 3
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.5,
+            "st": "served",
+            "state_by": "serves",
+            "veto_clock": "",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:served:1",
+        "digest": "61ea1dd9f9bb145c"
+      }
     }
   ]
 }
