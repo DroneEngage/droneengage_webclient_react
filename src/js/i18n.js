@@ -95,6 +95,12 @@ import ru_jsc_operation_panel from '../locales/ru/jsc_operation_panel.json';
 import ar_jsc_operation_panel from '../locales/ar/jsc_operation_panel.json';
 import fr_jsc_operation_panel from '../locales/fr/jsc_operation_panel.json';
 
+import en_jsc_approval_queue from '../locales/en/jsc_approval_queue.json';
+import es_jsc_approval_queue from '../locales/es/jsc_approval_queue.json';
+import ru_jsc_approval_queue from '../locales/ru/jsc_approval_queue.json';
+import ar_jsc_approval_queue from '../locales/ar/jsc_approval_queue.json';
+import fr_jsc_approval_queue from '../locales/fr/jsc_approval_queue.json';
+
 
 i18n
   .use(initReactI18next)
@@ -116,7 +122,8 @@ i18n
         supervisorCtrl: en_jsc_ctrl_supervisor,
         capForm: en_jsc_cap_param_form,
         opDeploy: en_jsc_op_deploy,
-        opPanel: en_jsc_operation_panel
+        opPanel: en_jsc_operation_panel,
+        approvalQueue: en_jsc_approval_queue
       },
       es: {
         translation: esTranslation,
@@ -133,7 +140,8 @@ i18n
         supervisorCtrl: es_jsc_ctrl_supervisor,
         capForm: es_jsc_cap_param_form,
         opDeploy: es_jsc_op_deploy,
-        opPanel: es_jsc_operation_panel
+        opPanel: es_jsc_operation_panel,
+        approvalQueue: es_jsc_approval_queue
       },
       ar: {
         translation: arTranslation,
@@ -150,7 +158,8 @@ i18n
         supervisorCtrl: ar_jsc_ctrl_supervisor,
         capForm: ar_jsc_cap_param_form,
         opDeploy: ar_jsc_op_deploy,
-        opPanel: ar_jsc_operation_panel
+        opPanel: ar_jsc_operation_panel,
+        approvalQueue: ar_jsc_approval_queue
       },
       fr: {
         translation: frTranslation,
@@ -167,7 +176,8 @@ i18n
         supervisorCtrl: fr_jsc_ctrl_supervisor,
         capForm: fr_jsc_cap_param_form,
         opDeploy: fr_jsc_op_deploy,
-        opPanel: fr_jsc_operation_panel
+        opPanel: fr_jsc_operation_panel,
+        approvalQueue: fr_jsc_approval_queue
       },
       ru: {
         translation: ruTranslation,
@@ -184,7 +194,8 @@ i18n
         supervisorCtrl: ru_jsc_ctrl_supervisor,
         capForm: ru_jsc_cap_param_form,
         opDeploy: ru_jsc_op_deploy,
-        opPanel: ru_jsc_operation_panel
+        opPanel: ru_jsc_operation_panel,
+        approvalQueue: ru_jsc_approval_queue
       },
     },
     fallbackLng: 'en', // Default to English

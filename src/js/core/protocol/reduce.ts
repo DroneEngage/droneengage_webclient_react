@@ -802,6 +802,9 @@ function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult 
             sensors: Array.isArray(p.sensors) ? p.sensors : [],
             // P4B-07 — the separation monitor's live hits [{party,h,v}]
             sep: Array.isArray(p.sep) ? p.sep : [],
+            // P4B-09 — pending approval requests (the approval queue
+            // panel reads them; absent on older de_comm reports)
+            approvals: Array.isArray(p.approvals) ? p.approvals : [],
         } }],
         events: [{ name: js_event.EE_unitSupervisorUpdated, payload: unit }],
     };

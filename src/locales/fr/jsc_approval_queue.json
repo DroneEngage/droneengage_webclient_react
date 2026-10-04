@@ -1,0 +1,17 @@
+{
+  "title": "Approbations",
+  "hint": "la plus ancienne d'abord ; [a]/[d] la décide",
+  "approve": "Approuver",
+  "deny": "Refuser",
+  "approveTitle": "Approuver cette demande",
+  "denyTitle": "Refuser cette demande",
+  "approveTitleFirst": "Approuver la demande la plus ancienne (touche 'a')",
+  "denyTitleFirst": "Refuser la demande la plus ancienne (touche 'd')",
+  "sent": "envoyé : {{decision}}",
+  "sentTitle": "Décision envoyée - renvoyée tant que le véhicule garde la demande",
+  "left": "{{left}}s restantes",
+  "leftOf": "{{left}}s / {{total}}s",
+  "gotoTitle": "Centrer la carte sur la cible {{tid}}",
+  "confirmTitle": "Confirmer la décision",
+  "confirmMsg": "{{decision}} la demande {{kind}} sur {{unit}} ?\n{{summary}}"
+}

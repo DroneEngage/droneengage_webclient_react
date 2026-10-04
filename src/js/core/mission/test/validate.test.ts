@@ -1669,3 +1669,94 @@ describe('P4F-01 sticky facts — emit inside a repeating mission', () => {
         expect(res.warnings.some((w) => w.message.includes('W_STICKY_LOOP'))).toBe(false);
     });
 });
+
+/* ------------------------------------------------------------------ *
+ *  P4B-09 — approvals: launch never auto, gated actions on holds,     *
+ *  deliver hover_s >= approval_timeout_s                              *
+ * ------------------------------------------------------------------ */
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function opGroundRole(approval: unknown, hover_s: number, timeout_s?: number): any {
+    return {
+        fileType: 'de_operation',
+        schema: 'de.operation/2',
+        op: 'g',
+        params: timeout_s === undefined ? { approval_timeout_s: 120 } : { approval_timeout_s: timeout_s },
+        roles: { amb: { count: 1, vehicle: 'copter', start: 'ground', auto_launch: true } },
+        missions: {
+            amb: {
+                deliver_med: {
+                    trigger: 'manual',
+                    gen: { type: 'deliver', params: { to: [30, 31], transit_alt: 60, drop_alt: 8, hover_s } },
+                    each_point: { actions: [{ on: 'reached', do: 'payload.release', approval: 'operator' }] },
+                    approval,
+                    end: 'hold',
+                },
+            },
+        },
+    };
+}
+
+describe('P4B-09 approvals', () => {
+    it('launch can never be auto: a ground-start auto_launch role rejects approval:auto templates', () => {
+        const res = validateOperation(opGroundRole('auto', 150));
+        expectErrAt(res, 'missions.amb.deliver_med.approval');
+    });
+
+    it('accepts a ground-start auto_launch role with operator approval', () => {
+        const res = validateOperation(opGroundRole('operator', 150));
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('auto_launch without start:ground is an error', () => {
+        const op = clone(TINY);
+        op.roles.r.auto_launch = true;
+        expectErrAt(validateOperation(op), 'roles.r.auto_launch');
+    });
+
+    it('an approval-gated step action on a non-hold nav step is rejected', () => {
+        const op = clone(TINY);
+        m1(op).steps[1].actions = [{ on: 'reached', do: 'camera.capture', approval: 'operator' }];
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[1].actions[0].approval');
+    });
+
+    it('an approval-gated step action on a turns/unlim loiter is rejected', () => {
+        const op = clone(TINY);
+        m1(op).steps[1] = {
+            id: 'w', nav: 'loiter', pos: [30, 31, 50], turns: 3,
+            actions: [{ on: 'reached', do: 'camera.capture', approval: { auto_with_veto: 30 } }],
+        };
+        expectErrAt(validateOperation(op), 'missions.r.m1.steps[1].actions[0].approval');
+    });
+
+    it('an approval-gated step action on a timed loiter is accepted', () => {
+        const op = clone(TINY);
+        m1(op).steps[1] = {
+            id: 'w', nav: 'loiter', pos: [30, 31, 50], time: 130,
+            actions: [{ on: 'reached', do: 'camera.capture', approval: 'operator' }],
+        };
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+    });
+
+    it('an approval-gated each_point action on a hold-less generator is rejected', () => {
+        const op = clone(TINY);
+        m1(op).gen = { type: 'orbit', params: { center: [30, 31], r: 100, turns: 4, alt: 50 } };
+        m1(op).each_point = { actions: [{ on: 'reached', do: 'camera.capture', approval: 'operator' }] };
+        expectErrAt(validateOperation(op), 'missions.r.m1.each_point.actions[0].approval');
+    });
+
+    it('deliver hover_s below approval_timeout_s is rejected', () => {
+        const res = validateOperation(opGroundRole('operator', 60));
+        expectErrAt(res, 'missions.amb.deliver_med.gen.params.hover_s');
+    });
+
+    it('deliver hover_s is compared against the declared approval_timeout_s', () => {
+        // 100 >= default 120? no - below the default -> error
+        expectErrAt(validateOperation(opGroundRole('operator', 100)), 'missions.amb.deliver_med.gen.params.hover_s');
+        // the same 100 against a declared 90 s timeout passes
+        const res = validateOperation(opGroundRole('operator', 100, 90));
+        expect(res.errors).toEqual([]);
+    });
+});

@@ -64,9 +64,14 @@ export const INST_DEFAULT_ACCEPT_M = 5;
 export type InstEvent = Record<string, unknown> | null;
 /** world-model entry for the target (null when none). */
 export type InstTarget = Record<string, unknown> | null;
-/** this vehicle: {pos:[lat,lng,alt], bat, role, party, alt_layer}. */
+/**
+ * this vehicle: {pos:[lat,lng,alt], bat, role, party, alt_layer}.
+ * P4B-09 — a ground-standby role also carries {start:'ground',
+ * auto_launch:true, layer_alt?}: auto_launch prepends a takeoff GenItem
+ * at instantiation; layer_alt is its resolved reserved-layer altitude.
+ */
 export type InstSelf = Record<string, unknown> | null;
-/** operation data: {area, params}. */
+/** operation data: {area, params, alt_layers?}. */
 export type InstOp = Record<string, unknown> | null;
 
 /**
@@ -396,6 +401,40 @@ export function fn_instantiate(p_mission: string, p_template: PackageTemplate,
         for (const near of fn_sepNearHorizontal(selfPos, selfParty,
             p_ctx.peers, opParams.min_hsep_m)) {
             nearAtClimb.push(near.party);
+        }
+    }
+
+    // 5c. P4B-09 — controlled launch: a role with start:'ground' and
+    //     auto_launch gets a takeoff item at the front of the segment
+    //     (before the climb-first transit pair). Its altitude is the
+    //     allocation's layer_alt, else the role's resolved reserved-layer
+    //     altitude (self.layer_alt, or self.alt_layer indexed through
+    //     op.alt_layers), else the first item's own alt.
+    if (genItems.length > 0 && p_ctx.self !== null && typeof p_ctx.self === 'object') {
+        const self = p_ctx.self;
+        if (self.start === 'ground' && self.auto_launch === true) {
+            let tkAlt: number | null = null;
+            if (p_ctx.alloc !== null && typeof p_ctx.alloc === 'object' &&
+                typeof p_ctx.alloc.layer_alt === 'number' &&
+                isFinite(p_ctx.alloc.layer_alt as number)) {
+                tkAlt = p_ctx.alloc.layer_alt as number;
+            } else if (typeof self.layer_alt === 'number' && isFinite(self.layer_alt as number)) {
+                tkAlt = self.layer_alt as number;
+            } else {
+                const layers = (p_ctx.op !== null && typeof p_ctx.op === 'object'
+                    && typeof p_ctx.op.alt_layers === 'object' && p_ctx.op.alt_layers !== null)
+                    ? p_ctx.op.alt_layers as Record<string, unknown> : null;
+                if (layers !== null && typeof layers.base === 'number' &&
+                    typeof layers.step === 'number' &&
+                    typeof self.alt_layer === 'number' && self.alt_layer >= 0) {
+                    tkAlt = (layers.base as number) + (self.alt_layer as number) * (layers.step as number);
+                }
+            }
+            genItems = [{
+                k: 'takeoff', pos: 'here',
+                alt: fn_roundM(tkAlt ?? genItems[0].alt),
+                tag: 'takeoff',
+            }, ...genItems];
         }
     }
 

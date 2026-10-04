@@ -1,0 +1,17 @@
+{
+  "title": "Approvals",
+  "hint": "newest first is oldest request; [a]/[d] decide it",
+  "approve": "Approve",
+  "deny": "Deny",
+  "approveTitle": "Approve this request",
+  "denyTitle": "Deny this request",
+  "approveTitleFirst": "Approve the oldest request (key 'a')",
+  "denyTitleFirst": "Deny the oldest request (key 'd')",
+  "sent": "sent: {{decision}}",
+  "sentTitle": "Decision sent - retried until the vehicle drops the request",
+  "left": "{{left}}s left",
+  "leftOf": "{{left}}s / {{total}}s",
+  "gotoTitle": "Pan the map to target {{tid}}",
+  "confirmTitle": "Confirm decision",
+  "confirmMsg": "{{decision}} the {{kind}} request on {{unit}}?\n{{summary}}"
+}

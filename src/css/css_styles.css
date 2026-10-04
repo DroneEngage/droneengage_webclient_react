@@ -1578,3 +1578,23 @@ body.theme-vapor .alert-danger {
   z-index: 1002;
 }
 
+.approval-queue-container {
+  position: fixed;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 560px;
+  max-width: 90vw;
+  z-index: 1004;
+}
+
+.approval-queue-panel .list-group {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.approval-queue-row {
+  background: rgba(33, 37, 41, 0.92);
+  color: #fff;
+}
+

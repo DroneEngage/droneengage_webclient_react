@@ -375,6 +375,24 @@ export interface SupervisorSensorStatus {
 }
 
 /**
+ * P4B-09 — one pending approval request inside the 1087 `approvals` list.
+ * `left_s` is the vehicle's own countdown (its monotonic clock owns the
+ * request) — the GCS displays it verbatim, never recomputes it.
+ */
+export interface SupervisorApproval {
+    req: string;                // request uuid — the sys.approval key
+    kind: 'activate' | 'launch' | 'action';
+    mission: string;            // mission the request belongs to
+    tid?: string;               // target id when the request names one
+    action?: string;            // action id for kind 'action'
+    summary: string;            // human text for the queue row
+    t_req: number;              // fleet ms the request was raised (display only)
+    left_s: number;             // seconds left until timeout (vehicle clock)
+    timeout_s: number;          // total request timeout
+    policy: string;             // 'operator' | auto_with_veto policy text
+}
+
+/**
  * CONST_TYPE_AndruavMessage_DE_Supervisor_Status (1087) — TASK-P2-12.
  * Field names follow PROTOCOL.md exactly; all optional (the wire omits
  * absent values).
@@ -407,6 +425,9 @@ export interface SupervisorStatusPayload {
     /** P4B-07 — the separation monitor's live hits: peers violating
      *  min_hsep_m/min_vsep_m right now; absent while clear */
     sep?: { party: string; h: number; v: number }[];
+    /** P4B-09 — pending approval requests (oldest first); absent while
+     *  none. The GCS answers each with an addressed 1090 sys.approval. */
+    approvals?: SupervisorApproval[];
     /** reply to {a:"plan"} ONLY (then no other field is set): one mission's
      *  FC items for the map */
     plan?: SupervisorPlan;
