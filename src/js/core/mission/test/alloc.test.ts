@@ -40,7 +40,9 @@ interface AllocCase {
     clip?: LatLng[];
     split: string;
     max_n: number;
-    alt_layers?: { base: number; step: number };
+    alt_layers?: { base: number; step: number; count?: number };
+    /** P4B-07 — role-reserved layer indexes (op roles' `layer` fields). */
+    reserved?: number[];
 }
 
 /* ------------------------------------------------------------------ *
@@ -53,6 +55,8 @@ const RECT: LatLng[] = [[30, 31], [30.004, 31], [30.004, 31.002], [30, 31.002]];
 const CLIP_EAST: LatLng[] = [[30.002, 30.999], [30.005, 30.999], [30.005, 31.003], [30.002, 31.003]];
 
 const LAYERS = { base: 40, step: 6 };
+/** P4B-07 — the layered form: 4 layers at 40/46/52/58 m. */
+const LAYERS4 = { base: 40, step: 6, count: 4 };
 
 function fn_bid(party: string, pos: LatLng, extra?: Partial<AllocBid>): AllocBid {
     return { party, pos, bat: 80, cur_prio: 0, idle: true, ...(extra ?? {}) };
@@ -147,6 +151,49 @@ const CASES: AllocCase[] = [
         fn_bid('u_b', [30.0035, 31.0005]),
     ], region: RECT, split: 'strips', max_n: 2 },
 
+    // P4B-07: declared count without reservations -> sectors still get
+    // layers 0..n-1 (the free list is the identity)
+    { name: 'count alone keeps identity layers', bids: [
+        fn_bid('u_a', [30.0005, 30.9995]),
+        fn_bid('u_b', [30.0035, 31.0005]),
+        fn_bid('u_c', [30.0020, 31.0005]),
+    ], region: RECT, split: 'strips', max_n: 3, alt_layers: LAYERS4 },
+
+    // a role-reserved layer is skipped: sectors get free[0..2] = 0,1,3
+    { name: 'reserved layer is skipped', bids: [
+        fn_bid('u_a', [30.0005, 30.9995]),
+        fn_bid('u_b', [30.0035, 31.0005]),
+        fn_bid('u_c', [30.0020, 31.0005]),
+    ], region: RECT, split: 'strips', max_n: 3, alt_layers: LAYERS4, reserved: [2] },
+
+    // a bidder's al_used narrows the free set (the ambulance holds 0)
+    { name: 'al_used layers are skipped', bids: [
+        fn_bid('u_a', [30.0005, 30.9995], { al_used: [0] }),
+        fn_bid('u_b', [30.0035, 31.0005]),
+        fn_bid('u_c', [30.0020, 31.0005]),
+    ], region: RECT, split: 'strips', max_n: 3, alt_layers: LAYERS4 },
+
+    // any bidder's snapshot counts — even one that lost the selection
+    { name: 'al_used from a non-selected bid still counts', bids: [
+        fn_bid('u_a', [30.0005, 30.9995]),
+        fn_bid('u_b', [30.0035, 31.0005]),
+        fn_bid('u_c', [30.0020, 31.0005]),
+        fn_bid('u_d', [30.0020, 31.0010], { idle: false, cur_prio: 9, al_used: [1] }),
+    ], region: RECT, split: 'strips', max_n: 3, alt_layers: LAYERS4 },
+
+    // 3 wanted, only 2 free -> n = 2 and layer_limit is emitted
+    { name: 'fewer free layers shrink n', bids: [
+        fn_bid('u_a', [30.0005, 30.9995], { al_used: [1] }),
+        fn_bid('u_b', [30.0035, 31.0005]),
+        fn_bid('u_c', [30.0020, 31.0005]),
+    ], region: RECT, split: 'strips', max_n: 3, alt_layers: LAYERS4, reserved: [2] },
+
+    // out-of-range and non-integer entries are ignored, not fatal
+    { name: 'out-of-range layer entries are ignored', bids: [
+        fn_bid('u_a', [30.0005, 30.9995], { al_used: [7, -1, 1.5, 'x' as unknown as number] }),
+        fn_bid('u_b', [30.0035, 31.0005]),
+    ], region: RECT, split: 'strips', max_n: 2, alt_layers: LAYERS4, reserved: [9] },
+
     // ---- errors -------------------------------------------------------
     { name: 'no bids is an error', bids: [],
         region: RECT, split: 'strips', max_n: 3, alt_layers: LAYERS },
@@ -157,6 +204,11 @@ const CASES: AllocCase[] = [
     { name: 'disjoint clip is an error', bids: [fn_bid('u_a', [30.002, 31.001])],
         region: RECT, clip: [[31, 32], [31.001, 32], [31.001, 32.001], [31, 32.001]],
         split: 'strips', max_n: 1, alt_layers: LAYERS },
+    // every layer taken (2 reserved + 2 in use) -> no sector can be made
+    { name: 'no free altitude layers is an error', bids: [
+        fn_bid('u_a', [30.002, 31.001], { al_used: [2, 3] }),
+        fn_bid('u_b', [30.0005, 30.9995]),
+    ], region: RECT, split: 'strips', max_n: 2, alt_layers: LAYERS4, reserved: [0, 1] },
 ];
 
 /* ------------------------------------------------------------------ *
@@ -178,6 +230,7 @@ function fn_run(p_case: AllocCase): { result?: unknown; error?: string } {
         split: p_case.split,
         max_n: p_case.max_n,
         alt_layers: p_case.alt_layers,
+        reserved: p_case.reserved,
     };
     const r: AllocResult = fn_allocAssign(input);
     if (!r.ok) return { error: r.error };
@@ -197,6 +250,7 @@ const GENERATED: FixtureCase[] = CASES.map((c) => {
     };
     if (c.clip !== undefined) entry.clip = c.clip;
     if (c.alt_layers !== undefined) entry.alt_layers = c.alt_layers;
+    if (c.reserved !== undefined) entry.reserved = c.reserved;
     if (r.error !== undefined) entry.error = r.error;
     else entry.expect = r.result;
     return entry;

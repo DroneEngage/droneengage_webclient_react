@@ -36,6 +36,12 @@ class CFleetRosterStore {
         return this.m_roster.fn_entries({ run_id: p_run, operation_name: p_op }, Date.now());
     }
 
+    /** the unit's newest roster entry across runs, or null — the map
+     *  label reads the altitude layer from it (P4B-07). */
+    fn_entryForParty(p_party) {
+        return this.m_roster.fn_entryForParty(p_party, Date.now());
+    }
+
     /** party id -> display name via the unit list (falls back to the id) */
     fn_unitName(p_party) {
         const unit = js_session.fn_getAndruavUnitList().fn_getUnit(p_party);

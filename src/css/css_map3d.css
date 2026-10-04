@@ -22,6 +22,18 @@
   transform-origin: center center;
 }
 
+/* P4B-07 — a unit inside a live separation alert: red ring around the
+   marker (still visible in GLB model mode where the icon is transparent) */
+.css_map3d_marker_sep_alert {
+  outline: 2px solid rgba(255, 60, 60, 0.95);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+.css_map3d_marker_sep_alert .css_map3d_marker_icon {
+  filter: drop-shadow(0 0 4px rgba(255, 60, 60, 0.9));
+}
+
 /* Terrain exaggeration control (x1/x2/x5 buttons on the 3D map) */
 .css_map3d_exaggeration_ctrl {
   display: flex;

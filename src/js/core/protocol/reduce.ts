@@ -800,6 +800,8 @@ function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult 
             // SU-05 — the sensor lane's active slots (de.package/2.1);
             // absent on older de_comm reports
             sensors: Array.isArray(p.sensors) ? p.sensors : [],
+            // P4B-07 — the separation monitor's live hits [{party,h,v}]
+            sep: Array.isArray(p.sep) ? p.sep : [],
         } }],
         events: [{ name: js_event.EE_unitSupervisorUpdated, payload: unit }],
     };

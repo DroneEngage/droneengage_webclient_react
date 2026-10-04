@@ -18,6 +18,7 @@ import { fn_do_modal_confirmation } from '../../js/app/js_main.js';
 import { js_fleetRoster } from '../../js/fleet/js_fleetRoster.js';
 import { fn_fleetOpStatus } from '../../js/core/fleet/fleetOpStatus';
 import { js_worldModel } from '../../js/fleet/js_worldModel.js';
+import { js_operation } from '../../js/plan/js_operation.js';
 import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadgets/jsc_ctrl_supervisor_mission_map.jsx';
 
 // A page request that never gets its 1088 reply ends the download silently.
@@ -54,6 +55,24 @@ const SV_SENSOR_BADGE = {
     SUSPENDED:   'badge bg-warning text-dark',
     WAIT_REPEAT: 'badge bg-info text-dark',
 };
+
+/**
+ * P4B-07 — the peer's roster `al` as display text: -2 ground, -1 a
+ * non-allocated mission, >=0 the layer index plus its altitude when the
+ * loaded op declares alt_layers (layer_alt = base + i*step, rel frame).
+ */
+function fn_fleetLayerText(p_entry) {
+    const layer = p_entry.altitude_layer;
+    if (typeof layer !== 'number') return '';
+    if (layer === -2) return 'gnd';
+    if (layer < 0) return '—';
+    const layers = js_operation.m_operation?.alt_layers;
+    if (layers !== null && layers !== undefined &&
+        typeof layers.base === 'number' && typeof layers.step === 'number') {
+        return `L${layer} ${layers.base + layer * layers.step}m`;
+    }
+    return `L${layer}`;
+}
 
 class ClssCtrlSupervisor extends React.Component {
     constructor(props) {
@@ -220,6 +239,14 @@ class ClssCtrlSupervisor extends React.Component {
         if (sv.wm !== null && typeof sv.wm === 'object' && Array.isArray(sv.wm.div)) {
             for (const p of sv.wm.div) diverged.add(p);
         }
+        // P4B-07 — the viewed unit's live separation hits (1087 "sep":
+        // [{party,h,v}]); a named peer's row AND the viewed unit's own
+        // row are flagged with ⚠ (the alert always involves both)
+        const sepHits = Array.isArray(sv.sep) ? sv.sep : [];
+        const sepParties = new Set(sepHits.map((h) => h?.party).filter((p) => typeof p === 'string'));
+        const selfParty = this.props.p_unit.getPartyID();
+        if (sepParties.size > 0) sepParties.add(selfParty);
+        const sepOf = (party) => (party === selfParty ? sepHits[0] : sepHits.find((h) => h?.party === party));
         return (
             <div className="mb-1" data-role="fleet">
                 {(opStatus.phase !== null || opStatus.diverged) &&
@@ -244,6 +271,7 @@ class ClssCtrlSupervisor extends React.Component {
                                     <th>{t('fleetRole')}</th>
                                     <th>{t('fleetState')}</th>
                                     <th>{t('fleetMission')}</th>
+                                    <th title={t('fleetLayerTitle')}>{t('fleetLayer')}</th>
                                     <th>{t('fleetBat')}</th>
                                     <th>{t('fleetTq')}</th>
                                     <th>{t('fleetAge')}</th>
@@ -253,14 +281,21 @@ class ClssCtrlSupervisor extends React.Component {
                                 {peers.map((e) =>
                                     <tr key={e.party_id}
                                         data-role="fleet-row"
-                                        className={e.state === 'stale' ? 'table-warning' : (e.state === 'lost' ? 'table-danger' : '')}>
+                                        className={(sepParties.has(e.party_id) || e.state === 'lost') ? 'table-danger' : (e.state === 'stale' ? 'table-warning' : '')}>
                                         <td className="txt-theme-aware">{js_fleetRoster.fn_unitName(e.party_id)}
                                             {diverged.has(e.party_id) &&
                                                 <span className="text-warning ms-1" title={t('fleetWmDiverged')}>⚠</span>}
+                                            {sepParties.has(e.party_id) &&
+                                                <span className="text-danger ms-1" data-role="sep-flag"
+                                                    title={t('fleetSepAlert', {
+                                                        h: sepOf(e.party_id)?.h,
+                                                        v: sepOf(e.party_id)?.v,
+                                                    })}>⚠</span>}
                                         </td>
                                         <td>{e.role || ''}</td>
                                         <td><span className={SV_ENGINE_BADGE[e.supervisor_state] || 'badge bg-secondary'}>{e.supervisor_state || '?'}</span></td>
                                         <td>{e.mission_id || ''}</td>
+                                        <td data-role="fleet-layer">{fn_fleetLayerText(e)}</td>
                                         <td>{e.battery_pct >= 0 ? e.battery_pct + '%' : '—'}</td>
                                         <td>{e.clock_quality}</td>
                                         <td>{Math.round(e.age_ms / 1000)}s</td>

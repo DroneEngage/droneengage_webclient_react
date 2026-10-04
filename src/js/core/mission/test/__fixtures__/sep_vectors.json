@@ -1,0 +1,913 @@
+{
+  "v": 1,
+  "comment": "TASK-P4B-07 separation-monitor conformance vectors. Expected values are produced by the TS reference (separation.ts); the C++ twin in de_comm must agree exactly — metres rounded to 0.01.",
+  "cases": [
+    {
+      "name": "check: no peers -> empty",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": []
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: no self position -> empty",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": null,
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: distant peer -> empty",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.01,
+              31,
+              50
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: stale peer is skipped",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 3000
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: missing age is skipped",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: static unit is skipped",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500,
+            "is_static": true
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: self in peers is skipped",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_self",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          },
+          {
+            "party": "u_b",
+            "pos": [
+              30.0002249,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: peer without a fix is skipped",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": null,
+            "age_ms": 500
+          },
+          {
+            "party": "u_b",
+            "pos": [
+              30,
+              31
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: inside h and v -> violation + notify",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          }
+        ],
+        "notify": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "check: inside h, outside v -> no violation",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              56
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: outside h, inside v -> no violation",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0002249,
+              31,
+              50
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: h exactly on the gate is not a violation",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "min_hsep_m": 20,
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0001799,
+              31,
+              50
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: custom thresholds",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "min_hsep_m": 30,
+        "min_vsep_m": 10,
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0002249,
+              31,
+              58
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [
+          {
+            "party": "u_a",
+            "h": 25.01,
+            "v": 8
+          }
+        ],
+        "notify": [
+          {
+            "party": "u_a",
+            "h": 25.01,
+            "v": 8
+          }
+        ]
+      }
+    },
+    {
+      "name": "check: two violators sort by party",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_z",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          },
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              51
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 1
+          },
+          {
+            "party": "u_z",
+            "h": 10,
+            "v": 3
+          }
+        ],
+        "notify": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 1
+          },
+          {
+            "party": "u_z",
+            "h": 10,
+            "v": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "check: recent last_ms throttles the journal line",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ],
+        "last_ms": {
+          "u_a": 90001
+        }
+      },
+      "expect": {
+        "ok": true,
+        "sep": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          }
+        ],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: a 10 s old alert re-notifies",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ],
+        "last_ms": {
+          "u_a": 90000
+        }
+      },
+      "expect": {
+        "ok": true,
+        "sep": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          }
+        ],
+        "notify": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "check: throttle is per peer",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          },
+          {
+            "party": "u_b",
+            "pos": [
+              30.0000899,
+              31.0001,
+              51
+            ],
+            "age_ms": 500
+          }
+        ],
+        "last_ms": {
+          "u_a": 99000
+        }
+      },
+      "expect": {
+        "ok": true,
+        "sep": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          },
+          {
+            "party": "u_b",
+            "h": 13.88,
+            "v": 1
+          }
+        ],
+        "notify": [
+          {
+            "party": "u_b",
+            "h": 13.88,
+            "v": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "check: block_new sets block_until_ms on a fresh alert",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "sep_policy": "block_new",
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          }
+        ],
+        "notify": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          }
+        ],
+        "block_until_ms": 130000
+      }
+    },
+    {
+      "name": "check: block_new without a notify sets no block",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "sep_policy": "block_new",
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ],
+        "last_ms": {
+          "u_a": 95000
+        }
+      },
+      "expect": {
+        "ok": true,
+        "sep": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          }
+        ],
+        "notify": []
+      }
+    },
+    {
+      "name": "check: alert policy never blocks",
+      "call": "check",
+      "input": {
+        "now_ms": 100000,
+        "self": {
+          "party": "u_self",
+          "pos": [
+            30,
+            31,
+            50
+          ]
+        },
+        "sep_policy": "alert",
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "sep": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          }
+        ],
+        "notify": [
+          {
+            "party": "u_a",
+            "h": 10,
+            "v": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "near: a fresh peer inside hsep is listed",
+      "call": "near",
+      "input": {
+        "self_pos": [
+          30,
+          31,
+          50
+        ],
+        "self_party": "u_self",
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ],
+        "hsep_m": 20
+      },
+      "expect": [
+        {
+          "party": "u_a",
+          "h": 10,
+          "v": 0
+        }
+      ]
+    },
+    {
+      "name": "near: beyond hsep -> empty",
+      "call": "near",
+      "input": {
+        "self_pos": [
+          30,
+          31,
+          50
+        ],
+        "self_party": "u_self",
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0002249,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ],
+        "hsep_m": 20
+      },
+      "expect": []
+    },
+    {
+      "name": "near: vertical distance is ignored",
+      "call": "near",
+      "input": {
+        "self_pos": [
+          30,
+          31,
+          50
+        ],
+        "self_party": "u_self",
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              120
+            ],
+            "age_ms": 500
+          }
+        ],
+        "hsep_m": 20
+      },
+      "expect": [
+        {
+          "party": "u_a",
+          "h": 10,
+          "v": 0
+        }
+      ]
+    },
+    {
+      "name": "near: stale and static peers are skipped",
+      "call": "near",
+      "input": {
+        "self_pos": [
+          30,
+          31,
+          50
+        ],
+        "self_party": "u_self",
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 9999
+          },
+          {
+            "party": "u_b",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500,
+            "is_static": true
+          }
+        ],
+        "hsep_m": 20
+      },
+      "expect": []
+    },
+    {
+      "name": "near: no self fix -> empty",
+      "call": "near",
+      "input": {
+        "self_pos": null,
+        "self_party": "u_self",
+        "peers": [
+          {
+            "party": "u_a",
+            "pos": [
+              30.0000899,
+              31,
+              53
+            ],
+            "age_ms": 500
+          }
+        ],
+        "hsep_m": 20
+      },
+      "expect": []
+    }
+  ]
+}

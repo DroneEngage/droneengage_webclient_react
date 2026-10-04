@@ -404,6 +404,9 @@ export interface SupervisorStatusPayload {
     /** SU-02 — active sensor-lane slots (only present when the package has
      *  sensor missions); absent on older de_comm */
     sensors?: SupervisorSensorStatus[];
+    /** P4B-07 — the separation monitor's live hits: peers violating
+     *  min_hsep_m/min_vsep_m right now; absent while clear */
+    sep?: { party: string; h: number; v: number }[];
     /** reply to {a:"plan"} ONLY (then no other field is set): one mission's
      *  FC items for the map */
     plan?: SupervisorPlan;

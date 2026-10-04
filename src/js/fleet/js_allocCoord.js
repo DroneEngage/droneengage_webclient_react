@@ -267,6 +267,9 @@ class CAllocCoord {
             party,
             pos: p.pos ?? null, bat: p.bat ?? null,
             cur_prio: p.cur_prio ?? 0, idle: p.idle ?? false,
+            // P4B-07: the layers the bidder's roster snapshot sees in
+            // use - the assignment excludes them on every coordinator
+            al_used: Array.isArray(p.al_used) ? p.al_used : [],
         };
         st.last_rx = Date.now();
         if (st.first_bid_ms === 0) {
@@ -373,10 +376,21 @@ class CAllocCoord {
             clip = c.poly;
         }
         const bids = Object.keys(p_st.bids).sort().map((k) => p_st.bids[k]);
+        // P4B-07: the op roles' reserved layers - the same input the
+        // vehicle-side package field `reserved_layers` carries
+        const reserved = [];
+        if (op !== null && op !== undefined && op.roles !== null &&
+            op.roles !== undefined) {
+            for (const rl of Object.values(op.roles)) {
+                if (rl !== null && typeof rl === 'object' &&
+                    typeof rl.layer === 'number') reserved.push(rl.layer);
+            }
+        }
         const r = fn_allocAssign({
             bids, region: region.poly, clip,
             split: p_st.spec.split, max_n: p_st.spec.max_n,
             alt_layers: (op !== null && op !== undefined) ? op.alt_layers ?? null : null,
+            reserved,
         });
         if (r.ok !== true) {
             p_st.error = r.error ?? 'alloc: assign failed';

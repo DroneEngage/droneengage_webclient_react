@@ -41,6 +41,7 @@ import { mavlink20 } from '../js_mavlink_v2.js'
 import { notifyUnitFieldChanged } from '../store/unitStore.js'
 import { fn_initFacadeSubscriptions } from '../core/protocol/runtime.js'
 import { js_targetLayer } from '../fleet/js_targetLayer.js'
+import { js_fleetRoster } from '../fleet/js_fleetRoster.js'
 import { js_layout } from '../state/layoutStore.js'
 import { js_unitUiPrefs } from '../state/unitUiPrefs.js'
 import { js_unitLayerRegistry } from '../services/map/unitLayerRegistry.js'
@@ -2683,6 +2684,84 @@ function changedeg(element, degree) {
 	}
 }
 
+/**
+ * P4B-07 — the unit's layer-altitude text for its map label: 'L<i> <alt>m'
+ * from the unit's newest fleet-roster entry (ms.al) and the loaded
+ * operation's alt_layers; '' while no layer is reported (ground -2 or a
+ * non-allocated mission -1).
+ */
+function fn_unitLayerLabelText(p_andruavUnit) {
+	const entry = js_fleetRoster.fn_entryForParty(p_andruavUnit.getPartyID());
+	const layer = entry?.altitude_layer;
+	if (typeof layer !== 'number' || layer < 0) return '';
+	const layers = js_operation.m_operation?.alt_layers;
+	const alt = (layers !== null && layers !== undefined &&
+		typeof layers.base === 'number' && typeof layers.step === 'number')
+		? ' ' + (layers.base + layer * layers.step) + 'm' : '';
+	return ' L' + layer + alt;
+}
+
+/**
+ * P4B-07 — every party currently inside a separation alert: a unit whose
+ * own 1087 `sep` list is non-empty, plus each peer the list names (the
+ * monitor on the other vehicle computes the same pair; the map marks both).
+ */
+function fn_sepAlertParties() {
+	const parties = new Set();
+	const units = js_session.fn_getAndruavUnitList();
+	const keys = (units && units.fn_getUnitKeys()) || [];
+	for (const key of keys) {
+		const u = units.fn_getUnit(key);
+		const sep = u?.m_Supervisor?.sep;
+		if (!Array.isArray(sep) || sep.length === 0) continue;
+		parties.add(u.getPartyID());
+		for (const hit of sep) {
+			if (typeof hit?.party === 'string') parties.add(hit.party);
+		}
+	}
+	return parties;
+}
+
+/**
+ * P4B-07 — the unit's Leaflet map label: name + layer altitude, tinted
+ * red with a warning glyph while the unit sits inside a separation alert.
+ */
+function fn_unitMapLabelHtml(p_andruavUnit, p_sepParties) {
+	const inSep = p_sepParties.has(p_andruavUnit.getPartyID());
+	return "<p class='" + (inSep ? 'text-danger' : 'text-white') +
+		" margin_zero fs-6'>" + (inSep ? '⚠ ' : '') +
+		p_andruavUnit.m_unitName + fn_unitLayerLabelText(p_andruavUnit) + "</p>";
+}
+
+/**
+ * P4B-07 — refresh every unit's map label + 3D alert ring. Rides the
+ * fleet-roster and supervisor-status events (a layer or the sep set may
+ * have changed); the Leaflet icon rebuild is skipped while the computed
+ * label is unchanged.
+ */
+function fn_refreshUnitSepLabels() {
+	const units = js_session.fn_getAndruavUnitList();
+	if (units === null || units === undefined) return;
+	const sepParties = fn_sepAlertParties();
+	for (const key of units.fn_getUnitKeys() || []) {
+		const u = units.fn_getUnit(key);
+		if (u === null || u === undefined) continue;
+		const layers = js_unitLayerRegistry.fn_get(u.getPartyID());
+		const label = fn_unitMapLabelHtml(u, sepParties);
+		if (layers !== null && layers !== undefined &&
+			layers.m_marker !== null && layers.m_marker !== undefined &&
+			layers.m_marker_label !== label) {
+			layers.m_marker_label = label;
+			js_leafletmap.fn_setVehicleIcon(layers.m_marker,
+				getVehicleIcon(u, (CONST_MAP_GOOLE === true)),
+				u.m_unitName, null, false, false, label, [64, 64]);
+		}
+		js_map3d.fn_setUnitMarkerMeta(u,
+			u.m_unitName + fn_unitLayerLabelText(u),
+			sepParties.has(u.getPartyID()));
+	}
+}
+
 function EVT_andruavUnitVehicleTypeUpdated(me, p_andruavUnit) {
 	// The layer registry is keyed by partyID and survives unit recreation,
 	// so the marker is no longer lost when fn_resetOnBoardConnection recreates the unit.
@@ -2692,7 +2771,8 @@ function EVT_andruavUnitVehicleTypeUpdated(me, p_andruavUnit) {
 		return;
 	}
 
-	const v_htmlTitle = "<p class='text-white margin_zero fs-6'>" + p_andruavUnit.m_unitName + "</p>";
+	const v_htmlTitle = fn_unitMapLabelHtml(p_andruavUnit, fn_sepAlertParties());
+	layers.m_marker_label = v_htmlTitle;
 	const v_image = getVehicleIcon(p_andruavUnit, (CONST_MAP_GOOLE === true));
 	js_leafletmap.fn_setVehicleIcon(layers.m_marker, v_image, p_andruavUnit.m_unitName, null, false, false, v_htmlTitle, [64, 64]);
 
@@ -2836,7 +2916,8 @@ function EVT_msgFromUnit_GPS(me, p_andruavUnit) {
 			/*
 				v_htmlTitle: Valid only for Leaflet
 			*/
-			const v_htmlTitle = "<p class='text-white margin_zero fs-6'>" + p_andruavUnit.m_unitName + "</p>";
+			const v_htmlTitle = fn_unitMapLabelHtml(p_andruavUnit, fn_sepAlertParties());
+			layers.m_marker_label = v_htmlTitle;
 			// Add new Vehicle
 			layers.m_marker = js_leafletmap.fn_CreateMarker(v_image, getLabel(), [32, 32], false, false, v_htmlTitle, [64, 64]);
 
@@ -3643,6 +3724,11 @@ function fn_connectWebSocket(me) {
 		js_eventEmitter.fn_subscribe(js_event.EE_andruavUnitVehicleTypeUpdated, this, EVT_andruavUnitVehicleTypeUpdated);
 
 		js_eventEmitter.fn_subscribe(js_event.EE_unitSDRTrigger, this, EVT_andruavUnitSDRTrigger);
+
+		// P4B-07 — a roster frame may change a unit's layer, a 1087 the
+		// sep set: refresh the map labels + the 3D alert rings
+		js_eventEmitter.fn_subscribe(js_event.EE_fleetRosterUpdated, this, fn_refreshUnitSepLabels);
+		js_eventEmitter.fn_subscribe(js_event.EE_unitSupervisorUpdated, this, fn_refreshUnitSepLabels);
 
 
 

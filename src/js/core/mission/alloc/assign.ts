@@ -20,7 +20,13 @@
  *      index for lower party ids (each matrix cell carries a tiny
  *      secondary term -(i+1)(j+1), so among equal-cost matchings the
  *      party-sorted bidder rows pair with the ascending sector order);
- *   7. sector index j maps to altitude layer j at `base + j * step`.
+ *   7. P4B-07 — when alt_layers.count is declared, sector j takes the
+ *      j-th FREE layer: 0..count-1 minus the role-reserved layers
+ *      (`reserved`) minus every bidder's `al_used` (the layers it sees
+ *      in use by other alive vehicles). Fewer free layers than n
+ *      shrinks the assignment (`layer_limit` in the output; the caller
+ *      journals ALLOC_LAYER_LIMIT). Without alt_layers.count the
+ *      sector index stays the layer index (base + j * step).
  *
  * The C++ twin (de_comm src/de_mission_supervisor/alloc/alloc_assign.cpp)
  * implements the identical algorithm; alloc_vectors.json pins both.
@@ -46,6 +52,9 @@ export interface AllocBid {
     cur_prio: unknown;
     /** true when the bidder has no active mission — wire `idle`. */
     idle: unknown;
+    /** P4B-07 — altitude-layer indexes the bidder sees in use by other
+     *  alive vehicles (their roster `al`); absent = none seen — wire `al_used`. */
+    al_used?: unknown;
 }
 
 /** the evaluated `allocate` block the assignment runs on. */
@@ -59,8 +68,12 @@ export interface AllocInput {
     split: string;
     /** allocate.max_n. */
     max_n: number;
-    /** package alt_layers (sector index j -> base + j * step). */
-    alt_layers?: { base?: unknown; step?: unknown } | null;
+    /** package alt_layers {base, step, count?} — `count` (P4B-07) turns
+     *  the free-layer filter on; without it sector index j stays layer j. */
+    alt_layers?: { base?: unknown; step?: unknown; count?: unknown } | null;
+    /** P4B-07 — role-reserved layer indexes (the op roles' `layer`
+     *  fields); allocation never assigns one — wire `reserved`. */
+    reserved?: unknown;
 }
 
 /** one sector entry of the emitted assign payload. */
@@ -81,6 +94,9 @@ export interface AllocAssignment {
     /** the effective split region (region ∩ clip) in lat/lng. */
     region: LatLng[];
     sectors: AllocSectorRow[];
+    /** P4B-07 — present when the free-layer count shrank the assignment
+     *  below the wanted n (the caller journals ALLOC_LAYER_LIMIT). */
+    layer_limit?: { wanted: number; free: number };
 }
 
 export interface AllocResult {
@@ -124,6 +140,41 @@ function fn_bidPos(p_bid: AllocBid): LatLng | null {
     if (!Array.isArray(pos) || pos.length < 2) return null;
     if (typeof pos[0] !== 'number' || typeof pos[1] !== 'number') return null;
     return [pos[0], pos[1]];
+}
+
+/** one layer-index list member: a valid index is an integer in 0..count-1. */
+function fn_layerIndex(p_v: unknown, p_count: number): number {
+    return (typeof p_v === 'number' && Number.isInteger(p_v) && p_v >= 0 && p_v < p_count)
+        ? p_v : -1;
+}
+
+/**
+ * P4B-07 — the ascending free-layer list: 0..count-1 minus the reserved
+ * layers minus every layer any bid reports in use (`al_used` — the layers
+ * the bidder sees on other alive vehicles, so every coordinator works on
+ * the same snapshot). `bids` is the full party-sorted set — a layer is
+ * excluded even when its holder never made the selection cut.
+ */
+function fn_freeLayers(p_count: number, p_reserved: unknown, p_bids: AllocBid[]): number[] {
+    const taken = new Set<number>();
+    if (Array.isArray(p_reserved)) {
+        for (const v of p_reserved) {
+            const i = fn_layerIndex(v, p_count);
+            if (i >= 0) taken.add(i);
+        }
+    }
+    for (const bid of p_bids) {
+        if (!Array.isArray(bid.al_used)) continue;
+        for (const v of bid.al_used) {
+            const i = fn_layerIndex(v, p_count);
+            if (i >= 0) taken.add(i);
+        }
+    }
+    const free: number[] = [];
+    for (let i = 0; i < p_count; ++i) {
+        if (!taken.has(i)) free.push(i);
+    }
+    return free;
 }
 
 /**
@@ -191,7 +242,16 @@ export function fn_allocAssign(p_in: AllocInput): AllocResult {
         if (p_in.split !== 'strips' && p_in.split !== 'grid') {
             return { ok: false, error: "alloc: split must be 'strips' or 'grid'" };
         }
-        const n = Math.min(maxN as number, bids.length);
+        // P4B-07: with a declared layer count, only the free layers may
+        // be handed out — n shrinks to the free count and the caller
+        // journals the reduction (layer_limit below)
+        const count = (p_in.alt_layers !== null && p_in.alt_layers !== undefined
+            && Number.isInteger(p_in.alt_layers.count) && (p_in.alt_layers.count as number) > 0)
+            ? p_in.alt_layers.count as number : 0;
+        const free = (count > 0) ? fn_freeLayers(count, p_in.reserved, bids) : null;
+        const wanted = Math.min(maxN as number, bids.length);
+        const n = (free !== null) ? Math.min(wanted, free.length) : wanted;
+        if (n < 1) return { ok: false, error: 'alloc: no free altitude layers' };
 
         // 1) select the n best bidders, then restore party order for the
         //    cost-matrix rows (the bidset order is part of the contract)
@@ -245,12 +305,13 @@ export function fn_allocAssign(p_in: AllocInput): AllocResult {
         const step = fn_num(p_in.alt_layers?.step, 0);
         const sectors: AllocSectorRow[] = gen.sectors.map((sector, j) => {
             const i = sigma.indexOf(j);
+            const layer = (free !== null) ? free[j] : j;
             return {
                 index: j,
                 poly: sector.poly,
                 party: ranked[i].party,
-                layer: j,
-                layer_alt: base + j * step,
+                layer,
+                layer_alt: base + layer * step,
             };
         });
 
@@ -260,6 +321,9 @@ export function fn_allocAssign(p_in: AllocInput): AllocResult {
             region,
             sectors,
         };
+        if (free !== null && n < wanted) {
+            assign.layer_limit = { wanted, free: free.length };
+        }
         return { ok: true, assign };
     } catch (e) {
         return { ok: false, error: (e instanceof Error) ? e.message : String(e) };
