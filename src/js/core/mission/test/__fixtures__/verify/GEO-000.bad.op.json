@@ -1,0 +1,20 @@
+{
+    "_note": "P5-04 — GEO-000 BAD: a flying op verified with no DEM provider in ctx emits the single 'terrain not checked' info (GEO-003 is skipped with it).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "geo000_bad",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 60] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

@@ -1,0 +1,33 @@
+{
+    "_note": "P5-04 — GEO-007 BAD: role 'mast' is static — its plan-time position is unknown, so the check is deferred to deploy (one info).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "geo007_bad",
+    "roles": {
+        "mast": { "count": 1, "vehicle": "static" },
+        "scout": { "count": 1, "vehicle": "copter" }
+    },
+    "events": { "x.done": {} },
+    "missions": {
+        "mast": {
+            "listen": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "s", "do": "sdr.scan", "with": { "f_start": 800000000, "f_end": 900000000 } },
+                    { "id": "e", "emit": "x.done" }
+                ]
+            }
+        },
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 60] }
+                ]
+            }
+        }
+    }
+}

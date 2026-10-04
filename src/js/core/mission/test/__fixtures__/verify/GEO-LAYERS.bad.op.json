@@ -1,0 +1,36 @@
+{
+    "_note": "P5-04 — GEO-LAYERS BAD: worst case needs 1 reserved + max_n 3 = 4 layers but alt_layers.count is 3 — the P4B-07 pure check warns (registered by geometry.ts).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "geolayers_bad",
+    "area": [[30.04, 31.04], [30.06, 31.04], [30.06, 31.06], [30.04, 31.06]],
+    "alt_layers": { "base": 50, "step": 10, "count": 3 },
+    "roles": {
+        "ambulance": { "count": 1, "layer": 0 },
+        "search": { "count": 3 }
+    },
+    "events": { "target.found": { "payload": { "pos": "geo" } } },
+    "missions": {
+        "search": {
+            "scan": {
+                "trigger": "target.found",
+                "allocate": {
+                    "policy": "partition",
+                    "split": "strips",
+                    "region": "op.area",
+                    "max_n": 3,
+                    "bid_window_s": 5
+                },
+                "gen": {
+                    "type": "lawnmower",
+                    "params": {
+                        "area": [[30.04, 31.04], [30.05, 31.04], [30.05, 31.05]],
+                        "spacing": 40,
+                        "alt": 60
+                    }
+                },
+                "end": "hold"
+            }
+        }
+    }
+}

@@ -1,0 +1,31 @@
+{
+    "_note": "P5-04 — GEO-001 GOOD: every positioned item is inside op.area and clear of the keep-outside circle 'no_go'.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "geo001_good",
+    "area": [[30.04, 31.04], [30.06, 31.04], [30.06, 31.06], [30.04, 31.06]],
+    "fences": [
+        {
+            "id": "no_go",
+            "shape": "circle",
+            "keep": "outside",
+            "hard": true,
+            "center": [30.055, 31.055],
+            "radius_m": 100
+        }
+    ],
+    "roles": { "scout": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.05, 31.05, 60] },
+                    { "id": "x", "nav": "wp", "pos": [30.045, 31.045, 60] }
+                ]
+            }
+        }
+    }
+}

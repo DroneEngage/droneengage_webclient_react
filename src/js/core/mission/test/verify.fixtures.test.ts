@@ -8,7 +8,8 @@
  *   <RULE>.bad.pkg.json   same through fn_verifyPackage (package-level rules)
  *   <RULE>.good.pkg.json
  *   <RULE>.ctx.json       optional VerifyCtx sidecar (JSON-able keys only:
- *                         binding, fleet, fences, now, seed)
+ *                         binding, fleet, fences, now, seed — plus a `dem`
+ *                         spec decoded by fn_demFromSpec, TASK-P5-04)
  *
  * …and the reverse: every registered rule MUST have a pair matching its
  * `level` — a rule without its fixture pair fails this suite.
@@ -20,6 +21,7 @@
 import {
     fn_verifyOperation, fn_verifyPackage, fn_registeredRules,
 } from '../verify/index';
+import { fn_demFromSpec } from '../verify/dem';
 import type { Operation, Package } from '../types';
 import type { VerifyCtx } from '../verify/types';
 
@@ -59,7 +61,11 @@ function fn_loadJson(p_name: string): unknown {
 function fn_loadCtx(p_rule: string): VerifyCtx {
     const c_file = PATH.join(FIXTURE_DIR, `${p_rule}.ctx.json`);
     if (!FS.existsSync(c_file)) return {};
-    return JSON.parse(FS.readFileSync(c_file, 'utf8')) as VerifyCtx;
+    const ctx = JSON.parse(FS.readFileSync(c_file, 'utf8')) as VerifyCtx;
+    // TASK-P5-04 — a ctx.dem spec ({type:'none'|'const'|'grid', …}) decodes
+    // to a DemProvider; 'hgt' needs a host tile loader and stays test-side
+    if (ctx.dem !== undefined) ctx.dem = fn_demFromSpec(ctx.dem);
+    return ctx;
 }
 
 /** <RULE>.bad.<level>.json pairs present in the fixture dir. */

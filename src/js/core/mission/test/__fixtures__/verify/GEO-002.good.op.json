@@ -1,0 +1,30 @@
+{
+    "_note": "P5-04 — GEO-002 GOOD: the same keep-outside circle 'wall', but the leg stays ~1900 m west of it — nothing crosses.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "geo002_good",
+    "fences": [
+        {
+            "id": "wall",
+            "shape": "circle",
+            "keep": "outside",
+            "hard": true,
+            "center": [30.05, 31.05],
+            "radius_m": 100
+        }
+    ],
+    "roles": { "scout": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "a", "nav": "wp", "pos": [30.04, 31.03, 60] },
+                    { "id": "b", "nav": "wp", "pos": [30.06, 31.03, 60] }
+                ]
+            }
+        }
+    }
+}

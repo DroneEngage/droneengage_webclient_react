@@ -1,0 +1,29 @@
+{
+    "_note": "P5-04 — GEO-006 BAD: loiter 'l' sits ~45 m inside the north edge of keep-inside fence 'box' but holds radius 100 m — the loiter may cross the fence (warning).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "geo006_bad",
+    "fences": [
+        {
+            "id": "box",
+            "shape": "polygon",
+            "keep": "inside",
+            "hard": true,
+            "points": [[30.0, 31.0], [30.0, 31.02], [30.02, 31.02], [30.02, 31.0]]
+        }
+    ],
+    "roles": { "scout": { "count": 1, "vehicle": "plane" } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.019, 31.01, 60] },
+                    { "id": "l", "nav": "loiter", "pos": [30.0196, 31.01, 60], "time": 120, "radius": 100 }
+                ]
+            }
+        }
+    }
+}

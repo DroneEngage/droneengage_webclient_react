@@ -1,0 +1,32 @@
+{
+    "_note": "P5-04 — GEO-001 BAD: wp 'x' sits outside op.area and wp 'y' sits inside the keep-outside circle 'no_go' — one error each (the legs that reach them also trip GEO-002, which is fine).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "geo001_bad",
+    "area": [[30.04, 31.04], [30.06, 31.04], [30.06, 31.06], [30.04, 31.06]],
+    "fences": [
+        {
+            "id": "no_go",
+            "shape": "circle",
+            "keep": "outside",
+            "hard": true,
+            "center": [30.055, 31.055],
+            "radius_m": 100
+        }
+    ],
+    "roles": { "scout": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.05, 31.05, 60] },
+                    { "id": "x", "nav": "wp", "pos": [30.07, 31.07, 60] },
+                    { "id": "y", "nav": "wp", "pos": [30.055, 31.055, 60] }
+                ]
+            }
+        }
+    }
+}

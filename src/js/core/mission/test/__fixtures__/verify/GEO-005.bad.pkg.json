@@ -1,0 +1,17 @@
+{
+    "_note": "P5-04 — GEO-005 BAD (package): role_layer 3 is outside alt_layers.count 2, and reserved_layers repeats 0 (two roles claimed the same layer) — the op-level twins are always validator errors first, so this rule re-checks the compiled package (defence in depth).",
+    "schema": "de.package/2.3",
+    "op": "geo005_bad",
+    "op_hash": "sha256:fixture",
+    "role": "a",
+    "vehicle": { "type": "copter" },
+    "requires": [],
+    "fc_items": [],
+    "missions": {},
+    "manifest": [],
+    "events": {},
+    "handlers": {},
+    "alt_layers": { "base": 40, "step": 10, "count": 2 },
+    "role_layer": 3,
+    "reserved_layers": [0, 0]
+}

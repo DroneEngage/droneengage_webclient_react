@@ -74,12 +74,14 @@ describe('ClssVerifyFindings', () => {
         js_operation.m_operation = OP_AMBIGUOUS;
         act(() => { js_opVerify.fn_verifyNow(); });
         const { view } = renderPanel();
-        // SAF-010 fires once on 'beta'; VER-010 adds the summary info
+        // SAF-010 fires once on 'beta'; VER-010 adds the summary info;
+        // GEO-000 (P5-04) reports the missing DEM on a flying op
         expect(view.querySelector('[data-role="count-warning"]').textContent).toContain('1');
-        expect(view.querySelector('[data-role="count-info"]').textContent).toContain('1');
+        expect(view.querySelector('[data-role="count-info"]').textContent).toContain('2');
         const rows = view.querySelectorAll('[data-role="finding-row"]');
-        expect(rows.length).toBe(2);
+        expect(rows.length).toBe(3);
         expect(view.querySelector('[data-rule="SAF-010"]')).not.toBeNull();
+        expect(view.querySelector('[data-rule="GEO-000"]')).not.toBeNull();
         expect(view.textContent).toContain('scout › beta');
     });
 

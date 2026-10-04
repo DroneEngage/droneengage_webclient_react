@@ -27,6 +27,7 @@
  */
 
 // --- rule modules (add one import per file) ---
+import './geometry';
 import './ver010';
 import './saf010';
 // --- end rule modules ---

@@ -1,0 +1,17 @@
+{
+    "_note": "P5-04 — GEO-005 GOOD (package): role_layer 1 and reserved_layers [0,1] are all inside alt_layers.count 3 and unique.",
+    "schema": "de.package/2.3",
+    "op": "geo005_good",
+    "op_hash": "sha256:fixture",
+    "role": "a",
+    "vehicle": { "type": "copter" },
+    "requires": [],
+    "fc_items": [],
+    "missions": {},
+    "manifest": [],
+    "events": {},
+    "handlers": {},
+    "alt_layers": { "base": 40, "step": 10, "count": 3 },
+    "role_layer": 1,
+    "reserved_layers": [0, 1]
+}

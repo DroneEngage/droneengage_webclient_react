@@ -1,0 +1,19 @@
+{
+    "_note": "P5-04 — GEO-007 GOOD: every role flies — there is no static unit whose position is unknown at plan time.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "geo007_good",
+    "roles": { "scout": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 60] }
+                ]
+            }
+        }
+    }
+}

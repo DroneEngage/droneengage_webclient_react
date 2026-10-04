@@ -1,0 +1,29 @@
+{
+    "_note": "P5-04 — GEO-006 GOOD: the same keep-inside box, but the loiter holds at the centre — radius 100 m is far below the ~960 m to the nearest edge.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "geo006_good",
+    "fences": [
+        {
+            "id": "box",
+            "shape": "polygon",
+            "keep": "inside",
+            "hard": true,
+            "points": [[30.0, 31.0], [30.0, 31.02], [30.02, 31.02], [30.02, 31.0]]
+        }
+    ],
+    "roles": { "scout": { "count": 1, "vehicle": "plane" } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 40 },
+                    { "id": "w", "nav": "wp", "pos": [30.01, 31.01, 60] },
+                    { "id": "l", "nav": "loiter", "pos": [30.01, 31.01, 60], "time": 120, "radius": 100 }
+                ]
+            }
+        }
+    }
+}

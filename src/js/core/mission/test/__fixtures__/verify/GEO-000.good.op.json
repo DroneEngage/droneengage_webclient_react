@@ -1,0 +1,20 @@
+{
+    "_note": "P5-04 — GEO-000 GOOD: an all-static op has no terrain to clear — the missing-DEM info is not emitted even without ctx.dem.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "geo000_good",
+    "roles": { "mast": { "count": 1, "vehicle": "static" } },
+    "events": { "x.done": {} },
+    "missions": {
+        "mast": {
+            "listen": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "s", "do": "sdr.scan", "with": { "f_start": 800000000, "f_end": 900000000 } },
+                    { "id": "e", "emit": "x.done" }
+                ]
+            }
+        }
+    }
+}
