@@ -1,0 +1,39 @@
+{
+    "_note": "P5-01 — SAF-010 GOOD: same event 'target.found' triggers both missions but different priorities (5 vs 6) order the activation unambiguously.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "saf010_good",
+    "roles": { "scout": { "count": 1, "vehicle": "copter" } },
+    "events": { "target.found": { "payload": { "pos": "geo" } } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            },
+            "alpha": {
+                "trigger": "target.found",
+                "priority": 5,
+                "end": "land",
+                "steps": [
+                    { "id": "w", "nav": "wp", "pos": [30.2, 31.2, 50] },
+                    { "id": "l", "nav": "land", "pos": [30.2, 31.2] }
+                ]
+            },
+            "beta": {
+                "trigger": "target.found",
+                "priority": 6,
+                "end": "land",
+                "steps": [
+                    { "id": "w", "nav": "wp", "pos": [30.3, 31.3, 50] },
+                    { "id": "l", "nav": "land", "pos": [30.3, 31.3] }
+                ]
+            }
+        }
+    }
+}

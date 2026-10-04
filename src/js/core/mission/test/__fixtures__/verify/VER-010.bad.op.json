@@ -1,0 +1,20 @@
+{
+    "_note": "P5-01 — VER-010 BAD: a non-empty operation always produces the summary info (1 role, 1 mission).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "ver010_bad",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

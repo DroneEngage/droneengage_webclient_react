@@ -8,6 +8,7 @@ import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import ClssModalDialogBase from '../../dialogs/jsc_modalDialog_base.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
+import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { fn_roleCountRange, fn_roleMissions } from '../../../js/core/mission/deploy/binding';
 import i18n from '../../../js/i18n.js';
 
@@ -51,6 +52,8 @@ class ClssOpDeployDialog extends ClssModalDialogBase {
         super.componentDidMount();
         this.m_flag_mounted = true;
         js_opDeploy.fn_restore();
+        // P5-01 — the deploy gate verifies against the draft binding
+        js_opVerify.fn_verifyNow(js_opDeploy.fn_binding());
         this.fn_showDialog();
     }
 
@@ -271,11 +274,21 @@ class ClssOpDeployDialog extends ClssModalDialogBase {
         const prepared = session !== null;
         const canStart = js_opDeploy.fn_canStart();
         const blockers = prepared ? session.fn_startBlockers() : [];
+        // P5-01 — the verifier gate (V3): errors block PREPARE; each
+        // warning needs a tick before the fleet may deploy
+        const vgate = js_opVerify.fn_gate();
+        const vwarnings = js_opVerify.fn_findings().filter((f) => f.sev === 'warning');
+        const verrors = js_opVerify.fn_findings().filter((f) => f.sev === 'error');
 
         return this.fn_renderInPortal(
             <>
                 {this.state.is_open && <div className="modal-backdrop fade show" style={{ zIndex: 1050 }}></div>}
-                <EventBridge eventName={js_event.EE_opDeployUpdated} onEvent={() => this.fn_bump()} />
+                <EventBridge eventName={js_event.EE_opDeployUpdated} onEvent={() => {
+                    // a binding change re-verifies against the new draft
+                    js_opVerify.fn_verifyNow(js_opDeploy.fn_binding());
+                    this.fn_bump();
+                }} />
+                <EventBridge eventName={js_event.EE_opVerifyUpdated} onEvent={() => this.fn_bump()} />
                 <EventBridge eventName={js_event.EE_unitUpdated} onEvent={() => { js_opDeploy.fn_syncArmed(); }} />
                 <div
                     className={this.state.is_open ? 'modal fade show' : 'modal fade'}
@@ -328,6 +341,27 @@ class ClssOpDeployDialog extends ClssModalDialogBase {
                                     {compile !== null && !compile.ok && compile.errors.map((e, i) => (
                                         <div key={i} className="text-danger small">{e.path}: {e.message}</div>))}
 
+                                    {/* ---- verifier gate (P5-01) ---- */}
+                                    {!prepared && verrors.length > 0 && (
+                                        <div className="alert alert-danger py-1 small" data-role="verify-errors">
+                                            {verrors.map((f, i) => (
+                                                <div key={i}>{`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}</div>))}
+                                        </div>)}
+                                    {!prepared && vwarnings.length > 0 && (
+                                        <div className="alert alert-warning py-1 small" data-role="verify-warnings">
+                                            <div className="text-dark mb-1">
+                                                {T('verifyAckTip', 'acknowledge each warning before deploy — the keys are stored with the package')}
+                                            </div>
+                                            {vwarnings.map((f, i) => (
+                                                <label key={i} className="form-check-label d-flex align-items-center gap-1 text-dark"
+                                                    data-role="verify-ack-row">
+                                                    <input type="checkbox" className="form-check-input mt-0"
+                                                        checked={js_opVerify.fn_isAcked(f)}
+                                                        onChange={(e) => js_opVerify.fn_setAck(f, e.target.checked)} />
+                                                    {`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}
+                                                </label>))}
+                                        </div>)}
+
                                     {/* ---- 2. matrix ---- */}
                                     {prepared && this.fn_renderMatrix(session)}
                                     {prepared && this.fn_renderStartPickers(op, session)}
@@ -342,9 +376,16 @@ class ClssOpDeployDialog extends ClssModalDialogBase {
                                     {!prepared && (
                                         <button type="button"
                                             className="btn btn-primary btn-sm"
-                                            disabled={!check.ok}
+                                            data-role="op-prepare"
+                                            title={!vgate.ok
+                                                ? (vgate.errors > 0
+                                                    ? T('verifyErrTip', 'verifier errors block deploy')
+                                                    : T('verifyWarnTip', 'acknowledge every warning first'))
+                                                : ''}
+                                            disabled={!check.ok || !vgate.ok}
                                             onClick={() => this.fn_onPrepare()}>
                                             {T('prepare','PREPARE fleet')}
+                                            {vgate.errors > 0 ? ` (${vgate.errors} err)` : ''}
                                         </button>)}
                                     {prepared && (
                                         <button type="button"

@@ -1,0 +1,15 @@
+{
+    "title": "Verify",
+    "errors": "error(s)",
+    "warnings": "warning(s)",
+    "infos": "info",
+    "errorsTip": "verifier errors — they block upload and deploy",
+    "warningsTip": "verifier warnings — each needs an acknowledgement before upload/deploy",
+    "infosTip": "verifier info findings — display only",
+    "pendingAck": "{{count}} warning(s) need acknowledgement",
+    "ackTip": "acknowledge this warning — the ack key is stored with the deployed package",
+    "noFindings": "no verifier findings",
+    "verifyAckTip": "acknowledge each warning before deploy — the keys are stored with the package",
+    "verifyErrTip": "verifier errors block deploy",
+    "verifyWarnTip": "acknowledge every warning first"
+}

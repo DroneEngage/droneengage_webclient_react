@@ -15,6 +15,7 @@ import {
     fn_do_modal_class_pick,
 } from '../../../js/app/js_main.js'
 import { js_operation } from '../../../js/plan/js_operation.js'
+import { js_opVerify } from '../../../js/plan/js_opVerify.js'
 import '../../../js/plan/js_op_fence_view.js'   // TASK-P4A-12 — draws op.fences on the map
 import '../../../js/plan/js_op_alloc_view.js'   // TASK-P4B-05 — draws assigned alloc sectors on the map
 import { js_allocCoord } from '../../../js/fleet/js_allocCoord.js'
@@ -27,6 +28,7 @@ import {
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx'
 import { ClssSensorMissionEditor } from './jsc_ctrl_sensor_mission_editor.jsx'
 import { ClssTemplatePreview } from './jsc_ctrl_template_preview.jsx'
+import { ClssVerifyFindings } from './jsc_ctrl_verify_findings.jsx'
 import i18n from '../../../js/i18n.js'
 import { fn_exportPlanV1 } from '../../../js/core/mission/exportV1'
 import { fn_opHash, fn_packageWire } from '../../../js/core/mission/packageHash'
@@ -1287,6 +1289,17 @@ export class ClssOperationPanel extends React.Component {
     fn_doUploadCompiled(v_andruavUnit) {
         const c_result = js_operation.m_compileResult;
         if (c_result === null || c_result.ok !== true) return;  // errors already shown
+        // TASK-P5-01 — the deploy gate is always on: re-verify now so the
+        // verdict cannot go stale, then refuse errors and un-acked warnings
+        js_opVerify.fn_verifyNow();
+        const c_vgate = js_opVerify.fn_gate();
+        if (c_vgate.ok !== true) {
+            fn_do_modal_alert('Upload Package',
+                (c_vgate.errors > 0
+                    ? `${c_vgate.errors} verifier error(s) — fix them before upload.`
+                    : `${c_vgate.pendingWarnings} warning(s) need acknowledgement in the Verify list.`));
+            return;
+        }
         // the nav adapter never swaps the mission the FC is flying (AUTO) nor
         // while DE-Pilot flies the drone (any AP mode). Plain GUIDED is fine.
         if (v_andruavUnit !== null && v_andruavUnit !== undefined) {
@@ -1309,7 +1322,9 @@ export class ClssOperationPanel extends React.Component {
             `Send package '${c_op}' (role ${c_role}, missions: ${c_missions}) to this unit? It replaces the unit's package and its FC mission.`,
             function (p_approved) {
                 if (p_approved !== true) return;
-                AndruavClientFacade.API_uploadDEPackage(v_andruavUnit, c_wire, true);
+                // acked warning keys ride the 1085 upload for de_comm's journal
+                AndruavClientFacade.API_uploadDEPackage(v_andruavUnit, c_wire, true,
+                    js_opVerify.fn_ackKeys());
             }, 'YES', 'bg-danger txt-theme-aware');
     }
 
@@ -1351,9 +1366,18 @@ export class ClssOperationPanel extends React.Component {
 
         const c_key = this.key;
         const c_static = this.fn_isStaticTab();   // SU-05 — nav tools are hidden on a static tab
+        // TASK-P5-01 — the verifier gate: errors and un-acked warnings
+        // disable Op:Upload (the count goes on the button's title)
+        const c_vgate = js_opVerify.fn_gate();
+        const c_uploadTip = (c_vgate.errors > 0)
+            ? `${c_vgate.errors} verifier error(s) — fix them before upload`
+            : (c_vgate.pendingWarnings > 0)
+                ? `${c_vgate.pendingWarnings} warning(s) need acknowledgement in the Verify list`
+                : "Compile this tab's role and upload it to this tab's drone (1085)";
         return (
             <div key={'op' + c_key} className="css_margin_top_small">
                 <EventBridge eventName={js_event.EE_operationUpdated} onEvent={() => this.fn_bump()} />
+                <EventBridge eventName={js_event.EE_opVerifyUpdated} onEvent={() => this.fn_bump()} />
                 <EventBridge eventName={js_event.EE_Mission_Saved} onEvent={(p) => this.fn_onMissionSaved(p)} />
                 <EventBridge eventName={js_event.EE_mapMissionUpdate} onEvent={() => this.fn_bump()} />
                 <EventBridge eventName={js_event.EE_onShapeEdited} onEvent={() => this.fn_bump()} />
@@ -1399,8 +1423,11 @@ export class ClssOperationPanel extends React.Component {
                             type="button" onClick={() => fn_do_modal_apply_all(this.props.p_mission)} >Apply All</button>
                     )}
                     <button id='op_btn_upload_pkg' key={'op6' + c_key} className="btn btn-danger btn-sm ctrlbtn"
-                        title="Compile this tab's role and upload it to this tab's drone (1085)"
-                        type="button" onClick={() => this.fn_onUploadPackage()} >Op:Upload</button>
+                        data-role="op-upload"
+                        title={c_uploadTip}
+                        disabled={c_vgate.ok !== true}
+                        type="button" onClick={() => this.fn_onUploadPackage()} >
+                        Op:Upload{c_vgate.errors > 0 ? ` (${c_vgate.errors})` : ''}</button>
                     <button id='op_btn_deploy' key={'op9' + c_key} className="btn btn-primary btn-sm ctrlbtn"
                         title="P4A-09: bind vehicles to roles and two-phase deploy the fleet (1094 PREPARE/START)"
                         type="button" onClick={() => js_dialogs.fn_showOpDeploy()} >Op:Deploy</button>
@@ -1417,6 +1444,7 @@ export class ClssOperationPanel extends React.Component {
                 {this.fn_renderFences(c_key)}
                 {this.fn_renderEvents(c_key)}
                 {this.fn_renderActions(c_role, c_key)}
+                <ClssVerifyFindings key={'opvf' + c_key} />
                 {c_result !== null && c_result.ok === true && (
                     <ClssTemplatePreview
                         key={'optpl' + c_key}

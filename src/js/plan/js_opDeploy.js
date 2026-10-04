@@ -18,6 +18,7 @@ import * as js_session from '../state/session.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_operation } from './js_operation.js';
+import { js_opVerify } from './js_opVerify.js';
 import { AndruavClientFacade } from '../protocol/server_comm/js_andruav_facade.js';
 import { js_fleetClock } from '../fleet/js_fleetClock.js';
 import { compileOperation } from '../core/mission/compile';
@@ -240,6 +241,29 @@ class ClssOpDeploy {
     fn_prepare() {
         const op = js_operation.m_operation;
         if (op === null) return { ok: false, errors: [{ path: 'operation', message: 'no operation loaded' }] };
+
+        // TASK-P5-01 — the verifier gate (V3) runs before any PREPARE
+        // leaves: errors block outright, warnings block until the
+        // operator ticked each one (the dialog's checklist). Re-verified
+        // against the DRAFT binding so the verdict is current.
+        const c_findings = js_opVerify.fn_verifyNow(this.m_binding);
+        const c_verrors = c_findings.filter((f) => f.sev === 'error');
+        if (c_verrors.length > 0) {
+            return {
+                ok: false,
+                errors: c_verrors.map((f) => ({ path: f.path, message: `${f.rule}: ${f.msg}` })),
+            };
+        }
+        const c_pending = js_opVerify.fn_pendingWarnings();
+        if (c_pending.length > 0) {
+            return {
+                ok: false,
+                errors: c_pending.map((f) => ({
+                    path: f.path, message: `${f.rule} needs acknowledgement: ${f.msg}`,
+                })),
+            };
+        }
+
         const compiled = this.fn_compileAll();
         if (!compiled.ok) return { ok: false, errors: compiled.errors };
 
@@ -420,7 +444,11 @@ class ClssOpDeploy {
                 { pkg: pkg.pkg, hash: pkg.hash, bind, run: d.run },
                 { kind: 'de_package',
                   meta: { op: d.op, op_hash: d.opHash, role: u.role,
-                          hash: pkg.hash, run: d.run } });
+                          hash: pkg.hash, run: d.run,
+                          // P5-01 — the acknowledged warning keys
+                          // (V3 audit trail); absent when none
+                          ...(js_opVerify.fn_ackKeys().length > 0
+                              ? { ack: js_opVerify.fn_ackKeys() } : {}) } });
         }
         this.m_archived = true;
     }

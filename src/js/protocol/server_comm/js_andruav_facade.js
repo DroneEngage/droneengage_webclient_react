@@ -732,7 +732,7 @@ class CAndruavClientFacade {
      * (src/js/core/mission/packageHash.ts): {pkg: canonical string,
      * hash: "sha256:<hex>"}. The vehicle hashes `pkg` bytes verbatim.
      */
-    API_uploadDEPackage(p_andruavUnit, p_wire, p_eraseFirst) {
+    API_uploadDEPackage(p_andruavUnit, p_wire, p_eraseFirst, p_ack) {
         if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
 
         const v_msg = {
@@ -740,6 +740,10 @@ class CAndruavClientFacade {
             hash: p_wire.hash,
             e: p_eraseFirst === true
         };
+        // P5-01 — the operator's acknowledged verifier warnings
+        // (["<rule>@<path>", ...]); de_comm journals "VERIFY ack=<n>",
+        // older de_comm ignores the field
+        if (Array.isArray(p_ack) && p_ack.length > 0) v_msg.ack = p_ack;
 
         js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_DE_Package_Upload, v_msg);
     };

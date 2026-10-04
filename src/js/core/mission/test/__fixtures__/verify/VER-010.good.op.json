@@ -1,0 +1,6 @@
+{
+    "_note": "P5-01 — VER-010 GOOD: an empty operation has nothing to summarize, so VER-010 emits no finding.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "ver010_good"
+}

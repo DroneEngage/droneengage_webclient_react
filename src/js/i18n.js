@@ -101,6 +101,12 @@ import ru_jsc_approval_queue from '../locales/ru/jsc_approval_queue.json';
 import ar_jsc_approval_queue from '../locales/ar/jsc_approval_queue.json';
 import fr_jsc_approval_queue from '../locales/fr/jsc_approval_queue.json';
 
+import en_jsc_op_verify from '../locales/en/jsc_op_verify.json';
+import es_jsc_op_verify from '../locales/es/jsc_op_verify.json';
+import ru_jsc_op_verify from '../locales/ru/jsc_op_verify.json';
+import ar_jsc_op_verify from '../locales/ar/jsc_op_verify.json';
+import fr_jsc_op_verify from '../locales/fr/jsc_op_verify.json';
+
 
 i18n
   .use(initReactI18next)
@@ -123,7 +129,8 @@ i18n
         capForm: en_jsc_cap_param_form,
         opDeploy: en_jsc_op_deploy,
         opPanel: en_jsc_operation_panel,
-        approvalQueue: en_jsc_approval_queue
+        approvalQueue: en_jsc_approval_queue,
+        opVerify: en_jsc_op_verify
       },
       es: {
         translation: esTranslation,
@@ -141,7 +148,8 @@ i18n
         capForm: es_jsc_cap_param_form,
         opDeploy: es_jsc_op_deploy,
         opPanel: es_jsc_operation_panel,
-        approvalQueue: es_jsc_approval_queue
+        approvalQueue: es_jsc_approval_queue,
+        opVerify: es_jsc_op_verify
       },
       ar: {
         translation: arTranslation,
@@ -159,7 +167,8 @@ i18n
         capForm: ar_jsc_cap_param_form,
         opDeploy: ar_jsc_op_deploy,
         opPanel: ar_jsc_operation_panel,
-        approvalQueue: ar_jsc_approval_queue
+        approvalQueue: ar_jsc_approval_queue,
+        opVerify: ar_jsc_op_verify
       },
       fr: {
         translation: frTranslation,
@@ -177,7 +186,8 @@ i18n
         capForm: fr_jsc_cap_param_form,
         opDeploy: fr_jsc_op_deploy,
         opPanel: fr_jsc_operation_panel,
-        approvalQueue: fr_jsc_approval_queue
+        approvalQueue: fr_jsc_approval_queue,
+        opVerify: fr_jsc_op_verify
       },
       ru: {
         translation: ruTranslation,
@@ -195,7 +205,8 @@ i18n
         capForm: ru_jsc_cap_param_form,
         opDeploy: ru_jsc_op_deploy,
         opPanel: ru_jsc_operation_panel,
-        approvalQueue: ru_jsc_approval_queue
+        approvalQueue: ru_jsc_approval_queue,
+        opVerify: ru_jsc_op_verify
       },
     },
     fallbackLng: 'en', // Default to English
