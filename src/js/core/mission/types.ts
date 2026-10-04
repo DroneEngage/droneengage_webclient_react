@@ -580,8 +580,9 @@ export interface Operation {
     op: string;
     comment?: string;
     /**
-     * Literal operation params. Typed key: `airframe` (P5-05 override
-     * map — a {role: AirframeOverride} object).
+     * Literal operation params. Typed keys: `airframe` (P5-05 override
+     * map — a {role: AirframeOverride} object) and `allow_auto_physical`
+     * (P5-03 SAF-020 opt-out boolean).
      */
     params?: Record<string, OpParamValue>;
     roles?: Record<string, Role>;

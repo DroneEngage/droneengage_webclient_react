@@ -1,0 +1,14 @@
+{
+    "_note": "P5-03 — SEN-002 GOOD: three live sensor missions — inside the four-lane limit.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "sen002_good",
+    "roles": { "u": { "count": 1, "vehicle": "copter", "requires": ["sdr", "camera", "sound"] } },
+    "missions": {
+        "u": {
+            "s_sdr":    { "trigger": "op.start", "end": "hold", "steps": [ { "id": "d", "do": "sdr.scan", "timeout": 10 } ] },
+            "s_cam":    { "trigger": "op.start", "end": "hold", "steps": [ { "id": "d", "do": "camera.capture", "timeout": 10 } ] },
+            "s_sound":  { "trigger": "op.start", "end": "hold", "steps": [ { "id": "d", "do": "sound.say", "timeout": 10 } ] }
+        }
+    }
+}

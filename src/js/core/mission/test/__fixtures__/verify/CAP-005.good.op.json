@@ -1,0 +1,21 @@
+{
+    "_note": "P5-03 — CAP-005 GOOD: camera.capture is a current name, not an alias.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap005_good",
+    "roles": { "ear": { "count": 1, "vehicle": "copter", "requires": ["camera"] } },
+    "missions": {
+        "ear": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50],
+                      "actions": [ { "on": "reached", "do": "camera.capture" } ] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

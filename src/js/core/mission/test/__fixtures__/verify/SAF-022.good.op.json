@@ -1,0 +1,21 @@
+{
+    "_note": "P5-03 — SAF-022 GOOD: the flying role has all three contingency handlers.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "saf022_good",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "handlers": { "battery_low": "rtl", "comm_lost": "land", "geofence": "rtl" },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

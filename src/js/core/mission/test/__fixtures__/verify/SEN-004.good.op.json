@@ -1,0 +1,19 @@
+{
+    "_note": "P5-03 — SEN-004 GOOD: the scan is stopped in on_exit.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "sen004_good",
+    "roles": { "u": { "count": 1, "vehicle": "static", "requires": ["sdr"] } },
+    "missions": {
+        "u": {
+            "scan": {
+                "trigger": "op.start",
+                "end": "hold",
+                "on_exit": [ { "do": "sdr.stop" } ],
+                "steps": [
+                    { "id": "d", "do": "sdr.scan", "timeout": 10 }
+                ]
+            }
+        }
+    }
+}

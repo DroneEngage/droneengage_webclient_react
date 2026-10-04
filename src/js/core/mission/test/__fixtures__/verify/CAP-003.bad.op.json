@@ -1,0 +1,21 @@
+{
+    "_note": "P5-03 — CAP-003 BAD: role 'drop' invokes payload.release but no module owns 'payload' on u1.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap003_bad",
+    "roles": { "drop": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "drop": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "loiter", "pos": [30.1, 31.1, 50], "time": 60,
+                      "actions": [ { "on": "reached", "do": "payload.release", "approval": "operator" } ] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

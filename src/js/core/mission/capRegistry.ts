@@ -52,6 +52,13 @@ export interface CapRegistry {
      * picker). Aliases are included; bridge entries too.
      */
     actions(): string[];
+    /**
+     * TASK-P5-03 — the module id owning a namespace in the source report
+     * (source 'unit' only; undefined for bridge namespaces and the stub).
+     * Lets CAP-003 name the payload provider (gpio vs de_mavlink).
+     */
+    // eslint-disable-next-line no-unused-vars -- type signature params are documentation
+    owner?(p_ns: string): string | undefined;
 }
 
 /** v1 namespaces served by the supervisor/de_comm bridge (README E9). */
@@ -105,6 +112,8 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
     const actions = new Map<string, CapRegistryAction>();
     const events = new Map<string, CapEvent>();
     const namespaces = new Set<string>();
+    /** namespace -> owning module id (real adverts only — bridge has none). */
+    const owners = new Map<string, string>();
 
     const addBridge = (ns: string, names: string[] | undefined): void => {
         for (const act of names ?? []) {
@@ -125,6 +134,8 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
             continue;
         }
         const advert = (entry as CapReportEntry).advert;
+        const ownerModule = (entry as CapReportEntry).module;
+        if (typeof ownerModule === 'string') owners.set(ns, ownerModule);
         for (const act of Object.keys(advert?.actions ?? {})) {
             actions.set(`${ns}.${act}`, (advert.actions as Record<string, CapAction>)[act]);
         }
@@ -159,6 +170,7 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
         action: (name) => actions.get(name),
         event: (name) => events.get(name),
         actions: () => [...actions.keys()].sort(),
+        owner: (ns) => owners.get(ns),
     };
 }
 

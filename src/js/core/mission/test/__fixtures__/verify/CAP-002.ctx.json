@@ -1,0 +1,20 @@
+{
+    "_note": "P5-03 — CAP-002 ctx: unit u1 bound to role 'eye'; camera.capture takes an optional int 'count'.",
+    "binding": { "eye": ["u1"] },
+    "registries": {
+        "u1": {
+            "caps": {
+                "camera": {
+                    "ch": "c1", "module": "de_camera", "ver": "1.0",
+                    "advert": {
+                        "schema": "de.cap/1", "ns": "camera", "module": "de_camera", "ver": "1.0",
+                        "actions": {
+                            "capture": { "params": { "count": { "type": "int", "min": 1, "max": 10 } } }
+                        }
+                    }
+                }
+            },
+            "state": {}, "t": 0
+        }
+    }
+}

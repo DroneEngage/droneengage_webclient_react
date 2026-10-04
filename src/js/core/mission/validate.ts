@@ -2305,6 +2305,10 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
         if (p.sep_policy !== undefined && p.sep_policy !== 'alert' && p.sep_policy !== 'block_new') {
             err('params.sep_policy', `sep_policy must be 'alert' | 'block_new' (default 'alert')`);
         }
+        // P5-03 — SAF-020 opt-out flag (the verifier warns when it is set).
+        if (p.allow_auto_physical !== undefined && typeof p.allow_auto_physical !== 'boolean') {
+            err('params.allow_auto_physical', 'allow_auto_physical must be a boolean (default false)');
+        }
     }
 
     // Declared events — collected before missions so steps can reference them.

@@ -33,6 +33,9 @@ import './geometry';
 import './liveness';
 import './ver010';
 import './saf010';
+import './safety';
+import './capability';
+import './sensor';
 // --- end rule modules ---
 
 export type {

@@ -1,0 +1,20 @@
+{
+    "_note": "P5-03 — SAF-022 BAD: a flying role with no contingency handlers — battery_low, comm_lost warn; geofence is info (no fences declared).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "saf022_bad",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

@@ -1,0 +1,18 @@
+{
+    "_note": "P5-03 — CAP-005 BAD: 'sdr.scan' is the deprecated alias of u1's 'sdr.tune'.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap005_bad",
+    "roles": { "ear": { "count": 1, "vehicle": "copter", "requires": ["sdr"] } },
+    "missions": {
+        "ear": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "d", "do": "sdr.scan", "timeout": 10 }
+                ]
+            }
+        }
+    }
+}

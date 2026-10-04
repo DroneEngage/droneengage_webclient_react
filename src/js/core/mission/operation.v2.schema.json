@@ -133,7 +133,9 @@
             "type": "object",
             "description": "Literal constants only. The ${...} expression syntax is reserved for Phase 4B; any '${' in a string value is a validation error in Phase 1. P5-05: at op level the reserved `airframe` key holds a {role: AirframeOverride} endurance-model map (verify/ESTIMATES.md); mission params stay scalar.",
             "properties": {
-                "airframe": { "$ref": "#/$defs/airframeOverrides" }
+                "airframe": { "$ref": "#/$defs/airframeOverrides" },
+                "allow_auto_physical": { "type": "boolean",
+                    "description": "TASK-P5-03 — SAF-020 opt-out: physical actions (payload.*, a ground-start template launch) with approval 'auto' report as warnings instead of errors; the verifier flags the flag itself." }
             },
             "additionalProperties": { "type": ["number", "string", "boolean"] }
         },

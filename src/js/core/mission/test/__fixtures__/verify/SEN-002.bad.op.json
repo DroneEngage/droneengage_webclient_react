@@ -1,0 +1,16 @@
+{
+    "_note": "P5-03 — SEN-002 BAD: five live sensor missions claiming five different namespaces — all can be active at once (max 4).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "sen002_bad",
+    "roles": { "u": { "count": 1, "vehicle": "copter", "requires": ["sdr", "camera", "sound", "gpio", "visual_tracker"] } },
+    "missions": {
+        "u": {
+            "s_sdr":    { "trigger": "op.start", "end": "hold", "steps": [ { "id": "d", "do": "sdr.scan", "timeout": 10 } ] },
+            "s_cam":    { "trigger": "op.start", "end": "hold", "steps": [ { "id": "d", "do": "camera.capture", "timeout": 10 } ] },
+            "s_sound":  { "trigger": "op.start", "end": "hold", "steps": [ { "id": "d", "do": "sound.say", "timeout": 10 } ] },
+            "s_gpio":   { "trigger": "op.start", "end": "hold", "steps": [ { "id": "d", "do": "gpio.write", "timeout": 10 } ] },
+            "s_track":  { "trigger": "op.start", "end": "hold", "steps": [ { "id": "d", "do": "visual_tracker.start", "timeout": 10 } ] }
+        }
+    }
+}

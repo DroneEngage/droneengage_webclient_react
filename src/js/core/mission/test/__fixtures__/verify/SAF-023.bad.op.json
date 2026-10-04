@@ -1,0 +1,34 @@
+{
+    "_note": "P5-03 — SAF-023 BAD: a fleet barrier waits on 'scout.done' from role 'scout' but the op has no peer_lost handler.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "saf023_bad",
+    "roles": { "scout": { "count": 1, "vehicle": "copter" }, "drop": { "count": 1, "vehicle": "copter" } },
+    "events": { "scout.done": {} },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "e", "emit": "scout.done" },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        },
+        "drop": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "g", "gate": { "all_of": [ { "event": "scout.done", "from": "scout", "n": 1 } ] }, "timeout": 300, "on_timeout": "rtl" },
+                    { "id": "w", "nav": "wp", "pos": [30.2, 31.2, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

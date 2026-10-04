@@ -1,0 +1,21 @@
+{
+    "_note": "P5-03 — CAP-002 GOOD: the capture params satisfy u1's advert.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap002_good",
+    "roles": { "eye": { "count": 1, "vehicle": "copter", "requires": ["camera"] } },
+    "missions": {
+        "eye": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50],
+                      "actions": [ { "on": "reached", "do": "camera.capture", "with": { "count": 2 } } ] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

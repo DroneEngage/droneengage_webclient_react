@@ -76,12 +76,15 @@ describe('ClssVerifyFindings', () => {
         const { view } = renderPanel();
         // SAF-010 fires once on 'beta'; LIV-002 (P5-02) warns on both
         // 'target.found' triggers — the plan never produces it, only a
-        // manual GCS fire can; VER-010 adds the summary info; GEO-000
-        // (P5-04) reports the missing DEM on a flying op
-        expect(view.querySelector('[data-role="count-warning"]').textContent).toContain('3');
-        expect(view.querySelector('[data-role="count-info"]').textContent).toContain('2');
+        // manual GCS fire can; SAF-022 (P5-03) adds battery_low +
+        // comm_lost warnings and the fence-less geofence info; VER-010
+        // adds the summary info; GEO-000 (P5-04) reports the missing DEM
+        // on a flying op; CAP-001..005 (P5-03) and END-001..004 (P5-05)
+        // each add one "not checked" info without binding/fleet ctx
+        expect(view.querySelector('[data-role="count-warning"]').textContent).toContain('5');
+        expect(view.querySelector('[data-role="count-info"]').textContent).toContain('12');
         const rows = view.querySelectorAll('[data-role="finding-row"]');
-        expect(rows.length).toBe(5);
+        expect(rows.length).toBe(17);
         expect(view.querySelector('[data-rule="SAF-010"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="LIV-002"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="GEO-000"]')).not.toBeNull();
@@ -93,10 +96,11 @@ describe('ClssVerifyFindings', () => {
         act(() => { js_opVerify.fn_verifyNow(); });
         expect(js_opVerify.fn_gate().ok).toBe(false);
         const { view } = renderPanel();
-        // P5-02 — three warnings now: the two LIV-002 operator-only
-        // trigger warnings plus the SAF-010 ambiguity one
+        // five warnings now: the two LIV-002 operator-only trigger
+        // warnings, the SAF-010 ambiguity one, and SAF-022's missing
+        // battery_low/comm_lost handlers (P5-03)
         const boxes = view.querySelectorAll('[data-role="finding-ack"]');
-        expect(boxes.length).toBe(3);
+        expect(boxes.length).toBe(5);
         act(() => {
             boxes.forEach((b) => b.click());
         });
@@ -105,6 +109,8 @@ describe('ClssVerifyFindings', () => {
             'LIV-002@missions.scout.alpha.trigger',
             'LIV-002@missions.scout.beta.trigger',
             'SAF-010@missions.scout.beta.priority',
+            'SAF-022@handlers.battery_low',
+            'SAF-022@handlers.comm_lost',
         ]);
     });
 

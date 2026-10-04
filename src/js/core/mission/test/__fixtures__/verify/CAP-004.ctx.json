@@ -1,0 +1,5 @@
+{
+    "_note": "P5-03 — CAP-004 ctx: unit u1 bound to role 'w' reports class 'plane'.",
+    "binding": { "w": ["u1"] },
+    "fleet": { "u1": { "cls": "plane", "home": [30.0, 31.0] } }
+}

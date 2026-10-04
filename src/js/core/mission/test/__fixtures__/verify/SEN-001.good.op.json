@@ -1,0 +1,28 @@
+{
+    "_note": "P5-03 — SEN-001 GOOD: flight uses camera.*, the sensor lane claims sdr — no shared namespace.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "sen001_good",
+    "roles": { "watch": { "count": 1, "vehicle": "copter", "requires": ["sdr", "camera"] } },
+    "missions": {
+        "watch": {
+            "fly": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50],
+                      "actions": [ { "on": "reached", "do": "camera.capture" } ] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            },
+            "listen": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "d", "do": "sdr.scan", "timeout": 10 }
+                ]
+            }
+        }
+    }
+}

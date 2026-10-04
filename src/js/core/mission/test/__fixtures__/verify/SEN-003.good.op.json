@@ -1,0 +1,21 @@
+{
+    "_note": "P5-03 — SEN-003 GOOD: the gate timeout (120 s) is at least repeat_min_s (60).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "sen003_good",
+    "roles": { "u": { "count": 1, "vehicle": "static", "requires": ["sdr"] } },
+    "events": { "sdr.signal": {} },
+    "missions": {
+        "u": {
+            "rep": {
+                "trigger": "op.start",
+                "end": "repeat",
+                "repeat_min_s": 60,
+                "steps": [
+                    { "id": "d", "do": "sdr.scan", "timeout": 10 },
+                    { "id": "g", "gate": { "event": "sdr.signal" }, "timeout": 120, "on_timeout": "continue" }
+                ]
+            }
+        }
+    }
+}

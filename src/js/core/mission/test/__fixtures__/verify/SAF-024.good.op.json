@@ -1,0 +1,21 @@
+{
+    "_note": "P5-03 — SAF-024 GOOD: the plane backstop rtls after 120 s.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "saf024_good",
+    "roles": { "w": { "count": 1, "vehicle": "plane" } },
+    "missions": {
+        "w": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "end_backstop": { "timeout": 120, "then": "rtl" },
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 60 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 80] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

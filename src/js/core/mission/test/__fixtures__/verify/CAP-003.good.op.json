@@ -1,0 +1,21 @@
+{
+    "_note": "P5-03 — CAP-003 GOOD: no payload.* use — the rule stays silent even though u1 lacks a payload owner.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap003_good",
+    "roles": { "drop": { "count": 1, "vehicle": "copter", "requires": ["camera"] } },
+    "missions": {
+        "drop": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50],
+                      "actions": [ { "on": "reached", "do": "camera.capture" } ] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

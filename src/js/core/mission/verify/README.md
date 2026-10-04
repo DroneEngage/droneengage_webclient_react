@@ -78,7 +78,8 @@ import './<name>';
    - package-level rules use `.bad.pkg.json` / `.good.pkg.json`
    - optional `test/__fixtures__/verify/<RULE>.ctx.json` — the
      `VerifyCtx` sidecar (JSON-able keys only: `binding`, `fleet`,
-     `fences`, `now`, `seed`)
+     `fences`, `now`, `seed`; `registries` carries serialized 1089
+     `UnitCapabilities` — the CAP rules normalize either form)
 
 ## Rules of the house
 

@@ -1,0 +1,20 @@
+{
+    "_note": "P5-03 — CAP-004 BAD: role 'w' wants a copter but the bound unit is a plane.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap004_bad",
+    "roles": { "w": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "w": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

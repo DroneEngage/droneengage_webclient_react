@@ -1,0 +1,71 @@
+{
+  "schema": "de.package/2.1",
+  "op": "rf_watch",
+  "op_hash": "sha256:57cd0fe8b6f67b9b726177f4b907cf7fa84f628e5579b099d7d25cb0ebb6bade",
+  "role": "sdr_mast",
+  "vehicle": {
+    "type": "static"
+  },
+  "requires": [
+    "sdr"
+  ],
+  "fc_items": [],
+  "missions": {
+    "watch_rf": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "sensor": true,
+      "end_state": "repeat",
+      "repeat_min_s": 30,
+      "claims": [
+        "sdr"
+      ],
+      "on_exit": [
+        {
+          "do": "sdr.stop"
+        }
+      ],
+      "steps": [
+        {
+          "id": "scan",
+          "k": "do",
+          "do": "payload.release",
+          "with": {
+            "f_start": 868000000,
+            "f_end": 870000000
+          },
+          "timeout": 10,
+          "on_error": "end"
+        },
+        {
+          "id": "listen",
+          "k": "gate",
+          "event": "sdr.signal",
+          "timeout": 600,
+          "on_timeout": "end"
+        },
+        {
+          "id": "report",
+          "k": "emit",
+          "event": "phone.signal",
+          "payload_from": "listen"
+        }
+      ]
+    }
+  },
+  "manifest": [],
+  "events": {
+    "sdr.signal": {},
+    "phone.signal": {
+      "payload": {
+        "pos": "geo",
+        "rssi_dbm": "number"
+      }
+    }
+  },
+  "handlers": {},
+  "hash": "sha256:e6c33cad8883bc4dd5b3992d50c980964e4bb6ce1c810a969bb68eb4f82d2213",
+  "_note": "P5-03 \u2014 SAF-021 BAD: a payload.* action inside a compiled sensor mission (4B B1 re-check)."
+}
