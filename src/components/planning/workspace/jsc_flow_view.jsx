@@ -1,0 +1,1165 @@
+/**
+ * TASK-P6-02 — ClssFlowView: the Flow (swimlane) tab of the operation
+ * workspace (README O3 — DOM blocks + ONE SVG overlay, no diagram
+ * library).
+ *
+ * One lane per role (static roles last, mast badge), one row per phase
+ * plus the unphased row, mission blocks sorted by priority inside each
+ * cell. Arrows come from the P5-02 event graph (flowLayout.ts computes
+ * them): emit port -> every consumer port, coloured by liveness (dead =
+ * red dashed, LIV-003 cycles = red loop). Hover highlights the whole
+ * event path; clicking an arrow removes the wait term after a confirm.
+ *
+ * Every edit is a store action — the view keeps no op copy (U1):
+ * trigger/priority/approval/end through updateMission, phase membership
+ * through setMissionPhase (drag a block between rows), mission order
+ * through moveMission, the events/phases/end/handlers tables through
+ * setEvent/setPhase/setEnd/setHandler, and drag-to-wire through
+ * updateMission ('trigger on it') or addStep ('add a gate waiting').
+ * Double-click/Enter opens the step list side panel (sensor missions
+ * reuse ClssSensorMissionEditor); 'Map' jumps to the Map tab with the
+ * shared selection.
+ */
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+import i18n from '../../../js/i18n.js';
+import * as js_session from '../../../js/state/session.js';
+import { js_opStore } from '../../../js/core/mission/workspace/opStore';
+import { useOpStore } from '../../../js/hooks/useOpStore.js';
+import { js_operation } from '../../../js/plan/js_operation.js';
+import { js_opVerify } from '../../../js/plan/js_opVerify.js';
+import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
+import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
+import {
+    fn_flowLayout, fn_flowRemoveConsumer, fn_flowGateInsert, fn_flowNewMission,
+    fn_flowPortPhase, fn_flowPortEnd,
+} from '../../../js/core/mission/workspace/flowLayout';
+import { fn_registryFromStub, fn_registryFromUnitCaps } from '../../../js/core/mission/capRegistry';
+import { fn_missionIsSensor } from '../../../js/core/mission/validate';
+import opSchema from '../../../js/core/mission/operation.v2.schema.json';
+
+import { ClssSensorMissionEditor } from '../mission/jsc_ctrl_sensor_mission_editor.jsx';
+
+const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
+const c_selectCls = 'form-select form-select-sm w-auto txt-theme-aware bg-dark';
+
+/** arrow stroke per liveness strength (dead = red dashed). */
+const C_ARROW_COLOR = {
+    internal: '#66bb6a',
+    external: '#42a5f5',
+    operator: '#ffa726',
+    dead: '#ef5350',
+};
+const C_CYCLE_COLOR = '#ef5350';
+
+/** dataTransfer mime types for the two drag kinds. */
+const C_DRAG_PORT = 'application/x-de-flow-port';
+const C_DRAG_MISSION = 'application/x-de-flow-mission';
+
+const C_GATE_TIMEOUT_FLIGHT = ['rtl', 'land', 'continue', 'hold'];
+const C_GATE_TIMEOUT_SENSOR = ['continue', 'end'];
+const C_END_FLIGHT = ['hold', 'rtl', 'land'];
+const C_END_SENSOR = ['hold', 'repeat'];
+const C_APPROVALS = ['auto', 'operator'];
+
+function fn_T(p_key, p_default, p_opts) {
+    return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
+}
+
+/** short summary of a step for the flight step list. */
+function fn_stepSummary(p_step) {
+    if (p_step === null || typeof p_step !== 'object') return '?';
+    if (p_step.nav !== undefined) {
+        const bits = [p_step.nav];
+        if (p_step.alt !== undefined) bits.push(`alt ${p_step.alt}`);
+        if (p_step.pos !== undefined) bits.push(`pos ${Number(p_step.pos[0]).toFixed(4)},${Number(p_step.pos[1]).toFixed(4)}`);
+        if (p_step.time !== undefined) bits.push(`${p_step.time}s`);
+        if (p_step.unlim === true) bits.push('unlim');
+        if (p_step.turns !== undefined) bits.push(`${p_step.turns} turns`);
+        return bits.join(' ');
+    }
+    if (p_step.set !== undefined) return `set ${p_step.set}`;
+    if (p_step.gate !== undefined) {
+        const g = p_step.gate;
+        const c_wait = g.event ?? (g.all_of ? 'all_of' : '') + (g.any_of ? 'any_of' : '');
+        return `gate ${c_wait} · ${p_step.timeout}s → ${p_step.on_timeout}`;
+    }
+    if (p_step.branch !== undefined) {
+        return `branch ${p_step.branch?.if_event ?? ''} → ${p_step.branch?.then ?? ''}/${p_step.branch?.else ?? '—'}`;
+    }
+    if (p_step.emit !== undefined) return `emit ${p_step.emit}`;
+    if (p_step.do !== undefined) return `do ${p_step.do}`;
+    if (p_step.pattern !== undefined) return `pattern ${p_step.pattern}`;
+    return '?';
+}
+
+export function ClssFlowView(p_props) {
+    const c_state = useOpStore();
+    const c_op = c_state.op;
+
+    const [m_search, setSearch] = useState('');
+    const [m_collRoles, setCollRoles] = useState(() => new Set());
+    const [m_collPhases, setCollPhases] = useState(() => new Set());
+    const [m_opOpen, setOpOpen] = useState(true);
+    const [m_open, setOpen] = useState(null);           // {role, mission} — step side panel
+    const [m_palette, setPalette] = useState(null);     // role name with the "+ mission" palette open
+    const [m_paletteName, setPaletteName] = useState('');
+    const [m_wire, setWire] = useState(null);           // {event, fromRole, fromMission, toRole, toMission, x, y}
+    const [m_gateTimeout, setGateTimeout] = useState('60');
+    const [m_gateOnTimeout, setGateOnTimeout] = useState('continue');
+    const [m_hover, setHover] = useState(null);         // event name — path highlight
+    const [m_diag, setDiag] = useState([]);
+    const [m_geom, setGeom] = useState({});
+    const m_gridRef = useRef(null);
+
+    const c_hasTemplates = opSchema?.$defs?.genSpec !== undefined;
+
+    /* ---------------- layout + arrow geometry ---------------- */
+
+    const c_layout = useMemo(() => {
+        if (c_op === null) return null;
+        return fn_flowLayout(c_op, {
+            ctx: js_opVerify.fn_buildCtx(),
+            binding: js_opDeploy.fn_binding(),
+            findings: c_state.checks.findings,
+            collapsedRoles: m_collRoles,
+            collapsedPhases: m_collPhases,
+            search: m_search,
+        });
+    }, [c_op, c_state.checks.findings, m_collRoles, m_collPhases, m_search]);
+
+    // measure every rendered port into overlay coordinates (jsdom: all 0)
+    useLayoutEffect(() => {
+        const c_el = m_gridRef.current;
+        if (c_el === null || c_el === undefined) return;
+        const fn_measure = () => {
+            const c_box = c_el.getBoundingClientRect();
+            const c_geom = {};
+            c_el.querySelectorAll('[data-port-id]').forEach((p) => {
+                const r = p.getBoundingClientRect();
+                c_geom[p.getAttribute('data-port-id')] = {
+                    x: r.left - c_box.left + r.width / 2,
+                    y: r.top - c_box.top + r.height / 2,
+                };
+            });
+            setGeom(c_geom);
+        };
+        fn_measure();
+        window.addEventListener('resize', fn_measure);
+        return () => window.removeEventListener('resize', fn_measure);
+    }, [c_layout, m_open, m_opOpen]);
+
+    /* ---------------- shared edit plumbing ---------------- */
+
+    const fn_dispatch = useCallback((p_action) => {
+        const c_res = js_opStore.fn_dispatch(p_action);
+        setDiag(c_res.ok === true ? [] : (c_res.errors ?? []));
+        return c_res;
+    }, []);
+
+    /** run the pure FlowEdit list (fn_flowRemoveConsumer / fn_flowGateInsert). */
+    const fn_applyEdits = useCallback((p_edits) => {
+        const c_errs = [];
+        for (const e of p_edits) {
+            let c_res = { ok: true, errors: [] };
+            if (e.kind === 'updateMission') {
+                c_res = js_opStore.fn_dispatch({
+                    type: 'updateMission', role: e.role, id: e.mission, changes: e.changes,
+                });
+            } else if (e.kind === 'addStep') {
+                c_res = js_opStore.fn_dispatch({
+                    type: 'addStep', role: e.role, mission: e.mission, step: e.step, index: e.index,
+                });
+            } else if (e.kind === 'deleteStep') {
+                c_res = js_opStore.fn_dispatch({
+                    type: 'deleteStep', role: e.role, mission: e.mission, index: e.stepIndex,
+                });
+            } else if (e.kind === 'patchStep') {
+                c_res = js_operation.fn_updateStep(e.role, e.mission, e.stepIndex, e.patch);
+            }
+            if (c_res.ok !== true) c_errs.push(...(c_res.errors ?? []));
+        }
+        setDiag(c_errs);
+        return c_errs.length === 0;
+    }, []);
+
+    const fn_select = useCallback((p_sel) => {
+        js_opStore.fn_dispatch({ type: 'select', selection: p_sel });
+    }, []);
+
+    /* ---------------- gestures ---------------- */
+
+    const fn_toggleSet = useCallback((p_set, p_key, p_setter) => {
+        const c_next = new Set(p_set);
+        if (c_next.has(p_key)) c_next.delete(p_key);
+        else c_next.add(p_key);
+        p_setter(c_next);
+    }, []);
+
+    /** delete an arrow: confirm, then remove the consumer's wait term. */
+    const fn_onArrowClick = useCallback((p_arrow) => {
+        if (c_op === null || p_arrow.consumer === undefined) return;
+        const c_arrow = p_arrow;
+        fn_do_modal_confirmation(
+            fn_T('flowDeleteArrowTitle', 'Remove wiring'),
+            fn_T('flowDeleteArrowMsg', 'Remove the wait on "{{event}}" ({{what}})?', {
+                event: c_arrow.event, what: c_arrow.toLabel,
+            }),
+            (p_ok) => {
+                if (p_ok !== true) return;
+                fn_applyEdits(fn_flowRemoveConsumer(c_op, c_arrow.consumer,
+                    c_arrow.toRole ?? '', c_arrow.toMission ?? ''));
+            }, 'YES', 'bg-warning txt-theme-aware');
+    }, [c_op, fn_applyEdits]);
+
+    /** drop a port on a block -> the wiring popup (trigger or gate). */
+    const fn_onBlockDrop = useCallback((p_e, p_block) => {
+        if (p_e.dataTransfer.types.includes(C_DRAG_PORT) !== true) return;
+        p_e.preventDefault();
+        p_e.stopPropagation();
+        let c_data = null;
+        try { c_data = JSON.parse(p_e.dataTransfer.getData(C_DRAG_PORT) || 'null'); } catch (ex) { c_data = null; }
+        if (c_data === null || c_data === undefined) return;
+        const c_box = m_gridRef.current?.getBoundingClientRect();
+        setWire({
+            event: c_data.event,
+            fromRole: c_data.role, fromMission: c_data.mission, fromStep: c_data.step,
+            toRole: p_block.role, toMission: p_block.mission,
+            x: (p_e.clientX ?? 0) - (c_box?.left ?? 0), y: (p_e.clientY ?? 0) - (c_box?.top ?? 0),
+        });
+        setGateTimeout('60');
+        setGateOnTimeout(p_block.kind === 'sensor' ? 'end' : 'continue');
+    }, []);
+
+    const fn_wireTrigger = useCallback(() => {
+        if (m_wire === null) return;
+        const c_res = fn_dispatch({
+            type: 'updateMission', role: m_wire.toRole, id: m_wire.toMission,
+            changes: { trigger: 'event', event: m_wire.event },
+        });
+        if (c_res.ok === true) setWire(null);
+    }, [m_wire, fn_dispatch]);
+
+    const fn_wireGate = useCallback(() => {
+        if (m_wire === null || c_op === null) return;
+        const c_timeout = Number(m_gateTimeout);
+        const c_edits = fn_flowGateInsert(c_op, m_wire.toRole, m_wire.toMission,
+            m_wire.event, c_timeout, m_gateOnTimeout);
+        if (fn_applyEdits(c_edits)) setWire(null);
+    }, [m_wire, m_gateTimeout, m_gateOnTimeout, c_op, fn_applyEdits]);
+
+    /** drag a block onto a phase row -> membership follows (phases hold mission ids). */
+    const fn_onRowDrop = useCallback((p_e, p_phase) => {
+        if (p_e.dataTransfer.types.includes(C_DRAG_MISSION) !== true) return;
+        p_e.preventDefault();
+        let c_data = null;
+        try { c_data = JSON.parse(p_e.dataTransfer.getData(C_DRAG_MISSION) || 'null'); } catch (ex) { c_data = null; }
+        if (c_data === null || c_data === undefined) return;
+        fn_dispatch({ type: 'setMissionPhase', mission: c_data.mission, phase: p_phase });
+    }, [fn_dispatch]);
+
+    const fn_addMission = useCallback((p_role, p_kind, p_first) => {
+        let c_name = m_paletteName.trim();
+        if (c_name === '') {
+            const c_lib = c_op?.missions?.[p_role] ?? {};
+            let c_n = 1;
+            while (c_lib[`m${c_n}`] !== undefined) c_n += 1;
+            c_name = `m${c_n}`;
+        }
+        const c_res = fn_dispatch({
+            type: 'addMission', role: p_role, id: c_name,
+            mission: fn_flowNewMission(p_kind, p_first),
+        });
+        if (c_res.ok === true) {
+            setPalette(null);
+            setPaletteName('');
+        }
+    }, [m_paletteName, c_op, fn_dispatch]);
+
+    const fn_deleteMission = useCallback((p_role, p_mission) => {
+        fn_do_modal_confirmation(
+            fn_T('flowDeleteArrowTitle', 'Remove wiring'),
+            fn_T('flowDeleteMissionConfirm', "Remove mission '{{mission}}' from role '{{role}}'?",
+                { mission: p_mission, role: p_role }),
+            (p_ok) => { if (p_ok === true) js_operation.fn_deleteMission(p_role, p_mission); },
+            'YES', 'bg-warning txt-theme-aware');
+    }, []);
+
+    /** side panel: double-click / Enter opens the step list. */
+    const fn_openBlock = useCallback((p_block) => {
+        setOpen({ role: p_block.role, mission: p_block.mission });
+        fn_select({ role: p_block.role, mission: p_block.mission });
+    }, [fn_select]);
+
+    const fn_jumpMap = useCallback(() => {
+        if (m_open !== null) fn_select({ role: m_open.role, mission: m_open.mission });
+        if (typeof p_props.p_onSwitchTab === 'function') p_props.p_onSwitchTab('map');
+    }, [m_open, fn_select, p_props]);
+
+    /** keyboard: arrows walk the grid, Enter opens the block. */
+    const fn_onBlockKey = useCallback((p_e, p_block, p_laneIdx, p_rowIdx) => {
+        if (p_e.key === 'Enter') {
+            p_e.preventDefault();
+            fn_openBlock(p_block);
+            return;
+        }
+        const c_root = m_gridRef.current;
+        if (c_root === null || c_root === undefined) return;
+        const c_all = [...c_root.querySelectorAll('[data-role="flow-block"]')];
+        const fn_focus = (p_el) => { if (p_el !== null && p_el !== undefined) p_el.focus(); };
+        if (p_e.key === 'ArrowDown' || p_e.key === 'ArrowUp') {
+            const c_same = c_all.filter((b) => Number(b.getAttribute('data-lane')) === p_laneIdx);
+            const c_i = c_same.indexOf(p_e.currentTarget);
+            const c_next = c_same[c_i + (p_e.key === 'ArrowDown' ? 1 : -1)];
+            if (c_next !== undefined) { p_e.preventDefault(); fn_focus(c_next); }
+        } else if (p_e.key === 'ArrowRight' || p_e.key === 'ArrowLeft') {
+            const c_dir = p_e.key === 'ArrowRight' ? 1 : -1;
+            for (let l = p_laneIdx + c_dir; l >= 0; l += c_dir) {
+                const c_sameRow = c_all.filter((b) => Number(b.getAttribute('data-lane')) === l
+                    && Number(b.getAttribute('data-row')) === p_rowIdx);
+                const c_any = c_all.filter((b) => Number(b.getAttribute('data-lane')) === l);
+                const c_pick = c_sameRow[0] ?? c_any[0];
+                if (c_pick !== undefined) { p_e.preventDefault(); fn_focus(c_pick); return; }
+            }
+        }
+    }, [fn_openBlock]);
+
+    /* ---------------- findings badges ---------------- */
+
+    const fn_blockFindings = useCallback((p_role, p_mission) => {
+        const c_out = { error: [], warning: [], info: [] };
+        for (const f of c_state.checks.findings ?? []) {
+            if (f.where?.role !== p_role || f.where?.mission !== p_mission) continue;
+            (c_out[f.sev] ?? c_out.info).push(f);
+        }
+        const c_path = `missions.${p_role}.${p_mission}`;
+        for (const d of [...(c_state.checks.errors ?? []), ...(c_state.checks.warnings ?? [])]) {
+            if (typeof d.path === 'string' && d.path.startsWith(c_path)) c_out.error.push(d);
+        }
+        return c_out;
+    }, [c_state.checks]);
+
+    /* ---------------- renderers ---------------- */
+
+    /** one event port chip — the element the SVG overlay measures. */
+    const fn_renderPort = (p_port, p_block) => {
+        const c_dead = p_port.liveness === 'dead';
+        const c_cycle = c_layout?.arrows.some((a) => a.event === p_port.event && a.inCycle === true);
+        return (
+            <span key={p_port.id} data-port-id={p_port.id} data-event={p_port.event}
+                data-dir={p_port.dir} draggable={p_port.dir === 'out'}
+                className={'badge me-1 mb-1 ' + (p_port.dir === 'out' ? 'bg-secondary' : 'bg-dark border border-secondary')
+                    + (c_dead ? ' text-danger' : ' txt-theme-aware')}
+                title={(p_port.dir === 'out'
+                    ? `${fn_T('flowEmitTip', 'emits')} ${p_port.event} (${p_port.steps.join(', ')})`
+                    : `${p_port.event}${p_port.sources.length > 0 ? ' ← ' + p_port.sources.join(', ') : ''}`)
+                    + (c_dead ? ' — ' + fn_T('flowDeadTip', 'dead — no producer can ever fire this event') : '')
+                    + (c_cycle === true ? ' — ' + fn_T('flowCycleTip', 'deadlock cycle') : '')}
+                onMouseEnter={() => setHover(p_port.event)}
+                onMouseLeave={() => setHover(null)}
+                onDragStart={(e) => {
+                    e.dataTransfer.setData(C_DRAG_PORT, JSON.stringify({
+                        event: p_port.event, role: p_block.role,
+                        mission: p_block.mission, step: p_port.steps[0] ?? '',
+                    }));
+                    e.stopPropagation();
+                }}>
+                {p_port.dir === 'in' ? '◂ ' : ''}{p_port.event}{p_port.dir === 'out' ? ' ▸' : ''}
+                {c_cycle === true && ' ⟳'}
+            </span>
+        );
+    };
+
+    const fn_renderTrigger = (p_block) => {
+        const c_evNames = c_layout?.eventNames ?? [];
+        return (
+            <React.Fragment>
+                <select className={c_selectCls} data-role="trigger" style={{ fontSize: '11px' }}
+                    title={fn_T('flowTrigger', 'trigger')}
+                    value={p_block.triggerType}
+                    onChange={(e) => {
+                        const t = e.target.value;
+                        if (t === 'event') {
+                            fn_dispatch({
+                                type: 'updateMission', role: p_block.role, id: p_block.mission,
+                                changes: {
+                                    trigger: 'event',
+                                    event: p_block.triggerEvent ?? c_evNames[0] ?? '',
+                                },
+                            });
+                        } else {
+                            fn_dispatch({
+                                type: 'updateMission', role: p_block.role, id: p_block.mission,
+                                changes: { trigger: t },
+                            });
+                        }
+                    }}>
+                    <option value="op.start">{fn_T('flowTrigOpStart', 'op.start')}</option>
+                    <option value="manual">{fn_T('flowTrigManual', 'manual')}</option>
+                    <option value="event">{fn_T('flowTrigEvent', 'on event')}</option>
+                </select>
+                {p_block.triggerType === 'event' && (
+                    <select className={c_selectCls} data-role="trigger-event" style={{ fontSize: '11px' }}
+                        title={fn_T('flowEventPickTip', 'event: declared, module, sys.* or op.*')}
+                        value={p_block.triggerEvent ?? ''}
+                        onChange={(e) => fn_dispatch({
+                            type: 'updateMission', role: p_block.role, id: p_block.mission,
+                            changes: { trigger: 'event', event: e.target.value },
+                        })}>
+                        {(p_block.triggerEvent !== undefined && c_evNames.includes(p_block.triggerEvent) !== true) && (
+                            <option value={p_block.triggerEvent}>{p_block.triggerEvent}</option>)}
+                        {c_evNames.map((n) => <option key={'tev' + n} value={n}>{n}</option>)}
+                    </select>)}
+                {p_block.triggerType === 'event' && (
+                    <React.Fragment>
+                        <button type="button"
+                            className={'btn btn-sm py-0 ' + (p_block.triggerWhen !== undefined ? 'btn-info' : 'btn-outline-secondary')}
+                            data-role="trigger-when"
+                            // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
+                            title={fn_T('flowWhenTip', 'when — a ${…} condition on the trigger event; empty clears')}
+                            onClick={() => {
+                                // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
+                                const v = window.prompt('when (${…}):', p_block.triggerWhen ?? '');
+                                if (v === null) return;
+                                fn_dispatch({
+                                    type: 'updateMission', role: p_block.role, id: p_block.mission,
+                                    changes: { when: v.trim() === '' ? null : v.trim() },
+                                });
+                            }}>when{p_block.triggerWhen !== undefined ? ' ✓' : ''}</button>
+                        <select className={c_selectCls} data-role="trigger-once-per" style={{ fontSize: '11px' }}
+                            title={fn_T('flowOncePerTip', 'once per target | event | run; empty clears')}
+                            value={p_block.triggerOncePer ?? ''}
+                            onChange={(e) => fn_dispatch({
+                                type: 'updateMission', role: p_block.role, id: p_block.mission,
+                                changes: { once_per: e.target.value === '' ? null : e.target.value },
+                            })}>
+                            <option value="">once…</option>
+                            <option value="target">per target</option>
+                            <option value="event">per event</option>
+                            <option value="run">per run</option>
+                        </select>
+                    </React.Fragment>)}
+            </React.Fragment>
+        );
+    };
+
+    const fn_renderBlock = (p_block, p_laneIdx, p_rowIdx, p_cellIdx) => {
+        const c_sel = c_state.selection;
+        const c_selected = c_sel.role === p_block.role && c_sel.mission === p_block.mission;
+        const c_find = fn_blockFindings(p_block.role, p_block.mission);
+        const c_ends = p_block.kind === 'sensor' ? C_END_SENSOR : C_END_FLIGHT;
+        return (
+            <div key={p_block.path} data-role="flow-block"
+                data-lane={p_laneIdx} data-row={p_rowIdx} data-idx={p_cellIdx}
+                data-mission={p_block.mission}
+                className={'border rounded p-1 mb-1 ' + (c_selected ? 'border-info' : 'border-secondary')
+                    + (p_block.activation === undefined ? ' opacity-75' : '')}
+                style={{ fontSize: '12px', background: 'rgba(0,0,0,0.15)' }}
+                tabIndex={0} role="button"
+                draggable
+                onClick={() => fn_select({ role: p_block.role, mission: p_block.mission })}
+                onDoubleClick={() => fn_openBlock(p_block)}
+                onKeyDown={(e) => fn_onBlockKey(e, p_block, p_laneIdx, p_rowIdx)}
+                onDragStart={(e) => {
+                    e.dataTransfer.setData(C_DRAG_MISSION, JSON.stringify({
+                        role: p_block.role, mission: p_block.mission,
+                    }));
+                }}
+                onDragOver={(e) => { if (e.dataTransfer.types.includes(C_DRAG_PORT)) e.preventDefault(); }}
+                onDrop={(e) => fn_onBlockDrop(e, p_block)}>
+                <div className="d-flex flex-wrap align-items-center gap-1">
+                    <strong className="txt-theme-aware" data-role="block-name">{p_block.mission}</strong>
+                    <span className={'badge ' + (p_block.kind === 'flight' ? 'bg-primary'
+                        : p_block.kind === 'sensor' ? 'bg-info text-dark' : 'bg-purple text-light')}
+                        style={p_block.kind === 'template' ? { background: '#6f42c1' } : undefined}
+                        data-role="block-kind">{p_block.kind}</span>
+                    {p_block.hasAllocate === true && (
+                        <span className="badge bg-warning text-dark" data-role="block-alloc"
+                            title="partitioned allocation (P4B)">alloc</span>)}
+                    {p_block.approval !== undefined && (
+                        <select className={c_selectCls} data-role="block-approval" style={{ fontSize: '11px' }}
+                            title={fn_T('flowApprovalTip', 'activation approval')}
+                            value={typeof p_block.approval === 'string' ? p_block.approval : 'veto'}
+                            onChange={(e) => {
+                                const v = e.target.value;
+                                let c_val = v;
+                                if (v === 'veto') {
+                                    const s = window.prompt('auto_with_veto seconds:', '60');
+                                    if (s === null || Number(s) <= 0) return;
+                                    c_val = { auto_with_veto: Number(s) };
+                                }
+                                fn_dispatch({
+                                    type: 'updateMission', role: p_block.role, id: p_block.mission,
+                                    changes: { approval: c_val },
+                                });
+                            }}>
+                            {C_APPROVALS.map((a) => <option key={'ap' + a} value={a}>{a}</option>)}
+                            <option value="veto">
+                                {typeof p_block.approval === 'object'
+                                    ? `veto ${p_block.approval.auto_with_veto}s` : 'auto_with_veto…'}
+                            </option>
+                        </select>)}
+                    {p_block.end !== undefined && (
+                        <select className={c_selectCls} data-role="block-end" style={{ fontSize: '11px' }}
+                            title={fn_T('flowEndTip', 'what the supervisor does when the mission completes')}
+                            value={p_block.end}
+                            onChange={(e) => fn_dispatch({
+                                type: 'updateMission', role: p_block.role, id: p_block.mission,
+                                changes: { end: e.target.value },
+                            })}>
+                            {c_ends.includes(p_block.end) !== true && (
+                                <option value={p_block.end}>{p_block.end}</option>)}
+                            {c_ends.map((v) => <option key={'en' + v} value={v}>⏹ {v}</option>)}
+                        </select>)}
+                    {c_find.error.length > 0 && (
+                        <button type="button" className="badge bg-danger border-0" data-role="block-err"
+                            title={c_find.error.map((f) => f.msg ?? f.message).join('\n')}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                const f = c_find.error[0];
+                                fn_select({
+                                    role: f.where?.role ?? p_block.role,
+                                    mission: f.where?.mission ?? p_block.mission,
+                                    step: f.where?.step,
+                                });
+                            }}>✕ {c_find.error.length}</button>)}
+                    {c_find.warning.length > 0 && (
+                        <button type="button" className="badge bg-warning text-dark border-0" data-role="block-warn"
+                            title={c_find.warning.map((f) => f.msg ?? f.message).join('\n')}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                const f = c_find.warning[0];
+                                fn_select({
+                                    role: f.where?.role ?? p_block.role,
+                                    mission: f.where?.mission ?? p_block.mission,
+                                    step: f.where?.step,
+                                });
+                            }}>⚠ {c_find.warning.length}</button>)}
+                    <span className="ms-auto" />
+                    <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                        data-role="block-up" title={fn_T('flowMoveTip', 'move in document order')}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            fn_dispatch({ type: 'moveMission', role: p_block.role, id: p_block.mission, dir: -1 });
+                        }}>↑</button>
+                    <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                        data-role="block-down" title={fn_T('flowMoveTip', 'move in document order')}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            fn_dispatch({ type: 'moveMission', role: p_block.role, id: p_block.mission, dir: 1 });
+                        }}>↓</button>
+                    <button type="button" className="btn btn-outline-info btn-sm py-0"
+                        data-role="block-steps" title={fn_T('flowOpenStepsTip', 'open the step list (Enter)')}
+                        onClick={(e) => { e.stopPropagation(); fn_openBlock(p_block); }}>☰</button>
+                    <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                        data-role="block-del" title={fn_T('flowDeleteMissionTip', 'remove this mission')}
+                        onClick={(e) => { e.stopPropagation(); fn_deleteMission(p_block.role, p_block.mission); }}>✕</button>
+                </div>
+                <div className="d-flex flex-wrap align-items-center gap-1 mt-1">
+                    {fn_renderTrigger(p_block)}
+                    <input type="number" step="1" className={c_inputCls} style={{ width: '56px' }}
+                        key={'bp' + p_block.path + p_block.priority}
+                        data-role="block-priority" defaultValue={p_block.priority}
+                        title={fn_T('flowPriorityTip', 'priority — a higher-priority mission can interrupt a lower one')}
+                        onBlur={(e) => {
+                            const v = e.target.value;
+                            if (Number(v) !== p_block.priority) {
+                                fn_dispatch({
+                                    type: 'updateMission', role: p_block.role, id: p_block.mission,
+                                    changes: { priority: v },
+                                });
+                            }
+                        }} />
+                    <span className="text-muted" title="steps">{p_block.steps} st</span>
+                </div>
+                {(p_block.inPorts.length > 0 || p_block.outPorts.length > 0) && (
+                    <div className="d-flex justify-content-between mt-1" data-role="block-ports">
+                        <div data-role="in-ports">
+                            {p_block.inPorts.map((p) => fn_renderPort(p, p_block))}
+                        </div>
+                        <div data-role="out-ports" className="text-end">
+                            {p_block.outPorts.map((p) => fn_renderPort(p, p_block))}
+                        </div>
+                    </div>)}
+            </div>
+        );
+    };
+
+    const fn_renderLaneHeader = (p_lane) => (
+        <div key={'lh' + p_lane.role} data-role="lane-header" data-lane-role={p_lane.role}
+            className="border-bottom border-secondary pb-1 mb-1">
+            <div className="d-flex align-items-center gap-1">
+                <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
+                    data-role="lane-collapse" title="collapse lane"
+                    onClick={() => fn_toggleSet(m_collRoles, p_lane.role, setCollRoles)}>
+                    {p_lane.collapsed ? '▸' : '▾'}
+                </button>
+                <strong className="txt-theme-aware">{p_lane.role}</strong>
+                {p_lane.isStatic === true && (
+                    <span className="badge bg-secondary" data-role="lane-static"
+                        title={fn_T('flowStaticTip', 'static role — no flight controller; sensor missions only')}>
+                        <i className="bi bi-broadcast" /> static</span>)}
+            </div>
+            {p_lane.collapsed !== true && (
+                <div className="text-muted" style={{ fontSize: '11px' }}>
+                    {[
+                        p_lane.count !== undefined
+                            ? `× ${typeof p_lane.count === 'number' ? p_lane.count : `${p_lane.count.min}–${p_lane.count.max}`}`
+                            : null,
+                        p_lane.vehicle ?? null,
+                        (p_lane.requires ?? []).length > 0 ? `req ${p_lane.requires.join(',')}` : null,
+                        p_lane.start !== undefined ? `start ${p_lane.start}` : null,
+                        p_lane.layer !== undefined ? `layer ${p_lane.layer}` : null,
+                    ].filter((x) => x !== null).join(' · ')}
+                    {p_lane.bound.length > 0 && (
+                        <span data-role="lane-binding" title={fn_T('flowBoundTip', 'bound units (deploy draft)')}>
+                            {' · '}{p_lane.bound.map((u) => (
+                                <span key={'bd' + u} className="badge bg-success me-1">{u}</span>))}
+                        </span>)}
+                    {p_lane.hiddenBySearch > 0 && (
+                        <span className="badge bg-dark text-muted" data-role="lane-hidden">
+                            {fn_T('flowHiddenTip', '{{count}} hidden', { count: p_lane.hiddenBySearch })}</span>)}
+                </div>)}
+        </div>
+    );
+
+    /** the collapsible Operation panel: events, phases, end, handlers. */
+    const fn_renderOpPanel = () => {
+        if (c_op === null) return null;
+        const c_events = c_op.events ?? {};
+        const c_phases = c_op.phases ?? [];
+        const c_end = c_op.end;
+        const c_handlers = c_op.handlers ?? {};
+        const c_evNames = c_layout?.eventNames ?? [];
+        const c_roleNames = Object.keys(c_op.roles ?? {});
+        return (
+            <div className="border border-secondary rounded p-1 mb-1" data-role="flow-op-panel">
+                <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
+                    data-role="op-panel-toggle"
+                    onClick={() => setOpOpen(m_opOpen !== true)}>
+                    {(m_opOpen ? '▾ ' : '▸ ') + fn_T('flowOpPanel', 'Operation')}
+                </button>
+                {m_opOpen === true && (
+                    <div className="d-flex flex-wrap gap-3" style={{ fontSize: '12px' }}>
+                        <div data-role="op-events">
+                            <strong className="txt-theme-aware">{fn_T('flowEvents', 'Events')}</strong>
+                            {Object.entries(c_events).map(([name, d]) => (
+                                <div key={'oe' + name} data-role="op-event-row"
+                                    className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                                    <span className="txt-theme-aware">{name}</span>
+                                    <input type="text" className={c_inputCls} style={{ width: '130px' }}
+                                        key={'oep' + name + JSON.stringify(d.payload ?? '')}
+                                        data-role="op-event-payload"
+                                        title={fn_T('flowPayloadTip', 'payload field types as JSON {"pos":"geo"}')}
+                                        placeholder='payload {"pos":"geo"}'
+                                        defaultValue={d.payload === undefined ? '' : JSON.stringify(d.payload)}
+                                        onBlur={(e) => {
+                                            const v = e.target.value.trim();
+                                            if (v === '') {
+                                                if (d.payload !== undefined) {
+                                                    fn_dispatch({ type: 'setEvent', name, changes: { payload: null } });
+                                                }
+                                                return;
+                                            }
+                                            try {
+                                                fn_dispatch({
+                                                    type: 'setEvent', name,
+                                                    changes: { payload: JSON.parse(v) },
+                                                });
+                                            } catch (ex) {
+                                                setDiag([{ path: `events.${name}.payload`, message: 'not JSON' }]);
+                                            }
+                                        }} />
+                                    <input type="number" className={c_inputCls} style={{ width: '70px' }}
+                                        key={'oet' + name + (d.ttl_s ?? '')}
+                                        data-role="op-event-ttl"
+                                        title={fn_T('flowTtlTip', 'seconds until receivers ignore the event')}
+                                        placeholder="ttl_s"
+                                        defaultValue={d.ttl_s ?? ''}
+                                        onBlur={(e) => {
+                                            const v = e.target.value === '' ? null : Number(e.target.value);
+                                            if (v !== (d.ttl_s ?? null)) {
+                                                fn_dispatch({ type: 'setEvent', name, changes: { ttl_s: v } });
+                                            }
+                                        }} />
+                                    <input type="text" className={c_inputCls} style={{ width: '80px' }}
+                                        key={'oeg' + name + (d.target ?? '')}
+                                        data-role="op-event-target"
+                                        title={fn_T('flowTargetTip', 'target class this detection event feeds')}
+                                        placeholder="target"
+                                        defaultValue={d.target ?? ''}
+                                        onBlur={(e) => {
+                                            const v = e.target.value.trim();
+                                            if ((v === '' ? null : v) !== (d.target ?? null)) {
+                                                fn_dispatch({ type: 'setEvent', name, changes: { target: v === '' ? null : v } });
+                                            }
+                                        }} />
+                                    <input type="text" className={c_inputCls} style={{ width: '80px' }}
+                                        key={'oes' + name + (d.serves ?? '')}
+                                        data-role="op-event-serves"
+                                        title={fn_T('flowServesTip', 'target class this event marks served')}
+                                        placeholder="serves"
+                                        defaultValue={d.serves ?? ''}
+                                        onBlur={(e) => {
+                                            const v = e.target.value.trim();
+                                            if ((v === '' ? null : v) !== (d.serves ?? null)) {
+                                                fn_dispatch({ type: 'setEvent', name, changes: { serves: v === '' ? null : v } });
+                                            }
+                                        }} />
+                                    <label className="form-check-label text-muted"
+                                        title={fn_T('flowFactTip', "persist 'run' — a fact that never expires")}>
+                                        <input type="checkbox" className="form-check-input mt-0"
+                                            data-role="op-event-fact"
+                                            checked={d.persist === 'run' || d.target !== undefined}
+                                            disabled={d.target !== undefined}
+                                            onChange={(e) => fn_dispatch({
+                                                type: 'setEvent', name,
+                                                changes: { persist: e.target.checked ? 'run' : null },
+                                            })} />
+                                        {fn_T('flowFact', 'fact')}
+                                    </label>
+                                    <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                                        data-role="op-event-del" title={fn_T('flowDeleteTip', 'delete')}
+                                        onClick={() => fn_dispatch({ type: 'setEvent', name, changes: null })}>✕</button>
+                                </div>))}
+                            <OpEventAdder onAdd={(n) => fn_dispatch({ type: 'setEvent', name: n, changes: {} })} />
+                        </div>
+                        <div data-role="op-phases">
+                            <strong className="txt-theme-aware">{fn_T('flowPhases', 'Phases')}</strong>
+                            {c_phases.map((ph, i) => (
+                                <div key={'oph' + i} data-role="op-phase-row"
+                                    className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                                    <span className="txt-theme-aware">{ph.id}</span>
+                                    <select className={c_selectCls} data-role="op-phase-enter"
+                                        title={fn_T('flowPhaseEnterOnTip', 'first sighting of this event makes the phase current')}
+                                        value={ph.enter_on ?? ''}
+                                        onChange={(e) => fn_dispatch({
+                                            type: 'setPhase', id: ph.id,
+                                            phase: { ...ph, enter_on: e.target.value === '' ? undefined : e.target.value },
+                                        })}>
+                                        <option value="">enter_on…</option>
+                                        {c_evNames.map((n) => <option key={'phe' + n} value={n}>{n}</option>)}
+                                    </select>
+                                    <span className="text-muted">{(ph.missions ?? []).join(', ')}</span>
+                                    <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                                        data-role="op-phase-del" title={fn_T('flowDeleteTip', 'delete')}
+                                        onClick={() => fn_dispatch({ type: 'setPhase', id: ph.id, phase: null })}>✕</button>
+                                </div>))}
+                            <OpPhaseAdder onAdd={(n) => fn_dispatch({
+                                type: 'setPhase', phase: { id: n, missions: [] },
+                            })} />
+                        </div>
+                        <div data-role="op-end">
+                            <strong className="txt-theme-aware">{fn_T('flowEndRule', 'End rule')}</strong>
+                            {c_end === undefined || c_end === null ? (
+                                <div>
+                                    <button type="button" className="btn btn-outline-primary btn-sm"
+                                        data-role="op-end-add"
+                                        onClick={() => fn_dispatch({
+                                            type: 'setEnd',
+                                            end: { on: c_evNames[0] ?? 'op.complete', then: {} },
+                                        })}>+ {fn_T('flowEndRule', 'End rule')}</button>
+                                </div>
+                            ) : (
+                                <React.Fragment>
+                                    <div className="d-flex align-items-center gap-1 mb-1">
+                                        <span className="text-muted">on:</span>
+                                        <input type="text" className={c_inputCls} style={{ width: '150px' }}
+                                            key={'oeo' + JSON.stringify(c_end.on)}
+                                            data-role="op-end-on"
+                                            title={fn_T('flowEndOnTip', 'the operation ends when one of these events is first seen (comma-separated)')}
+                                            defaultValue={Array.isArray(c_end.on) ? c_end.on.join(', ') : c_end.on}
+                                            onBlur={(e) => {
+                                                const v = e.target.value.split(',').map((s) => s.trim()).filter((s) => s !== '');
+                                                if (v.length === 0) return;
+                                                fn_dispatch({
+                                                    type: 'setEnd',
+                                                    end: { ...c_end, on: v.length === 1 ? v[0] : v },
+                                                });
+                                            }} />
+                                        {(Array.isArray(c_end.on) ? c_end.on : [c_end.on]).map((ev) => (
+                                            <span key={'oed' + ev} data-port-id={fn_flowPortEnd(ev)}
+                                                className="badge bg-dark border border-secondary"
+                                                title={`end.on ← ${ev}`}>◂ {ev}</span>))}
+                                        <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                                            data-role="op-end-del" title={fn_T('flowDeleteTip', 'delete')}
+                                            onClick={() => fn_dispatch({ type: 'setEnd', end: null })}>✕</button>
+                                    </div>
+                                    <div className="d-flex flex-wrap align-items-center gap-1">
+                                        <span className="text-muted">then:</span>
+                                        {c_roleNames.map((r) => (
+                                            <span key={'oer' + r}>
+                                                <span className="text-muted">{r}:</span>
+                                                <select className={c_selectCls} data-role={'op-end-then-' + r}
+                                                    value={c_end.then?.[r] ?? ''}
+                                                    onChange={(e) => {
+                                                        const c_then = { ...(c_end.then ?? {}) };
+                                                        if (e.target.value === '') delete c_then[r];
+                                                        else c_then[r] = e.target.value;
+                                                        fn_dispatch({ type: 'setEnd', end: { ...c_end, then: c_then } });
+                                                    }}>
+                                                    <option value="">—</option>
+                                                    <option value="rtl">rtl</option>
+                                                    <option value="land">land</option>
+                                                    <option value="hold">hold</option>
+                                                </select>
+                                            </span>))}
+                                    </div>
+                                </React.Fragment>)}
+                        </div>
+                        <div data-role="op-handlers">
+                            <strong className="txt-theme-aware">{fn_T('flowHandlers', 'Handlers')}</strong>
+                            {['comm_lost', 'battery_low', 'geofence', 'peer_lost'].map((k) => {
+                                const c_opts = k === 'peer_lost'
+                                    ? ['continue', 'hold_gates', 'rtl', 'land']
+                                    : ['continue', 'rtl', 'land'];
+                                return (
+                                    <div key={'oh' + k} className="d-flex align-items-center gap-1 mb-1">
+                                        <span className="text-muted">{fn_T('flowHandler_' + k, k)}:</span>
+                                        <select className={c_selectCls} data-role={'op-handler-' + k}
+                                            value={c_handlers[k] ?? ''}
+                                            onChange={(e) => fn_dispatch({
+                                                type: 'setHandler', key: k,
+                                                action: e.target.value === '' ? null : e.target.value,
+                                            })}>
+                                            <option value="">—</option>
+                                            {c_opts.map((v) => <option key={'oho' + v} value={v}>{v}</option>)}
+                                        </select>
+                                    </div>);
+                            })}
+                        </div>
+                    </div>)}
+            </div>
+        );
+    };
+
+    /* ---------------- main render ---------------- */
+
+    if (c_op === null || c_layout === null) {
+        return (
+            <div className="text-muted css_margin_top_small" data-role="flow-view">
+                {fn_T('flowNoOp', 'no operation loaded — load or import one on the Map tab')}
+            </div>
+        );
+    }
+
+    const c_lanes = c_layout.lanes;
+    const c_gridCols = c_lanes.map((l) => (l.collapsed ? '2.2rem' : '15rem')).join(' ');
+
+    return (
+        <div className="css_margin_top_small" data-role="flow-view">
+            <div className="d-flex align-items-center gap-1 mb-1" data-role="flow-toolbar">
+                <input type="text" className={c_inputCls} style={{ width: '220px' }}
+                    data-role="flow-search"
+                    placeholder={fn_T('flowSearch', 'search missions / events')}
+                    title={fn_T('flowSearchTip', 'filter missions and events')}
+                    value={m_search}
+                    onChange={(e) => setSearch(e.target.value)} />
+            </div>
+
+            {m_diag.length > 0 && (
+                <div className="text-danger mb-1" style={{ fontSize: '12px' }} data-role="flow-diag">
+                    {fn_T('flowEditFailed', 'edit refused')}: {m_diag.map((d) => (d.path !== '' ? d.path + ' — ' : '') + d.message).join('; ')}
+                </div>)}
+
+            <div className="d-flex" data-role="flow-body">
+                {/* op panel + lanes share the overlay's coordinate space so
+                    arrows can dock on the end rule's ports */}
+                <div ref={m_gridRef} className="position-relative flex-grow-1" data-role="flow-lanes">
+                    {fn_renderOpPanel()}
+                    <div style={{
+                        display: 'grid',
+                        gridTemplateColumns: c_gridCols,
+                        columnGap: '8px', rowGap: '4px',
+                    }}>
+                        {c_lanes.map((lane) => (
+                            <div key={'lc' + lane.role} data-role="lane-col">{fn_renderLaneHeader(lane)}</div>))}
+                        {c_layout.rows.map((row, ri) => (
+                            <React.Fragment key={'row' + (row.phase ?? 'unphased')}>
+                                <div style={{ gridColumn: '1 / -1' }} data-role="phase-row-head"
+                                    data-phase={row.phase ?? ''}
+                                    className="border-top border-secondary pt-1 d-flex align-items-center gap-1"
+                                    onDragOver={(e) => {
+                                        if (e.dataTransfer.types.includes(C_DRAG_MISSION)) e.preventDefault();
+                                    }}
+                                    onDrop={(e) => fn_onRowDrop(e, row.phase)}>
+                                    <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
+                                        data-role="phase-collapse"
+                                        onClick={() => fn_toggleSet(m_collPhases, row.phase ?? '', setCollPhases)}>
+                                        {row.collapsed ? '▸' : '▾'}
+                                    </button>
+                                    <span className="badge bg-dark border border-secondary">
+                                        {row.phase ?? fn_T('flowUnphased', '(unphased)')}</span>
+                                    {row.enter_on !== undefined && (
+                                        <span data-port-id={fn_flowPortPhase(row.phase ?? '', row.enter_on)}
+                                            className="badge bg-dark border border-secondary text-muted"
+                                            title={`enter_on ← ${row.enter_on}`}>◂ {row.enter_on}</span>)}
+                                </div>
+                                {row.collapsed !== true && c_lanes.map((lane, li) => (
+                                    <div key={'cell' + row.phase + lane.role}
+                                        data-role="flow-cell" data-phase={row.phase ?? ''} data-lane={lane.role}
+                                        style={{ minHeight: '1.5rem' }}
+                                        onDragOver={(e) => {
+                                            if (e.dataTransfer.types.includes(C_DRAG_MISSION)) e.preventDefault();
+                                        }}
+                                        onDrop={(e) => fn_onRowDrop(e, row.phase)}>
+                                        {lane.collapsed !== true && lane.cells[ri].blocks.map(
+                                            (b, bi) => fn_renderBlock(b, li, ri, bi))}
+                                        {lane.collapsed !== true && ri === 0 && (
+                                            <div data-role="lane-add">
+                                                <button type="button" className="btn btn-outline-primary btn-sm"
+                                                    data-role="add-mission"
+                                                    title={fn_T('flowAddMission', '+ mission')}
+                                                    onClick={() => {
+                                                        setPalette(m_palette === lane.role ? null : lane.role);
+                                                        setPaletteName('');
+                                                    }}>+ {fn_T('flowAddMission', '+ mission')}</button>
+                                                {m_palette === lane.role && (
+                                                    <div className="border border-secondary rounded p-1 mt-1"
+                                                        data-role="mission-palette">
+                                                        <input type="text" className={c_inputCls} style={{ width: '110px' }}
+                                                            data-role="palette-name"
+                                                            placeholder={fn_T('flowMissionNameTip', 'mission name')}
+                                                            title={fn_T('flowMissionNameTip', 'mission name')}
+                                                            value={m_paletteName}
+                                                            onChange={(e) => setPaletteName(e.target.value)} />
+                                                        <button type="button" className="btn btn-outline-primary btn-sm ms-1"
+                                                            data-role="palette-sensor"
+                                                            title={fn_T('flowPaletteSensor', 'sensor mission (do/gate/emit)')}
+                                                            onClick={() => fn_addMission(lane.role, 'sensor',
+                                                                Object.keys(c_op.missions?.[lane.role] ?? {}).length === 0)}>
+                                                            {fn_T('flowPaletteSensor', 'sensor')}</button>
+                                                        {lane.isStatic !== true && (
+                                                            <React.Fragment>
+                                                                <button type="button" className="btn btn-outline-primary btn-sm ms-1"
+                                                                    data-role="palette-flight"
+                                                                    title={fn_T('flowPaletteFlight', 'flight mission (nav steps)')}
+                                                                    onClick={() => fn_addMission(lane.role, 'flight',
+                                                                        Object.keys(c_op.missions?.[lane.role] ?? {}).length === 0)}>
+                                                                    {fn_T('flowPaletteFlight', 'flight')}</button>
+                                                                {c_hasTemplates === true && (
+                                                                    <button type="button" className="btn btn-outline-primary btn-sm ms-1"
+                                                                        data-role="palette-template"
+                                                                        title={fn_T('flowPaletteTemplate', 'template (generated body)')}
+                                                                        onClick={() => fn_addMission(lane.role, 'template',
+                                                                            Object.keys(c_op.missions?.[lane.role] ?? {}).length === 0)}>
+                                                                        {fn_T('flowPaletteTemplate', 'template')}</button>)}
+                                                            </React.Fragment>)}
+                                                    </div>)}
+                                            </div>)}
+                                    </div>))}
+                            </React.Fragment>))}
+                    </div>
+
+                    {/* one SVG overlay for every arrow (README O3) */}
+                    <svg className="position-absolute top-0 start-0 w-100 h-100"
+                        style={{ pointerEvents: 'none', overflow: 'visible' }}
+                        data-role="flow-arrows">
+                        <defs>
+                            {Object.entries(C_ARROW_COLOR).map(([k, col]) => (
+                                <marker key={'mk' + k} id={'flow-head-' + k}
+                                    markerWidth="8" markerHeight="8" refX="7" refY="4"
+                                    orient="auto" markerUnits="strokeWidth">
+                                    <path d="M0,0 L8,4 L0,8 z" fill={col} />
+                                </marker>))}
+                            <marker id="flow-head-cycle"
+                                markerWidth="8" markerHeight="8" refX="7" refY="4"
+                                orient="auto" markerUnits="strokeWidth">
+                                <path d="M0,0 L8,4 L0,8 z" fill={C_CYCLE_COLOR} />
+                            </marker>
+                        </defs>
+                        {c_layout.arrows.map((a) => {
+                            const p1 = m_geom[a.fromPort];
+                            const p2 = m_geom[a.toPort];
+                            if (p1 === undefined || p2 === undefined) return null;
+                            const c_dx = Math.max(40, Math.abs(p2.x - p1.x) / 2);
+                            const c_d = `M ${p1.x} ${p1.y} C ${p1.x + c_dx} ${p1.y}, ${p2.x - c_dx} ${p2.y}, ${p2.x} ${p2.y}`;
+                            const c_col = a.inCycle ? C_CYCLE_COLOR : C_ARROW_COLOR[a.liveness];
+                            const c_hover = m_hover === null || m_hover === a.event;
+                            return (
+                                <g key={a.id} data-role="flow-arrow" data-event={a.event}
+                                    data-kind={a.toKind}
+                                    data-cycle={a.inCycle === true ? 'true' : undefined}
+                                    opacity={c_hover ? 1 : 0.2}>
+                                    <path d={c_d} fill="none" stroke={c_col}
+                                        strokeWidth={a.inCycle ? 2.2 : (m_hover === a.event ? 2.5 : 1.4)}
+                                        strokeDasharray={a.liveness === 'dead' ? '5 4' : (a.inCycle ? '7 3' : undefined)}
+                                        markerEnd={`url(#flow-head-${a.inCycle ? 'cycle' : a.liveness})`} />
+                                    <path d={c_d} fill="none" stroke="transparent" strokeWidth="10"
+                                        style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                                        onMouseEnter={() => setHover(a.event)}
+                                        onMouseLeave={() => setHover(null)}
+                                        onClick={() => fn_onArrowClick(a)}>
+                                        <title>{`${a.event} → ${a.toLabel}`
+                                            + (a.liveness === 'dead' ? ` — ${fn_T('flowDeadTip', 'dead')}` : ` (${a.liveness})`)
+                                            + (a.cycleMsg !== undefined ? ` — ${a.cycleMsg}` : '')}</title>
+                                    </path>
+                                </g>
+                            );
+                        })}
+                    </svg>
+
+                    {/* the drag-to-wire popup */}
+                    {m_wire !== null && (
+                        <div className="position-absolute border border-info rounded p-2 bg-dark"
+                            data-role="wire-popup"
+                            style={{ left: m_wire.x, top: m_wire.y, zIndex: 20, fontSize: '12px', minWidth: '220px' }}>
+                            <div className="mb-1 txt-theme-aware">
+                                {fn_T('flowWireTitle', "wire '{{event}}' → {{role}}.{{mission}}", {
+                                    event: m_wire.event, role: m_wire.toRole, mission: m_wire.toMission,
+                                })}
+                            </div>
+                            <button type="button" className="btn btn-outline-info btn-sm me-1"
+                                data-role="wire-trigger"
+                                title={fn_T('flowWireTrigger', 'trigger on it')}
+                                onClick={fn_wireTrigger}>{fn_T('flowWireTrigger', 'trigger on it')}</button>
+                            <div className="d-flex align-items-center gap-1 mt-1">
+                                <input type="number" className={c_inputCls} style={{ width: '64px' }}
+                                    data-role="wire-timeout"
+                                    title={fn_T('flowWireTimeoutTip', 'gate timeout, seconds (required)')}
+                                    value={m_gateTimeout}
+                                    onChange={(e) => setGateTimeout(e.target.value)} />
+                                <select className={c_selectCls} data-role="wire-on-timeout"
+                                    title={fn_T('flowWireOnTimeoutTip', 'what the vehicle does when the gate times out')}
+                                    value={m_gateOnTimeout}
+                                    onChange={(e) => setGateOnTimeout(e.target.value)}>
+                                    {(fn_missionIsSensor(c_op?.missions?.[m_wire.toRole]?.[m_wire.toMission] ?? {})
+                                        ? C_GATE_TIMEOUT_SENSOR : C_GATE_TIMEOUT_FLIGHT)
+                                        .map((v) => <option key={'wto' + v} value={v}>{v}</option>)}
+                                </select>
+                                <button type="button" className="btn btn-outline-info btn-sm"
+                                    data-role="wire-gate"
+                                    title={fn_T('flowWireGate', 'add a gate waiting for it')}
+                                    onClick={fn_wireGate}>{fn_T('flowWireGate', '+ gate')}</button>
+                            </div>
+                            <button type="button" className="btn btn-link btn-sm p-0 mt-1 text-muted"
+                                data-role="wire-cancel"
+                                onClick={() => setWire(null)}>{fn_T('flowCancel', 'cancel')}</button>
+                        </div>)}
+                </div>
+
+                {/* step-list side panel */}
+                {m_open !== null && (
+                    <div className="border border-secondary rounded p-1 ms-2"
+                        data-role="flow-side" style={{ minWidth: '260px', maxWidth: '420px', fontSize: '12px' }}>
+                        <div className="d-flex align-items-center gap-1 mb-1">
+                            <strong className="txt-theme-aware">{m_open.role}.{m_open.mission}</strong>
+                            <button type="button" className="btn btn-outline-info btn-sm py-0"
+                                data-role="side-map"
+                                title={fn_T('flowJumpMapTip', 'edit nav positions on the Map tab')}
+                                onClick={fn_jumpMap}><i className="bi bi-map" /> Map</button>
+                            <button type="button" className="btn btn-outline-secondary btn-sm py-0 ms-auto"
+                                data-role="side-close"
+                                onClick={() => setOpen(null)}>✕</button>
+                        </div>
+                        <ClssFlowSteps role={m_open.role} mission={m_open.mission} op={c_op} />
+                    </div>)}
+            </div>
+        </div>
+    );
+}
+
+/** small named-input + button pair (declare event / add phase). */
+function OpEventAdder(p_props) {
+    const [m_name, setName] = useState('');
+    return (
+        <div className="d-flex align-items-center gap-1">
+            <input type="text" className={c_inputCls} style={{ width: '130px' }}
+                data-role="op-event-new-name"
+                placeholder="new.event"
+                title={fn_T('flowEventDeclareTip', 'declare an event (dotted name)')}
+                value={m_name}
+                onChange={(e) => setName(e.target.value)} />
+            <button type="button" className="btn btn-outline-primary btn-sm"
+                data-role="op-event-add" disabled={m_name.trim() === ''}
+                onClick={() => { p_props.onAdd(m_name.trim()); setName(''); }}>
+                {fn_T('flowAdd', 'add')}</button>
+        </div>
+    );
+}
+
+function OpPhaseAdder(p_props) {
+    const [m_name, setName] = useState('');
+    return (
+        <div className="d-flex align-items-center gap-1">
+            <input type="text" className={c_inputCls} style={{ width: '110px' }}
+                data-role="op-phase-new-name"
+                placeholder={fn_T('flowAddPhase', 'add phase')}
+                value={m_name}
+                onChange={(e) => setName(e.target.value)} />
+            <button type="button" className="btn btn-outline-primary btn-sm"
+                data-role="op-phase-add" disabled={m_name.trim() === ''}
+                onClick={() => { p_props.onAdd(m_name.trim()); setName(''); }}>
+                {fn_T('flowAdd', 'add')}</button>
+        </div>
+    );
+}
+
+/**
+ * The step-list editor of the side panel: sensor missions reuse the
+ * SU-05 editor 1:1; flight missions get a compact list (nav positions
+ * live on the Map tab) with reorder/delete through store actions;
+ * templates show their gen/allocate summary.
+ */
+function ClssFlowSteps(p_props) {
+    const c_mis = p_props.op?.missions?.[p_props.role]?.[p_props.mission];
+    if (c_mis === null || c_mis === undefined) return null;
+
+    if (c_mis.gen !== undefined) {
+        return (
+            <div data-role="flow-steps-template">
+                <div className="text-muted">template — gen <span className="txt-theme-aware">{c_mis.gen.type}</span></div>
+                <pre className="text-muted mb-1" style={{ fontSize: '11px' }}>{JSON.stringify(c_mis.gen.params ?? {}, null, 1)}</pre>
+                {c_mis.allocate !== undefined && (
+                    <div className="text-muted">allocate: {c_mis.allocate.split} ×{c_mis.allocate.max_n}</div>)}
+            </div>
+        );
+    }
+
+    const c_sensor = fn_missionIsSensor(c_mis);
+    if (c_sensor === true) {
+        const c_targets = Object.keys(p_props.op.missions?.[p_props.role] ?? {});
+        let c_registry;
+        const c_bound = (js_opDeploy.fn_binding() ?? {})[p_props.role] ?? [];
+        const c_unit = c_bound.length > 0
+            ? js_session.fn_getAndruavUnitList()?.fn_getUnit?.(c_bound[0]) : null;
+        const c_caps = c_unit?.m_Capabilities;
+        c_registry = (c_caps === null || c_caps === undefined)
+            ? fn_registryFromStub() : fn_registryFromUnitCaps(c_caps, c_unit.m_unitName);
+        return (
+            <ClssSensorMissionEditor
+                p_role={p_props.role}
+                p_missionId={p_props.mission}
+                p_registry={c_registry}
+                p_targets={c_targets} />
+        );
+    }
+
+    const c_steps = Array.isArray(c_mis.steps) ? c_mis.steps : [];
+    return (
+        <div data-role="flow-steps">
+            {c_steps.map((s, i) => (
+                <div key={'fs' + i + (s?.id ?? '')} data-role="flow-step"
+                    className="d-flex flex-wrap align-items-center gap-1 mb-1 border-start border-secondary ps-1">
+                    <span className="text-muted">{i + 1}.</span>
+                    <span className="txt-theme-aware">{s?.id ?? '?'}</span>
+                    <span className="text-muted" title={JSON.stringify(s)}>{fn_stepSummary(s)}</span>
+                    <span className="ms-auto" />
+                    <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                        data-role="step-up" disabled={i === 0}
+                        onClick={() => js_operation.fn_moveStep(p_props.role, p_props.mission, i, -1)}>↑</button>
+                    <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                        data-role="step-down" disabled={i === c_steps.length - 1}
+                        onClick={() => js_operation.fn_moveStep(p_props.role, p_props.mission, i, 1)}>↓</button>
+                    <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                        data-role="step-del"
+                        onClick={() => js_operation.fn_removeStep(p_props.role, p_props.mission, i)}>✕</button>
+                </div>))}
+            <div className="text-muted" data-role="flow-steps-note">
+                {fn_T('flowJumpMapTip', 'edit nav positions on the Map tab')}
+            </div>
+        </div>
+    );
+}
+
+export default ClssFlowView;

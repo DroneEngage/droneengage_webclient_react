@@ -28,7 +28,7 @@
 import schema from '../operation.v2.schema.json';
 import { validateOperation, type ValidationError } from '../validate';
 import type {
-    Operation, Mission, Step, EventDecl, Phase, OpFence, TriggerRef,
+    Operation, OperationEnd, Mission, Step, EventDecl, Phase, OpFence, TriggerRef, HandlerKey,
 } from '../types';
 import type { Finding } from '../verify/types';
 
@@ -116,6 +116,18 @@ export type OpAction =
      * event, rename repoints branch then/else).
      */
     | { type: 'updateMission'; role: string; id: string; changes: Record<string, unknown>; group?: string }
+    /** reorder a mission inside its role's library (document order; dir -1/+1). */
+    | { type: 'moveMission'; role: string; id: string; dir: number }
+    /**
+     * Move a mission into a phase (phases list mission ids): the id is
+     * removed from every phase's missions list and appended to `phase`
+     * (null = unphased).
+     */
+    | { type: 'setMissionPhase'; mission: string; phase: string | null }
+    /** set or clear (null) the operation end rule (P4A-02). */
+    | { type: 'setEnd'; end: OperationEnd | null }
+    /** set or clear (null) one contingency handler (P4A-02). */
+    | { type: 'setHandler'; key: HandlerKey; action: string | null }
     /** move a step one position (dir -1 up / +1 down). */
     | { type: 'moveStep'; role: string; mission: string; index: number; dir: number }
     /** append a step (index given = insert there). */
@@ -381,9 +393,37 @@ export class ClssOpStore {
             if (c_ch[k] === null) delete c_m[k];
             else c_m[k] = c_ch[k] as never;
         }
+        // P4B-01 — template activation approval (null clears)
+        if (c_ch.approval !== undefined) {
+            if (c_ch.approval === null) delete c_m.approval;
+            else c_m.approval = c_ch.approval as Mission['approval'];
+        }
+        // P4B-01 — trigger refinements ride the event-object form; a bare
+        // event string is promoted so 'when'/'once_per' have a place.
+        if (c_ch.when !== undefined || c_ch.once_per !== undefined) {
+            const c_t0 = c_m.trigger;
+            const c_ev = (typeof c_t0 === 'object' && c_t0 !== null)
+                ? (c_t0 as TriggerRef).event
+                : (typeof c_t0 === 'string' && c_t0 !== 'manual' && c_t0 !== 'op.start')
+                    ? c_t0 : undefined;
+            if (c_ev !== undefined) {
+                const c_tr: TriggerRef = (typeof c_t0 === 'object' && c_t0 !== null)
+                    ? { ...(c_t0 as TriggerRef) } : { event: c_ev };
+                if (c_ch.when !== undefined) {
+                    if (c_ch.when === null) delete c_tr.when;
+                    else c_tr.when = String(c_ch.when);
+                }
+                if (c_ch.once_per !== undefined) {
+                    if (c_ch.once_per === null) delete c_tr.once_per;
+                    else c_tr.once_per = c_ch.once_per as TriggerRef['once_per'];
+                }
+                c_m.trigger = c_tr;
+            }
+        }
 
         c_lib[p_a.id] = c_m;
 
+        const c_out: Operation = { ...c_op, events: c_events };
         let c_nextLib = c_lib;
         if (c_ch.name !== undefined && c_ch.name !== p_a.id) {
             const c_nn = String(c_ch.name).trim();
@@ -421,8 +461,76 @@ export class ClssOpStore {
                     }),
                 };
             }
+            // phases list mission ids — repoint the membership too
+            if (Array.isArray(c_op.phases)
+                && c_op.phases.some((ph) => ph !== null && (ph.missions ?? []).includes(p_a.id))) {
+                c_out.phases = c_op.phases.map((ph) => (
+                    ph === null || !(ph.missions ?? []).includes(p_a.id) ? ph
+                        : { ...ph, missions: ph.missions.map((m) => (m === p_a.id ? c_nn : m)) }));
+            }
         }
-        return { op: { ...c_op, events: c_events, missions: { ...c_op.missions, [p_a.role]: c_nextLib } } };
+        c_out.missions = { ...c_op.missions, [p_a.role]: c_nextLib };
+        return { op: c_out };
+    }
+
+    private fn_reduceMoveMission(p_a: Extract<OpAction, { type: 'moveMission' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_lib0 = c_op.missions?.[p_a.role];
+        if (c_lib0 === undefined || c_lib0[p_a.id] === undefined) {
+            return { path: `missions.${p_a.role}`, message: `no mission '${p_a.id}' in role '${p_a.role}'` };
+        }
+        const c_keys = Object.keys(c_lib0);
+        const c_from = c_keys.indexOf(p_a.id);
+        const c_to = c_from + p_a.dir;
+        if (c_to < 0 || c_to >= c_keys.length) {
+            return { path: `missions.${p_a.role}.${p_a.id}`, message: 'cannot move further' };
+        }
+        const c_t = c_keys[c_from];
+        c_keys[c_from] = c_keys[c_to];
+        c_keys[c_to] = c_t;
+        const c_lib: Record<string, Mission> = {};
+        for (const k of c_keys) c_lib[k] = c_lib0[k];
+        return { op: { ...c_op, missions: { ...c_op.missions, [p_a.role]: c_lib } } };
+    }
+
+    private fn_reduceSetMissionPhase(p_a: Extract<OpAction, { type: 'setMissionPhase' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_phases = (c_op.phases ?? []).map((ph) => (ph === null ? ph : {
+            ...ph, missions: (ph.missions ?? []).filter((m) => m !== p_a.mission),
+        }));
+        if (p_a.phase !== null && p_a.phase !== undefined) {
+            const c_idx = c_phases.findIndex((ph) => ph !== null && ph.id === p_a.phase);
+            if (c_idx < 0) return { path: 'phases', message: `no phase '${p_a.phase}'` };
+            const c_ph = c_phases[c_idx] as Phase;
+            c_phases[c_idx] = { ...c_ph, missions: [...c_ph.missions, p_a.mission] };
+        }
+        return { op: { ...c_op, phases: c_phases } };
+    }
+
+    private fn_reduceSetEnd(p_a: Extract<OpAction, { type: 'setEnd' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_out: Operation = { ...c_op };
+        if (p_a.end === null || p_a.end === undefined) delete c_out.end;
+        else c_out.end = p_a.end;
+        return { op: c_out };
+    }
+
+    private fn_reduceSetHandler(p_a: Extract<OpAction, { type: 'setHandler' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_handlers = { ...(c_op.handlers ?? {}) } as Record<string, string>;
+        if (p_a.action === null || p_a.action === undefined) delete c_handlers[p_a.key];
+        else c_handlers[p_a.key] = p_a.action;
+        const c_out: Operation = { ...c_op };
+        if (Object.keys(c_handlers).length > 0) {
+            c_out.handlers = c_handlers as Operation['handlers'];
+        } else {
+            delete c_out.handlers;
+        }
+        return { op: c_out };
     }
 
     /** shared steps-array lookup; null when the mission/steps are absent. */
@@ -629,6 +737,14 @@ export class ClssOpStore {
                 return this.fn_applyEdit(this.fn_reduceAddMission(p_action), {});
             case 'updateMission':
                 return this.fn_applyEdit(this.fn_reduceUpdateMission(p_action), { group: p_action.group });
+            case 'moveMission':
+                return this.fn_applyEdit(this.fn_reduceMoveMission(p_action), {});
+            case 'setMissionPhase':
+                return this.fn_applyEdit(this.fn_reduceSetMissionPhase(p_action), {});
+            case 'setEnd':
+                return this.fn_applyEdit(this.fn_reduceSetEnd(p_action), {});
+            case 'setHandler':
+                return this.fn_applyEdit(this.fn_reduceSetHandler(p_action), {});
             case 'moveStep':
                 return this.fn_applyEdit(this.fn_reduceMoveStep(p_action), {});
             case 'addStep':

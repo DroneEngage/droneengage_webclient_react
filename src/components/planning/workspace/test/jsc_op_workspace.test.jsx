@@ -6,6 +6,7 @@
  */
 
 /* eslint-disable testing-library/no-unnecessary-act */
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../../js/i18n.js';
@@ -39,17 +40,22 @@ jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
     },
 }));
 jest.mock('../../../../js/state/session.js', () => ({
-    fn_getAndruavUnitList: jest.fn(() => null),
-    fn_getAndruavFacade: jest.fn(() => null),
+    // plain fns, not jest.fn(() => v) — CRA runs jest with
+    // resetMocks:true which strips factory implementations
+    fn_getAndruavUnitList: () => null,
+    fn_getAndruavFacade: () => null,
+}));
+jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
+    js_opDeploy: { fn_binding: () => ({}) },
 }));
 jest.mock('../../../../js/plan/js_mapmissionPlanManager.js', () => ({
     js_mapmission_planmanager: {
-        fn_getPlans: jest.fn(() => []),
-        fn_getPlanByRole: jest.fn(() => null),
-        fn_getCurrentMission: jest.fn(() => null),
-        fn_createNewMission: jest.fn(),
-        fn_setCurrentMission: jest.fn(),
-        fn_activateNextMission: jest.fn(),
+        fn_getPlans: () => [],
+        fn_getPlanByRole: () => null,
+        fn_getCurrentMission: () => null,
+        fn_createNewMission: () => {},
+        fn_setCurrentMission: () => {},
+        fn_activateNextMission: () => {},
     },
 }));
 // the Map tab's content is the classic container — stubbed here so this
@@ -82,10 +88,13 @@ const OP_MAIN = {
     },
 };
 
+const m_roots = [];
+
 function renderWorkspace() {
     const view = document.createElement('div');
     document.body.appendChild(view);
     const root = createRoot(view);
+    m_roots.push(root);
     act(() => {
         root.render(<ClssOpWorkspace />);
     });
@@ -93,9 +102,12 @@ function renderWorkspace() {
 }
 
 afterEach(() => {
+    act(() => {
+        while (m_roots.length > 0) m_roots.pop().unmount();
+        js_operation.fn_clear();
+        js_opStore.fn_dispatch({ type: 'reset' });
+    });
     document.body.innerHTML = '';
-    js_operation.fn_clear();
-    js_opStore.fn_dispatch({ type: 'reset' });
 });
 
 describe('ClssOpWorkspace', () => {
@@ -110,9 +122,10 @@ describe('ClssOpWorkspace', () => {
         const panes = view.querySelectorAll('[data-role="workspace-pane"]');
         expect(panes).toHaveLength(6);
         expect(view.querySelector('[data-role="classic-panel-stub"]')).not.toBeNull();
-        // non-map tabs hold their "coming with P6-NN" placeholders
-        expect(view.querySelectorAll('[data-role="tab-placeholder"]')).toHaveLength(5);
-        expect(view.querySelector('[data-tab="flow"] [data-role="tab-placeholder"]').textContent).toContain('P6-02');
+        // non-map tabs except flow hold their "coming with P6-NN"
+        // placeholders; the flow pane mounts the swimlane editor (P6-02)
+        expect(view.querySelectorAll('[data-role="tab-placeholder"]')).toHaveLength(4);
+        expect(view.querySelector('[data-tab="flow"] [data-role="flow-view"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="replay"] [data-role="tab-placeholder"]').textContent).toContain('P6-08');
     });
 

@@ -1,0 +1,374 @@
+/**
+ * TASK-P6-02 — ClssFlowView render test: the swimlane editor.
+ *
+ * Covers: the empty state, lanes/rows/blocks from a loaded op (incl. the
+ * static lane's sensor-only palette), the single SVG overlay with event
+ * arrows, the op panel tables, search filtering, lane/phase collapse,
+ * in-place edits through store actions (trigger, priority, phase drop),
+ * the findings badge -> selection, the side panel + jump-to-map and the
+ * drag-to-wire popup.
+ */
+
+/* eslint-disable testing-library/no-unnecessary-act */
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../../../../js/i18n.js';
+import { ClssFlowView } from '../jsc_flow_view.jsx';
+import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
+import { js_operation } from '../../../../js/plan/js_operation.js';
+import { fn_do_modal_confirmation } from '../../../../js/app/js_main.js';
+import sensor_sdr_mast from '../../../../js/core/mission/test/__golden__/sensor_sdr_mast.op.json';
+
+jest.mock('../../../../js/app/js_main.js', () => ({
+    fn_do_modal_alert: jest.fn(),
+    fn_do_modal_confirmation: jest.fn(),
+    fn_do_modal_cloud_missions: jest.fn(),
+    fn_do_modal_apply_all: jest.fn(),
+    fn_do_modal_class_pick: jest.fn(),
+    fn_on_ready: jest.fn(),
+    setSelectedMissionFilePathToRead: jest.fn(),
+}));
+jest.mock('../../../../js/state/session.js', () => ({
+    // plain fns — CRA's resetMocks:true strips jest.fn factory impls
+    fn_getAndruavUnitList: () => null,
+    fn_getAndruavFacade: () => null,
+}));
+jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
+    js_opDeploy: {
+        fn_binding: () => ({ searcher: ['UAV_7'] }),
+    },
+}));
+
+const OP_FLOW = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'flow_test',
+    roles: {
+        scout: { count: 1, vehicle: 'copter', requires: ['camera'] },
+        mast: { count: 1, vehicle: 'static', requires: ['sdr'] },
+    },
+    events: { 'mark.hit': {}, 'relay.done': {} },
+    phases: [
+        { id: 'p1', missions: ['scan'] },
+        { id: 'p2', missions: ['report'], enter_on: 'mark.hit' },
+    ],
+    missions: {
+        scout: {
+            scan: {
+                trigger: 'op.start', priority: 10, end: 'hold',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'e', emit: 'mark.hit' },
+                    { id: 'r', nav: 'rtl' },
+                ],
+            },
+            report: {
+                trigger: { event: 'relay.done' }, end: 'land',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'g', gate: { event: 'relay.done' }, timeout: 60, on_timeout: 'rtl' },
+                    { id: 'r', nav: 'rtl' },
+                ],
+            },
+        },
+        mast: {
+            listen: {
+                trigger: { event: 'mark.hit' }, end: 'hold',
+                steps: [
+                    { id: 'g', gate: { event: 'mark.hit' }, timeout: 120, on_timeout: 'continue' },
+                    { id: 'e', emit: 'relay.done' },
+                ],
+            },
+        },
+    },
+    end: { on: 'relay.done', then: { scout: 'rtl', mast: 'hold' } },
+};
+
+const m_roots = [];
+
+function renderFlow(p_props) {
+    const view = document.createElement('div');
+    document.body.appendChild(view);
+    const root = createRoot(view);
+    m_roots.push(root);
+    act(() => {
+        root.render(<ClssFlowView {...(p_props ?? {})} />);
+    });
+    return { view, root };
+}
+
+/* event helpers — no testing-library in this repo (the panel tests use
+   the same native-setter + bubbling-event pattern) */
+const INPUT_SETTER = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+
+function fn_type(p_el, p_v) {
+    act(() => {
+        INPUT_SETTER.call(p_el, p_v);
+        p_el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+}
+function fn_select(p_el, p_v) {
+    act(() => {
+        p_el.value = p_v;
+        p_el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+}
+function fn_blur(p_el, p_v) {
+    act(() => {
+        if (p_v !== undefined) INPUT_SETTER.call(p_el, p_v);
+        p_el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+}
+function fn_dblclick(p_el) {
+    act(() => { p_el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+}
+function fn_key(p_el, p_key) {
+    act(() => { p_el.dispatchEvent(new KeyboardEvent('keydown', { key: p_key, bubbles: true })); });
+}
+function fn_drop(p_el, p_dt) {
+    const evt = new Event('drop', { bubbles: true });
+    Object.defineProperty(evt, 'dataTransfer', { value: p_dt });
+    act(() => { p_el.dispatchEvent(evt); });
+}
+
+function fn_blocks(view) {
+    return [...view.querySelectorAll('[data-role="flow-block"]')];
+}
+function fn_block(view, p_mission) {
+    return fn_blocks(view).find((b) => b.getAttribute('data-mission') === p_mission);
+}
+
+afterEach(() => {
+    act(() => {
+        while (m_roots.length > 0) m_roots.pop().unmount();
+        js_operation.fn_clear();
+        js_opStore.fn_dispatch({ type: 'reset' });
+    });
+    document.body.innerHTML = '';
+    fn_do_modal_confirmation.mockClear();
+});
+
+describe('ClssFlowView', () => {
+    test('no op -> the empty-state hint', () => {
+        const { view } = renderFlow();
+        expect(view.querySelector('[data-role="flow-view"]').textContent)
+            .toContain('no operation loaded');
+    });
+
+    test('renders lanes, phase rows, mission blocks and one SVG overlay', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+
+        // lane headers in order; the static lane last with its badge
+        const heads = [...view.querySelectorAll('[data-role="lane-header"]')];
+        expect(heads.map((h) => h.getAttribute('data-lane-role'))).toEqual(['scout', 'mast']);
+        expect(heads[1].querySelector('[data-role="lane-static"]')).not.toBeNull();
+        // deploy binding chip
+        expect(view.querySelector('[data-role="lane-binding"]')).toBeNull(); // bound role isn't in this op
+        // phase row headers: unphased + p1 + p2
+        const rows = [...view.querySelectorAll('[data-role="phase-row-head"]')];
+        expect(rows.map((r) => r.getAttribute('data-phase'))).toEqual(['', 'p1', 'p2']);
+        // blocks: scan + report on scout, listen on mast
+        expect(fn_blocks(view).map((b) => b.getAttribute('data-mission')).sort())
+            .toEqual(['listen', 'report', 'scan']);
+        // kind badges
+        expect(fn_block(view, 'scan').querySelector('[data-role="block-kind"]').textContent)
+            .toBe('flight');
+        expect(fn_block(view, 'listen').querySelector('[data-role="block-kind"]').textContent)
+            .toBe('sensor');
+        // ONE svg overlay; arrows for mark.hit and relay.done
+        expect(view.querySelectorAll('svg[data-role="flow-arrows"]')).toHaveLength(1);
+        const arrows = [...view.querySelectorAll('g[data-role="flow-arrow"]')];
+        // mark.hit: enter_on p2 + listen's trigger + listen's gate;
+        // relay.done: report's trigger + report's gate + the op end dock
+        expect(arrows.map((a) => a.getAttribute('data-event')).sort())
+            .toEqual(['mark.hit', 'mark.hit', 'mark.hit', 'relay.done', 'relay.done', 'relay.done']);
+        expect(arrows.map((a) => a.getAttribute('data-kind')).sort())
+            .toEqual(['end', 'enter_on', 'gate', 'gate', 'trigger', 'trigger']);
+        // op panel tables
+        expect(view.querySelectorAll('[data-role="op-event-row"]')).toHaveLength(2);
+        expect(view.querySelectorAll('[data-role="op-phase-row"]')).toHaveLength(2);
+        expect(view.querySelector('[data-role="op-handler-comm_lost"]')).not.toBeNull();
+    });
+
+    test('the event trigger select edits the mission through the store', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        const sel = fn_block(view, 'report').querySelector('[data-role="trigger"]');
+        fn_select(sel, 'manual');
+        expect(js_opStore.fn_getSnapshot().op.missions.scout.report.trigger).toBe('manual');
+    });
+
+    test('priority input updates the store on blur', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        const inp = fn_block(view, 'report').querySelector('[data-role="block-priority"]');
+        fn_blur(inp, '7');
+        expect(js_opStore.fn_getSnapshot().op.missions.scout.report.priority).toBe(7);
+    });
+
+    test('search hides non-matching blocks', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_type(view.querySelector('[data-role="flow-search"]'), 'listen');
+        expect(fn_blocks(view).map((b) => b.getAttribute('data-mission'))).toEqual(['listen']);
+        expect(view.querySelector('[data-role="lane-hidden"]')).not.toBeNull();
+    });
+
+    test('lane collapse empties the lane; the badge count stays', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        const head = [...view.querySelectorAll('[data-role="lane-header"]')]
+            .find((h) => h.getAttribute('data-lane-role') === 'scout');
+        act(() => { head.querySelector('[data-role="lane-collapse"]').click(); });
+        expect(fn_block(view, 'scan')).toBeUndefined();
+        expect(fn_block(view, 'listen')).not.toBeUndefined();
+    });
+
+    test('a finding on a mission becomes a badge; clicking it lands the selection', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        act(() => {
+            js_opStore.fn_dispatch({
+                type: 'setChecks',
+                checks: {
+                    errors: [], warnings: [],
+                    findings: [{
+                        sev: 'error', rule: 'X-001', msg: 'broken',
+                        where: { role: 'scout', mission: 'report' },
+                    }],
+                },
+            });
+        });
+        const badge = fn_block(view, 'report').querySelector('[data-role="block-err"]');
+        expect(badge).not.toBeNull();
+        act(() => { badge.click(); });
+        const s = js_opStore.fn_getSnapshot().selection;
+        expect(s.role).toBe('scout');
+        expect(s.mission).toBe('report');
+    });
+
+    test('double-click opens the side panel; the Map jump switches tabs', () => {
+        const fn_switch = jest.fn();
+        const { view } = renderFlow({ p_onSwitchTab: fn_switch });
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        const b = fn_block(view, 'scan');
+        fn_dblclick(b);
+        const side = view.querySelector('[data-role="flow-side"]');
+        expect(side).not.toBeNull();
+        expect(side.textContent).toContain('scout.scan');
+        expect(side.querySelectorAll('[data-role="flow-step"]')).toHaveLength(3);
+        act(() => { side.querySelector('[data-role="side-map"]').click(); });
+        expect(fn_switch).toHaveBeenCalledWith('map');
+        const s = js_opStore.fn_getSnapshot().selection;
+        expect(s.mission).toBe('scan');
+    });
+
+    test('Enter on a focused block opens the side panel', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_key(fn_block(view, 'scan'), 'Enter');
+        expect(view.querySelector('[data-role="flow-side"]')).not.toBeNull();
+    });
+
+    test('the static lane palette offers sensor only', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        // scout (copter): sensor + flight + template
+        const scoutAdd = view.querySelector('[data-role="flow-cell"][data-lane="scout"] [data-role="add-mission"]');
+        act(() => { scoutAdd.click(); });
+        let palette = view.querySelector('[data-role="mission-palette"]');
+        expect(palette.querySelector('[data-role="palette-sensor"]')).not.toBeNull();
+        expect(palette.querySelector('[data-role="palette-flight"]')).not.toBeNull();
+        expect(palette.querySelector('[data-role="palette-template"]')).not.toBeNull();
+        act(() => { palette.querySelector('[data-role="palette-sensor"]').click(); });
+        // mast (static): sensor only
+        const mastAdd = view.querySelector('[data-role="flow-cell"][data-lane="mast"] [data-role="add-mission"]');
+        act(() => { mastAdd.click(); });
+        palette = view.querySelector('[data-role="mission-palette"]');
+        expect(palette.querySelector('[data-role="palette-sensor"]')).not.toBeNull();
+        expect(palette.querySelector('[data-role="palette-flight"]')).toBeNull();
+    });
+
+    test('adding a sensor mission through the palette lands in the store', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        const mastAdd = view.querySelector('[data-role="flow-cell"][data-lane="mast"] [data-role="add-mission"]');
+        act(() => { mastAdd.click(); });
+        fn_type(view.querySelector('[data-role="palette-name"]'), 'sniff2');
+        act(() => { view.querySelector('[data-role="palette-sensor"]').click(); });
+        const m = js_opStore.fn_getSnapshot().op.missions.mast.sniff2;
+        expect(m).not.toBeUndefined();
+        expect(m.steps.length > 0).toBe(true);
+        expect(fn_block(view, 'sniff2')).not.toBeUndefined();
+    });
+
+    test('drag an emit port onto a block -> the wire popup -> trigger on it', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        const outPort = view.querySelector('[data-port-id="out:scout.scan:mark.hit"]');
+        expect(outPort).not.toBeNull();
+        const target = fn_block(view, 'scan');
+        // drop scan's own emit on scan (a same-mission wire still writes a trigger)
+        const dt = {
+            types: ['application/x-de-flow-port'],
+            getData: () => JSON.stringify({ event: 'mark.hit', role: 'scout', mission: 'scan' }),
+        };
+        fn_drop(target, dt);
+        const popup = view.querySelector('[data-role="wire-popup"]');
+        expect(popup).not.toBeNull();
+        act(() => { popup.querySelector('[data-role="wire-trigger"]').click(); });
+        expect(js_opStore.fn_getSnapshot().op.missions.scout.scan.trigger)
+            .toEqual({ event: 'mark.hit' });
+        expect(view.querySelector('[data-role="wire-popup"]')).toBeNull();
+    });
+
+    test('wire popup -> + gate inserts a gated step with the timeout', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        const target = fn_block(view, 'scan');
+        const dt = {
+            types: ['application/x-de-flow-port'],
+            getData: () => JSON.stringify({ event: 'mark.hit', role: 'mast', mission: 'listen' }),
+        };
+        fn_drop(target, dt);
+        const popup = view.querySelector('[data-role="wire-popup"]');
+        fn_type(popup.querySelector('[data-role="wire-timeout"]'), '45');
+        act(() => { popup.querySelector('[data-role="wire-gate"]').click(); });
+        const steps = js_opStore.fn_getSnapshot().op.missions.scout.scan.steps;
+        const gate = steps.find((s) => s.gate !== undefined && s.gate.event === 'mark.hit');
+        expect(gate).not.toBeUndefined();
+        expect(gate.timeout).toBe(45);
+        expect(gate.on_timeout).toBe('continue');
+    });
+
+    test('the sdr_mast golden renders a static lane with a sensor block', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(sensor_sdr_mast), 't.deop'); });
+        const head = view.querySelector('[data-role="lane-header"]');
+        expect(head.getAttribute('data-lane-role')).toBe('sdr_mast');
+        expect(head.querySelector('[data-role="lane-static"]')).not.toBeNull();
+        const b = fn_block(view, 'watch_rf');
+        expect(b.querySelector('[data-role="block-kind"]').textContent).toBe('sensor');
+        // in port (sdr.signal gate) + out port (phone.signal emit)
+        expect(b.querySelector('[data-port-id="in:sdr_mast.watch_rf:sdr.signal"]')).not.toBeNull();
+        expect(b.querySelector('[data-port-id="out:sdr_mast.watch_rf:phone.signal"]')).not.toBeNull();
+    });
+
+    test('clicking an arrow confirms then removes the wait term', () => {
+        fn_do_modal_confirmation.mockImplementation((t, m, cb) => cb(true));
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        // relay.done -> report trigger arrow: confirm deletes it back to manual
+        const arrow = [...view.querySelectorAll('g[data-role="flow-arrow"]')]
+            .find((a) => a.getAttribute('data-event') === 'relay.done'
+                && a.getAttribute('data-kind') === 'trigger');
+        expect(arrow).not.toBeUndefined();
+        act(() => { arrow.querySelector('path:last-child').dispatchEvent(
+            new MouseEvent('click', { bubbles: true })); });
+        expect(fn_do_modal_confirmation).toHaveBeenCalled();
+        const m = js_opStore.fn_getSnapshot().op.missions.scout.report;
+        expect(m.trigger).toBe('manual');
+    });
+});
