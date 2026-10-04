@@ -50,6 +50,8 @@ export interface FleetPeerEntry {
     operation_ended?: boolean;   // ms.oend — P4A-11: the operation end condition fired
     roster_rate_hz?: number;     // ms.hz: the sender's roster rate (thresholds)
     sensor_missions?: string[];  // ms.sensors — static units: active sensor-lane missions
+    altitude_layer?: number;     // ms.al — P4B-07: current layer (-1 static mission, -2 ground)
+    is_static?: boolean;         // ms.stc — a static unit (no FC); never flies/layers
     received_at_ms: number;      // local receive stamp (ms)
 }
 
@@ -121,6 +123,8 @@ export class CFleetRoster {
         if (typeof ms.ph === 'string') entry.phase_id = ms.ph;
         if (ms.oend === true) entry.operation_ended = true;
         if (Array.isArray(ms.sensors)) entry.sensor_missions = ms.sensors;
+        if (typeof ms.al === 'number') entry.altitude_layer = ms.al;
+        if (ms.stc === true) entry.is_static = true;
         run.set(src, entry);
 
         this.fn_prune(rx_ms);
@@ -163,6 +167,29 @@ export class CFleetRoster {
         }
         out.sort((a, b) => a.party_id < b.party_id ? -1 : (a.party_id > b.party_id ? 1 : 0));
         return out;
+    }
+
+    /**
+     * The newest stored entry for one party across every run — the map
+     * label's lookup (P4B-07): a unit's own latest roster broadcast
+     * carries its altitude layer regardless of which run is viewed.
+     * Returns null when the party never rostered.
+     */
+    fn_entryForParty(p_party: string, now_ms: number): FleetPeerView | null {
+        let best: FleetPeerEntry | undefined;
+        for (const run of this.m_runs.values()) {
+            const e = run.get(p_party);
+            if (e !== undefined &&
+                (best === undefined || best.received_at_ms < e.received_at_ms)) {
+                best = e;
+            }
+        }
+        if (best === undefined) return null;
+        return {
+            ...best,
+            age_ms: Math.max(0, now_ms - best.received_at_ms),
+            state: fn_fleetPeerState(best.received_at_ms, now_ms, best.roster_rate_hz),
+        };
     }
 
     /** drop entries nobody has heard from for FLEET_ROSTER_PRUNE_MS */

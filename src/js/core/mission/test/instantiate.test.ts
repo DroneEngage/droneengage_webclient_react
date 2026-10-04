@@ -63,6 +63,7 @@ function fn_expectOf(r: InstResult): Record<string, unknown> {
         const out: Record<string, unknown> = { items: r.items, rows: r.rows, hash: r.hash };
         if (r.once_key !== null) out.once_key = r.once_key;
         if (r.warnings.length > 0) out.warnings = r.warnings;
+        if (r.near_at_climb.length > 0) out.near_at_climb = r.near_at_climb;
         return out;
     }
     if ('skip' in r) {

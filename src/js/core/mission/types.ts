@@ -877,6 +877,12 @@ export interface Package {
     auto_launch?: boolean;
     role_layer?: number;
     /**
+     * P4B-07 — every role's reserved altitude-layer index (sorted
+     * unique); allocation never assigns one. Present only when some
+     * role claims a layer.
+     */
+    reserved_layers?: number[];
+    /**
      * P4A-12 — the op fences applying to this role (`roles` absent or
      * containing it), in the v1 wire form. Omitted when none apply or the
      * binding is static (a static unit has no fence manager). Part of the

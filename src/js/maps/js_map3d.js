@@ -1676,6 +1676,20 @@ class CAndruavMap3D {
     }
 
     /**
+     * P4B-07 — updates a unit marker's hover title (unit name + layer
+     * altitude text) and toggles the separation-alert ring. Called by
+     * js_main whenever a unit's roster entry or 1087 `sep` field changes;
+     * a no-op while the marker does not exist yet.
+     */
+    fn_setUnitMarkerMeta(unit, p_title, p_sep_alert) {
+        const marker = this.fn_getUnitMarker(unit);
+        const el = marker?.getElement?.();
+        if (!el) return;
+        if (typeof p_title === 'string') el.title = p_title;
+        el.classList.toggle('css_map3d_marker_sep_alert', p_sep_alert === true);
+    }
+
+    /**
      * Sets/updates a marker's icon image and remembers it so fn_show() can re-apply it.
      * Stores the real icon URL in _realIconUrl (separate from _lastIconUrl which
      * may be the transparent placeholder when GLB models are active — see

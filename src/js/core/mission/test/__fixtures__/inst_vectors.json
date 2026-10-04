@@ -1994,6 +1994,32 @@
               5,
               0,
               0,
+              30,
+              31,
+              50
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0002805,
+              31.0003422,
+              50
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
               30.0002805,
               31.0003422,
               50
@@ -2134,109 +2160,137 @@
           {
             "seq": 1,
             "mission": "sector_scan",
-            "step": "gen:lane3_a",
+            "step": "gen:climb_first",
             "kind": "gen.wp"
           },
           {
             "at_seq": 1,
             "on": "reached",
             "mission": "sector_scan",
-            "step": "gen:lane3_a",
+            "step": "gen:climb_first",
             "kind": "action",
             "do": "camera.capture"
           },
           {
             "seq": 2,
             "mission": "sector_scan",
-            "step": "gen:lane3_b",
+            "step": "gen:dest",
             "kind": "gen.wp"
           },
           {
             "at_seq": 2,
             "on": "reached",
             "mission": "sector_scan",
-            "step": "gen:lane3_b",
+            "step": "gen:dest",
             "kind": "action",
             "do": "camera.capture"
           },
           {
             "seq": 3,
             "mission": "sector_scan",
-            "step": "gen:lane2_b",
+            "step": "gen:lane3_a",
             "kind": "gen.wp"
           },
           {
             "at_seq": 3,
             "on": "reached",
             "mission": "sector_scan",
-            "step": "gen:lane2_b",
+            "step": "gen:lane3_a",
             "kind": "action",
             "do": "camera.capture"
           },
           {
             "seq": 4,
             "mission": "sector_scan",
-            "step": "gen:lane2_a",
+            "step": "gen:lane3_b",
             "kind": "gen.wp"
           },
           {
             "at_seq": 4,
             "on": "reached",
             "mission": "sector_scan",
-            "step": "gen:lane2_a",
+            "step": "gen:lane3_b",
             "kind": "action",
             "do": "camera.capture"
           },
           {
             "seq": 5,
             "mission": "sector_scan",
-            "step": "gen:lane1_a",
+            "step": "gen:lane2_b",
             "kind": "gen.wp"
           },
           {
             "at_seq": 5,
             "on": "reached",
             "mission": "sector_scan",
-            "step": "gen:lane1_a",
+            "step": "gen:lane2_b",
             "kind": "action",
             "do": "camera.capture"
           },
           {
             "seq": 6,
             "mission": "sector_scan",
-            "step": "gen:lane1_b",
+            "step": "gen:lane2_a",
             "kind": "gen.wp"
           },
           {
             "at_seq": 6,
             "on": "reached",
             "mission": "sector_scan",
-            "step": "gen:lane1_b",
+            "step": "gen:lane2_a",
             "kind": "action",
             "do": "camera.capture"
           },
           {
             "seq": 7,
             "mission": "sector_scan",
-            "step": "gen:lane0_b",
+            "step": "gen:lane1_a",
             "kind": "gen.wp"
           },
           {
             "at_seq": 7,
             "on": "reached",
             "mission": "sector_scan",
-            "step": "gen:lane0_b",
+            "step": "gen:lane1_a",
             "kind": "action",
             "do": "camera.capture"
           },
           {
             "seq": 8,
             "mission": "sector_scan",
-            "step": "gen:lane0_a",
+            "step": "gen:lane1_b",
             "kind": "gen.wp"
           },
           {
             "at_seq": 8,
+            "on": "reached",
+            "mission": "sector_scan",
+            "step": "gen:lane1_b",
+            "kind": "action",
+            "do": "camera.capture"
+          },
+          {
+            "seq": 9,
+            "mission": "sector_scan",
+            "step": "gen:lane0_b",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 9,
+            "on": "reached",
+            "mission": "sector_scan",
+            "step": "gen:lane0_b",
+            "kind": "action",
+            "do": "camera.capture"
+          },
+          {
+            "seq": 10,
+            "mission": "sector_scan",
+            "step": "gen:lane0_a",
+            "kind": "gen.wp"
+          },
+          {
+            "at_seq": 10,
             "on": "reached",
             "mission": "sector_scan",
             "step": "gen:lane0_a",
@@ -2244,25 +2298,25 @@
             "do": "camera.capture"
           },
           {
-            "seq": 9,
+            "seq": 11,
             "mission": "sector_scan",
             "step": "end",
             "kind": "end.hold"
           },
           {
-            "seq": 10,
+            "seq": 12,
             "mission": "sector_scan",
             "step": "end",
             "kind": "end.contingency"
           },
           {
-            "seq": 11,
+            "seq": 13,
             "mission": "sector_scan",
             "step": "end",
             "kind": "end.guard"
           }
         ],
-        "hash": "sha256:7bd5e7befac83da6eda93a946ed13661a03d5fecc9438e1506b84f909629734e",
+        "hash": "sha256:e5366edb310ef6248785f76d0d9a31751f32afff315aa924ac9b96cff8c5f459",
         "once_key": "sector_scan|target|d3"
       }
     },
@@ -4055,6 +4109,688 @@
           }
         ],
         "hash": "sha256:83ad92b6600dc77127aa467a7ceea0be252984352be42cf583e0dbb5e8b533da"
+      }
+    },
+    {
+      "name": "P4B-07 transit: allocated template climbs first at layer_alt",
+      "mission": "sector_scan",
+      "template": {
+        "trigger": {
+          "type": "manual"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": true,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": [
+              30.001,
+              31.001
+            ],
+            "r": 30,
+            "turns": 2,
+            "alt": 40
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [],
+        "post_rows": [],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 60,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": null,
+        "target": null,
+        "self": {
+          "pos": [
+            30,
+            31,
+            20
+          ],
+          "bat": 90,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 2
+        },
+        "op": {
+          "area": [],
+          "params": {
+            "min_hsep_m": 20,
+            "min_vsep_m": 5
+          }
+        },
+        "alloc": {
+          "sector": [
+            [
+              30.0005,
+              31.0005
+            ],
+            [
+              30.0015,
+              31.0005
+            ],
+            [
+              30.0015,
+              31.0015
+            ],
+            [
+              30.0005,
+              31.0015
+            ]
+          ],
+          "index": 0,
+          "n": 2,
+          "layer": 2,
+          "layer_alt": 52
+        },
+        "peers": [
+          {
+            "party": "u2",
+            "pos": [
+              30.01,
+              31.01,
+              40
+            ],
+            "age_ms": 1000
+          }
+        ]
+      },
+      "used_once": [],
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30,
+              31,
+              52
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              52
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              40
+            ]
+          },
+          {
+            "c": 18,
+            "ft": 3,
+            "mv": [
+              2,
+              0,
+              30,
+              0,
+              30.001,
+              31.001,
+              40
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "sector_scan",
+            "step": "gen:climb_first",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 2,
+            "mission": "sector_scan",
+            "step": "gen:dest",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 3,
+            "mission": "sector_scan",
+            "step": "gen:entry",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 4,
+            "mission": "sector_scan",
+            "step": "gen:orbit",
+            "kind": "gen.loiter"
+          }
+        ],
+        "hash": "sha256:fdf774a6247f0e7acd0b95ca6430f97b5d121fc6864746433df9af04550286a2"
+      }
+    },
+    {
+      "name": "P4B-07 transit: a fresh near peer lists near_at_climb",
+      "mission": "sector_scan",
+      "template": {
+        "trigger": {
+          "type": "manual"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": true,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": [
+              30.001,
+              31.001
+            ],
+            "r": 30,
+            "turns": 2,
+            "alt": 40
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [],
+        "post_rows": [],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 60,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": null,
+        "target": null,
+        "self": {
+          "pos": [
+            30,
+            31,
+            20
+          ],
+          "bat": 90,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 2
+        },
+        "op": {
+          "area": [],
+          "params": {
+            "min_hsep_m": 20,
+            "min_vsep_m": 5
+          }
+        },
+        "alloc": {
+          "sector": [
+            [
+              30.0005,
+              31.0005
+            ],
+            [
+              30.0015,
+              31.0005
+            ],
+            [
+              30.0015,
+              31.0015
+            ],
+            [
+              30.0005,
+              31.0015
+            ]
+          ],
+          "index": 0,
+          "n": 2,
+          "layer": 2,
+          "layer_alt": 52
+        },
+        "peers": [
+          {
+            "party": "u2",
+            "pos": [
+              30.0000899,
+              31,
+              46
+            ],
+            "age_ms": 800
+          }
+        ]
+      },
+      "used_once": [],
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30,
+              31,
+              52
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              52
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              40
+            ]
+          },
+          {
+            "c": 18,
+            "ft": 3,
+            "mv": [
+              2,
+              0,
+              30,
+              0,
+              30.001,
+              31.001,
+              40
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "sector_scan",
+            "step": "gen:climb_first",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 2,
+            "mission": "sector_scan",
+            "step": "gen:dest",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 3,
+            "mission": "sector_scan",
+            "step": "gen:entry",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 4,
+            "mission": "sector_scan",
+            "step": "gen:orbit",
+            "kind": "gen.loiter"
+          }
+        ],
+        "hash": "sha256:fdf774a6247f0e7acd0b95ca6430f97b5d121fc6864746433df9af04550286a2",
+        "near_at_climb": [
+          "u2"
+        ]
+      }
+    },
+    {
+      "name": "P4B-07 transit: stale and static peers are ignored",
+      "mission": "sector_scan",
+      "template": {
+        "trigger": {
+          "type": "manual"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": true,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": [
+              30.001,
+              31.001
+            ],
+            "r": 30,
+            "turns": 2,
+            "alt": 40
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [],
+        "post_rows": [],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 60,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": null,
+        "target": null,
+        "self": {
+          "pos": [
+            30,
+            31,
+            20
+          ],
+          "bat": 90,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 2
+        },
+        "op": {
+          "area": [],
+          "params": {
+            "min_hsep_m": 20,
+            "min_vsep_m": 5
+          }
+        },
+        "alloc": {
+          "sector": [
+            [
+              30.0005,
+              31.0005
+            ],
+            [
+              30.0015,
+              31.0005
+            ],
+            [
+              30.0015,
+              31.0015
+            ],
+            [
+              30.0005,
+              31.0015
+            ]
+          ],
+          "index": 0,
+          "n": 2,
+          "layer": 2,
+          "layer_alt": 52
+        },
+        "peers": [
+          {
+            "party": "u2",
+            "pos": [
+              30.0000899,
+              31,
+              46
+            ],
+            "age_ms": 9000
+          },
+          {
+            "party": "u3",
+            "pos": [
+              30.0000899,
+              31,
+              46
+            ],
+            "age_ms": 800,
+            "is_static": true
+          }
+        ]
+      },
+      "used_once": [],
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30,
+              31,
+              52
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              52
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              40
+            ]
+          },
+          {
+            "c": 18,
+            "ft": 3,
+            "mv": [
+              2,
+              0,
+              30,
+              0,
+              30.001,
+              31.001,
+              40
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "sector_scan",
+            "step": "gen:climb_first",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 2,
+            "mission": "sector_scan",
+            "step": "gen:dest",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 3,
+            "mission": "sector_scan",
+            "step": "gen:entry",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 4,
+            "mission": "sector_scan",
+            "step": "gen:orbit",
+            "kind": "gen.loiter"
+          }
+        ],
+        "hash": "sha256:fdf774a6247f0e7acd0b95ca6430f97b5d121fc6864746433df9af04550286a2"
+      }
+    },
+    {
+      "name": "P4B-07 transit: no alloc ctx transits at the first item alt",
+      "mission": "sector_scan",
+      "template": {
+        "trigger": {
+          "type": "manual"
+        },
+        "priority": 0,
+        "precheck": [],
+        "approval": "auto",
+        "transit": true,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": [
+              30.001,
+              31.001
+            ],
+            "r": 30,
+            "turns": 2,
+            "alt": 40
+          }
+        },
+        "each_point": {
+          "actions": []
+        },
+        "post_items": [],
+        "post_rows": [],
+        "end_state": "hold",
+        "end_backstop": {
+          "timeout": 60,
+          "then": "rtl"
+        }
+      },
+      "ctx": {
+        "event": null,
+        "target": null,
+        "self": {
+          "pos": [
+            30,
+            31,
+            20
+          ],
+          "bat": 90,
+          "role": "scout",
+          "party": "u1",
+          "alt_layer": 2
+        },
+        "op": {
+          "area": [],
+          "params": {
+            "min_hsep_m": 20,
+            "min_vsep_m": 5
+          }
+        }
+      },
+      "used_once": [],
+      "expect": {
+        "items": [
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30,
+              31,
+              40
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              40
+            ]
+          },
+          {
+            "c": 16,
+            "ft": 3,
+            "mv": [
+              0,
+              5,
+              0,
+              0,
+              30.0012698,
+              31.001,
+              40
+            ]
+          },
+          {
+            "c": 18,
+            "ft": 3,
+            "mv": [
+              2,
+              0,
+              30,
+              0,
+              30.001,
+              31.001,
+              40
+            ]
+          }
+        ],
+        "rows": [
+          {
+            "seq": 1,
+            "mission": "sector_scan",
+            "step": "gen:climb_first",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 2,
+            "mission": "sector_scan",
+            "step": "gen:dest",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 3,
+            "mission": "sector_scan",
+            "step": "gen:entry",
+            "kind": "gen.wp"
+          },
+          {
+            "seq": 4,
+            "mission": "sector_scan",
+            "step": "gen:orbit",
+            "kind": "gen.loiter"
+          }
+        ],
+        "hash": "sha256:e2e5118ab6a2baf321d9df3be4ee70a7e781616c50d85a28dff4b928b7536916"
       }
     }
   ]

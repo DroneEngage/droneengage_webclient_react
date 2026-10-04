@@ -754,6 +754,15 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         pkg.role_start = role.start ?? 'air';
         pkg.auto_launch = role.auto_launch ?? false;
         if (role.layer !== undefined) pkg.role_layer = role.layer;
+        // P4B-07 — every role's reserved layer rides every package so
+        // each coordinator/vehicle skips the same set (sorted unique);
+        // ops without layered roles stay byte-identical.
+        const reserved_layers = Array.from(new Set(
+            Object.values(op.roles ?? {})
+                .map((r) => r.layer)
+                .filter((l): l is number => typeof l === 'number')))
+            .sort((a, b) => a - b);
+        if (reserved_layers.length > 0) pkg.reserved_layers = reserved_layers;
     }
 
     // ---- pass 2: resolve branch exits -----------------------------------

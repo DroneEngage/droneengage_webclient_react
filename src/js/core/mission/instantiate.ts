@@ -20,6 +20,10 @@
  *   approval    -> not 'auto' => skip 'approval' (APPROVAL_REQUIRED)
  *   gen         -> params evaluated (${…} against ctx), then fn_generate;
  *                  any failure => error (GEN_ERR / EXPR_ERR)
+ *   transit     -> P4B-07: a transit template prepends wp('here',
+ *                  layer_alt) + wp(first point, layer_alt) — climb first,
+ *                  then horizontal; alive peers inside min_hsep_m are
+ *                  reported in near_at_climb (SEP_NEAR_AT_CLIMB)
  *   map         -> GenItem -> FcItem (Phase-1 encodings, 'here' = the
  *                  vehicle's position at instantiation per the P4B-03
  *                  SITL result, accept default 5 m), then post_items
@@ -36,8 +40,9 @@
 import { fn_canonicalJson } from './canonicalJson';
 import { fn_sha256Hex } from './sha256';
 import { fn_evalExpr, fn_isExpr, fn_parseExpr, type ExprCtx, type ExprEvalResult, type ExprValue } from './expr/expr';
-import { fn_dist } from './geo/geoCore';
+import { fn_dist, fn_roundM } from './geo/geoCore';
 import { fn_generate, type GenItem } from './geo/generators';
+import { fn_sepNearHorizontal, type SepPeer } from './separation';
 import {
     MAV_CMD_NAV_WAYPOINT,
     MAV_CMD_NAV_LOITER_TURNS,
@@ -70,13 +75,21 @@ export type InstOp = Record<string, unknown> | null;
  */
 export type InstAlloc = Record<string, unknown> | null;
 
-/** the evaluation context expressions run against (roots: event/target/self/op/alloc). */
+/**
+ * P4B-07 — the peers.* root: the roster snapshot at instantiation
+ * ([{party, pos:[lat,lng,alt], age_ms, is_static?}]). Drives the
+ * SEP_NEAR_AT_CLIMB check the climb-first transit runs.
+ */
+export type InstPeers = SepPeer[] | null;
+
+/** the evaluation context expressions run against (roots: event/target/self/op/alloc/peers). */
 export interface InstCtx {
     event: InstEvent;
     target: InstTarget;
     self: InstSelf;
     op: InstOp;
     alloc: InstAlloc;
+    peers: InstPeers;
 }
 
 /**
@@ -92,6 +105,7 @@ export function fn_buildInstCtx(p_in: {
     self?: InstSelf;
     op?: InstOp;
     alloc?: InstAlloc;
+    peers?: InstPeers;
 }): InstCtx {
     const event = p_in.event ?? null;
     let target = p_in.target ?? null;
@@ -113,6 +127,7 @@ export function fn_buildInstCtx(p_in: {
         self: p_in.self ?? null,
         op: p_in.op ?? null,
         alloc: p_in.alloc ?? null,
+        peers: p_in.peers ?? null,
     };
 }
 
@@ -260,6 +275,9 @@ export interface InstOk {
     once_key: string | null;
     /** generator warnings (dropped lanes, …) — informational. */
     warnings: string[];
+    /** P4B-07 — peers horizontally near the climb-first transit; the
+     *  caller journals 'SEP_NEAR_AT_CLIMB <party>' per entry. */
+    near_at_climb: string[];
 }
 
 export interface InstSkip {
@@ -348,6 +366,39 @@ export function fn_instantiate(p_mission: string, p_template: PackageTemplate,
         return { ok: false, error: `GEN_ERR ${e instanceof Error ? e.message : String(e)}` };
     }
 
+    // 5b. P4B-07 — climb-first transit: an allocated template (or any
+    //     carrying "transit": true) climbs in place to its layer before
+    //     flying out. The prepended pair is the 'transit' generator's
+    //     output verbatim: wp('here', alt) then wp(first point, alt).
+    //     alt = the allocation's layer_alt, else the first item's own alt.
+    const nearAtClimb: string[] = [];
+    if (p_template.transit === true && genItems.length > 0) {
+        const allocAlt = (p_ctx.alloc !== null && typeof p_ctx.alloc === 'object'
+            && typeof p_ctx.alloc.layer_alt === 'number'
+            && isFinite(p_ctx.alloc.layer_alt as number))
+            ? p_ctx.alloc.layer_alt as number : genItems[0].alt;
+        const transitAlt = fn_roundM(allocAlt);
+        genItems = [
+            { k: 'wp', pos: 'here', alt: transitAlt, tag: 'climb_first' },
+            { k: 'wp', pos: genItems[0].pos, alt: transitAlt, tag: 'dest' },
+            ...genItems,
+        ];
+        // an alive peer inside min_hsep horizontally at climb time is
+        // journaled SEP_NEAR_AT_CLIMB by the caller — the climb still
+        // runs, the layers differ
+        const opParams = (p_ctx.op !== null && typeof p_ctx.op === 'object'
+            && typeof p_ctx.op.params === 'object' && p_ctx.op.params !== null)
+            ? p_ctx.op.params as Record<string, unknown> : {};
+        const selfPos = (p_ctx.self !== null && typeof p_ctx.self === 'object')
+            ? p_ctx.self.pos : undefined;
+        const selfParty = (p_ctx.self !== null && typeof p_ctx.self === 'object')
+            ? p_ctx.self.party : undefined;
+        for (const near of fn_sepNearHorizontal(selfPos, selfParty,
+            p_ctx.peers, opParams.min_hsep_m)) {
+            nearAtClimb.push(near.party);
+        }
+    }
+
     // 6. map to FC items + the compiled end block
     const items: FcItem[] = genItems.map((it) => fn_genToFc(it, p_ctx));
     for (const post of p_template.post_items ?? []) items.push(post);
@@ -399,6 +450,7 @@ export function fn_instantiate(p_mission: string, p_template: PackageTemplate,
         hash: 'sha256:' + fn_sha256Hex(fn_canonicalJson(items)),
         once_key: onceKey,
         warnings,
+        near_at_climb: nearAtClimb,
     };
 }
 

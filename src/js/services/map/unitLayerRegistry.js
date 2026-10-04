@@ -27,6 +27,8 @@ import { js_leafletmap } from '../../maps/js_leafletmap.js';
  * @property {*} m_mapObj                 - map object handle (legacy, mostly unused)
  * @property {boolean} m_marker3d_events_attached - render bookkeeping flag
  * @property {*} m_flightPath_style       - Leaflet style object for flight path
+ * @property {?string} m_marker_label     - last label html applied to m_marker
+ *                                          (P4B-07 layer/sep refresh skips no-ops)
  */
 
 /**
@@ -44,6 +46,7 @@ function fn_createUnitLayers() {
         m_mapObj: null,
         m_marker3d_events_attached: false,
         m_flightPath_style: null,
+        m_marker_label: null,
     };
     Object.seal(layers);
     return layers;
