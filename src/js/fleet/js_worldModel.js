@@ -26,7 +26,8 @@
  */
 
 import { fn_wmCompute, fn_wmDiff, fn_wmDigestInput, fn_wmDetectionFromEvent,
-         fn_wmCapDropIds, WM_MAX_DETECTIONS, WM_MAX_TOMBSTONES,
+         fn_wmCapDropIds, fn_wmPolicyFromConfirm, fn_wmDetLess,
+         WM_MAX_DETECTIONS, WM_MAX_TOMBSTONES,
          WM_MERGE_MIN_M, WM_MIN_UNC_M } from '../core/mission/worldModel';
 import { fn_sha256Hex } from '../core/mission/sha256';
 import { fn_opHash } from '../core/mission/packageHash';
@@ -37,6 +38,7 @@ import { js_fleetRoster } from './js_fleetRoster.js';
 import { js_fleetClock } from './js_fleetClock.js';
 import * as js_session from '../state/session.js';
 import * as js_andruav_facade from '../protocol/server_comm/js_andruav_facade.js';
+import * as js_andruavMessages from '../protocol/messages/js_andruavMessages.js';
 
 const CONST_FLEET_ALL = '_GD_';          // group address: every party incl. GCSs
 const WM_WATCH_MS = 1000;                // resend-watch tick
@@ -48,9 +50,11 @@ const WM_RESEND_OPS_MAX = 64;            // ops per 1093 (chunked)
 class CWorldModelStore {
 
     constructor() {
-        this.m_runs = {};            // run -> {detections:Map, decisions:[], decisionKeys:Set, targets:[], last_rx}
+        this.m_runs = {};            // run -> {detections:Map, decisions:[], decisionKeys:Set, serves:[], servesKeys:Set, targets:[], last_rx}
         this.m_oh = '';              // op hash of the loaded op ("" = none)
         this.m_decls = {};           // event name -> target class
+        this.m_serves_decls = {};    // event name -> serves class (P4B-08)
+        this.m_policies = {};        // target class -> WmPolicy (P4B-08, op.confirm)
         this.m_cfg = { merge_min_m: WM_MERGE_MIN_M, min_unc_m: WM_MIN_UNC_M };
         this.m_watch_timer = null;   // the digest-match resend watch
         this.m_resend = {};          // run -> {sig, next, backoff}
@@ -69,11 +73,20 @@ class CWorldModelStore {
         let oh = '';
         try { oh = fn_opHash(op); } catch (e) { oh = ''; }
         const decls = {};
+        const serves_decls = {};
         if (op.events !== null && typeof op.events === 'object') {
             for (const [name, decl] of Object.entries(op.events)) {
-                if (decl !== null && typeof decl === 'object' && typeof decl.target === 'string') {
-                    decls[name] = decl.target;
-                }
+                if (decl === null || typeof decl !== 'object') continue;
+                if (typeof decl.target === 'string') decls[name] = decl.target;
+                if (typeof decl.serves === 'string') serves_decls[name] = decl.serves;
+            }
+        }
+        // P4B-08 — op.confirm: per-class policies, every class absent
+        // defaults to operator_confirm (same as the vehicles)
+        const policies = {};
+        if (op.confirm !== null && typeof op.confirm === 'object') {
+            for (const [cls, entry] of Object.entries(op.confirm)) {
+                policies[cls] = fn_wmPolicyFromConfirm(entry);
             }
         }
         const wm = (op.world_model !== null && typeof op.world_model === 'object') ? op.world_model : {};
@@ -86,12 +99,17 @@ class CWorldModelStore {
             this.m_oh = oh;
         }
         this.m_decls = decls;
+        this.m_serves_decls = serves_decls;
+        this.m_policies = policies;
     }
 
     fn_modelFor(p_run, p_create) {
         let m = this.m_runs[p_run];
         if (m === undefined && p_create === true) {
             m = { detections: new Map(), decisions: [], decisionKeys: new Set(),
+                  // P4B-08 — serves marks (payload tid -> 'served') +
+                  // their envelope-id dedupe
+                  serves: [], servesKeys: new Set(),
                   targets: [], last_rx: 0,
                   // capped-away detections: reject resends, anchor decisions
                   tombstones: new Map(), tombOrder: [] };
@@ -103,7 +121,8 @@ class CWorldModelStore {
     /**
      * One decoded 1090 envelope (the runtime's __fleetEvent payload):
      * {entry: ms, senderID, receivedAt}. Detection-declared events land
-     * in the run's detection set; everything else is ignored here.
+     * in the run's detection set; serves-declared events land in its
+     * serves marks (P4B-08); everything else is ignored here.
      */
     fn_noteEvent(p_data) {
         const env = (p_data !== null && p_data !== undefined) ? p_data.entry : null;
@@ -111,11 +130,21 @@ class CWorldModelStore {
         if (typeof env.src !== 'string' || env.src === '' || env.src !== p_data.senderID) return;
         if (typeof env.run !== 'string' || env.run === '') return;
         if (this.m_oh === '' || env.oh !== this.m_oh) return;   // another op's traffic
+        if (this.m_serves_decls[env.n] !== undefined) {
+            this.fn_noteServes(env, p_data);
+            return;
+        }
         const cls = this.m_decls[env.n];
         if (cls === undefined) return;
 
+        const rx_mono = this.fn_monoNow();
         const det = fn_wmDetectionFromEvent(
-            { id: env.id, src: env.src, t: env.t, n: env.n, p: env.p }, cls);
+            { id: env.id, src: env.src, t: env.t, n: env.n, p: env.p,
+              // CLOCK.md — the local veto form measures the window from
+              // the receiver-local instant the detection happened:
+              // rx_mono minus the envelope's sender-relative age
+              origin: rx_mono - ((typeof env.age === 'number' && isFinite(env.age)) ? env.age : 0) },
+            cls);
         if (det === null) return;
 
         const m = this.fn_modelFor(env.run, true);
@@ -124,6 +153,34 @@ class CWorldModelStore {
         m.detections.set(det.id, det);
         m.last_rx = p_data.receivedAt;
         this.fn_recompute(env.run, m);
+        // a fresh detection can open an auto_with_veto window — the tick
+        // drives the flip; it self-stops when nothing is pending
+        this.fn_armWatch();
+    }
+
+    /**
+     * A serves-declared envelope: its payload tid names the target the
+     * event served. Anchors like a decision (member id or tombstone) —
+     * deterministic order by (t, src, fq, id), so this copy agrees with
+     * the vehicles whatever the arrival order.
+     */
+    fn_noteServes(p_env, p_data) {
+        const p = p_env.p;
+        if (p === null || typeof p !== 'object' ||
+            typeof p.tid !== 'string' || p.tid === '') return;
+        const m = this.fn_modelFor(p_env.run, true);
+        const id = (typeof p_env.id === 'string') ? p_env.id : '';
+        if (id !== '' && m.servesKeys.has(id)) return;      // a resend is a dup
+        if (id !== '') m.servesKeys.add(id);
+        m.serves.push({
+            id: id,
+            tid_ref: p.tid,
+            t: (typeof p_env.t === 'number' && isFinite(p_env.t)) ? p_env.t : 0,
+            src: p_env.src,
+            seq: (typeof p_env.fq === 'number' && isFinite(p_env.fq)) ? p_env.fq : 0,
+        });
+        m.last_rx = p_data.receivedAt;
+        this.fn_recompute(p_env.run, m);
     }
 
     /** One decoded 1093 (the __fleetWorld payload) — ours or another
@@ -179,7 +236,8 @@ class CWorldModelStore {
             }
         }
         const targets = fn_wmCompute([...p_model.detections.values()], p_model.decisions,
-                                     this.m_cfg, p_model.tombstones);
+                                     this.m_cfg, p_model.tombstones,
+                                     this.m_policies, this.fn_clock(), p_model.serves);
         const diff = fn_wmDiff(p_model.targets, targets);
         p_model.targets = targets;
         if (diff.added.length === 0 && diff.updated.length === 0 &&
@@ -187,6 +245,26 @@ class CWorldModelStore {
         js_eventEmitter.fn_dispatch(js_event.EE_worldModelChanged, {
             run: p_run, diff: diff, targets: targets,
         });
+    }
+
+    /** receiver monotonic ms — the local veto form's clock (CLOCK.md) */
+    fn_monoNow() {
+        return (typeof performance !== 'undefined' && typeof performance.now === 'function')
+            ? performance.now() : Date.now();
+    }
+
+    /**
+     * The instants the time-based rules evaluate against — the same
+     * pair the vehicles use: fleet ms when the clock is synced
+     * (tq >= 1), plus this node's monotonic clock.
+     */
+    fn_clock() {
+        const fleet = js_fleetClock.fn_nowFleet();
+        return {
+            now_fleet: fleet.tq >= 1 ? fleet.ms : 0,
+            tq: fleet.tq,
+            now_mono: this.fn_monoNow(),
+        };
     }
 
     /**
@@ -243,10 +321,18 @@ class CWorldModelStore {
      * (a peer back / newly started / another one diverging) resends at
      * once; the same set backs off 2 s -> 30 s (a divergence caused by
      * detections, not decisions, must not flood the link).
+     * P4B-08: the same 1 Hz tick re-evaluates a run whose candidates sit
+     * in an auto_with_veto window — the confirm needs no new input.
      */
     fn_watchTick(p_now) {
         let active = false;
         for (const [run, m] of Object.entries(this.m_runs)) {
+            const veto_pending = m.targets.some(
+                (t) => t.st === 'candidate' && t.veto_clock !== '');
+            if (veto_pending === true) {
+                active = true;
+                this.fn_recompute(run, m);
+            }
             if (m.decisions.length === 0) continue;
             active = true;
             const own = this.fn_digest(run);
@@ -312,6 +398,66 @@ class CWorldModelStore {
             detections: t.members.map((id) => m.detections.get(id))
                                .filter((d) => d !== undefined),
         };
+    }
+
+    /**
+     * P4B-08 — the confirmation policy of a class (the popup's policy
+     * line). A class with no confirm entry runs operator_confirm — same
+     * default the vehicles apply.
+     */
+    fn_policyFor(p_cls) {
+        return this.m_policies[p_cls] ??
+               { kind: 'operator_confirm', k: 1, d_m: 0, min_conf: 0, s: 0 };
+    }
+
+    /**
+     * P4B-08 — ms until the target's auto_with_veto window closes on the
+     * clock the rule actually runs on (target.veto_clock), or null when
+     * no window is open. The popup renders this as a countdown; the flip
+     * itself happens in fn_watchTick's recompute.
+     */
+    fn_vetoRemaining(p_run, p_tid) {
+        const detail = this.fn_targetDetail(p_run, p_tid);
+        if (detail === null) return null;
+        const t = detail.target;
+        if (t.st !== 'candidate' || t.veto_clock === '') return null;
+        const pol = this.m_policies[t.cls];
+        if (pol === undefined || pol.kind !== 'auto_with_veto') return null;
+        const id_det = detail.detections.find((d) => d.id === t.tid);
+        if (id_det === undefined) return null;
+        const window_ms = pol.s * 1000;
+        const clock = this.fn_clock();
+        const deadline = (t.veto_clock === 'fleet')
+            ? id_det.t + window_ms - clock.now_fleet
+            : (id_det.origin ?? 0) + window_ms - clock.now_mono;
+        return Math.max(0, deadline);
+    }
+
+    /**
+     * P4B-08 — one still of the target area from the newest detection's
+     * source unit: takeImage2 (one shot, gcs-small), never camera.capture.
+     * The reply arrives as a normal IMG message into js_stillImageStore —
+     * the popup correlates it by the returned party id + timestamp.
+     * Returns {party_id, at} (the correlation window anchor), or null
+     * when the source unit is unknown.
+     */
+    fn_requestImage(p_run, p_tid) {
+        const detail = this.fn_targetDetail(p_run, p_tid);
+        if (detail === null || detail.detections.length === 0) return null;
+        const newest = [...detail.detections].sort(fn_wmDetLess).pop();
+        const unit = js_session.fn_getAndruavUnitList().fn_getUnit(newest.src);
+        if (unit === null || unit === undefined) return null;
+        // the first declared video track for a DE unit, the mobile cam
+        // otherwise (same pick the camera dialog makes)
+        let camera_index = js_andruavMessages.CONST_CAMERA_SOURCE_MOBILE;
+        if (unit.fn_getIsDE() === true &&
+            Array.isArray(unit.m_Video.m_videoTracks) &&
+            unit.m_Video.m_videoTracks.length > 0) {
+            camera_index = unit.m_Video.m_videoTracks[0].id;
+        }
+        js_andruav_facade.AndruavClientFacade.API_CONST_RemoteCommand_takeImage2(
+            unit.getPartyID(), camera_index, 1, 0, 0, true);
+        return { party_id: unit.getPartyID(), at: Date.now() };
     }
 
     /** the roster "wm" digest: first 16 hex of sha256 over the sorted
