@@ -72,5 +72,10 @@
   "fleetAge": "возраст",
   "opPhase": "фаза",
   "opPhaseDiverged": "расхождение фазы",
-  "opEnded": "операция завершена"
+  "opEnded": "операция завершена",
+  "coverage": "покрытие",
+  "covOrphan": "осиротел - {{owner}} {{reason}}",
+  "covLost": "потерян",
+  "covReleased": "освобождён",
+  "covTakeover": "перехвачен {{by}} у {{from}}"
 }

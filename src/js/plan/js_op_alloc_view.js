@@ -5,6 +5,12 @@
  * mirrored sys.alloc.* traffic; redrawn on every EE_allocUpdated.
  * pmIgnore keeps the sectors out of the geoman editor and
  * non-interactive keeps clicks for the shapes underneath.
+ *
+ * TASK-P4B-06 — sector coverage: the sector's lawnmower lanes are
+ * regenerated over the assigned polygon (same eval context the vehicle
+ * uses) and drawn in the owner's colour - a lane reported done by
+ * sys.alloc.progress/release is a solid line, a remaining one dashed.
+ * The tooltip carries the % done plus 'orphan' and 'takeover' markers.
  */
 import L from 'leaflet';
 
@@ -43,24 +49,68 @@ class COpAllocView {
         this.m_layers = [];
     }
 
-    fn_drawSector(p_sector) {
+    fn_addLayer(c_layer) {
+        c_layer.m_opAlloc = true;
+        js_leafletmap.fn_showItem(c_layer);
+        this.m_layers.push(c_layer);
+    }
+
+    /** one lane's a-b polyline: solid when reported done, dashed otherwise. */
+    fn_drawLane(p_a, p_b, p_color, p_done) {
+        const c_layer = L.polyline(
+            [{ lat: p_a[0], lng: p_a[1] }, { lat: p_b[0], lng: p_b[1] }], {
+            color: p_color,
+            opacity: p_done === true ? 0.85 : 0.55,
+            weight: p_done === true ? 3 : 2,
+            dashArray: p_done === true ? null : '6 6',
+            pmIgnore: true, interactive: false,
+        });
+        this.fn_addLayer(c_layer);
+    }
+
+    /** the sector's lanes (lawnmower gen); skipped silently when the
+     *  template/gen data cannot be replayed on the GCS. */
+    fn_drawSectorLanes(p_aid, p_sector, p_cov) {
+        const r = js_allocCoord.fn_sectorLanes(p_aid, p_sector.index);
+        if (r.ok !== true || !Array.isArray(r.items)) return;
+        const done = new Set(Array.isArray(p_cov?.done) ? p_cov.done : []);
+        const color = fn_partyColor(p_cov?.claimed_by ?? p_cov?.owner ?? p_sector.party);
+        const lanes = {};
+        for (const it of r.items) {
+            const m = /^(lane\d+)_([ab])$/.exec(typeof it?.tag === 'string' ? it.tag : '');
+            if (m === null || !Array.isArray(it.pos)) continue;
+            (lanes[m[1]] ??= {})[m[2]] = it.pos;
+        }
+        for (const [lane, ends] of Object.entries(lanes)) {
+            if (ends.a === undefined || ends.b === undefined) continue;
+            this.fn_drawLane(ends.a, ends.b, color, done.has(lane));
+        }
+    }
+
+    fn_drawSector(p_aid, p_sector, p_cov) {
         if (js_leafletmap.m_Map === null || js_leafletmap.m_Map === undefined) return;
         const pts = (Array.isArray(p_sector.poly) ? p_sector.poly : [])
             .map((p) => ({ lat: p[0], lng: p[1] }));
         if (pts.length < 3) return;
-        const c_color = fn_partyColor(p_sector.party);
+        const party = p_cov?.claimed_by ?? p_cov?.owner ?? p_sector.party;
+        const c_color = fn_partyColor(party);
         const c_layer = L.polygon(pts, {
             color: c_color, fillColor: c_color,
             opacity: 0.9, weight: 2, dashArray: '4 4',
             fill: true, fillOpacity: 0.10,
             pmIgnore: true, interactive: false,
         });
-        c_layer.m_opAlloc = true;
         const alt = (typeof p_sector.layer_alt === 'number')
             ? ` · ${p_sector.layer_alt}m` : '';
-        c_layer.bindTooltip(`#${p_sector.index} ${p_sector.party}${alt}`, C_TOOLTIP_OPTS);
-        js_leafletmap.fn_showItem(c_layer);
-        this.m_layers.push(c_layer);
+        const pct = (typeof p_cov?.pct === 'number') ? ` · ${p_cov.pct}%` : '';
+        const orphan = (p_cov?.orphan === true)
+            ? ` · orphan${p_cov.orphan_reason === 'lost' ? ' (lost)' : ''}` : '';
+        const takeover = (p_cov?.takeover !== null && p_cov?.takeover !== undefined)
+            ? ` → ${p_cov.takeover.by}` : '';
+        c_layer.bindTooltip(`#${p_sector.index} ${party}${alt}${pct}${orphan}${takeover}`,
+            C_TOOLTIP_OPTS);
+        this.fn_addLayer(c_layer);
+        this.fn_drawSectorLanes(p_aid, p_sector, p_cov);
     }
 
     fn_refresh() {
@@ -74,7 +124,11 @@ class COpAllocView {
         for (const a of c_allocs) {
             const sectors = a.assign?.sectors;
             if (!Array.isArray(sectors)) continue;
-            for (const s of sectors) c_sectors.push(s);
+            const cov = {};
+            for (const s of (Array.isArray(a.sectors) ? a.sectors : [])) {
+                cov[s.index] = s;
+            }
+            for (const s of sectors) c_sectors.push({ aid: a.aid, sector: s, cov: cov[s.index] });
         }
         if (c_sectors.length === 0) {
             this.m_retries = 0;
@@ -91,7 +145,7 @@ class COpAllocView {
             return;
         }
         this.m_retries = 0;
-        for (const s of c_sectors) this.fn_drawSector(s);
+        for (const s of c_sectors) this.fn_drawSector(s.aid, s.sector, s.cov);
     }
 }
 

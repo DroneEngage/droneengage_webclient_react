@@ -24,9 +24,12 @@ import { fn_opHash } from '../core/mission/packageHash';
 import { fn_sha256Hex } from '../core/mission/sha256';
 import { fn_allocAssign } from '../core/mission/alloc/assign';
 import { fn_buildInstCtx, fn_evalTemplateExpr } from '../core/mission/instantiate';
+import { fn_isExpr } from '../core/mission/expr/expr';
+import { fn_generate } from '../core/mission/geo/generators';
 import { js_operation } from '../plan/js_operation.js';
 import { js_factLog } from './js_factLog.js';
 import { js_worldModel } from './js_worldModel.js';
+import { js_fleetRoster } from './js_fleetRoster.js';
 import * as js_session from '../state/session.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
@@ -59,6 +62,17 @@ function fn_isPoly(p_v) {
             typeof pt[0] === 'number' && typeof pt[1] === 'number');
 }
 
+/**
+ * P4B-06 — lane ids are geometric: items are tagged 'lane<k>_a'/'_b',
+ * progress reports 'lane<k>' (or an endpoint tag on older senders).
+ * Both normalize to 'lane<k>'; a non-lane tag passes through.
+ */
+function fn_laneId(p_tag) {
+    if (typeof p_tag !== 'string' || p_tag === '') return null;
+    const m = /^(lane\d+)(?:_[ab])?$/.exec(p_tag);
+    return (m !== null) ? m[1] : p_tag;
+}
+
 class CAllocCoord {
     constructor() {
         /** the op-panel "Coordinate allocations" toggle — on by default. */
@@ -77,6 +91,10 @@ class CAllocCoord {
         this.m_seen_order = [];
         js_eventEmitter.fn_subscribe(js_event.EE_operationUpdated, this,
             () => this.fn_syncOperation(true));
+        // P4B-06 — orphan detection follows the roster: repaint when a
+        // peer flips to/from 'lost' so map + supervisor rows refresh.
+        js_eventEmitter.fn_subscribe(js_event.EE_fleetRosterUpdated, this,
+            () => this.fn_dispatch());
     }
 
     /* ---------------------------------------------------------- setup */
@@ -117,10 +135,11 @@ class CAllocCoord {
                 if (m === null || typeof m !== 'object' ||
                     m.allocate === null || typeof m.allocate !== 'object') continue;
                 const trig = fn_triggerEvent(m.trigger);
+                const gen = (m.gen !== null && typeof m.gen === 'object') ? m.gen : null;
                 if (trig === null) {
-                    this.m_static_aids[this.fn_aid(mid, '0')] = { mid, spec: m.allocate };
+                    this.m_static_aids[this.fn_aid(mid, '0')] = { mid, spec: m.allocate, gen };
                 } else {
-                    (this.m_templates[trig] ??= []).push({ mid, spec: m.allocate });
+                    (this.m_templates[trig] ??= []).push({ mid, spec: m.allocate, gen });
                 }
             }
         }
@@ -175,15 +194,15 @@ class CAllocCoord {
         this.fn_prune();
 
         switch (env.n) {
-            case 'sys.alloc.bid':     this.fn_onBid(env); break;
-            case 'sys.alloc.assign':  this.fn_onAssign(env); break;
-            case 'sys.alloc.claim':   this.fn_onClaim(env); break;
-            case 'sys.alloc.release': this.fn_onRelease(env); break;
-            case 'sys.alloc.progress': break;              // reserved (P4B-06)
+            case 'sys.alloc.bid':      this.fn_onBid(env); break;
+            case 'sys.alloc.assign':   this.fn_onAssign(env); break;
+            case 'sys.alloc.claim':    this.fn_onClaim(env); break;
+            case 'sys.alloc.release':  this.fn_onRelease(env); break;
+            case 'sys.alloc.progress': this.fn_onProgress(env); break;
             default: {
                 const t = this.m_templates[env.n];
                 if (t !== undefined) {
-                    for (const { mid, spec } of t) this.fn_begin(mid, spec, env);
+                    for (const tm of t) this.fn_begin(tm, env);
                 }
                 break;
             }
@@ -192,38 +211,60 @@ class CAllocCoord {
 
     /** a trigger envelope fired: open the aid's state (byte-identical to
      *  the vehicle's aid) and replay orphans that arrived first. */
-    fn_begin(p_mid, p_spec, p_env) {
+    fn_begin(p_tm, p_env) {
         const eid = (typeof p_env.id === 'string' && p_env.id !== '') ? p_env.id : '0';
-        const aid = this.fn_aid(p_mid, eid);
+        const aid = this.fn_aid(p_tm.mid, eid);
         let st = this.m_allocs[aid];
         if (st !== undefined) { st.event = p_env; return; }
-        st = this.fn_create(aid, p_env.run, p_mid, p_spec, p_env);
+        st = this.fn_create(aid, p_env.run, p_tm.mid, p_tm.spec, p_env, p_tm.gen);
         if (st === null) return;
         const orphans = this.m_orphans[aid];
         if (orphans !== undefined) {
             delete this.m_orphans[aid];
             for (const env of orphans) {
                 switch (env.n) {
-                    case 'sys.alloc.bid':     this.fn_onBid(env); break;
-                    case 'sys.alloc.assign':  this.fn_onAssign(env); break;
-                    case 'sys.alloc.claim':   this.fn_onClaim(env); break;
-                    case 'sys.alloc.release': this.fn_onRelease(env); break;
+                    case 'sys.alloc.bid':      this.fn_onBid(env); break;
+                    case 'sys.alloc.assign':   this.fn_onAssign(env); break;
+                    case 'sys.alloc.claim':    this.fn_onClaim(env); break;
+                    case 'sys.alloc.release':  this.fn_onRelease(env); break;
+                    case 'sys.alloc.progress': this.fn_onProgress(env); break;
                     default: break;
                 }
             }
         }
     }
 
-    fn_create(p_aid, p_run, p_mid, p_spec, p_event) {
+    fn_create(p_aid, p_run, p_mid, p_spec, p_event, p_gen) {
         if (Object.keys(this.m_allocs).length >= C_MAX_STATES) return null;
         const st = {
             aid: p_aid, run: p_run, mid: p_mid, spec: p_spec, event: p_event,
+            gen: p_gen ?? null,
             bids: {}, first_bid_ms: 0, timer: null,
             assign: null, claims: {}, conflicts: [],
+            sectors: {},        // index -> P4B-06 coverage state
             error: null, last_rx: Date.now(),
         };
         this.m_allocs[p_aid] = st;
         return st;
+    }
+
+    /** the sector coverage record for (st, index) - created on demand. */
+    fn_sector(p_st, p_index) {
+        const key = String(p_index);
+        if (p_st.sectors[key] === undefined) {
+            p_st.sectors[key] = {
+                index: p_index,
+                owner: null,        // first party seen owning the sector
+                claimed_by: null,   // current claimer; null while orphaned/released
+                done: {},           // lane id -> true (sys.alloc.progress/release/claim.skip)
+                total: null,        // lanes total (progress payload)
+                complete: false,    // the final progress message was seen
+                released: null,     // {party, reason} voluntary release
+                takeover: null,     // {from, by} a different party took the sector
+                last_rx: null,
+            };
+        }
+        return p_st.sectors[key];
     }
 
     /** a bid/claim for an aid we cannot place yet - its trigger envelope
@@ -252,7 +293,7 @@ class CAllocCoord {
         if (st !== undefined) return st;
         const lazy = this.m_static_aids[aid];
         if (lazy !== undefined) {
-            return this.fn_create(aid, p_env.run, lazy.mid, lazy.spec, null);
+            return this.fn_create(aid, p_env.run, lazy.mid, lazy.spec, null, lazy.gen);
         }
         this.fn_orphan(p_env);
         return null;
@@ -300,11 +341,32 @@ class CAllocCoord {
         const p = (p_env.p !== null && typeof p_env.p === 'object') ? p_env.p : {};
         if (typeof p.index !== 'number') return;
         const party = (typeof p.party === 'string' && p.party !== '') ? p.party : p_env.src;
+        const sec = this.fn_sector(st, p.index);
+        // P4B-06 — a re-claim after a release, an explicit remaining-work
+        // claim, or a claim over a lost owner is a takeover, not a
+        // two-parties-one-index conflict.
+        const takeover = p.part === 'remaining' ||
+            (sec.released !== null && sec.released.party !== party) ||
+            (sec.claimed_by !== null && sec.claimed_by !== party &&
+                this.fn_partyLost(sec.claimed_by));
         const prev = st.claims[p.index];
-        if (prev !== undefined && prev.party !== party) {
+        if (prev !== undefined && prev.party !== party && takeover !== true) {
             st.conflicts.push({ index: p.index, parties: [prev.party, party] });
         }
         st.claims[p.index] = { party, bidset_hash: p.bidset_hash ?? '' };
+        if (sec.owner === null) sec.owner = party;
+        if (takeover === true && sec.owner !== party && sec.takeover === null) {
+            sec.takeover = {
+                from: (sec.claimed_by !== null && sec.claimed_by !== party)
+                    ? sec.claimed_by
+                    : (sec.released !== null ? sec.released.party : sec.owner),
+                by: party,
+            };
+        }
+        sec.claimed_by = party;
+        // a takeover carries skip_lanes = the lanes already reported done
+        if (Array.isArray(p.skip)) this.fn_doneMerge(sec, p.skip);
+        sec.last_rx = Date.now();
         st.last_rx = Date.now();
         this.fn_dispatch();
     }
@@ -317,8 +379,48 @@ class CAllocCoord {
         const party = (typeof p.party === 'string' && p.party !== '') ? p.party : p_env.src;
         const cur = st.claims[p.index];
         if (cur !== undefined && cur.party === party) delete st.claims[p.index];
+        const sec = this.fn_sector(st, p.index);
+        sec.released = { party, reason: (typeof p.reason === 'string') ? p.reason : '' };
+        if (sec.claimed_by === party) sec.claimed_by = null;
+        if (Array.isArray(p.done)) this.fn_doneMerge(sec, p.done);
+        sec.last_rx = Date.now();
         st.last_rx = Date.now();
         this.fn_dispatch();
+    }
+
+    /** P4B-06 — sys.alloc.progress {aid, index, party, done:[lane ids],
+     *  total, t, complete?}. Lanes are counted done only when the sender
+     *  reports them; the lane in progress stays not-done. */
+    fn_onProgress(p_env) {
+        const st = this.fn_stateFor(p_env);
+        if (st === null) return;
+        const p = (p_env.p !== null && typeof p_env.p === 'object') ? p_env.p : {};
+        if (typeof p.index !== 'number') return;
+        const party = (typeof p.party === 'string' && p.party !== '') ? p.party : p_env.src;
+        const sec = this.fn_sector(st, p.index);
+        if (sec.owner === null) sec.owner = party;
+        if (sec.claimed_by === null && sec.released === null) sec.claimed_by = party;
+        if (Array.isArray(p.done)) this.fn_doneMerge(sec, p.done);
+        if (typeof p.total === 'number') sec.total = p.total;
+        if (p.complete === true) sec.complete = true;
+        sec.last_rx = Date.now();
+        st.last_rx = Date.now();
+        this.fn_dispatch();
+    }
+
+    /** merge a lane-id list into the sector's done set ('lane3_a' and
+     *  'lane3' both record 'lane3'). */
+    fn_doneMerge(p_sec, p_lanes) {
+        for (const l of p_lanes) {
+            const id = fn_laneId(l);
+            if (id !== null) p_sec.done[id] = true;
+        }
+    }
+
+    /** roster state of a party: true when its newest entry is 'lost'. */
+    fn_partyLost(p_party) {
+        const e = js_fleetRoster.fn_entryForParty(p_party);
+        return (e !== null && e !== undefined && e.state === 'lost');
     }
 
     /* --------------------------------------------------- coordination */
@@ -432,10 +534,109 @@ class CAllocCoord {
                 bidders: Object.keys(st.bids).sort(),
                 assign: st.assign, claims: st.claims,
                 conflicts: st.conflicts, error: st.error,
+                sectors: this.fn_sectorRows(st),
                 outcome: this.fn_outcome(st),
                 last_rx: st.last_rx,
             }))
             .sort((a, b) => b.last_rx - a.last_rx);
+    }
+
+    /**
+     * P4B-06 — per-sector coverage rows: done lane ids, % complete,
+     * released/takeover state and the orphan flag (no current claimer,
+     * or the claimer is roster-'lost', while the sector is incomplete).
+     */
+    fn_sectorRows(p_st) {
+        const out = [];
+        for (const sec of Object.values(p_st.sectors)) {
+            const done = Object.keys(sec.done);
+            const lost = sec.claimed_by !== null && this.fn_partyLost(sec.claimed_by);
+            const orphan = sec.complete !== true &&
+                sec.owner !== null &&
+                (lost || sec.claimed_by === null);
+            out.push({
+                index: sec.index,
+                owner: sec.owner,
+                claimed_by: sec.claimed_by,
+                done,
+                done_n: done.length,
+                total: sec.total,
+                pct: (typeof sec.total === 'number' && sec.total > 0)
+                    ? Math.round(100 * done.length / sec.total) : null,
+                complete: sec.complete,
+                released: sec.released,
+                takeover: sec.takeover,
+                orphan,
+                orphan_reason: lost ? 'lost'
+                    : (sec.released !== null ? 'released' : null),
+            });
+        }
+        return out.sort((a, b) => a.index - b.index);
+    }
+
+    /**
+     * P4B-06 — regenerate the template's lawnmower lanes over the
+     * assigned sector polygon so the map layer can shade done/remaining
+     * lanes. Uses the same alloc.* context + gen params evaluation the
+     * vehicle runs at instantiation (the owner evaluates `from` against
+     * its own position; lane GEOMETRY - the ids and the a/b endpoints -
+     * does not depend on it).
+     * Returns {ok:true, items:[GenItem]} | {ok:false, error}.
+     */
+    fn_sectorLanes(p_aid, p_index) {
+        const st = this.m_allocs[p_aid];
+        if (st === undefined || st.gen === null || st.gen === undefined ||
+            typeof st.gen.type !== 'string' || st.gen.type === '') {
+            return { ok: false, error: 'no gen' };
+        }
+        if (st.assign === null || !Array.isArray(st.assign.sectors)) {
+            return { ok: false, error: 'no assign' };
+        }
+        const sec = st.assign.sectors.find(
+            (s) => s !== null && typeof s === 'object' && s.index === p_index);
+        if (sec === undefined || !fn_isPoly(sec.poly)) {
+            return { ok: false, error: 'no sector' };
+        }
+        const op = js_operation.m_operation;
+        const ctx = fn_buildInstCtx({
+            event: st.event,
+            targets: js_worldModel.fn_targets(st.run),
+            self: {
+                pos: null, bat: null, role: 'gcs',
+                party: this.fn_ownParty(), alt_layer: 0,
+            },
+            op: {
+                area: (op !== null && op !== undefined) ? op.area ?? null : null,
+                params: (op !== null && op !== undefined) ? op.params ?? {} : {},
+            },
+            alloc: {
+                sector: sec.poly,
+                index: p_index,
+                n: st.assign.sectors.length,
+                layer: (typeof sec.layer === 'number') ? sec.layer : 0,
+                layer_alt: sec.layer_alt ?? null,
+            },
+        });
+        const params = {};
+        const raw = (st.gen.params !== null && typeof st.gen.params === 'object')
+            ? st.gen.params : {};
+        for (const [k, v] of Object.entries(raw)) {
+            if (typeof v === 'string' && fn_isExpr(v)) {
+                const r = fn_evalTemplateExpr(v, ctx);
+                if (r.ok !== true) {
+                    return { ok: false, error: 'EXPR_ERR ' + r.error + ' ' + r.path };
+                }
+                params[k] = r.value;
+            } else {
+                params[k] = v;
+            }
+        }
+        try {
+            const res = fn_generate(st.gen.type, params);
+            return { ok: true, items: res.items };
+        } catch (e) {
+            return { ok: false, error: (e !== null && e !== undefined) ? String(e.message ?? e) : 'gen failed' };
+        }
     }
 
     fn_outcome(p_st) {

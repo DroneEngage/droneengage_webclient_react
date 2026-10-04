@@ -72,5 +72,10 @@
   "fleetAge": "edad",
   "opPhase": "fase",
   "opPhaseDiverged": "fases divergentes",
-  "opEnded": "operación terminada"
+  "opEnded": "operación terminada",
+  "coverage": "cobertura",
+  "covOrphan": "huérfano - {{owner}} {{reason}}",
+  "covLost": "perdido",
+  "covReleased": "liberado",
+  "covTakeover": "tomado por {{by}} de {{from}}"
 }
