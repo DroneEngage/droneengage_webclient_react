@@ -155,6 +155,7 @@ describe('P5-06 worker protocol', () => {
         // in-place (the .ts require hook is what webpack does for the
         // real Worker chunk)
         const posted: { type: string; findings?: unknown[]; samples?: number }[] = [];
+        // eslint-disable-next-line no-restricted-globals -- jsdom: `self` stands in for the worker scope
         const g: any = self as any;
         const oldPost = g.postMessage;
         const oldOn = g.onmessage;
