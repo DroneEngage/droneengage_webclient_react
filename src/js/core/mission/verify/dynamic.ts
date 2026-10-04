@@ -84,7 +84,7 @@ import { fn_fencePointOk, fn_fenceSegOk } from './geometry';
 import { fn_registerRule } from './registry';
 import {
     SYS_EVENT_PAYLOADS,
-    type EventDecl, type Mission, type OpFence, type Operation, type Package,
+    type EventDecl, type OpFence, type Operation, type Package,
     type PackageTemplate, type SensorStep, type Trigger,
 } from '../types';
 import type { Airframe, FindingSeed, VerifyCtx } from './types';
@@ -863,8 +863,8 @@ function fn_dynCompute(p_op: Operation, p_ctx: VerifyCtx): DynReport {
                                 });
                                 // the unit identity in every finding's
                                 // counterexample data ('Preview this case')
-                                const sData = (s2: DynSample, x?: Record<string, unknown>) =>
-                                    sampleData(s2, {
+                                const sData: DynDataFn = (x?: Record<string, unknown>) =>
+                                    sampleData(s, {
                                         unit: u.self.party,
                                         ...(u.alloc !== null && u.alloc !== undefined
                                             && typeof u.alloc.index === 'number'
@@ -898,7 +898,7 @@ function fn_dynCompute(p_op: Operation, p_ctx: VerifyCtx): DynReport {
                                             msg: `two runs of the same sample hash differently ` +
                                                  `(${r1.hash.slice(0, 20)}… vs ${h2.slice(0, 20)}…) — ` +
                                                  'non-determinism in the pipeline',
-                                            data: sData(s, { hash1: r1.hash, hash2: h2 }),
+                                            data: sData({ hash1: r1.hash, hash2: h2 }),
                                         });
                                     }
                                 }
@@ -909,7 +909,7 @@ function fn_dynCompute(p_op: Operation, p_ctx: VerifyCtx): DynReport {
                                             sev: 'error', path: mpath,
                                             where: { role, mission: mid },
                                             msg: `instantiation failed: ${r1.error}`,
-                                            data: sData(s),
+                                            data: sData(),
                                         });
                                     } else if ('skip' in r1) {
                                         if (r1.skip === 'when') sawWhenFalse = true;

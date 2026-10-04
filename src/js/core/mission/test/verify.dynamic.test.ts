@@ -147,3 +147,37 @@ describe('P5-06 finding shape + mock seams', () => {
         expect(fs[0].sev).toBe('warning');
     });
 });
+
+describe('P5-06 worker protocol', () => {
+    test('the worker module answers {op,ctx} with start/samples/done', () => {
+        // jsdom: self === window — the worker entry just wires
+        // self.onmessage/self.postMessage, so the module is exercised
+        // in-place (the .ts require hook is what webpack does for the
+        // real Worker chunk)
+        const posted: { type: string; findings?: unknown[]; samples?: number }[] = [];
+        const g: any = self as any;
+        const oldPost = g.postMessage;
+        const oldOn = g.onmessage;
+        g.postMessage = (m: any) => { posted.push(m); };
+        try {
+            require('../verify/dynamic.worker');
+            expect(typeof g.onmessage).toBe('function');
+            g.onmessage({
+                data: {
+                    op: SAR,
+                    ctx: { dynamic: { anchors: 2 }, seed: 3 },
+                },
+            });
+        } finally {
+            g.postMessage = oldPost;
+            g.onmessage = oldOn;
+        }
+        const types = posted.map((m) => m.type);
+        expect(types).toEqual(['start', 'samples', 'done']);
+        const done = posted[2];
+        expect(Array.isArray(done.findings)).toBe(true);
+        // the whole rule set ran — DYN rules answered with real findings
+        const dyn = (done.findings as { rule: string }[]).filter((f) => f.rule.startsWith('DYN-'));
+        expect(dyn.length).toBeGreaterThan(0);
+    });
+});

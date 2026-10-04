@@ -31,11 +31,13 @@ interface DynWorkerIn {
     ctx: VerifyCtx;
 }
 
-// eslint-disable-next-line no-restricted-globals -- worker scope: `self` IS the global
+/* eslint-disable no-unused-vars -- declaration signature only */
 const g: {
     onmessage: ((e: { data: DynWorkerIn }) => void) | null;
     postMessage: (msg: unknown) => void;
+// eslint-disable-next-line no-restricted-globals -- worker scope: `self` IS the global
 } = self as never;
+/* eslint-enable no-unused-vars */
 
 g.onmessage = (e) => {
     const { op, ctx } = e.data;
