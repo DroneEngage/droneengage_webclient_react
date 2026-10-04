@@ -72,6 +72,7 @@ export class ClssOperationPanel extends React.Component {
             m_inspectAction: null, // selected action row {mission, stepIdx, actionIdx}
             m_fcNote: null,        // result line of the last "Read FC"
             m_sensorExpanded: {},  // mission id -> sensor editor open (SU-05)
+            m_badEventPayload: null, // event name whose payload input is not JSON
         };
         this.key = Math.random().toString();
         this.fileRef = React.createRef();
@@ -727,6 +728,37 @@ export class ClssOperationPanel extends React.Component {
                                     { persist: e.target.checked ? 'run' : null })} />
                             {t('fact')}
                         </label>
+                        <input type="text"
+                            className="form-control form-control-sm txt-theme-aware bg-dark"
+                            style={{ width: '170px' }}
+                            key={'opevp' + ev.name + JSON.stringify(ev.payload ?? '')}
+                            data-role="event-payload"
+                            title={t('payloadTip')}
+                            placeholder='payload {"pos":"geo"}'
+                            defaultValue={ev.payload === undefined ? '' : JSON.stringify(ev.payload)}
+                            onBlur={(e) => {
+                                const v = e.target.value.trim();
+                                if (v === '') {
+                                    if (ev.payload !== undefined) {
+                                        js_operation.fn_updateEvent(ev.name, { payload: null });
+                                    }
+                                    this.setState({ m_badEventPayload: null });
+                                    return;
+                                }
+                                try {
+                                    const parsed = JSON.parse(v);
+                                    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+                                        this.setState({ m_badEventPayload: ev.name });
+                                        return;
+                                    }
+                                    js_operation.fn_updateEvent(ev.name, { payload: parsed });
+                                    this.setState({ m_badEventPayload: null });
+                                } catch (ex) {
+                                    this.setState({ m_badEventPayload: ev.name });
+                                }
+                            }} />
+                        {this.state.m_badEventPayload === ev.name &&
+                            <span className="text-danger" data-role="bad-payload">not JSON</span>}
                     </div>
                 ))}
             </div>

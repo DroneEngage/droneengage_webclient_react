@@ -589,13 +589,15 @@ class ClssOperation {
                 fact: d.persist === 'run' || d.target !== undefined,
                 target: d.target,
                 ttl_s: d.ttl_s,
+                payload: d.payload,
             };
         });
     }
 
     /**
-     * P4F-01 — edit one event declaration: {persist:'run'|'ttl'|null}. null
-     * removes the key (back to the 'ttl' default). A target detection is
+     * P4F-01 — edit one event declaration: {persist:'run'|'ttl'|null,
+     * payload:{field:type}|null}. null removes the key (persist back to the
+     * 'ttl' default, payload back to undeclared). A target detection is
      * always a fact — clearing persist there just drops the explicit key.
      */
     fn_updateEvent(p_name, p_changes) {
@@ -611,6 +613,12 @@ class ClssOperation {
             else c_decl.persist = ch.persist;
             // a fact never expires — the two meanings cannot coexist
             if (c_decl.persist === 'run') delete c_decl.ttl_s;
+        }
+        if (ch.payload !== undefined) {
+            if (ch.payload === null) delete c_decl.payload;
+            else if (typeof ch.payload !== 'object' || Array.isArray(ch.payload)) {
+                return this.fn_editError(`events.${p_name}.payload`, 'payload must be an object {field: type}');
+            } else c_decl.payload = ch.payload;
         }
         return this.fn_commitEdit(c_op);
     }

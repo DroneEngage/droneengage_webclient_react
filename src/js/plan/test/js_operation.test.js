@@ -432,7 +432,8 @@ describe('js_operation — P4F-01 event facts', () => {
         expect(res.ok).toBe(true);
         const list = js_operation.fn_eventList();
         expect(list.map((e) => e.name)).toEqual(['target.found', 'see.person', 'go.now']);
-        expect(list.find((e) => e.name === 'target.found')).toMatchObject({ persist: 'run', fact: true });
+        expect(list.find((e) => e.name === 'target.found')).toMatchObject(
+            { persist: 'run', fact: true, payload: { pos: 'geo', conf: 'number' } });
         expect(list.find((e) => e.name === 'see.person')).toMatchObject({ fact: true, target: 'person' });
         expect(list.find((e) => e.name === 'go.now')).toMatchObject({ persist: 'ttl', fact: false, ttl_s: 60 });
     });
@@ -441,12 +442,20 @@ describe('js_operation — P4F-01 event facts', () => {
         js_operation.fn_loadFromText(JSON.stringify(stickyFactOp));
         // a signal becomes a fact — but must declare a payload first
         expect(js_operation.fn_updateEvent('go.now', { persist: 'run' }).ok).toBe(false);
-        js_operation.m_operation.events['go.now'].payload = { conf: 'number' };
+        // declare the payload through the same edit path the panel uses
+        expect(js_operation.fn_updateEvent('go.now', { payload: { conf: 'number' } }).ok).toBe(true);
+        expect(js_operation.m_operation.events['go.now'].payload).toEqual({ conf: 'number' });
         expect(js_operation.fn_updateEvent('go.now', { persist: 'run' }).ok).toBe(true);
         expect(js_operation.m_operation.events['go.now'].persist).toBe('run');
         // null drops the key — back to the 'ttl' signal
         expect(js_operation.fn_updateEvent('go.now', { persist: null }).ok).toBe(true);
         expect(js_operation.m_operation.events['go.now'].persist).toBeUndefined();
+        // payload:null undeclares it — the event is a signal again, no payload needed
+        expect(js_operation.fn_updateEvent('go.now', { payload: null }).ok).toBe(true);
+        expect(js_operation.m_operation.events['go.now'].payload).toBeUndefined();
+        // a non-object payload and an unknown payload type are both refused
+        expect(js_operation.fn_updateEvent('go.now', { payload: 'conf' }).ok).toBe(false);
+        expect(js_operation.fn_updateEvent('go.now', { payload: { conf: 'float' } }).ok).toBe(false);
         // persist:'ttl' on a detection is refused — detections are facts
         expect(js_operation.fn_updateEvent('see.person', { persist: 'ttl' }).ok).toBe(false);
         // undeclared name

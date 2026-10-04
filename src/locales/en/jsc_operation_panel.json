@@ -5,6 +5,7 @@
   "factTip": "Fact (never expires) — kept with its payload; a late or rebooted peer still receives it",
   "detectionTip": "a '{{cls}}' detection — feeds the world model",
   "detectionFactTip": "a detection — always a fact",
+  "payloadTip": "declared payload {field: geo|number|boolean|string} — a fact must declare it so receivers can bound its size",
   "ttlTip": "a signal — receivers ignore it ttl_s seconds after it fires",
   "maxAge": "max age s",
   "maxAgeTip": "ignore a fact received more than this many seconds ago (facts only)",
