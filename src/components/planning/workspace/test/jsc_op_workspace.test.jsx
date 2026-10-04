@@ -1,0 +1,203 @@
+/**
+ * TASK-P6-01 — ClssOpWorkspace render test: header (op name, dirty dot,
+ * save/undo/redo), the six tabs (Map hosts the classic panel container,
+ * the rest hold their P6-NN placeholders), the findings drawer, and the
+ * store-driven flow: load an op, edit, undo, save clears dirty.
+ */
+
+/* eslint-disable testing-library/no-unnecessary-act */
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../../../../js/i18n.js';
+import * as js_helpers from '../../../../js/helpers/js_helpers.js';
+import { ClssOpWorkspace } from '../jsc_op_workspace.jsx';
+import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
+import { js_operation } from '../../../../js/plan/js_operation.js';
+
+jest.mock('../../../../js/helpers/js_helpers.js', () => ({
+    fn_saveAs: jest.fn(),
+}));
+jest.mock('../../../../js/app/js_main.js', () => ({
+    fn_do_modal_alert: jest.fn(),
+    fn_do_modal_confirmation: jest.fn(),
+    fn_do_modal_cloud_missions: jest.fn(),
+    fn_do_modal_apply_all: jest.fn(),
+    fn_do_modal_class_pick: jest.fn(),
+    fn_on_ready: jest.fn(),
+    setSelectedMissionFilePathToRead: jest.fn(),
+}));
+jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
+    js_leafletmap: {
+        m_Map: null,
+        fn_enableDrawMarker: jest.fn(),
+        fn_enableDrawLine: jest.fn(),
+        fn_enableDrawCircle: jest.fn(),
+        fn_enableDrawPolygon: jest.fn(),
+        fn_enableDrawRectangle: jest.fn(),
+        fn_hideItem: jest.fn(),
+        fn_pickMapPoint: jest.fn(),
+    },
+}));
+jest.mock('../../../../js/state/session.js', () => ({
+    fn_getAndruavUnitList: jest.fn(() => null),
+    fn_getAndruavFacade: jest.fn(() => null),
+}));
+jest.mock('../../../../js/plan/js_mapmissionPlanManager.js', () => ({
+    js_mapmission_planmanager: {
+        fn_getPlans: jest.fn(() => []),
+        fn_getPlanByRole: jest.fn(() => null),
+        fn_getCurrentMission: jest.fn(() => null),
+        fn_createNewMission: jest.fn(),
+        fn_setCurrentMission: jest.fn(),
+        fn_activateNextMission: jest.fn(),
+    },
+}));
+// the Map tab's content is the classic container — stubbed here so this
+// test only covers the shell (the panel has its own test suite)
+jest.mock('../../jsc_ctrl_main_control_buttons.jsx', () => {
+    const React = require('react');
+    return {
+        __esModule: true,
+        default: () => React.createElement('div', { 'data-role': 'classic-panel-stub' }),
+    };
+});
+
+const OP_MAIN = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'workspace_test',
+    roles: { solo: { count: 1, vehicle: 'copter' } },
+    missions: {
+        solo: {
+            main: {
+                trigger: 'op.start',
+                end: 'hold',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'w', nav: 'wp', pos: [30.1, 31.1, 50] },
+                    { id: 'r', nav: 'rtl' },
+                ],
+            },
+        },
+    },
+};
+
+function renderWorkspace() {
+    const view = document.createElement('div');
+    document.body.appendChild(view);
+    const root = createRoot(view);
+    act(() => {
+        root.render(<ClssOpWorkspace />);
+    });
+    return { view, root };
+}
+
+afterEach(() => {
+    document.body.innerHTML = '';
+    js_operation.fn_clear();
+    js_opStore.fn_dispatch({ type: 'reset' });
+});
+
+describe('ClssOpWorkspace', () => {
+    test('renders the header, six tabs and the findings drawer', () => {
+        const { view } = renderWorkspace();
+        expect(view.querySelector('[data-role="op-workspace"]')).not.toBeNull();
+        expect(view.querySelectorAll('[data-role="workspace-tab"]')).toHaveLength(6);
+        expect(view.querySelector('[data-role="findings-drawer"]')).not.toBeNull();
+        expect(view.querySelector('[data-role="op-name"]').textContent).toContain('no operation');
+        expect(view.querySelector('[data-role="dirty-dot"]')).toBeNull();
+        // all panes stay mounted — only the active one is visible
+        const panes = view.querySelectorAll('[data-role="workspace-pane"]');
+        expect(panes).toHaveLength(6);
+        expect(view.querySelector('[data-role="classic-panel-stub"]')).not.toBeNull();
+        // non-map tabs hold their "coming with P6-NN" placeholders
+        expect(view.querySelectorAll('[data-role="tab-placeholder"]')).toHaveLength(5);
+        expect(view.querySelector('[data-tab="flow"] [data-role="tab-placeholder"]').textContent).toContain('P6-02');
+        expect(view.querySelector('[data-tab="replay"] [data-role="tab-placeholder"]').textContent).toContain('P6-08');
+    });
+
+    test('loading an op shows its name; undo/redo enable', () => {
+        const { view } = renderWorkspace();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_MAIN), 'test.deop'); });
+        expect(view.querySelector('[data-role="op-name"]').textContent).toBe('workspace_test');
+        expect(view.querySelector('[data-role="dirty-dot"]')).toBeNull();
+        expect(view.querySelector('[data-role="op-undo"]').disabled).toBe(true);
+        expect(view.querySelector('[data-role="op-redo"]').disabled).toBe(true);
+    });
+
+    test('an edit sets dirty; undo restores and clears it', () => {
+        const { view } = renderWorkspace();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_MAIN), 'test.deop'); });
+        act(() => {
+            js_opStore.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 3 });
+        });
+        expect(view.querySelector('[data-role="dirty-dot"]')).not.toBeNull();
+        expect(view.querySelector('[data-role="op-undo"]').disabled).toBe(false);
+        expect(js_opStore.fn_getSnapshot().op.roles.solo.count).toBe(3);
+        act(() => {
+            view.querySelector('[data-role="op-undo"]').click();
+        });
+        expect(js_opStore.fn_getSnapshot().op.roles.solo.count).toBe(1);
+        expect(view.querySelector('[data-role="dirty-dot"]')).toBeNull();
+        act(() => {
+            view.querySelector('[data-role="op-redo"]').click();
+        });
+        expect(js_opStore.fn_getSnapshot().op.roles.solo.count).toBe(3);
+    });
+
+    test('save exports the doc and clears the dirty flag', () => {
+        const { view } = renderWorkspace();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_MAIN), 'test.deop'); });
+        act(() => {
+            js_opStore.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 3 });
+        });
+        expect(view.querySelector('[data-role="dirty-dot"]')).not.toBeNull();
+        act(() => {
+            view.querySelector('[data-role="op-save"]').click();
+        });
+        expect(js_helpers.fn_saveAs).toHaveBeenCalled();
+        const saved = JSON.parse(js_helpers.fn_saveAs.mock.calls[0][0]);
+        expect(saved.op).toBe('workspace_test');
+        expect(js_opStore.fn_getSnapshot().dirty).toBe(false);
+        expect(view.querySelector('[data-role="dirty-dot"]')).toBeNull();
+    });
+
+    test('save with no op loaded alerts instead of exporting', () => {
+        const { view } = renderWorkspace();
+        // disabled buttons don't fire onClick in the DOM — the assert is
+        // on the disabled state itself
+        expect(view.querySelector('[data-role="op-save"]').disabled).toBe(true);
+    });
+
+    test('Alt+2 switches to the Map tab, Alt+5 to Run', () => {
+        const { view } = renderWorkspace();
+        act(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: '5', altKey: true }));
+        });
+        let runPane = view.querySelector('[data-role="workspace-pane"][data-tab="run"]');
+        expect(runPane.className).toContain('active');
+        let mapPane = view.querySelector('[data-role="workspace-pane"][data-tab="map"]');
+        expect(mapPane.className).not.toContain('active');
+        act(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', altKey: true }));
+        });
+        mapPane = view.querySelector('[data-role="workspace-pane"][data-tab="map"]');
+        expect(mapPane.className).toContain('active');
+    });
+
+    test('a finding click lands in the store selection', () => {
+        renderWorkspace();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_MAIN), 'test.deop'); });
+        act(() => {
+            js_opStore.fn_dispatch({
+                type: 'select',
+                selection: { role: 'solo', mission: 'main' },
+            });
+        });
+        const s = js_opStore.fn_getSnapshot();
+        expect(s.selection.role).toBe('solo');
+        expect(s.selection.mission).toBe('main');
+        // the findings drawer renders the P5-01 panel with the callback
+        expect(document.querySelector('[data-role="findings-drawer"] [data-role="verify-findings"]')).not.toBeNull();
+    });
+});

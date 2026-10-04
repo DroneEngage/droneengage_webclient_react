@@ -18,15 +18,28 @@ const CONST_FENCE_TAB_ID = 'fences';
 export default class ClssMission_Container extends React.Component {
     constructor() {
         super();
+        // TASK-P6-01 — the workspace/classic switch remounts this
+        // control; seed the tab list from the plans the manager
+        // already holds so a remount never drops tabs
+        const c_seededPlans = js_mapmission_planmanager.fn_getPlans().slice();
+        let c_seededActive = js_mapmission_planmanager.fn_getCurrentMission();
+        if (c_seededPlans.length > 0 && c_seededPlans.includes(c_seededActive) === false) {
+            // the manager lost its active plan (or never had one): point
+            // it at the first tab, as fn_onOperationUpdated does
+            js_mapmission_planmanager.fn_setCurrentMission(c_seededPlans[0].m_id);
+            c_seededActive = js_mapmission_planmanager.fn_getCurrentMission();
+        }
         this.state = {
             m_update: 0,
-            p_plans: [],
+            p_plans: c_seededPlans,
             p_fences: [],
             is_connected: false
         };
 
         // active tab is either a mission plan id, or CONST_FENCE_TAB_ID for the shared fence editor
-        this.m_active_id = 0;
+        this.m_active_id = c_seededPlans.includes(c_seededActive)
+            ? c_seededActive.m_id
+            : 0;
         
         this.mission_file_ref = React.createRef();
 

@@ -17,7 +17,7 @@ import 'leaflet';              // side-effect: sets window.L. Must load before
 import 'leaflet.pm';
 import 'jquery-ui-dist/jquery-ui.min.js';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation, withTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
@@ -25,6 +25,7 @@ import ClssHeaderControl from '../components/jsc_header'
 import ClssFooterControl from '../components/jsc_footer'
 import ClssAndruavUnitList from '../components/unit_controls/jsc_unitControlMainList.jsx'
 import ClssMain_Control_Buttons from '../components/planning/jsc_ctrl_main_control_buttons.jsx'
+import ClssOpWorkspace from '../components/planning/workspace/jsc_op_workspace.jsx'
 import { ClssApprovalQueue } from '../components/approvals/jsc_approval_queue.jsx'
 import DialogHost from '../components/DialogHost.jsx'
 import MapPopupHost from '../components/popups/MapPopupHost.jsx'
@@ -33,11 +34,36 @@ import { js_andruavAuth } from '../js/protocol/auth/js_andruav_auth.js'
 
 fn_ensureVendorCSS(VENDOR_CSS.leaflet.id, VENDOR_CSS.leaflet.href);
 
+// TASK-P6-01 (O1) — the planning page offers the operation workspace or
+// the classic planner; the choice is remembered per browser. Storage
+// may be unavailable (private mode, jsdom) — every access is wrapped.
+const C_PLANNER_MODE_KEY = 'de.planning.plannerMode';
+
+function fn_readPlannerMode() {
+	try {
+		const v = window.localStorage.getItem(C_PLANNER_MODE_KEY);
+		return (v === 'classic' || v === 'workspace') ? v : 'workspace';
+	} catch (e) {
+		return 'workspace';
+	}
+}
+
+function fn_writePlannerMode(p_mode) {
+	try {
+		window.localStorage.setItem(C_PLANNER_MODE_KEY, p_mode);
+	} catch (e) { /* storage unavailable — the pick simply isn't kept */ }
+}
 
 
 const Planning = () => {
-	const { t } = useTranslation('home'); // Use home namespace
+	const { t } = useTranslation(['home', 'opWorkspace']);
 	const navigate = useNavigate();
+	const [plannerMode, setPlannerMode] = useState(fn_readPlannerMode);
+
+	const fn_setPlannerMode = (p_mode) => {
+		setPlannerMode(p_mode);
+		fn_writePlannerMode(p_mode);
+	};
 
 	// Defense-in-depth: the route guard in index.js already redirects
 	// view-mode accounts away from the planning routes. This in-page guard
@@ -78,7 +104,24 @@ const Planning = () => {
 						<ClssAndruavUnitList show_card={false} tab_planning={true} tab_main={false} tab_log={false} tab_details={false} tab_module={false} />
 					</div>
 					<div className="col-12 padding_zero">
-						<ClssMain_Control_Buttons />
+						<div className="btn-group btn-group-sm css_margin_top_small" role="group"
+							data-role="planner-mode-switch">
+							<button type="button"
+								className={'btn ' + (plannerMode === 'workspace' ? 'btn-primary' : 'btn-outline-secondary')}
+								data-role="mode-workspace"
+								onClick={() => fn_setPlannerMode('workspace')}>
+								{t('switchWorkspace', { ns: 'opWorkspace', defaultValue: 'Operation workspace' })}
+							</button>
+							<button type="button"
+								className={'btn ' + (plannerMode === 'classic' ? 'btn-primary' : 'btn-outline-secondary')}
+								data-role="mode-classic"
+								onClick={() => fn_setPlannerMode('classic')}>
+								{t('switchClassic', { ns: 'opWorkspace', defaultValue: 'Classic planner' })}
+							</button>
+						</div>
+						{plannerMode === 'workspace'
+							? <ClssOpWorkspace />
+							: <ClssMain_Control_Buttons />}
 					</div>
 					<ClssApprovalQueue />
 

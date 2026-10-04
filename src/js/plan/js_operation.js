@@ -3,6 +3,13 @@
  * document for the planning page's v2 panel. Non-React, no DOM/map/session
  * imports — testable in Jest like the v1 codec.
  *
+ * TASK-P6-01 — the document itself now lives in the op store
+ * (core/mission/workspace/opStore.ts, decision U1); this class is the
+ * adapter that keeps the legacy surface working: m_operation /
+ * m_source / m_cloudId read the store, every edit is a store action
+ * (undo/redo covered), and a store change re-broadcasts
+ * EE_operationUpdated so existing listeners never notice the move.
+ *
  * Flows:
  *   fn_loadFromText           .deop file text -> validate -> store
  *   fn_importCurrentMission   editor markers -> v1 de_plan -> TASK-07
@@ -20,20 +27,55 @@ import { validateOperation, fn_missionIsSensor } from '../core/mission/validate'
 import { compileOperation } from '../core/mission/compile';
 import { fn_exportPlanV1 } from '../core/mission/exportV1';
 import { fn_importPlanV1 } from '../core/mission/importV1';
+import { js_opStore } from '../core/mission/workspace/opStore';
 import { EVENTS as js_event } from '../events/js_eventList.js'
 import { js_eventEmitter } from '../events/js_eventEmitter.js'
 
 /** mission/role id shape — read from the schema (validate.ts convention). */
 const RE_ID = new RegExp(schema.$defs.stepId.pattern);
 const RESERVED_MISSION_ID = schema.$defs.reservedMissionTarget.const;
-const RE_EVENT = new RegExp(schema.$defs.eventName.pattern);
 
 class ClssOperation {
-    m_operation = null;      // parsed de.operation/2 doc
     m_compileResult = null;  // last CompileResult | null
     m_loadResult = null;     // last load/import result {ok, errors, warnings}
-    m_source = '';           // where the op came from (file name / 'editor mission')
-    m_cloudId = null;        // P1F-02: cloud missions row id — re-saving updates it
+
+    constructor() {
+        // the last op the store broadcast — only an op-identity change is
+        // an "operation updated" (selection/checks changes are not)
+        this.m_lastStoreOp = js_opStore.fn_getSnapshot().op;
+        js_opStore.fn_subscribe(() => this.fn_onStoreChanged());
+    }
+
+    /**
+     * The stored document lives in the op store (U1). The field names stay
+     * so every existing reader/writer keeps working: a direct assignment
+     * goes through the store's load action (validated like any load).
+     */
+    get m_operation() { return js_opStore.fn_getSnapshot().op; }
+    set m_operation(p_op) { js_opStore.fn_dispatch({ type: 'load', op: p_op }); }
+
+    /** where the op came from (file name / 'editor mission') — store file.name */
+    get m_source() { return js_opStore.fn_getSnapshot().file.name ?? ''; }
+    set m_source(p_source) { js_opStore.fn_dispatch({ type: 'setFile', file: { name: p_source ?? null } }); }
+
+    /** P1F-02: cloud missions row id — re-saving updates it — store file.cloud_id */
+    get m_cloudId() { return js_opStore.fn_getSnapshot().file.cloud_id ?? null; }
+    set m_cloudId(p_id) { js_opStore.fn_dispatch({ type: 'setFile', file: { cloud_id: p_id ?? null } }); }
+
+    /**
+     * A store change the op store broadcast: only re-emit
+     * EE_operationUpdated when the document identity changed (a selection
+     * or checks update is not an op edit).
+     */
+    fn_onStoreChanged() {
+        const c_op = js_opStore.fn_getSnapshot().op;
+        if (c_op === this.m_lastStoreOp) return;
+        this.m_lastStoreOp = c_op;
+        // an edit made through the store (a view, undo/redo) invalidates
+        // a previous compile — same as the adapter's own edit path
+        this.m_compileResult = null;
+        this.fn_notifyChanged();
+    }
 
     /**
      * Notify listeners (the Op: panel) that the stored op state changed —
@@ -44,11 +86,9 @@ class ClssOperation {
     }
 
     fn_clear() {
-        this.m_operation = null;
+        js_opStore.fn_dispatch({ type: 'reset' });
         this.m_compileResult = null;
         this.m_loadResult = null;
-        this.m_source = '';
-        this.m_cloudId = null;
         this.fn_notifyChanged();
     }
 
@@ -84,13 +124,14 @@ class ClssOperation {
      */
     fn_loadFromText(p_text, p_source, p_cloudId) {
         this.m_compileResult = null;
-        this.m_source = p_source ?? 'file';
-        this.m_cloudId = p_cloudId ?? null;
+        // the source/cloud id is set even when the text turns out unusable
+        // (the "load a broken file" flow keeps where it came from)
+        const c_file = { name: p_source ?? 'file', cloud_id: p_cloudId ?? null };
         let parsed;
         try {
             parsed = JSON.parse(p_text);
         } catch (e) {
-            this.m_operation = null;
+            js_opStore.fn_dispatch({ type: 'load', op: null, file: c_file });
             return this.fn_setLoadResult({
                 ok: false,
                 errors: [{ path: '', message: `not valid JSON — ${e.message}` }],
@@ -98,7 +139,7 @@ class ClssOperation {
             });
         }
         if (parsed === null || typeof parsed !== 'object' || parsed.fileType !== 'de_operation') {
-            this.m_operation = null;
+            js_opStore.fn_dispatch({ type: 'load', op: null, file: c_file });
             return this.fn_setLoadResult({
                 ok: false,
                 errors: [{ path: 'fileType', message: 'not a de_operation file' }],
@@ -106,7 +147,9 @@ class ClssOperation {
             });
         }
         const v = validateOperation(parsed);
-        this.m_operation = v.ok === true ? v.operation : null;
+        js_opStore.fn_dispatch({
+            type: 'load', op: v.ok === true ? v.operation : null, file: c_file,
+        });
         return this.fn_setLoadResult({ ok: v.ok, errors: v.errors, warnings: v.warnings });
     }
 
@@ -213,8 +256,10 @@ class ClssOperation {
         if (v2.ok !== true) {
             return this.fn_setLoadResult({ ok: false, errors: v2.errors, warnings: [...warnings, ...v2.warnings] });
         }
-        this.m_operation = v2.operation;
-        this.m_source = p_source ?? this.m_source;
+        // a merge is an edit of the stored op (undoable through the store);
+        // the file patch keeps the old source when none was given
+        const c_edit = this.fn_commitEdit(v2.operation, { name: p_source });
+        if (c_edit.ok !== true) return c_edit;
         const c_res = this.fn_setLoadResult({ ok: true, errors: [], warnings });
         return { ...c_res, op: c_new };
     }
@@ -230,8 +275,7 @@ class ClssOperation {
     fn_importCurrentMission(p_mission, p_andruavUnit, p_name) {
         this.m_compileResult = null;
         if (p_mission === null || p_mission === undefined) {
-            this.m_operation = null;
-            this.m_cloudId = null;
+            js_opStore.fn_dispatch({ type: 'load', op: null, file: { cloud_id: null } });
             return this.fn_setLoadResult({
                 ok: false,
                 errors: [{ path: '', message: 'no mission on the map to import' }],
@@ -242,17 +286,16 @@ class ClssOperation {
         const res = fn_importPlanV1(JSON.parse(c_plan_text), p_name ?? 'current_mission');
         const importWarnings = res.warnings.map((w) => ({ path: 'import', message: w }));
         if (res.operation === undefined) {
-            this.m_operation = null;
-            this.m_cloudId = null;
+            js_opStore.fn_dispatch({ type: 'load', op: null, file: { cloud_id: null } });
             return this.fn_setLoadResult({
                 ok: false,
                 errors: [{ path: '', message: 'mission cannot be expressed as de.operation/2' }],
                 warnings: importWarnings,
             });
         }
-        this.m_operation = res.operation;
-        this.m_source = 'editor mission';
-        this.m_cloudId = null;
+        const c_edit = this.fn_commitEdit(res.operation,
+            { name: 'editor mission', cloud_id: null });
+        if (c_edit.ok !== true) return c_edit;
         return this.fn_setLoadResult({ ok: true, errors: [], warnings: importWarnings });
     }
 
@@ -324,9 +367,9 @@ class ClssOperation {
             }
             c_imp.roles = { [c_newRole]: c_imp.roles.solo };
             c_imp.missions = { [c_newRole]: { [p_missionName]: c_mission } };
-            this.m_operation = c_imp;
-            this.m_source = 'editor mission';
-            this.m_cloudId = null;
+            const c_edit = this.fn_commitEdit(c_imp,
+                { name: 'editor mission', cloud_id: null });
+            if (c_edit.ok !== true) return c_edit;
             return this.fn_setLoadResult({ ok: true, errors: [], warnings: importWarnings });
         }
 
@@ -380,7 +423,8 @@ class ClssOperation {
         if (v.ok !== true) {
             return this.fn_setLoadResult({ ok: false, errors: v.errors, warnings: [...warnings, ...v.warnings] });
         }
-        this.m_operation = v.operation;
+        const c_edit = this.fn_commitEdit(v.operation);
+        if (c_edit.ok !== true) return c_edit;
         return this.fn_setLoadResult({ ok: true, errors: [], warnings: [...warnings, ...v.warnings] });
     }
 
@@ -474,9 +518,7 @@ class ClssOperation {
                 roles: { [c_role]: fn_newRole() },
                 missions: { [c_role]: { [c_name]: fn_newMission(true) } },
             };
-            this.m_source = 'sensor editor';
-            this.m_cloudId = null;
-            return this.fn_commitEdit(c_op);
+            return this.fn_commitEdit(c_op, { name: 'sensor editor', cloud_id: null });
         }
         const c_op = JSON.parse(JSON.stringify(this.m_operation));
         if (c_op.roles === undefined) c_op.roles = {};
@@ -534,43 +576,19 @@ class ClssOperation {
     /** append a step object to a mission (validated like every edit) */
     fn_addStep(p_role, p_id, p_step) {
         if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
-        const c_op = JSON.parse(JSON.stringify(this.m_operation));
-        const c_mis = c_op.missions?.[p_role]?.[p_id];
-        if (c_mis === undefined || c_mis === null || !Array.isArray(c_mis.steps)) {
-            return this.fn_editError(`missions.${p_role}.${p_id}`, 'mission not found');
-        }
-        c_mis.steps.push(p_step);
-        return this.fn_commitEdit(c_op);
+        return this.fn_dispatchEdit({ type: 'addStep', role: p_role, mission: p_id, step: p_step });
     }
 
     /** remove a step; validation refuses while another step still needs it */
     fn_removeStep(p_role, p_id, p_stepIdx) {
         if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
-        const c_op = JSON.parse(JSON.stringify(this.m_operation));
-        const c_mis = c_op.missions?.[p_role]?.[p_id];
-        if (c_mis === undefined || c_mis === null || !Array.isArray(c_mis.steps)
-            || p_stepIdx < 0 || p_stepIdx >= c_mis.steps.length) {
-            return this.fn_editError(`missions.${p_role}.${p_id}.steps[${p_stepIdx}]`, 'step not found');
-        }
-        c_mis.steps.splice(p_stepIdx, 1);
-        return this.fn_commitEdit(c_op);
+        return this.fn_dispatchEdit({ type: 'deleteStep', role: p_role, mission: p_id, index: p_stepIdx });
     }
 
     /** move a step one position (p_dir = -1 up / +1 down) */
     fn_moveStep(p_role, p_id, p_stepIdx, p_dir) {
         if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
-        const c_op = JSON.parse(JSON.stringify(this.m_operation));
-        const c_mis = c_op.missions?.[p_role]?.[p_id];
-        const c_to = p_stepIdx + p_dir;
-        if (c_mis === undefined || c_mis === null || !Array.isArray(c_mis.steps)
-            || p_stepIdx < 0 || p_stepIdx >= c_mis.steps.length
-            || c_to < 0 || c_to >= c_mis.steps.length) {
-            return this.fn_editError(`missions.${p_role}.${p_id}.steps[${p_stepIdx}]`, 'step not found');
-        }
-        const t = c_mis.steps[p_stepIdx];
-        c_mis.steps[p_stepIdx] = c_mis.steps[c_to];
-        c_mis.steps[c_to] = t;
-        return this.fn_commitEdit(c_op);
+        return this.fn_dispatchEdit({ type: 'moveStep', role: p_role, mission: p_id, index: p_stepIdx, dir: p_dir });
     }
 
     /**
@@ -602,25 +620,11 @@ class ClssOperation {
      */
     fn_updateEvent(p_name, p_changes) {
         if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
-        const c_op = JSON.parse(JSON.stringify(this.m_operation));
-        const c_decl = c_op.events?.[p_name];
+        const c_decl = this.m_operation.events?.[p_name];
         if (c_decl === undefined || c_decl === null) {
             return this.fn_editError(`events.${p_name}`, 'event not declared');
         }
-        const ch = p_changes ?? {};
-        if (ch.persist !== undefined) {
-            if (ch.persist === null) delete c_decl.persist;
-            else c_decl.persist = ch.persist;
-            // a fact never expires — the two meanings cannot coexist
-            if (c_decl.persist === 'run') delete c_decl.ttl_s;
-        }
-        if (ch.payload !== undefined) {
-            if (ch.payload === null) delete c_decl.payload;
-            else if (typeof ch.payload !== 'object' || Array.isArray(ch.payload)) {
-                return this.fn_editError(`events.${p_name}.payload`, 'payload must be an object {field: type}');
-            } else c_decl.payload = ch.payload;
-        }
-        return this.fn_commitEdit(c_op);
+        return this.fn_dispatchEdit({ type: 'setEvent', name: p_name, changes: p_changes ?? {} });
     }
 
     // ------------------------------------------------------------------
@@ -659,11 +663,9 @@ class ClssOperation {
             v_id = `${v_id}_${v_n}`;
         }
         c_op.fences.push({ ...p_fence, id: v_id });
-        if (this.m_operation === null) {
-            this.m_source = 'map fence';
-            this.m_cloudId = null;
-        }
-        const c_res = this.fn_commitEdit(c_op);
+        // a fence-only op starts its own file ref ('map fence')
+        const c_file = (this.m_operation === null) ? { name: 'map fence', cloud_id: null } : undefined;
+        const c_res = this.fn_commitEdit(c_op, c_file);
         // the stored fence (renamed id included) for the caller's feedback
         return (c_res.ok === true) ? { ...c_res, fence: c_op.fences[c_op.fences.length - 1] } : c_res;
     }
@@ -693,11 +695,9 @@ class ClssOperation {
         const c_idx = c_op.fences.findIndex((f) => f !== null && f.id === v_id);
         if (c_idx >= 0) c_op.fences[c_idx] = { ...p_fence, id: v_id };
         else c_op.fences.push({ ...p_fence, id: v_id });
-        if (this.m_operation === null) {
-            this.m_source = 'map fence';
-            this.m_cloudId = null;
-        }
-        const c_res = this.fn_commitEdit(c_op);
+        // a fence-only op starts its own file ref ('map fence')
+        const c_file = (this.m_operation === null) ? { name: 'map fence', cloud_id: null } : undefined;
+        const c_res = this.fn_commitEdit(c_op, c_file);
         const c_stored = (c_idx >= 0) ? c_op.fences[c_idx] : c_op.fences[c_op.fences.length - 1];
         return (c_res.ok === true) ? { ...c_res, fence: c_stored, updated: c_idx >= 0 } : c_res;
     }
@@ -760,15 +760,28 @@ class ClssOperation {
         return this.fn_commitEdit(c_op);
     }
 
-    /** validate a clone and adopt it; the shared {ok, errors, warnings} result */
-    fn_commitEdit(p_op) {
+    /**
+     * The shared tail of every store-backed edit: dispatch the action,
+     * surface the result through m_loadResult (the panel renders it
+     * verbatim) and notify — a refused edit still re-renders so its
+     * errors show.
+     */
+    fn_dispatchEdit(p_action) {
         this.m_compileResult = null;
-        const v = validateOperation(p_op);
-        if (v.ok !== true) {
-            return this.fn_setLoadResult({ ok: false, errors: v.errors, warnings: v.warnings });
-        }
-        this.m_operation = v.operation;
-        return this.fn_setLoadResult({ ok: true, errors: [], warnings: v.warnings });
+        const c_res = js_opStore.fn_dispatch(p_action);
+        return this.fn_setLoadResult({
+            ok: c_res.ok, errors: c_res.errors ?? [], warnings: c_res.warnings ?? [],
+        });
+    }
+
+    /**
+     * Validate a clone and adopt it (the whole-document 'commit' action —
+     * used by the merge/import flows that rework several parts at once);
+     * the shared {ok, errors, warnings} result. p_file patches the file
+     * ref (a create-from-null flow sets its source tag).
+     */
+    fn_commitEdit(p_op, p_file) {
+        return this.fn_dispatchEdit({ type: 'commit', op: p_op, file: p_file });
     }
 
     fn_editError(p_path, p_message) {
@@ -783,87 +796,11 @@ class ClssOperation {
      */
     fn_updateMission(p_role, p_id, p_changes) {
         if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
-        const c_op = JSON.parse(JSON.stringify(this.m_operation));
-        const lib = c_op.missions?.[p_role];
+        const lib = this.m_operation.missions?.[p_role];
         if (lib === undefined || lib[p_id] === undefined) {
             return this.fn_editError(`missions.${p_role}`, `no mission '${p_id}' in role '${p_role}'`);
         }
-        const ch = p_changes ?? {};
-        const m = lib[p_id];
-
-        if (ch.trigger !== undefined) {
-            if (ch.trigger === 'op.start') {
-                for (const other of Object.keys(lib)) {
-                    if (other !== p_id && this.fn_triggerInfo(lib[other].trigger).type === 'op.start') {
-                        lib[other].trigger = 'manual';
-                    }
-                }
-                m.trigger = 'op.start';
-            } else if (ch.trigger === 'manual') {
-                m.trigger = 'manual';
-            } else if (ch.trigger === 'event') {
-                const ev = (ch.event ?? '').trim();
-                if (!RE_EVENT.test(ev)) {
-                    return this.fn_editError(`missions.${p_role}.${p_id}.trigger`,
-                        `event name '${ev}' must be dotted, e.g. person.candidate`);
-                }
-                m.trigger = (typeof m.trigger === 'object' && m.trigger !== null)
-                    ? { ...m.trigger, event: ev } : { event: ev };
-                if (c_op.events === undefined) c_op.events = {};
-                if (c_op.events[ev] === undefined) c_op.events[ev] = {};
-            } else {
-                return this.fn_editError(`missions.${p_role}.${p_id}.trigger`, `unknown trigger '${ch.trigger}'`);
-            }
-        }
-
-        if (ch.priority !== undefined) {
-            const pr = Number(ch.priority);
-            if (!Number.isInteger(pr)) {
-                return this.fn_editError(`missions.${p_role}.${p_id}.priority`, 'priority must be a whole number');
-            }
-            m.priority = pr;
-        }
-
-        // SU-05 — sensor-mission fields edited in the step editor: end
-        // (hold|repeat), repeat_min_s and on_exit. null removes the
-        // optional ones; end is required so null is refused.
-        if (ch.end !== undefined) {
-            if (ch.end === null) {
-                return this.fn_editError(`missions.${p_role}.${p_id}.end`, 'end is required');
-            }
-            m.end = ch.end;
-        }
-        for (const k of ['repeat_min_s', 'on_exit']) {
-            if (ch[k] === undefined) continue;
-            if (ch[k] === null) delete m[k];
-            else m[k] = ch[k];
-        }
-
-        if (ch.name !== undefined && ch.name !== p_id) {
-            const nn = ch.name.trim();
-            if (!RE_ID.test(nn)) {
-                return this.fn_editError(`missions.${p_role}`, `mission name '${nn}' must match ${RE_ID.source}`);
-            }
-            if (nn === RESERVED_MISSION_ID) {
-                return this.fn_editError(`missions.${p_role}`, `mission name '${RESERVED_MISSION_ID}' is reserved (branch target)`);
-            }
-            if (lib[nn] !== undefined) {
-                return this.fn_editError(`missions.${p_role}`, `mission '${nn}' already exists in role '${p_role}'`);
-            }
-            // rebuild keeping the order; point branches at the new name
-            const renamed = {};
-            for (const k of Object.keys(lib)) renamed[k === p_id ? nn : k] = lib[k];
-            for (const k of Object.keys(renamed)) {
-                for (const st of renamed[k].steps ?? []) {
-                    if (st.branch && typeof st.branch === 'object') {
-                        if (st.branch.then === p_id) st.branch.then = nn;
-                        if (st.branch.else === p_id) st.branch.else = nn;
-                    }
-                }
-            }
-            c_op.missions[p_role] = renamed;
-        }
-        return this.fn_commitEdit(c_op);
+        return this.fn_dispatchEdit({ type: 'updateMission', role: p_role, id: p_id, changes: p_changes ?? {} });
     }
 
     /** remove a mission; refused (by validation) while a branch still targets it */

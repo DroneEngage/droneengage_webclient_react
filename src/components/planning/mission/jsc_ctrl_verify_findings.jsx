@@ -65,9 +65,14 @@ export class ClssVerifyFindings extends React.Component {
     /**
      * Click-to-navigate: select the finding's role tab (the same
      * EE_onPlanToggle the tab header uses), then scroll its mission row
-     * into view once the tab has rendered.
+     * into view once the tab has rendered. p_onFinding (TASK-P6-01) is
+     * told first — the workspace turns the click into the store's
+     * shared selection; without the prop nothing changes.
      */
     fn_goto(p_finding) {
+        if (typeof this.props.p_onFinding === 'function') {
+            this.props.p_onFinding(p_finding);
+        }
         const c_role = p_finding.where?.role;
         if (typeof c_role === 'string' && c_role !== '') {
             const c_plan = js_mapmission_planmanager.fn_getPlanByRole(c_role);

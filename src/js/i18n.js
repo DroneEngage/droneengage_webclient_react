@@ -107,6 +107,12 @@ import ru_jsc_op_verify from '../locales/ru/jsc_op_verify.json';
 import ar_jsc_op_verify from '../locales/ar/jsc_op_verify.json';
 import fr_jsc_op_verify from '../locales/fr/jsc_op_verify.json';
 
+import en_jsc_op_workspace from '../locales/en/jsc_op_workspace.json';
+import es_jsc_op_workspace from '../locales/es/jsc_op_workspace.json';
+import ru_jsc_op_workspace from '../locales/ru/jsc_op_workspace.json';
+import ar_jsc_op_workspace from '../locales/ar/jsc_op_workspace.json';
+import fr_jsc_op_workspace from '../locales/fr/jsc_op_workspace.json';
+
 
 i18n
   .use(initReactI18next)
@@ -130,7 +136,8 @@ i18n
         opDeploy: en_jsc_op_deploy,
         opPanel: en_jsc_operation_panel,
         approvalQueue: en_jsc_approval_queue,
-        opVerify: en_jsc_op_verify
+        opVerify: en_jsc_op_verify,
+        opWorkspace: en_jsc_op_workspace
       },
       es: {
         translation: esTranslation,
@@ -149,7 +156,8 @@ i18n
         opDeploy: es_jsc_op_deploy,
         opPanel: es_jsc_operation_panel,
         approvalQueue: es_jsc_approval_queue,
-        opVerify: es_jsc_op_verify
+        opVerify: es_jsc_op_verify,
+        opWorkspace: es_jsc_op_workspace
       },
       ar: {
         translation: arTranslation,
@@ -168,7 +176,8 @@ i18n
         opDeploy: ar_jsc_op_deploy,
         opPanel: ar_jsc_operation_panel,
         approvalQueue: ar_jsc_approval_queue,
-        opVerify: ar_jsc_op_verify
+        opVerify: ar_jsc_op_verify,
+        opWorkspace: ar_jsc_op_workspace
       },
       fr: {
         translation: frTranslation,
@@ -187,7 +196,8 @@ i18n
         opDeploy: fr_jsc_op_deploy,
         opPanel: fr_jsc_operation_panel,
         approvalQueue: fr_jsc_approval_queue,
-        opVerify: fr_jsc_op_verify
+        opVerify: fr_jsc_op_verify,
+        opWorkspace: fr_jsc_op_workspace
       },
       ru: {
         translation: ruTranslation,
@@ -206,7 +216,8 @@ i18n
         opDeploy: ru_jsc_op_deploy,
         opPanel: ru_jsc_operation_panel,
         approvalQueue: ru_jsc_approval_queue,
-        opVerify: ru_jsc_op_verify
+        opVerify: ru_jsc_op_verify,
+        opWorkspace: ru_jsc_op_workspace
       },
     },
     fallbackLng: 'en', // Default to English

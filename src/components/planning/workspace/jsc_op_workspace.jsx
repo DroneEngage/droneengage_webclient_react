@@ -1,0 +1,339 @@
+/**
+ * TASK-P6-01 — ClssOpWorkspace: the operation workspace shell (decision
+ * U1/O1). One typed store (js_opStore) under six tabs — Flow · Map ·
+ * Library · Deploy · Run · Replay; the Map tab hosts the classic
+ * mission/operation panel 1:1 (ClssMain_Control_Buttons) and the other
+ * tabs hold their "coming with P6-NN" placeholders until P6-02…P6-08
+ * fill them.
+ *
+ * The header carries the document chrome: operation name + dirty dot,
+ * Save (.deop), Save to cloud, Load, Undo/Redo and the live findings
+ * counts. The findings drawer (P5-01's ClssVerifyFindings) sits under
+ * the tab body so it is visible on every tab; clicking a finding sets
+ * the store's shared selection. Keyboard: Ctrl+Z / Ctrl+Shift+Z /
+ * Ctrl+S, tab switching with Alt+1…6.
+ *
+ * Every view reads the store through useOpStore — no view recomputes
+ * validation or verification (js_opChecks fills state.checks).
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+
+import * as js_helpers from '../../../js/helpers/js_helpers.js'
+import * as js_session from '../../../js/state/session.js'
+import { EVENTS as js_event } from '../../../js/events/js_eventList.js'
+import { EventBridge } from '../../../js/hooks/EventBridge.jsx'
+import { useOpStore } from '../../../js/hooks/useOpStore.js'
+import { js_opStore } from '../../../js/core/mission/workspace/opStore'
+import { js_operation } from '../../../js/plan/js_operation.js'
+import '../../../js/plan/js_opChecks.js'   // U3 — live checks into state.checks
+import { fn_opHash } from '../../../js/core/mission/packageHash'
+import {
+    fn_do_modal_alert,
+    fn_do_modal_cloud_missions,
+} from '../../../js/app/js_main.js'
+import i18n from '../../../js/i18n.js'
+
+import ClssMain_Control_Buttons from '../jsc_ctrl_main_control_buttons.jsx'
+import { ClssVerifyFindings } from '../mission/jsc_ctrl_verify_findings.jsx'
+
+/** tab id -> the P6 task that fills it ('' = live content now). */
+const C_TABS = [
+    { id: 'flow', task: 'P6-02' },
+    { id: 'map', task: '' },
+    { id: 'library', task: 'P6-04' },
+    { id: 'deploy', task: 'P6-05' },
+    { id: 'run', task: 'P6-06' },
+    { id: 'replay', task: 'P6-08' },
+];
+
+function fn_T(p_key, p_default) {
+    return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key });
+}
+
+export function ClssOpWorkspace() {
+    // one subscription for the whole shell — the store's snapshot is a
+    // stable reference between dispatches
+    const c_state = useOpStore();
+    const [m_tab, setTab] = useState('map');
+    const [m_drawer, setDrawer] = useState(true);
+    const [m_cloudNote, setCloudNote] = useState(null);
+    const m_loadFileRef = useRef(null);
+    const m_cloudSaveRq = useRef(null);
+
+    const c_op = c_state.op;
+    const c_canEdit = c_op !== null;
+    const c_canUndo = c_state.history.past.length > 0;
+    const c_canRedo = c_state.history.future.length > 0;
+
+    /**
+     * Save the current op as a .deop file (pretty-printed JSON) — same
+     * as the panel's Op:Save; a confirmed save clears the dirty flag.
+     */
+    const fn_onSave = useCallback(() => {
+        const c_text = js_operation.fn_exportText();
+        if (c_text === null) {
+            fn_do_modal_alert('Save Operation', 'No operation loaded — import the mission or load a .deop file first.');
+            return;
+        }
+        const c_name = c_op?.op ?? 'Operation';
+        js_helpers.fn_saveAs(c_text, `${c_name}_${Date.now()}.deop`, 'application/json;charset=utf-8');
+        js_opStore.fn_dispatch({ type: 'markSaved' });
+    }, [c_op]);
+
+    /**
+     * P1F-02 — save the loaded operation to cloud storage as kind
+     * 'de_operation' under '_general_'; when the op was loaded from the
+     * cloud the same row is updated (version bumps). Mirrors the
+     * panel's cloud save; the reply is matched by rq in fn_onMissionSaved.
+     */
+    const fn_onCloudSave = useCallback(() => {
+        if (js_operation.m_operation === null) {
+            fn_do_modal_alert('Cloud Save', 'No operation loaded — import the mission or load a .deop file first.');
+            return;
+        }
+        const c_op2 = js_operation.m_operation;
+        const missionName = window.prompt('Enter cloud name:', c_op2.op);
+        if (missionName === null || missionName === '') return;
+
+        let c_opHash = null;
+        try { c_opHash = fn_opHash(c_op2); } catch (e) { c_opHash = null; }
+
+        m_cloudSaveRq.current = 'rq' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        js_session.fn_getAndruavFacade().API_saveMission('_general_', js_operation.m_cloudId, missionName, c_op2, {
+            kind: 'de_operation',
+            meta: { op: c_op2.op, roles: js_operation.fn_roles(), op_hash: c_opHash },
+            rq: m_cloudSaveRq.current,
+        });
+    }, []);
+
+    /**
+     * EE_Mission_Saved reply for our pending Cloud Save — same contract
+     * as the panel: strict rq match, kind must echo 'de_operation',
+     * the returned row id becomes the op's cloud id and clears dirty.
+     */
+    const fn_onMissionSaved = useCallback((p_payload) => {
+        if (m_cloudSaveRq.current === null || p_payload == null) return;
+
+        if (typeof p_payload === 'string') {
+            m_cloudSaveRq.current = null;
+            if (p_payload.indexOf('Error') === 0) fn_do_modal_alert('Cloud Save', p_payload);
+            else setCloudNote('saved - kind NOT confirmed (outdated server)');
+            return;
+        }
+        if (p_payload.rq != null && p_payload.rq !== m_cloudSaveRq.current) return;
+        m_cloudSaveRq.current = null;
+
+        const c_s = p_payload.s;
+        if (typeof c_s === 'string' && c_s.startsWith('ERROR')) {
+            fn_do_modal_alert('Cloud Save', c_s.slice(5).replace(/^:/, ''));
+            return;
+        }
+        if (p_payload.kind != null && p_payload.kind !== 'de_operation') {
+            fn_do_modal_alert('Cloud Save', `The server stored this as kind '${p_payload.kind}', not as an operation.`);
+            return;
+        }
+        js_opStore.fn_dispatch({
+            type: 'markSaved',
+            file: (p_payload.missionId != null) ? { cloud_id: p_payload.missionId } : undefined,
+        });
+        setCloudNote(`saved '${p_payload.missionId || ''}'` +
+            (p_payload.version != null ? ` v${p_payload.version}` : ''));
+    }, []);
+
+    /**
+     * Load a .deop file: merged into the loaded op (the classic Op:Load
+     * semantics — RESET starts fresh), the file name becomes the source.
+     */
+    const fn_onLoadFile = useCallback((e) => {
+        const files = e.target.files;
+        e.target.value = ''; // the same file must re-fire onChange
+        if (files === null || files === undefined || files.length === 0) return;
+        const file = files[0];
+        const reader = new FileReader();
+        reader.onloadend = function (evt) {
+            if (evt.target.readyState !== FileReader.DONE) return; // DONE == 2
+            let text;
+            try {
+                text = new TextDecoder('utf-8').decode(evt.target.result);
+            } catch (ex) {
+                fn_do_modal_alert('Load Operation', 'Please select a valid file!');
+                return;
+            }
+            const c_res = js_operation.fn_mergeFromText(text, file.name);
+            if (c_res.ok !== true) {
+                fn_do_modal_alert('Load Operation',
+                    c_res.errors.map((d) => (d.path !== '' ? d.path + ' — ' : '') + d.message).join('\n'));
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    }, []);
+
+    /** P1F-02 — the shared cloud picker filtered to de_operation. */
+    const fn_onCloudLoad = useCallback(() => {
+        fn_do_modal_cloud_missions('de_operation', 'Load Operation from Cloud', function (p_result) {
+            if (p_result == null || p_result.data == null) return;
+            const c_isOp = p_result.kind === 'de_operation' || p_result.data.fileType === 'de_operation';
+            if (c_isOp !== true) return;
+            const c_res = js_operation.fn_mergeFromText(
+                JSON.stringify(p_result.data), 'cloud:' + (p_result.name || ''), p_result.missionId);
+            if (c_res.ok !== true) {
+                fn_do_modal_alert('Load Operation',
+                    c_res.errors.map((d) => (d.path !== '' ? d.path + ' — ' : '') + d.message).join('\n'));
+            }
+        });
+    }, []);
+
+    const fn_undo = useCallback(() => {
+        js_opStore.fn_dispatch({ type: 'undo' });
+    }, []);
+    const fn_redo = useCallback(() => {
+        js_opStore.fn_dispatch({ type: 'redo' });
+    }, []);
+
+    /** a finding click lands in the shared selection every view reads. */
+    const fn_onFinding = useCallback((p_finding) => {
+        js_opStore.fn_dispatch({
+            type: 'select',
+            selection: {
+                role: p_finding.where?.role,
+                mission: p_finding.where?.mission,
+                step: p_finding.where?.step,
+            },
+        });
+    }, []);
+
+    // keyboard: Ctrl+Z / Ctrl+Shift+Z (undo/redo), Ctrl+S (save),
+    // Alt+1…6 (tabs). Editable controls keep their own keys.
+    useEffect(() => {
+        const fn_onKey = (e) => {
+            const t = e.target;
+            if (t !== null && t !== undefined
+                && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'
+                    || t.tagName === 'SELECT' || t.isContentEditable === true)) return;
+            if (e.altKey === true && e.ctrlKey !== true && e.metaKey !== true
+                && e.key >= '1' && e.key <= String(C_TABS.length)) {
+                e.preventDefault();
+                setTab(C_TABS[Number(e.key) - 1].id);
+                return;
+            }
+            if ((e.ctrlKey === true || e.metaKey === true) && e.altKey !== true) {
+                const c_k = (e.key ?? '').toLowerCase();
+                if (c_k === 'z') {
+                    e.preventDefault();
+                    if (e.shiftKey === true) fn_redo();
+                    else fn_undo();
+                } else if (c_k === 's') {
+                    e.preventDefault();
+                    fn_onSave();
+                }
+            }
+        };
+        window.addEventListener('keydown', fn_onKey);
+        return () => window.removeEventListener('keydown', fn_onKey);
+    }, [fn_undo, fn_redo, fn_onSave]);
+
+    // the stored live checks — js_opChecks filled them; never recompute
+    const c_checks = c_state.checks;
+    const c_findings = c_checks.findings ?? [];
+    const c_nErr = c_checks.errors.length + c_findings.filter((f) => f.sev === 'error').length;
+    const c_nWarn = c_checks.warnings.length + c_findings.filter((f) => f.sev === 'warning').length;
+    const c_nInfo = c_findings.filter((f) => f.sev === 'info').length;
+
+    const c_tabs = C_TABS.map((c_t, c_i) => (
+        <li key={'opwt' + c_t.id} className="nav-item">
+            <button type="button"
+                className={'nav-link' + (m_tab === c_t.id ? ' active' : '')}
+                data-role="workspace-tab" data-tab={c_t.id}
+                title={`Alt+${c_i + 1}`}
+                onClick={() => setTab(c_t.id)}>
+                {fn_T(`tab_${c_t.id}`, c_t.id)}
+            </button>
+        </li>
+    ));
+
+    return (
+        <div className="col-12 padding_zero" data-role="op-workspace">
+            <EventBridge eventName={js_event.EE_Mission_Saved} onEvent={(p) => fn_onMissionSaved(p)} />
+
+            {/* header: document chrome + findings counts */}
+            <div className="d-flex flex-wrap align-items-center gap-1 css_margin_top_small"
+                data-role="workspace-header">
+                <strong className="txt-theme-aware" data-role="op-name"
+                    title={c_state.file.name ?? ''}>
+                    {c_op !== null ? c_op.op : fn_T('noOperation', '(no operation)')}
+                </strong>
+                {c_state.dirty === true && (
+                    <span className="text-warning" data-role="dirty-dot"
+                        title={fn_T('dirtyTip', 'unsaved changes')}>●</span>)}
+                <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    data-role="op-save" disabled={!c_canEdit}
+                    title={fn_T('saveTip', 'save as a .deop file (Ctrl+S)')}
+                    onClick={fn_onSave}>{fn_T('save', 'Save')}</button>
+                <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    data-role="op-cloud-save" disabled={!c_canEdit}
+                    title={fn_T('cloudSaveTip', 'save the operation to cloud storage')}
+                    onClick={fn_onCloudSave}>{fn_T('cloudSave', 'Save to cloud')}</button>
+                <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    data-role="op-load-file"
+                    title={fn_T('loadTip', 'load a .deop file')}
+                    onClick={() => m_loadFileRef.current?.click()}>{fn_T('load', 'Load')}</button>
+                <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    data-role="op-load-cloud"
+                    title={fn_T('loadCloudTip', 'load an operation from cloud storage')}
+                    onClick={fn_onCloudLoad}>{fn_T('cloudLoad', 'Cloud')}</button>
+                <input type="file" accept=".deop,.json" className="hidden" ref={m_loadFileRef}
+                    data-role="op-load-input" onChange={fn_onLoadFile} />
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                    data-role="op-undo" disabled={!c_canUndo}
+                    title={fn_T('undoTip', 'undo (Ctrl+Z)')}
+                    onClick={fn_undo}>{fn_T('undo', 'Undo')}</button>
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                    data-role="op-redo" disabled={!c_canRedo}
+                    title={fn_T('redoTip', 'redo (Ctrl+Shift+Z)')}
+                    onClick={fn_redo}>{fn_T('redo', 'Redo')}</button>
+                <span className="ms-auto d-flex gap-1" data-role="check-counts">
+                    <span className="badge bg-danger" data-role="count-error"
+                        title={fn_T('errorsTip', 'validation + verifier errors')}>{c_nErr}</span>
+                    <span className="badge bg-warning text-dark" data-role="count-warning"
+                        title={fn_T('warningsTip', 'validation + verifier warnings')}>{c_nWarn}</span>
+                    <span className="badge bg-info text-dark" data-role="count-info"
+                        title={fn_T('infosTip', 'verifier info findings')}>{c_nInfo}</span>
+                </span>
+            </div>
+            {m_cloudNote !== null && (
+                <div className="text-muted" data-role="cloud-note" style={{ fontSize: '12px' }}>{m_cloudNote}</div>)}
+
+            {/* tabs — every pane stays mounted, hidden panes keep state */}
+            <ul className="nav nav-tabs css_margin_top_small" data-role="workspace-tabs">
+                {c_tabs}
+            </ul>
+            <div className="tab-content" data-role="workspace-body">
+                {C_TABS.map((c_t) => (
+                    <div key={'opwp' + c_t.id}
+                        className={'tab-pane' + (m_tab === c_t.id ? ' show active' : '')}
+                        data-role="workspace-pane" data-tab={c_t.id}
+                        style={m_tab === c_t.id ? undefined : { display: 'none' }}>
+                        {c_t.id === 'map' && <ClssMain_Control_Buttons />}
+                        {c_t.task !== '' && (
+                            <p className="text-muted css_margin_top_small" data-role="tab-placeholder">
+                                {i18n.t('comingSoon', { ns: 'opWorkspace', task: c_t.task, defaultValue: 'coming with {{task}}' })}
+                            </p>)}
+                    </div>
+                ))}
+            </div>
+
+            {/* findings drawer — visible on every tab */}
+            <div className="css_margin_top_small" data-role="findings-drawer">
+                <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
+                    data-role="findings-toggle"
+                    onClick={() => setDrawer(m_drawer !== true)}>
+                    {(m_drawer === true ? '▾ ' : '▸ ') + fn_T('findings', 'Findings')}
+                </button>
+                {m_drawer === true && (
+                    <ClssVerifyFindings p_onFinding={fn_onFinding} />)}
+            </div>
+        </div>
+    );
+}
+
+export default ClssOpWorkspace;

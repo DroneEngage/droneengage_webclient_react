@@ -1,0 +1,717 @@
+/**
+ * TASK-P6-01 — opStore: the operation workspace model store (decision U1).
+ *
+ * One typed copy of the de.operation/2 document that every workspace view
+ * (flow, map, library, deploy, run, replay) reads and writes — never a
+ * second copy per view. Pure like the rest of core/mission: no DOM, no
+ * session, no event emitter; it runs unchanged in the browser and in
+ * Jest. js_operation.js is the impure adapter that bridges it to the
+ * classic panel (EE_operationUpdated) — its public API is unchanged.
+ *
+ * Semantics:
+ *   - every mutation is a named action through fn_dispatch(); each is a
+ *     pure reducer producing the next document with structural sharing
+ *     (untouched subtrees keep their identity) and no input mutation
+ *   - the produced document is re-validated by validateOperation before
+ *     it is stored; a rejected edit leaves the state untouched and the
+ *     errors come back in the dispatch result (the js_operation.js
+ *     clone+validate+commit contract, moved into the store)
+ *   - undo/redo <= C_HISTORY_MAX steps covering every committed edit;
+ *     consecutive edits carrying the same `group` key within
+ *     C_UNDO_GROUP_MS are one undo step (typing in one field)
+ *   - React subscribes with fn_subscribe + fn_getSnapshot through the
+ *     useOpStore hook (src/js/hooks/), same shape as unitStore.js
+ *   - live-check results (validate + verify) are stored under `checks`
+ *     by the impure js_opChecks wiring; views read them, never recompute
+ */
+
+import schema from '../operation.v2.schema.json';
+import { validateOperation, type ValidationError } from '../validate';
+import type {
+    Operation, Mission, Step, EventDecl, Phase, OpFence, TriggerRef,
+} from '../types';
+import type { Finding } from '../verify/types';
+
+/** undo history depth (decision U1). */
+const C_HISTORY_MAX = 100;
+/** same `group` key edits closer than this are one undo step. */
+const C_UNDO_GROUP_MS = 1000;
+
+/** mission/role/op id shape — read from the schema (validate.ts convention). */
+const RE_ID = new RegExp(
+    (schema.$defs as Record<string, { pattern?: string }>).stepId.pattern as string);
+const RE_EVENT = new RegExp(
+    (schema.$defs as Record<string, { pattern?: string }>).eventName.pattern as string);
+const RESERVED_MISSION_ID =
+    (schema.$defs as Record<string, { const?: string }>).reservedMissionTarget.const as string;
+
+/* ------------------------------------------------------------------ *
+ *  State                                                             *
+ * ------------------------------------------------------------------ */
+
+/** where the document came from / what save targets (file name or source tag, cloud row). */
+export interface OpFileRef {
+    name?: string;
+    cloud_id?: string;
+}
+
+/**
+ * A file patch carried by load/commit/markSaved/setFile: a key left
+ * undefined keeps its current value, null clears it.
+ */
+export interface OpFilePatch {
+    name?: string | null;
+    cloud_id?: string | null;
+}
+
+/** the shared selection every view highlights (decision U2). */
+export interface OpSelection {
+    role?: string;
+    mission?: string;
+    step?: string;
+}
+
+/** the latest live-check output — written by js_opChecks, read by views. */
+export interface OpChecks {
+    /** validateOperation diagnostics of the stored document. */
+    errors: ValidationError[];
+    warnings: ValidationError[];
+    /** fn_verifyOperation findings (P5-01). */
+    findings: Finding[];
+}
+
+export interface OpHistoryEntry {
+    op: Operation | null;
+    selection: OpSelection;
+}
+
+export interface OpStoreState {
+    op: Operation | null;
+    file: OpFileRef;
+    selection: OpSelection;
+    dirty: boolean;
+    history: { past: OpHistoryEntry[]; future: OpHistoryEntry[] };
+    checks: OpChecks;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Actions (one entry each through fn_dispatch)                      *
+ * ------------------------------------------------------------------ */
+
+export type OpAction =
+    /** a new document (file/cloud load, template): resets history; file is a patch. */
+    | { type: 'load'; op: Operation | null; file?: OpFilePatch; dirty?: boolean }
+    /** P6-04 stub — a fresh minimal document (real templates land with the library). */
+    | { type: 'newFromTemplate'; name?: string }
+    /** whole-document validated replace — the adapter's bulk edits (merge/import). */
+    | { type: 'commit'; op: Operation; file?: OpFilePatch; group?: string }
+    /** set one field of a role (undefined deletes); a missing role is created {count:1}. */
+    | { type: 'setRoleField'; role: string; field: string; value: unknown; group?: string }
+    /** insert a mission into a role's library (the role is created {count:1} when missing). */
+    | { type: 'addMission'; role: string; id: string; mission: Mission }
+    /**
+     * Edit one mission: {name, trigger ('op.start'|'manual'|'event'), event,
+     * priority, end, repeat_min_s, on_exit} — the same rules the classic
+     * panel enforces (one op.start per role, event trigger declares the
+     * event, rename repoints branch then/else).
+     */
+    | { type: 'updateMission'; role: string; id: string; changes: Record<string, unknown>; group?: string }
+    /** move a step one position (dir -1 up / +1 down). */
+    | { type: 'moveStep'; role: string; mission: string; index: number; dir: number }
+    /** append a step (index given = insert there). */
+    | { type: 'addStep'; role: string; mission: string; step: Step; index?: number }
+    /** remove a step by index. */
+    | { type: 'deleteStep'; role: string; mission: string; index: number }
+    /**
+     * Declare/patch/remove an event: {persist, payload, ttl_s, target,
+     * serves} with null deleting a key (the classic panel's persist/
+     * payload patch); changes === null removes the declaration.
+     */
+    | { type: 'setEvent'; name: string; changes: Record<string, unknown> | null }
+    /** upsert a phase by id (`id` renames an existing one); phase === null removes it. */
+    | { type: 'setPhase'; id?: string; phase: Phase | null }
+    /** set or clear (null) the operation area polygon (P4B-01). */
+    | { type: 'setArea'; area: [number, number][] | null }
+    /**
+     * Upsert an operation fence by fence.id (previousId = a re-edited
+     * shape's old id to drop); fence === null removes previousId (P4A-12).
+     */
+    | { type: 'setFence'; fence: OpFence | null; previousId?: string }
+    /** the shared selection — never an undo step, never dirty. */
+    | { type: 'select'; selection: OpSelection }
+    | { type: 'undo' }
+    | { type: 'redo' }
+    /** a save (file or cloud) confirmed: clears dirty, patches the file ref. */
+    | { type: 'markSaved'; file?: OpFilePatch }
+    /** patch the file ref without touching dirty (source/cloud id updates). */
+    | { type: 'setFile'; file: OpFilePatch }
+    /** store the latest live-check output (js_opChecks) — never undo, never dirty. */
+    | { type: 'setChecks'; checks: OpChecks }
+    /** drop everything (the adapter's fn_clear). */
+    | { type: 'reset' };
+
+export interface OpDispatchResult {
+    ok: boolean;
+    errors: ValidationError[];
+    warnings: ValidationError[];
+    /** the state actually changed (a rejected edit returns false). */
+    changed: boolean;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Pure helpers                                                       *
+ * ------------------------------------------------------------------ */
+
+function fn_initialState(): OpStoreState {
+    return {
+        op: null,
+        file: {},
+        selection: {},
+        dirty: false,
+        history: { past: [], future: [] },
+        checks: { errors: [], warnings: [], findings: [] },
+    };
+}
+
+/** apply a file patch: undefined keeps, null clears, a value writes. */
+function fn_mergeFile(p_file: OpFileRef, p_patch: OpFilePatch | undefined): OpFileRef {
+    if (p_patch === undefined) return p_file;
+    const c_out: OpFileRef = { ...p_file };
+    if (p_patch.name !== undefined) {
+        if (p_patch.name === null) delete c_out.name;
+        else c_out.name = p_patch.name;
+    }
+    if (p_patch.cloud_id !== undefined) {
+        if (p_patch.cloud_id === null) delete c_out.cloud_id;
+        else c_out.cloud_id = p_patch.cloud_id;
+    }
+    return c_out;
+}
+
+/** a failed dispatch — the shared {ok:false, errors, warnings} shape. */
+function fn_fail(p_errors: ValidationError[], p_warnings: ValidationError[] = []): OpDispatchResult {
+    return { ok: false, errors: p_errors, warnings: p_warnings, changed: false };
+}
+
+function fn_failAt(p_path: string, p_message: string): OpDispatchResult {
+    return fn_fail([{ path: p_path, message: p_message }]);
+}
+
+function fn_ok(p_changed: boolean, p_warnings: ValidationError[] = []): OpDispatchResult {
+    return { ok: true, errors: [], warnings: p_warnings, changed: p_changed };
+}
+
+/** 'op.start' | 'manual' | 'event' — the trigger kind of a stored mission. */
+function fn_triggerType(p_trigger: unknown): 'op.start' | 'manual' | 'event' {
+    if (p_trigger === 'op.start') return 'op.start';
+    if (p_trigger === undefined || p_trigger === null || p_trigger === 'manual') return 'manual';
+    const c_ev = (typeof p_trigger === 'object')
+        ? (p_trigger as { event?: unknown }).event : p_trigger;
+    return (c_ev === 'op.start') ? 'op.start' : 'event';
+}
+
+/** a reducer's output: the next document or a single path-addressed refusal. */
+type ReduceOut = { op: Operation } | { path: string; message: string };
+
+/* ------------------------------------------------------------------ *
+ *  The store                                                          *
+ * ------------------------------------------------------------------ */
+
+export class ClssOpStore {
+    private m_state: OpStoreState = fn_initialState();
+    private m_listeners = new Set<() => void>();
+    /** last committed edit's undo-group key + time (typing groups). */
+    private m_group: { key: string | undefined; t: number } = { key: undefined, t: 0 };
+    /**
+     * The document as last loaded/saved — `dirty` is "the stored op is a
+     * different object than this", so an undo that lands back on the
+     * saved state clears the flag without a content compare.
+     */
+    private m_cleanOp: Operation | null = null;
+    private m_now: () => number;
+
+    /** p_now is a test seam for the undo-group window (default Date.now). */
+    constructor(p_now?: () => number) {
+        this.m_now = p_now ?? (() => Date.now());
+    }
+
+    fn_subscribe(p_listener: () => void): () => void {
+        this.m_listeners.add(p_listener);
+        return () => { this.m_listeners.delete(p_listener); };
+    }
+
+    fn_getSnapshot(): OpStoreState {
+        return this.m_state;
+    }
+
+    private fn_emit(): void {
+        this.m_listeners.forEach((l) => l());
+    }
+
+    /**
+     * The shared edit path: validate the reducer's document, then commit
+     * it with an undo step (or fold it into the open undo group), mark
+     * dirty and notify. A rejected document leaves the state untouched.
+     */
+    private fn_applyEdit(
+        p_out: ReduceOut,
+        p_opts?: { group?: string; file?: OpFilePatch },
+    ): OpDispatchResult {
+        if ('message' in p_out) return fn_failAt(p_out.path, p_out.message);
+        const v = validateOperation(p_out.op);
+        if (v.ok !== true || v.operation === undefined) {
+            return fn_fail(v.errors, v.warnings);
+        }
+        const c_now = this.m_now();
+        const c_key = p_opts?.group;
+        const c_grouped = c_key !== undefined && c_key === this.m_group.key
+            && (c_now - this.m_group.t) < C_UNDO_GROUP_MS;
+        const c_past = c_grouped
+            ? this.m_state.history.past
+            : [...this.m_state.history.past,
+               { op: this.m_state.op, selection: this.m_state.selection }];
+        if (c_past.length > C_HISTORY_MAX) c_past.shift();
+        this.m_group = { key: c_key, t: c_now };
+        this.m_state = {
+            ...this.m_state,
+            op: v.operation,
+            file: fn_mergeFile(this.m_state.file, p_opts?.file),
+            dirty: v.operation !== this.m_cleanOp,
+            history: { past: c_past, future: [] },
+        };
+        this.fn_emit();
+        return fn_ok(true, v.warnings);
+    }
+
+    /* ------------------------- reducers ---------------------------- */
+
+    private fn_reduceSetRoleField(p_a: Extract<OpAction, { type: 'setRoleField' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_roles = { ...(c_op.roles ?? {}) };
+        const c_cur = c_roles[p_a.role];
+        if (c_cur === undefined) {
+            c_roles[p_a.role] = { count: 1, [p_a.field]: p_a.value };
+        } else {
+            const c_next: Record<string, unknown> = { ...c_cur };
+            if (p_a.value === undefined) delete c_next[p_a.field];
+            else c_next[p_a.field] = p_a.value;
+            c_roles[p_a.role] = c_next as unknown as typeof c_cur;
+        }
+        return { op: { ...c_op, roles: c_roles } };
+    }
+
+    private fn_reduceAddMission(p_a: Extract<OpAction, { type: 'addMission' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        if (!RE_ID.test(p_a.id)) {
+            return { path: 'missions', message: `mission name '${p_a.id}' must match ${RE_ID.source}` };
+        }
+        if (p_a.id === RESERVED_MISSION_ID) {
+            return { path: 'missions', message: `mission name '${RESERVED_MISSION_ID}' is reserved (branch target)` };
+        }
+        const c_lib0 = c_op.missions?.[p_a.role];
+        if (c_lib0 !== undefined && c_lib0[p_a.id] !== undefined) {
+            return { path: `missions.${p_a.role}.${p_a.id}`, message: `mission '${p_a.id}' already exists in role '${p_a.role}'` };
+        }
+        const c_missions = { ...(c_op.missions ?? {}), [p_a.role]: { ...(c_lib0 ?? {}), [p_a.id]: p_a.mission } };
+        const c_roles = (c_op.roles?.[p_a.role] === undefined)
+            ? { ...(c_op.roles ?? {}), [p_a.role]: { count: 1 } }
+            : c_op.roles;
+        return { op: { ...c_op, roles: c_roles, missions: c_missions } };
+    }
+
+    private fn_reduceUpdateMission(p_a: Extract<OpAction, { type: 'updateMission' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_lib0 = c_op.missions?.[p_a.role];
+        if (c_lib0 === undefined || c_lib0[p_a.id] === undefined) {
+            return { path: `missions.${p_a.role}`, message: `no mission '${p_a.id}' in role '${p_a.role}'` };
+        }
+        const c_ch = p_a.changes ?? {};
+        let c_m: Mission = { ...c_lib0[p_a.id] };
+        const c_lib: Record<string, Mission> = { ...c_lib0 };
+        let c_events = c_op.events;
+
+        if (c_ch.trigger !== undefined) {
+            if (c_ch.trigger === 'op.start') {
+                for (const c_other of Object.keys(c_lib)) {
+                    if (c_other !== p_a.id && fn_triggerType(c_lib[c_other].trigger) === 'op.start') {
+                        c_lib[c_other] = { ...c_lib[c_other], trigger: 'manual' };
+                    }
+                }
+                c_m.trigger = 'op.start';
+            } else if (c_ch.trigger === 'manual') {
+                c_m.trigger = 'manual';
+            } else if (c_ch.trigger === 'event') {
+                const c_ev = String(c_ch.event ?? '').trim();
+                if (!RE_EVENT.test(c_ev)) {
+                    return { path: `missions.${p_a.role}.${p_a.id}.trigger`,
+                        message: `event name '${c_ev}' must be dotted, e.g. person.candidate` };
+                }
+                c_m.trigger = (typeof c_m.trigger === 'object' && c_m.trigger !== null)
+                    ? { ...(c_m.trigger as TriggerRef), event: c_ev } : { event: c_ev };
+                c_events = { ...(c_events ?? {}) };
+                if (c_events[c_ev] === undefined) c_events[c_ev] = {};
+            } else {
+                return { path: `missions.${p_a.role}.${p_a.id}.trigger`,
+                    message: `unknown trigger '${c_ch.trigger}'` };
+            }
+        }
+
+        if (c_ch.priority !== undefined) {
+            const c_pr = Number(c_ch.priority);
+            if (!Number.isInteger(c_pr)) {
+                return { path: `missions.${p_a.role}.${p_a.id}.priority`,
+                    message: 'priority must be a whole number' };
+            }
+            c_m.priority = c_pr;
+        }
+
+        // sensor-mission fields (SU-05): end is required; repeat_min_s and
+        // on_exit drop on null
+        if (c_ch.end !== undefined) {
+            if (c_ch.end === null) {
+                return { path: `missions.${p_a.role}.${p_a.id}.end`, message: 'end is required' };
+            }
+            c_m.end = c_ch.end as Mission['end'];
+        }
+        for (const k of ['repeat_min_s', 'on_exit'] as const) {
+            if (c_ch[k] === undefined) continue;
+            if (c_ch[k] === null) delete c_m[k];
+            else c_m[k] = c_ch[k] as never;
+        }
+
+        c_lib[p_a.id] = c_m;
+
+        let c_nextLib = c_lib;
+        if (c_ch.name !== undefined && c_ch.name !== p_a.id) {
+            const c_nn = String(c_ch.name).trim();
+            if (!RE_ID.test(c_nn)) {
+                return { path: `missions.${p_a.role}`, message: `mission name '${c_nn}' must match ${RE_ID.source}` };
+            }
+            if (c_nn === RESERVED_MISSION_ID) {
+                return { path: `missions.${p_a.role}`, message: `mission name '${RESERVED_MISSION_ID}' is reserved (branch target)` };
+            }
+            if (c_lib[c_nn] !== undefined) {
+                return { path: `missions.${p_a.role}`, message: `mission '${c_nn}' already exists in role '${p_a.role}'` };
+            }
+            // rebuild keeping the order; point branches at the new name
+            c_nextLib = {};
+            for (const k of Object.keys(c_lib)) {
+                c_nextLib[k === p_a.id ? c_nn : k] = c_lib[k];
+            }
+            for (const k of Object.keys(c_nextLib)) {
+                const c_steps = c_nextLib[k].steps;
+                if (!Array.isArray(c_steps)) continue;
+                const c_touched = c_steps.some((st) => st !== null && typeof st === 'object'
+                    && 'branch' in st && st.branch !== null && typeof st.branch === 'object'
+                    && ((st.branch as { then?: string }).then === p_a.id
+                        || (st.branch as { else?: string }).else === p_a.id));
+                if (c_touched !== true) continue;
+                c_nextLib[k] = {
+                    ...c_nextLib[k],
+                    steps: c_steps.map((st) => {
+                        if (st === null || typeof st !== 'object' || !('branch' in st)
+                            || st.branch === null || typeof st.branch !== 'object') return st;
+                        const c_b = { ...(st.branch as { then: string; else?: string; if_event: string }) };
+                        if (c_b.then === p_a.id) c_b.then = c_nn;
+                        if (c_b.else === p_a.id) c_b.else = c_nn;
+                        return { ...st, branch: c_b } as Step;
+                    }),
+                };
+            }
+        }
+        return { op: { ...c_op, events: c_events, missions: { ...c_op.missions, [p_a.role]: c_nextLib } } };
+    }
+
+    /** shared steps-array lookup; null when the mission/steps are absent. */
+    private fn_missionSteps(p_role: string, p_mission: string):
+        { op: Operation; lib: Record<string, Mission>; mis: Mission; steps: Step[] } | { path: string; message: string } {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_lib = c_op.missions?.[p_role];
+        const c_mis = c_lib?.[p_mission];
+        if (c_lib === undefined || c_mis === undefined || c_mis === null || !Array.isArray(c_mis.steps)) {
+            return { path: `missions.${p_role}.${p_mission}`, message: 'mission not found' };
+        }
+        return { op: c_op, lib: c_lib, mis: c_mis, steps: c_mis.steps };
+    }
+
+    private fn_withSteps(
+        p_ctx: { op: Operation; lib: Record<string, Mission>; mis: Mission; steps: Step[] },
+        p_role: string,
+        p_mission: string,
+        p_steps: Step[],
+    ): ReduceOut {
+        return {
+            op: {
+                ...p_ctx.op,
+                missions: {
+                    ...p_ctx.op.missions,
+                    [p_role]: { ...p_ctx.lib, [p_mission]: { ...p_ctx.mis, steps: p_steps } },
+                },
+            },
+        };
+    }
+
+    private fn_reduceMoveStep(p_a: Extract<OpAction, { type: 'moveStep' }>): ReduceOut {
+        const c_ctx = this.fn_missionSteps(p_a.role, p_a.mission);
+        if ('message' in c_ctx) return c_ctx;
+        const c_to = p_a.index + p_a.dir;
+        if (p_a.index < 0 || p_a.index >= c_ctx.steps.length || c_to < 0 || c_to >= c_ctx.steps.length) {
+            return { path: `missions.${p_a.role}.${p_a.mission}.steps[${p_a.index}]`, message: 'step not found' };
+        }
+        const c_steps = [...c_ctx.steps];
+        const c_t = c_steps[p_a.index];
+        c_steps[p_a.index] = c_steps[c_to];
+        c_steps[c_to] = c_t;
+        return this.fn_withSteps(c_ctx, p_a.role, p_a.mission, c_steps);
+    }
+
+    private fn_reduceAddStep(p_a: Extract<OpAction, { type: 'addStep' }>): ReduceOut {
+        const c_ctx = this.fn_missionSteps(p_a.role, p_a.mission);
+        if ('message' in c_ctx) return c_ctx;
+        const c_steps = [...c_ctx.steps];
+        if (typeof p_a.index === 'number' && p_a.index >= 0 && p_a.index <= c_steps.length) {
+            c_steps.splice(p_a.index, 0, p_a.step);
+        } else {
+            c_steps.push(p_a.step);
+        }
+        return this.fn_withSteps(c_ctx, p_a.role, p_a.mission, c_steps);
+    }
+
+    private fn_reduceDeleteStep(p_a: Extract<OpAction, { type: 'deleteStep' }>): ReduceOut {
+        const c_ctx = this.fn_missionSteps(p_a.role, p_a.mission);
+        if ('message' in c_ctx) return c_ctx;
+        if (p_a.index < 0 || p_a.index >= c_ctx.steps.length) {
+            return { path: `missions.${p_a.role}.${p_a.mission}.steps[${p_a.index}]`, message: 'step not found' };
+        }
+        const c_steps = [...c_ctx.steps];
+        c_steps.splice(p_a.index, 1);
+        return this.fn_withSteps(c_ctx, p_a.role, p_a.mission, c_steps);
+    }
+
+    private fn_reduceSetEvent(p_a: Extract<OpAction, { type: 'setEvent' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_decl0 = c_op.events?.[p_a.name];
+        if (p_a.changes === null) {
+            if (c_decl0 === undefined || c_decl0 === null) {
+                return { path: `events.${p_a.name}`, message: 'event not declared' };
+            }
+            const c_events = { ...(c_op.events ?? {}) };
+            delete c_events[p_a.name];
+            return { op: { ...c_op, events: c_events } };
+        }
+        const c_ch = p_a.changes;
+        const c_decl: Record<string, unknown> = { ...(c_decl0 ?? {}) };
+        // the classic panel's patch contract: an absent/undefined key is
+        // left alone, null removes the key
+        if (c_ch.persist !== undefined) {
+            if (c_ch.persist === null) delete c_decl.persist;
+            else c_decl.persist = c_ch.persist;
+            // a fact never expires — the two meanings cannot coexist
+            if (c_decl.persist === 'run') delete c_decl.ttl_s;
+        }
+        if (c_ch.payload !== undefined) {
+            if (c_ch.payload === null) delete c_decl.payload;
+            else if (typeof c_ch.payload !== 'object' || Array.isArray(c_ch.payload)) {
+                return { path: `events.${p_a.name}.payload`, message: 'payload must be an object {field: type}' };
+            } else c_decl.payload = c_ch.payload;
+        }
+        for (const k of ['ttl_s', 'target', 'serves']) {
+            if (c_ch[k] === undefined) continue;
+            if (c_ch[k] === null) delete c_decl[k];
+            else c_decl[k] = c_ch[k];
+        }
+        return { op: { ...c_op, events: { ...(c_op.events ?? {}), [p_a.name]: c_decl as EventDecl } } };
+    }
+
+    private fn_reduceSetPhase(p_a: Extract<OpAction, { type: 'setPhase' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_phases = [...(c_op.phases ?? [])];
+        const c_key = p_a.id ?? p_a.phase?.id;
+        const c_idx = (c_key === undefined) ? -1
+            : c_phases.findIndex((p) => p !== null && p.id === c_key);
+        const c_out: Operation = { ...c_op };
+        if (p_a.phase === null || p_a.phase === undefined) {
+            if (c_idx < 0) return { path: 'phases', message: `no phase '${String(c_key)}'` };
+            c_phases.splice(c_idx, 1);
+        } else if (c_idx >= 0) {
+            c_phases[c_idx] = p_a.phase;
+        } else {
+            c_phases.push(p_a.phase);
+        }
+        if (c_phases.length > 0) c_out.phases = c_phases;
+        else delete c_out.phases;
+        return { op: c_out };
+    }
+
+    private fn_reduceSetArea(p_a: Extract<OpAction, { type: 'setArea' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_out: Operation = { ...c_op };
+        if (p_a.area === null || p_a.area === undefined) delete c_out.area;
+        else c_out.area = p_a.area;
+        return { op: c_out };
+    }
+
+    private fn_reduceSetFence(p_a: Extract<OpAction, { type: 'setFence' }>): ReduceOut {
+        const c_op: Operation = this.m_state.op
+            ?? { fileType: 'de_operation', schema: 'de.operation/2', op: 'operation' };
+        const c_fences = [...(c_op.fences ?? [])];
+        if (p_a.fence === null || p_a.fence === undefined) {
+            const c_idx = c_fences.findIndex((f) => f !== null && f.id === p_a.previousId);
+            if (c_idx < 0) return { path: 'fences', message: `no fence '${String(p_a.previousId)}'` };
+            c_fences.splice(c_idx, 1);
+            const c_out: Operation = { ...c_op, fences: c_fences };
+            if (c_fences.length === 0) delete c_out.fences;
+            return { op: c_out };
+        }
+        const c_id = (typeof p_a.fence.id === 'string' && p_a.fence.id !== '') ? p_a.fence.id : 'fence';
+        if (typeof p_a.previousId === 'string' && p_a.previousId !== '' && p_a.previousId !== c_id) {
+            const c_prev = c_fences.findIndex((f) => f !== null && f.id === p_a.previousId);
+            if (c_prev >= 0) c_fences.splice(c_prev, 1);
+        }
+        const c_idx = c_fences.findIndex((f) => f !== null && f.id === c_id);
+        if (c_idx >= 0) c_fences[c_idx] = { ...p_a.fence, id: c_id };
+        else c_fences.push({ ...p_a.fence, id: c_id });
+        return { op: { ...c_op, fences: c_fences } };
+    }
+
+    /* ------------------------- dispatch ---------------------------- */
+
+    fn_dispatch(p_action: OpAction): OpDispatchResult {
+        switch (p_action.type) {
+            case 'load': {
+                const c_op = p_action.op ?? null;
+                let c_stored = c_op;
+                if (c_op !== null) {
+                    // the store only ever holds a valid document
+                    const v = validateOperation(c_op);
+                    if (v.ok !== true || v.operation === undefined) {
+                        return fn_fail(v.errors, v.warnings);
+                    }
+                    c_stored = v.operation;
+                }
+                this.m_group = { key: undefined, t: 0 };
+                this.m_cleanOp = (p_action.dirty === true) ? null : c_stored;
+                this.m_state = {
+                    ...this.m_state,
+                    op: c_stored,
+                    file: fn_mergeFile(this.m_state.file, p_action.file),
+                    selection: {},
+                    dirty: p_action.dirty === true,
+                    history: { past: [], future: [] },
+                    checks: { errors: [], warnings: [], findings: [] },
+                };
+                this.fn_emit();
+                return fn_ok(true);
+            }
+            case 'newFromTemplate': {
+                // P6-04 stub — a fresh minimal document the template
+                // library will replace with a real template expansion
+                const c_name = (typeof p_action.name === 'string' && p_action.name !== '')
+                    ? p_action.name : 'operation';
+                const c_op: Operation = {
+                    fileType: 'de_operation', schema: 'de.operation/2', op: c_name,
+                };
+                return this.fn_dispatch({ type: 'load', op: c_op, file: { name: 'template' }, dirty: true });
+            }
+            case 'commit':
+                return this.fn_applyEdit({ op: p_action.op },
+                    { group: p_action.group, file: p_action.file });
+            case 'setRoleField':
+                return this.fn_applyEdit(this.fn_reduceSetRoleField(p_action), { group: p_action.group });
+            case 'addMission':
+                return this.fn_applyEdit(this.fn_reduceAddMission(p_action), {});
+            case 'updateMission':
+                return this.fn_applyEdit(this.fn_reduceUpdateMission(p_action), { group: p_action.group });
+            case 'moveStep':
+                return this.fn_applyEdit(this.fn_reduceMoveStep(p_action), {});
+            case 'addStep':
+                return this.fn_applyEdit(this.fn_reduceAddStep(p_action), {});
+            case 'deleteStep':
+                return this.fn_applyEdit(this.fn_reduceDeleteStep(p_action), {});
+            case 'setEvent':
+                return this.fn_applyEdit(this.fn_reduceSetEvent(p_action), {});
+            case 'setPhase':
+                return this.fn_applyEdit(this.fn_reduceSetPhase(p_action), {});
+            case 'setArea':
+                return this.fn_applyEdit(this.fn_reduceSetArea(p_action), {});
+            case 'setFence':
+                return this.fn_applyEdit(this.fn_reduceSetFence(p_action), {});
+            case 'select':
+                this.m_state = { ...this.m_state, selection: { ...p_action.selection } };
+                this.fn_emit();
+                return fn_ok(true);
+            case 'undo': {
+                const c_past = this.m_state.history.past;
+                if (c_past.length === 0) return fn_ok(false);
+                const c_prev = c_past[c_past.length - 1];
+                this.m_group = { key: undefined, t: 0 };
+                this.m_state = {
+                    ...this.m_state,
+                    op: c_prev.op,
+                    selection: c_prev.selection,
+                    dirty: c_prev.op !== this.m_cleanOp,
+                    history: {
+                        past: c_past.slice(0, -1),
+                        future: [...this.m_state.history.future,
+                            { op: this.m_state.op, selection: this.m_state.selection }],
+                    },
+                };
+                this.fn_emit();
+                return fn_ok(true);
+            }
+            case 'redo': {
+                const c_future = this.m_state.history.future;
+                if (c_future.length === 0) return fn_ok(false);
+                const c_next = c_future[c_future.length - 1];
+                this.m_group = { key: undefined, t: 0 };
+                this.m_state = {
+                    ...this.m_state,
+                    op: c_next.op,
+                    selection: c_next.selection,
+                    dirty: c_next.op !== this.m_cleanOp,
+                    history: {
+                        past: [...this.m_state.history.past,
+                            { op: this.m_state.op, selection: this.m_state.selection }],
+                        future: c_future.slice(0, -1),
+                    },
+                };
+                this.fn_emit();
+                return fn_ok(true);
+            }
+            case 'markSaved':
+                this.m_cleanOp = this.m_state.op;
+                this.m_state = {
+                    ...this.m_state,
+                    file: fn_mergeFile(this.m_state.file, p_action.file),
+                    dirty: false,
+                };
+                this.fn_emit();
+                return fn_ok(true);
+            case 'setFile':
+                this.m_state = { ...this.m_state, file: fn_mergeFile(this.m_state.file, p_action.file) };
+                this.fn_emit();
+                return fn_ok(true);
+            case 'setChecks':
+                this.m_state = { ...this.m_state, checks: p_action.checks };
+                this.fn_emit();
+                return fn_ok(true);
+            case 'reset':
+                this.m_group = { key: undefined, t: 0 };
+                this.m_cleanOp = null;
+                this.m_state = fn_initialState();
+                this.fn_emit();
+                return fn_ok(true);
+            default:
+                return fn_failAt('', 'unknown action');
+        }
+    }
+}
+
+export const js_opStore = new ClssOpStore();

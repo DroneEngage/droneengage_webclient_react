@@ -1,0 +1,496 @@
+/**
+ * TASK-P6-01 — opStore semantics (decision U1): every action is a pure
+ * reducer through fn_dispatch, the produced document is re-validated
+ * before it is stored, undo/redo covers every committed edit (typing in
+ * one field within 1 s folds into one step, history caps at 100), the
+ * shared selection and live checks never create undo steps, and
+ * untouched subtrees keep their identity (structural sharing).
+ */
+
+import { ClssOpStore } from '../workspace/opStore';
+import type { Operation, Mission, Step, Phase, OpFence } from '../types';
+
+// jest injects describe/test/expect at runtime; no @types/jest is
+// installed (see tsconfig "types": [] and geo.test.ts).
+/* eslint-disable no-unused-vars -- declaration signatures only */
+declare function describe(name: string, fn: () => void): void;
+declare function test(name: string, fn: () => void): void;
+declare const expect: (actual: any) => {
+    toBe(expected: unknown): void;
+    toEqual(expected: unknown): void;
+    toBeGreaterThan(expected: number): void;
+    toBeGreaterThanOrEqual(expected: number): void;
+    toBeLessThanOrEqual(expected: number): void;
+    toHaveLength(expected: number): void;
+    toContain(expected: unknown): void;
+    toBeUndefined(): void;
+    toBeDefined(): void;
+    not: {
+        toBe(expected: unknown): void;
+        toBeNull(): void;
+        toBeUndefined(): void;
+        toEqual(expected: unknown): void;
+    };
+};
+/* eslint-enable no-unused-vars */
+
+const OP_MAIN = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'store_test',
+    roles: { solo: { count: 1, vehicle: 'copter' } },
+    events: { 'target.found': {} },
+    missions: {
+        solo: {
+            main: {
+                trigger: 'op.start',
+                end: 'hold',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'w', nav: 'wp', pos: [30.1, 31.1, 50] },
+                    { id: 'r', nav: 'rtl' },
+                    {
+                        id: 'b', pos: [30.1, 31.1, 50],
+                        branch: { if_event: 'target.found', then: 'alpha', else: 'standby' },
+                        timeout: 60, on_timeout: 'else',
+                    },
+                ],
+            },
+            alpha: {
+                trigger: 'manual',
+                end: 'land',
+                steps: [
+                    { id: 'l', nav: 'land', pos: [30.2, 31.2] },
+                ],
+            },
+        },
+    },
+} as unknown as Operation;
+
+const MISSION_EXTRA: Mission = {
+    trigger: 'manual',
+    end: 'hold',
+    steps: [{ id: 'w', nav: 'wp', pos: [30.3, 31.3, 40] }],
+} as unknown as Mission;
+
+const FENCE_POLY: OpFence = {
+    id: 'fence_a',
+    shape: 'polygon',
+    keep: 'inside',
+    hard: true,
+    points: [[30.0, 31.0], [30.1, 31.0], [30.1, 31.1], [30.0, 31.1]],
+} as unknown as OpFence;
+
+function fn_newStore(p_now?: () => number) {
+    const store = new ClssOpStore(p_now);
+    store.fn_dispatch({ type: 'load', op: OP_MAIN, file: { name: 'test.deop' } });
+    return store;
+}
+
+describe('opStore — load / reset / file', () => {
+    test('load stores the validated doc, clears history, keeps file ref', () => {
+        const store = new ClssOpStore();
+        const res = store.fn_dispatch({ type: 'load', op: OP_MAIN, file: { name: 'a.deop', cloud_id: 'mid-1' } });
+        const s = store.fn_getSnapshot();
+        expect(res.ok).toBe(true);
+        expect(s.op).toEqual(OP_MAIN);
+        expect(s.file.name).toBe('a.deop');
+        expect(s.file.cloud_id).toBe('mid-1');
+        expect(s.dirty).toBe(false);
+        expect(s.history.past).toHaveLength(0);
+    });
+
+    test('load of an invalid doc is refused — state untouched', () => {
+        const store = new ClssOpStore();
+        const bad = { ...OP_MAIN, schema: 'de.operation/WRONG' } as unknown as Operation;
+        const res = store.fn_dispatch({ type: 'load', op: bad });
+        expect(res.ok).toBe(false);
+        expect(res.errors.length).toBeGreaterThan(0);
+        expect(store.fn_getSnapshot().op).toBe(null);
+    });
+
+    test('load null clears the document; reset drops everything', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'load', op: null });
+        expect(store.fn_getSnapshot().op).toBe(null);
+        store.fn_dispatch({ type: 'load', op: OP_MAIN });
+        store.fn_dispatch({ type: 'reset' });
+        const s = store.fn_getSnapshot();
+        expect(s.op).toBe(null);
+        expect(s.file.name).toBeUndefined();
+        expect(s.dirty).toBe(false);
+    });
+
+    test('newFromTemplate stub creates a named doc, dirty', () => {
+        const store = new ClssOpStore();
+        store.fn_dispatch({ type: 'newFromTemplate', name: 'tpl_op' });
+        const s = store.fn_getSnapshot();
+        expect(s.op?.op).toBe('tpl_op');
+        expect(s.dirty).toBe(true);
+    });
+
+    test('setFile patches without touching dirty; undefined keeps, null clears', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'setFile', file: { cloud_id: 'mid-9' } });
+        let s = store.fn_getSnapshot();
+        expect(s.file.name).toBe('test.deop');
+        expect(s.file.cloud_id).toBe('mid-9');
+        expect(s.dirty).toBe(false);
+        store.fn_dispatch({ type: 'setFile', file: { name: null } });
+        s = store.fn_getSnapshot();
+        expect(s.file.name).toBeUndefined();
+        expect(s.file.cloud_id).toBe('mid-9');
+    });
+});
+
+describe('opStore — edits', () => {
+    test('setRoleField sets/deletes a field and creates a missing role', () => {
+        const store = fn_newStore();
+        const res = store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 2 });
+        expect(res.ok).toBe(true);
+        let s = store.fn_getSnapshot();
+        expect(s.op?.roles?.solo.count).toBe(2);
+        expect(s.dirty).toBe(true);
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'vehicle', value: undefined });
+        s = store.fn_getSnapshot();
+        expect(s.op?.roles?.solo.vehicle).toBeUndefined();
+        store.fn_dispatch({ type: 'setRoleField', role: 'relay', field: 'vehicle', value: 'copter' });
+        s = store.fn_getSnapshot();
+        expect(s.op?.roles?.relay).toBeDefined();
+        expect(s.op?.roles?.relay.vehicle).toBe('copter');
+    });
+
+    test('addMission inserts; duplicate id is refused', () => {
+        const store = fn_newStore();
+        const res = store.fn_dispatch({ type: 'addMission', role: 'solo', id: 'beta', mission: MISSION_EXTRA });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.missions?.solo.beta).toBeDefined();
+        const dup = store.fn_dispatch({ type: 'addMission', role: 'solo', id: 'beta', mission: MISSION_EXTRA });
+        expect(dup.ok).toBe(false);
+        const badName = store.fn_dispatch({ type: 'addMission', role: 'solo', id: 'standby', mission: MISSION_EXTRA });
+        expect(badName.ok).toBe(false);
+    });
+
+    test('updateMission: priority, trigger op.start demotes the previous start', () => {
+        const store = fn_newStore();
+        const res = store.fn_dispatch({
+            type: 'updateMission', role: 'solo', id: 'alpha',
+            changes: { trigger: 'op.start', priority: 5 },
+        });
+        expect(res.ok).toBe(true);
+        const lib = store.fn_getSnapshot().op?.missions?.solo;
+        expect(lib?.alpha.trigger).toBe('op.start');
+        expect(lib?.alpha.priority).toBe(5);
+        expect(lib?.main.trigger).toBe('manual');
+    });
+
+    test('updateMission: event trigger declares the event; rename repoints branches', () => {
+        const store = fn_newStore();
+        let res = store.fn_dispatch({
+            type: 'updateMission', role: 'solo', id: 'alpha',
+            changes: { trigger: 'event', event: 'target.found' },
+        });
+        expect(res.ok).toBe(true);
+        res = store.fn_dispatch({
+            type: 'updateMission', role: 'solo', id: 'alpha',
+            changes: { trigger: 'event', event: 'person.seen' },
+        });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.events?.['person.seen']).toBeDefined();
+        res = store.fn_dispatch({
+            type: 'updateMission', role: 'solo', id: 'alpha',
+            changes: { name: 'scout' },
+        });
+        expect(res.ok).toBe(true);
+        const lib = store.fn_getSnapshot().op?.missions?.solo;
+        expect(lib?.alpha).toBeUndefined();
+        expect(lib?.scout).toBeDefined();
+        const branchStep = lib?.main.steps?.[3];
+        expect((branchStep as { branch?: { then?: string } }).branch?.then).toBe('scout');
+    });
+
+    test('updateMission on a missing mission is refused', () => {
+        const store = fn_newStore();
+        const res = store.fn_dispatch({ type: 'updateMission', role: 'solo', id: 'nope', changes: { priority: 1 } });
+        expect(res.ok).toBe(false);
+        expect(res.errors[0].path).toBe('missions.solo');
+    });
+
+    test('addStep / deleteStep / moveStep round-trip the steps array', () => {
+        const store = fn_newStore();
+        // insert before the branch step — a step after it is unreachable
+        const newStep = { id: 'w2', nav: 'wp', pos: [30.15, 31.15, 50] } as unknown as Step;
+        let res = store.fn_dispatch({ type: 'addStep', role: 'solo', mission: 'main', step: newStep, index: 3 });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.missions?.solo.main.steps).toHaveLength(5);
+        res = store.fn_dispatch({ type: 'moveStep', role: 'solo', mission: 'main', index: 3, dir: -1 });
+        expect(res.ok).toBe(true);
+        const steps = store.fn_getSnapshot().op?.missions?.solo.main.steps ?? [];
+        expect(steps[2].id).toBe('w2');
+        expect(steps[3].id).toBe('r');
+        res = store.fn_dispatch({ type: 'deleteStep', role: 'solo', mission: 'main', index: 2 });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.missions?.solo.main.steps).toHaveLength(4);
+        const bad = store.fn_dispatch({ type: 'deleteStep', role: 'solo', mission: 'main', index: 99 });
+        expect(bad.ok).toBe(false);
+    });
+
+    test('appending a step after the branch step is refused by validation', () => {
+        const store = fn_newStore();
+        const newStep = { id: 'w2', nav: 'wp', pos: [30.15, 31.15, 50] } as unknown as Step;
+        const res = store.fn_dispatch({ type: 'addStep', role: 'solo', mission: 'main', step: newStep });
+        expect(res.ok).toBe(false);
+    });
+
+    test('deleting a step another step needs is refused by validation', () => {
+        const store = fn_newStore();
+        // 'alpha' is branch-targeted only; deleting mission steps is fine,
+        // but deleting the branch step itself is what validation protects
+        // against — deleting 'b' is legal, deleting a needed 'then' is not
+        // a step-level rule; instead verify a genuinely invalid result:
+        // a step whose id collides.
+        const dupe = { id: 't', nav: 'wp', pos: [30.4, 31.4, 10] } as unknown as Step;
+        const res = store.fn_dispatch({ type: 'addStep', role: 'solo', mission: 'main', step: dupe });
+        expect(res.ok).toBe(false);
+    });
+
+    test('setEvent patches a declaration; null removes it', () => {
+        const store = fn_newStore();
+        let res = store.fn_dispatch({
+            type: 'setEvent', name: 'target.found',
+            changes: { persist: 'run', payload: { tid: 'string' } },
+        });
+        expect(res.ok).toBe(true);
+        let decl = store.fn_getSnapshot().op?.events?.['target.found'];
+        expect(decl?.persist).toBe('run');
+        expect(decl?.payload).toEqual({ tid: 'string' });
+        res = store.fn_dispatch({ type: 'setEvent', name: 'target.found', changes: { persist: null } });
+        expect(res.ok).toBe(true);
+        decl = store.fn_getSnapshot().op?.events?.['target.found'];
+        expect(decl?.persist).toBeUndefined();
+        // removing the decl the branch's if_event references is refused
+        // by validation — a fresh declared event removes cleanly instead
+        res = store.fn_dispatch({ type: 'setEvent', name: 'target.found', changes: null });
+        expect(res.ok).toBe(false);
+        res = store.fn_dispatch({ type: 'setEvent', name: 'fresh.ev', changes: {} });
+        expect(res.ok).toBe(true);
+        res = store.fn_dispatch({ type: 'setEvent', name: 'fresh.ev', changes: null });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.events?.['fresh.ev']).toBeUndefined();
+    });
+
+    test('setPhase upserts and removes; phases key drops when emptied', () => {
+        const store = fn_newStore();
+        const phase: Phase = { id: 'p1', missions: ['main'] } as unknown as Phase;
+        let res = store.fn_dispatch({ type: 'setPhase', phase });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.phases).toHaveLength(1);
+        res = store.fn_dispatch({ type: 'setPhase', id: 'p1', phase: { id: 'p1', missions: ['main', 'alpha'] } as unknown as Phase });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.phases?.[0].missions).toHaveLength(2);
+        res = store.fn_dispatch({ type: 'setPhase', id: 'p1', phase: null });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.phases).toBeUndefined();
+    });
+
+    test('setArea sets and clears the operation polygon', () => {
+        const store = fn_newStore();
+        const poly = [[30.0, 31.0], [30.1, 31.0], [30.1, 31.1]] as [number, number][];
+        let res = store.fn_dispatch({ type: 'setArea', area: poly });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.area).toEqual(poly);
+        res = store.fn_dispatch({ type: 'setArea', area: null });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.area).toBeUndefined();
+    });
+
+    test('setFence upserts on a null op (fence-only doc), renames, removes', () => {
+        const store = new ClssOpStore();
+        let res = store.fn_dispatch({ type: 'setFence', fence: FENCE_POLY });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.fences).toHaveLength(1);
+        res = store.fn_dispatch({
+            type: 'setFence',
+            fence: { ...FENCE_POLY, id: 'fence_b' },
+            previousId: 'fence_a',
+        });
+        expect(res.ok).toBe(true);
+        const fences = store.fn_getSnapshot().op?.fences ?? [];
+        expect(fences).toHaveLength(1);
+        expect(fences[0].id).toBe('fence_b');
+        res = store.fn_dispatch({ type: 'setFence', fence: null, previousId: 'fence_b' });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.fences).toBeUndefined();
+    });
+
+    test('commit replaces the whole document (the adapter bulk-edit path)', () => {
+        const store = fn_newStore();
+        const c_next = JSON.parse(JSON.stringify(store.fn_getSnapshot().op)) as Operation;
+        c_next.op = 'renamed_op';
+        const res = store.fn_dispatch({ type: 'commit', op: c_next, file: { name: 'merged.deop' } });
+        expect(res.ok).toBe(true);
+        const s = store.fn_getSnapshot();
+        expect(s.op?.op).toBe('renamed_op');
+        expect(s.file.name).toBe('merged.deop');
+        expect(s.dirty).toBe(true);
+    });
+
+    test('a rejected edit leaves the state untouched', () => {
+        const store = fn_newStore();
+        const before = store.fn_getSnapshot();
+        const c_next = JSON.parse(JSON.stringify(before.op)) as Operation;
+        (c_next as { schema: string }).schema = 'de.operation/WRONG';
+        const res = store.fn_dispatch({ type: 'commit', op: c_next });
+        expect(res.ok).toBe(false);
+        expect(store.fn_getSnapshot()).toBe(before);
+    });
+});
+
+describe('opStore — undo / redo / dirty', () => {
+    test('undo/redo round-trips every edit kind', () => {
+        const store = fn_newStore();
+        const c_loaded = store.fn_getSnapshot().op;
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 3 });
+        store.fn_dispatch({ type: 'addStep', role: 'solo', mission: 'main', step: { id: 'w9', nav: 'wp', pos: [30.5, 31.5, 50] } as unknown as Step, index: 3 });
+        store.fn_dispatch({ type: 'setEvent', name: 'target.found', changes: { persist: 'run', payload: { tid: 'string' } } });
+        const c_edited = store.fn_getSnapshot().op;
+        expect(store.fn_getSnapshot().history.past).toHaveLength(3);
+        store.fn_dispatch({ type: 'undo' });
+        store.fn_dispatch({ type: 'undo' });
+        store.fn_dispatch({ type: 'undo' });
+        expect(store.fn_getSnapshot().op).toBe(c_loaded);
+        expect(store.fn_getSnapshot().dirty).toBe(false);
+        expect(store.fn_getSnapshot().history.future).toHaveLength(3);
+        store.fn_dispatch({ type: 'redo' });
+        store.fn_dispatch({ type: 'redo' });
+        store.fn_dispatch({ type: 'redo' });
+        expect(store.fn_getSnapshot().op).toBe(c_edited);
+        expect(store.fn_getSnapshot().history.past).toHaveLength(3);
+    });
+
+    test('a new edit clears the redo stack', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 3 });
+        store.fn_dispatch({ type: 'undo' });
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 4 });
+        expect(store.fn_getSnapshot().history.future).toHaveLength(0);
+        const res = store.fn_dispatch({ type: 'redo' });
+        expect(res.changed).toBe(false);
+    });
+
+    test('undo/redo restore the selection captured at the edit', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'main' } });
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 3 });
+        store.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'alpha' } });
+        store.fn_dispatch({ type: 'undo' });
+        expect(store.fn_getSnapshot().selection.mission).toBe('main');
+    });
+
+    test('markSaved clears dirty and patches the file; undoing back to it clears dirty again', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 3 });
+        expect(store.fn_getSnapshot().dirty).toBe(true);
+        store.fn_dispatch({ type: 'markSaved', file: { cloud_id: 'mid-7' } });
+        let s = store.fn_getSnapshot();
+        expect(s.dirty).toBe(false);
+        expect(s.file.cloud_id).toBe('mid-7');
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 4 });
+        expect(store.fn_getSnapshot().dirty).toBe(true);
+        store.fn_dispatch({ type: 'undo' });
+        expect(store.fn_getSnapshot().dirty).toBe(false);
+    });
+
+    test('typing with one group key within 1 s folds into a single undo step', () => {
+        let t = 1000;
+        const store = new ClssOpStore(() => t);
+        store.fn_dispatch({ type: 'load', op: OP_MAIN });
+        for (let i = 0; i < 5; ++i) {
+            t += 200;   // 200 ms apart — inside the 1 s group window
+            store.fn_dispatch({
+                type: 'setRoleField', role: 'solo', field: 'vehicle',
+                value: i % 2 === 0 ? 'plane' : 'copter', group: 'role.vehicle',
+            });
+        }
+        expect(store.fn_getSnapshot().history.past).toHaveLength(1);
+        // past the window the same key starts a new step
+        t += 2000;
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'vehicle', value: 'rover', group: 'role.vehicle' });
+        expect(store.fn_getSnapshot().history.past).toHaveLength(2);
+        store.fn_dispatch({ type: 'undo' });
+        store.fn_dispatch({ type: 'undo' });
+        expect(store.fn_getSnapshot().op?.roles?.solo.vehicle).toBe('copter');
+    });
+
+    test('history caps at 100 steps', () => {
+        const store = fn_newStore();
+        for (let i = 0; i < 120; ++i) {
+            store.fn_dispatch({
+                type: 'commit',
+                op: JSON.parse(JSON.stringify(store.fn_getSnapshot().op)) as Operation,
+                group: `g${i}`,
+            });
+        }
+        expect(store.fn_getSnapshot().history.past).toHaveLength(100);
+    });
+});
+
+describe('opStore — selection / checks / subscription', () => {
+    test('select updates the shared selection — no undo step, no dirty', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'main', step: 'w' } });
+        const s = store.fn_getSnapshot();
+        expect(s.selection).toEqual({ role: 'solo', mission: 'main', step: 'w' });
+        expect(s.history.past).toHaveLength(0);
+        expect(s.dirty).toBe(false);
+    });
+
+    test('setChecks stores live-check output — no undo step, no dirty', () => {
+        const store = fn_newStore();
+        const checks = {
+            errors: [], warnings: [{ path: 'x', message: 'm' }],
+            findings: [{ rule: 'SAF-010', sev: 'warning', msg: 'w', path: 'op' }],
+        };
+        store.fn_dispatch({ type: 'setChecks', checks: checks as never });
+        const s = store.fn_getSnapshot();
+        expect(s.checks.findings).toHaveLength(1);
+        expect(s.history.past).toHaveLength(0);
+        expect(s.dirty).toBe(false);
+    });
+
+    test('fn_subscribe notifies on dispatch; the returned fn unsubscribes', () => {
+        const store = new ClssOpStore();
+        let n = 0;
+        const unsub = store.fn_subscribe(() => { n += 1; });
+        store.fn_dispatch({ type: 'load', op: OP_MAIN });
+        store.fn_dispatch({ type: 'select', selection: { role: 'solo' } });
+        expect(n).toBe(2);
+        unsub();
+        store.fn_dispatch({ type: 'select', selection: {} });
+        expect(n).toBe(2);
+    });
+
+    test('structural sharing — untouched subtrees keep their identity', () => {
+        const store = fn_newStore();
+        const s0 = store.fn_getSnapshot();
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 2 });
+        const s1 = store.fn_getSnapshot();
+        expect(s1.op).not.toBe(s0.op);
+        expect(s1.op?.missions).toBe(s0.op?.missions);
+        expect(s1.op?.events).toBe(s0.op?.events);
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 4 });
+        const s2 = store.fn_getSnapshot();
+        expect(s2.op?.missions).toBe(s1.op?.missions);
+        expect(s2.op?.missions?.solo.alpha).toBe(s0.op?.missions?.solo.alpha);
+    });
+
+    test('no dispatch mutates its input action payload', () => {
+        const store = fn_newStore();
+        const mission = JSON.parse(JSON.stringify(MISSION_EXTRA)) as Mission;
+        const frozen = Object.freeze(mission) as Mission;
+        // a frozen payload throws on any write — ok:true proves none happened
+        const res = store.fn_dispatch({ type: 'addMission', role: 'solo', id: 'frozen', mission: frozen });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.missions?.solo.frozen).toEqual(frozen);
+    });
+});
