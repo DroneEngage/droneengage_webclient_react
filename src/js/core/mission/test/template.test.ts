@@ -402,6 +402,22 @@ describe('P4B-01 — approval rules', () => {
         expect(fn_hasMsg(res, 'launch approval')).toBe(true);
     });
 
+    it('a ground-start auto_launch role cannot use auto_with_veto for its launch', () => {
+        const res = fn_scan(fn_op((d) => {
+            d.roles.amb = { count: 1, vehicle: 'copter', requires: ['payload'], start: 'ground', auto_launch: true };
+            d.missions.amb = {
+                drop: {
+                    trigger: { event: 'detect.phone' },
+                    gen: { type: 'deliver', params: { to: '${target.pos}', transit_alt: 60, drop_alt: 8, hover_s: 150 } },
+                    approval: { auto_with_veto: 20 },
+                    end: 'hold',
+                },
+            };
+        }));
+        expect(fn_paths(res)).toContain('missions.amb.drop.approval');
+        expect(fn_hasMsg(res, 'launch approval')).toBe(true);
+    });
+
     it('auto_launch without a ground start is an error', () => {
         const res = fn_scan(fn_op((d) => {
             d.roles.searcher.auto_launch = true;

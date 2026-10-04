@@ -2700,8 +2700,8 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                         err(`${libPath}.${mid}.gen`, `role '${roleName}' is static — a template generates flight geometry it cannot run`);
                     }
                     if (fn_isObject(roleObj) && roleObj.start === 'ground' && roleObj.auto_launch === true
-                        && m.approval === 'auto') {
-                        err(`${libPath}.${mid}.approval`, `template '${mid}' launches a ground-started role — a launch approval can never be 'auto' (use 'operator' or {auto_with_veto})`);
+                        && m.approval !== undefined && m.approval !== 'operator') {
+                        err(`${libPath}.${mid}.approval`, `template '${mid}' launches a ground-started role — a launch approval must be 'operator' (never 'auto' or {auto_with_veto})`);
                     }
                 }
                 for (const ns of sensorNs) {
