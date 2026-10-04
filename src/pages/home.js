@@ -29,6 +29,7 @@ import { ClssCVideoControl } from '../components/video/jsc_videoDisplayComponent
 import ClssGCSChat from '../components/jsc_gcs_chat.jsx';
 import ClssNewsDisplay from '../components/jsc_news_display.jsx';
 import ClssNewsWrite from '../components/jsc_news_write.jsx';
+import { ClssApprovalQueue } from '../components/approvals/jsc_approval_queue.jsx';
 import DialogHost from '../components/DialogHost.jsx';
 import MapPopupHost from '../components/popups/MapPopupHost.jsx';
 import { fn_on_ready } from '../js/app/js_main.js';
@@ -153,6 +154,7 @@ const Home = () => {
               <ClssNewsDisplay />
             </div>
             <ClssNewsWrite />
+            <ClssApprovalQueue />
           </div>
 
           <ClssModuleDetails />

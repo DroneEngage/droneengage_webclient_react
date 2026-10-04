@@ -1,0 +1,17 @@
+{
+  "title": "Aprobaciones",
+  "hint": "la más antigua primero; [a]/[d] la decide",
+  "approve": "Aprobar",
+  "deny": "Denegar",
+  "approveTitle": "Aprobar esta solicitud",
+  "denyTitle": "Denegar esta solicitud",
+  "approveTitleFirst": "Aprobar la solicitud más antigua (tecla 'a')",
+  "denyTitleFirst": "Denegar la solicitud más antigua (tecla 'd')",
+  "sent": "enviado: {{decision}}",
+  "sentTitle": "Decisión enviada - se reintenta hasta que el vehículo quite la solicitud",
+  "left": "quedan {{left}}s",
+  "leftOf": "{{left}}s / {{total}}s",
+  "gotoTitle": "Centrar el mapa en el objetivo {{tid}}",
+  "confirmTitle": "Confirmar decisión",
+  "confirmMsg": "¿{{decision}} la solicitud {{kind}} en {{unit}}?\n{{summary}}"
+}

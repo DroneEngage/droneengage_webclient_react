@@ -1,0 +1,17 @@
+{
+  "title": "الموافقات",
+  "hint": "الأقدم أولاً؛ [a]/[d] للبت فيه",
+  "approve": "موافقة",
+  "deny": "رفض",
+  "approveTitle": "الموافقة على هذا الطلب",
+  "denyTitle": "رفض هذا الطلب",
+  "approveTitleFirst": "الموافقة على أقدم طلب (مفتاح 'a')",
+  "denyTitleFirst": "رفض أقدم طلب (مفتاح 'd')",
+  "sent": "أرسل: {{decision}}",
+  "sentTitle": "أرسل القرار - يعاد إرساله حتى يزيل المركبة الطلب",
+  "left": "تبقى {{left}}ث",
+  "leftOf": "{{left}}ث / {{total}}ث",
+  "gotoTitle": "انتقل بالخريطة إلى الهدف {{tid}}",
+  "confirmTitle": "تأكيد القرار",
+  "confirmMsg": "{{decision}} طلب {{kind}} على {{unit}}؟\n{{summary}}"
+}

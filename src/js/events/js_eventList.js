@@ -152,7 +152,8 @@ const EVENT_LIST = Object.freeze({
 		"EE_unitDEPlanApplied",
 		"EE_fleetRosterUpdated",
 		"EE_worldModelChanged",
-		"EE_allocUpdated"
+		"EE_allocUpdated",
+		"EE_approvalQueueUpdated"
 		].reduce((acc, name, index) => {
 			acc[name] = `EVT_${index + 1}`;
 			return acc;

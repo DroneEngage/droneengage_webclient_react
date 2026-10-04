@@ -245,6 +245,13 @@ export class ClssTemplatePreview extends React.Component {
 
         const c_selfPos = this.fn_selfPos();
         const c_bat = parseFloat(this.state.m_selfBat);
+        // P4B-09 — the ground-start context: the takeoff prepend resolves
+        // its altitude from the role's reserved layer (base + idx*step)
+        const c_layers = c_pkg.alt_layers;
+        const c_layerAlt = (c_layers !== null && c_layers !== undefined &&
+            typeof c_layers.base === 'number' && typeof c_layers.step === 'number' &&
+            typeof c_pkg.role_layer === 'number')
+            ? c_layers.base + c_pkg.role_layer * c_layers.step : null;
         const c_ctx = fn_buildInstCtx({
             event: c_et.event,
             target: c_et.target,
@@ -254,8 +261,14 @@ export class ClssTemplatePreview extends React.Component {
                 role: c_pkg.role,
                 party: this.props.p_selected_unit,
                 alt_layer: c_pkg.role_layer ?? 0,
+                start: c_pkg.role_start ?? null,
+                auto_launch: c_pkg.auto_launch === true,
+                layer_alt: c_layerAlt,
             },
-            op: { area: c_pkg.area ?? null, params: c_pkg.params ?? null },
+            op: {
+                area: c_pkg.area ?? null, params: c_pkg.params ?? null,
+                alt_layers: c_pkg.alt_layers ?? null,
+            },
         });
         const c_result = fn_instantiate(this.state.m_templateId, c_template, c_ctx, []);
 

@@ -604,6 +604,9 @@ export const SYS_EVENT_PAYLOADS: Record<string, Record<string, string>> = {
     // lane-id list and is flagged complete on the final one.
     'sys.alloc.release':  { aid: 'string', index: 'number', party: 'string', done: 'string[]', reason: 'string' },
     'sys.alloc.progress': { aid: 'string', index: 'number', party: 'string', done: 'string[]', total: 'number', t: 'number' },
+    // P4B-09 — the GCS's approve/deny answer to a pending request,
+    // addressed to the requesting vehicle (never a fleet broadcast).
+    'sys.approval':       { req: 'string', decision: 'string', by: 'string' },
 };
 
 /** The known op.* events (emitted by the operation/supervisor itself). */

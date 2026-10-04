@@ -892,6 +892,24 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
         expect(bare.patches[0].value.sensors).toEqual([]);
     });
 
+    test('DE_Supervisor_Status: approvals[] lands in m_Supervisor (P4B-09)', () => {
+        const approvals = [
+            { req: 'r-1', kind: 'launch', mission: 'deliver_med', tid: 't9',
+              summary: 'launch deliver_med', t_req: 5000, left_s: 90,
+              timeout_s: 120, policy: 'operator' },
+        ];
+        const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1',
+            { eng: 'v2', st: 'RUNNING', run: 'run-1', approvals });
+        const sv = fn_reduce(makeUnit(), fn_decode(raw, 1)).patches[0].value;
+        expect(sv.approvals).toEqual(approvals);
+
+        // absent on older de_comm reports -> empty queue
+        const bare = fn_reduce(makeUnit(), fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1',
+            { eng: 'v2', st: 'RUNNING' }), 1));
+        expect(bare.patches[0].value.approvals).toEqual([]);
+    });
+
     test('DE_Supervisor_Journal: first page seeds the buffer, next page appends', () => {
         const unit = makeUnit();
         const p1 = fn_reduce(unit, fn_decode(frame(

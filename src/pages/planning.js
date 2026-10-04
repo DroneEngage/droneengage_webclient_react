@@ -25,6 +25,7 @@ import ClssHeaderControl from '../components/jsc_header'
 import ClssFooterControl from '../components/jsc_footer'
 import ClssAndruavUnitList from '../components/unit_controls/jsc_unitControlMainList.jsx'
 import ClssMain_Control_Buttons from '../components/planning/jsc_ctrl_main_control_buttons.jsx'
+import { ClssApprovalQueue } from '../components/approvals/jsc_approval_queue.jsx'
 import DialogHost from '../components/DialogHost.jsx'
 import MapPopupHost from '../components/popups/MapPopupHost.jsx'
 import { fn_on_ready } from '../js/app/js_main.js'
@@ -79,6 +80,7 @@ const Planning = () => {
 					<div className="col-12 padding_zero">
 						<ClssMain_Control_Buttons />
 					</div>
+					<ClssApprovalQueue />
 
 					<DialogHost />
 				<MapPopupHost />

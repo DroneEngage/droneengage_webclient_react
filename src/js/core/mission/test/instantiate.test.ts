@@ -149,3 +149,66 @@ describe('TASK-P4B-04 instantiate — conformance vectors', () => {
         expect(fn_onceKey(c.mission, manualTpl, ctx)).toBe(null);
     });
 });
+
+describe('TASK-P4B-09 — takeoff prepend for ground-start auto_launch roles', () => {
+    const tpl = {
+        trigger: { type: 'manual' },
+        approval: 'auto',
+        gen: { type: 'transit', params: { to: [30.0, 31.0], alt: 50 } },
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any;
+
+    test('start:ground + auto_launch prepends MAV_CMD_NAV_TAKEOFF at the resolved layer', () => {
+        const r = fn_instantiate('deliver', tpl, fn_buildInstCtx({
+            self: { start: 'ground', auto_launch: true, layer_alt: 46, pos: [29.9, 30.9] },
+        }), []);
+        expect(r.ok).toBe(true);
+        if (r.ok !== true) return;
+        expect(r.items.length).toBe(3);              // takeoff + transit pair
+        expect(r.items[0].c).toBe(22);               // MAV_CMD_NAV_TAKEOFF
+        expect(r.items[0].mv[6]).toBe(46);           // self.layer_alt
+        expect(r.items[0].mv[4]).toBe(29.9);         // 'here' resolves self.pos
+        expect(r.items[0].mv[5]).toBe(30.9);
+        expect(r.rows[0].step).toBe('gen:takeoff');
+        expect(r.rows[0].kind).toBe('gen.takeoff');
+    });
+
+    test('the allocation layer_alt wins over the role layer', () => {
+        const r = fn_instantiate('scan', tpl, fn_buildInstCtx({
+            self: { start: 'ground', auto_launch: true, layer_alt: 46, pos: [29.9, 30.9] },
+            alloc: { sector: [[30, 31], [30, 31.1], [30.1, 31]], index: 0, n: 1, layer: 1, layer_alt: 80 },
+        }), []);
+        expect(r.ok).toBe(true);
+        if (r.ok !== true) return;
+        expect(r.items[0].c).toBe(22);
+        expect(r.items[0].mv[6]).toBe(80);
+    });
+
+    test('op.alt_layers + self.alt_layer resolves the reserved layer altitude', () => {
+        const r = fn_instantiate('scan', tpl, fn_buildInstCtx({
+            self: { start: 'ground', auto_launch: true, alt_layer: 2, pos: [29.9, 30.9] },
+            op: { alt_layers: { base: 40, step: 6, count: 8 } },
+        }), []);
+        expect(r.ok).toBe(true);
+        if (r.ok !== true) return;
+        expect(r.items[0].mv[6]).toBe(52);           // 40 + 2*6
+    });
+
+    test('no auto_launch -> no takeoff item', () => {
+        const r = fn_instantiate('scan', tpl, fn_buildInstCtx({
+            self: { start: 'ground', pos: [29.9, 30.9] },
+        }), []);
+        expect(r.ok).toBe(true);
+        if (r.ok !== true) return;
+        expect(r.items[0].c).toBe(16);               // MAV_CMD_NAV_WAYPOINT
+    });
+
+    test('no start:ground -> no takeoff item', () => {
+        const r = fn_instantiate('scan', tpl, fn_buildInstCtx({
+            self: { auto_launch: true, pos: [29.9, 30.9] },
+        }), []);
+        expect(r.ok).toBe(true);
+        if (r.ok !== true) return;
+        expect(r.items[0].c).toBe(16);
+    });
+});
