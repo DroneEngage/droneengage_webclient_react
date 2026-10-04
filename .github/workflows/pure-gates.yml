@@ -1,0 +1,42 @@
+# pure-gates - every push, no servers, no browsers beyond jest/jsdom.
+#
+#   lint          eslint src
+#   typecheck     tsc --noEmit (src/js/core scope, TASK-06 config)
+#   test          react-scripts test (jest; includes
+#                 verify.fixtures.test.ts - the fixture pair suite)
+#   verify-all    scripts/verify-all.js - the same fixture policy as the
+#                 jest suite plus "every registered rule owns a pair",
+#                 runnable without jest so the gate never depends on a
+#                 single runner
+#
+# All pure: no server, no SITL, no sim bring-up.
+name: pure-gates
+on: [push, pull_request]
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: install
+        run: npm ci --no-audit --no-fund
+
+      - name: lint
+        run: npm run lint
+
+      - name: typecheck
+        run: npm run typecheck
+
+      - name: jest suite
+        run: npm test -- --watchAll=false
+        env:
+          CI: "true"
+
+      - name: verifier fixture gate
+        run: node scripts/verify-all.js
