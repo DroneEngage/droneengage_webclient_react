@@ -40,6 +40,8 @@ import opSchema from '../../../js/core/mission/operation.v2.schema.json';
 
 import { ClssSensorMissionEditor } from '../mission/jsc_ctrl_sensor_mission_editor.jsx';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
+import { ClssSaveTemplateDialog } from './jsc_template_save_dialog.jsx';
+import { fn_missionEventDecls } from '../../../js/plan/js_templates.js';
 
 const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
 const c_selectCls = 'form-select form-select-sm w-auto txt-theme-aware bg-dark';
@@ -109,6 +111,7 @@ export function ClssFlowView(p_props) {
     const [m_gateTimeout, setGateTimeout] = useState('60');
     const [m_gateOnTimeout, setGateOnTimeout] = useState('continue');
     const [m_hover, setHover] = useState(null);         // event name — path highlight
+    const [m_saveTpl, setSaveTpl] = useState(null);     // {role, mission} — P6-04 save-as-template
     const [m_diag, setDiag] = useState([]);
     const [m_geom, setGeom] = useState({});
     const m_gridRef = useRef(null);
@@ -552,6 +555,12 @@ export function ClssFlowView(p_props) {
                     <button type="button" className="btn btn-outline-info btn-sm py-0"
                         data-role="block-steps" title={fn_T('flowOpenStepsTip', 'open the step list (Enter)')}
                         onClick={(e) => { e.stopPropagation(); fn_openBlock(p_block); }}>☰</button>
+                    <button type="button" className="btn btn-outline-info btn-sm py-0"
+                        data-role="block-save-tpl" title={fn_T('flowSaveTplTip', 'save this mission as a library template')}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setSaveTpl({ role: p_block.role, mission: p_block.mission });
+                        }}>⤴</button>
                     <button type="button" className="btn btn-outline-danger btn-sm py-0"
                         data-role="block-del" title={fn_T('flowDeleteMissionTip', 'remove this mission')}
                         onClick={(e) => { e.stopPropagation(); fn_deleteMission(p_block.role, p_block.mission); }}>✕</button>
@@ -1061,6 +1070,19 @@ export function ClssFlowView(p_props) {
                         <ClssFlowSteps role={m_open.role} mission={m_open.mission} op={c_op} />
                     </div>)}
             </div>
+
+            {/* P6-04 — save the clicked mission as a library template */}
+            {m_saveTpl !== null && c_op !== null
+                && c_op.missions?.[m_saveTpl.role]?.[m_saveTpl.mission] !== undefined && (
+                <ClssSaveTemplateDialog
+                    p_kind="mission"
+                    p_body={c_op.missions[m_saveTpl.role][m_saveTpl.mission]}
+                    p_role={m_saveTpl.role}
+                    p_vehicle={c_op.roles?.[m_saveTpl.role]?.vehicle}
+                    p_events={fn_missionEventDecls(
+                        c_op.missions[m_saveTpl.role][m_saveTpl.mission], c_op.events)}
+                    p_onClose={() => setSaveTpl(null)}
+                    p_onSaved={() => setSaveTpl(null)} />)}
         </div>
     );
 }

@@ -1,0 +1,55 @@
+{
+    "fileType": "de_template",
+    "schema": "de.template/1",
+    "kind": "operation",
+    "id": "perimeter_patrol",
+    "title": "Perimeter patrol",
+    "desc": "A single copter sweeps a corridor along the perimeter line on start, then returns — the simplest patrol skeleton.",
+    "tags": ["patrol", "perimeter", "camera", "copter"],
+    "min_schema": "de.operation/2",
+    "needs": ["camera"],
+    "params": {
+        "perimeter": {
+            "type": "poly",
+            "default": [
+                [-35.357872, 149.15973], [-35.357872, 149.170744],
+                [-35.368652, 149.170744], [-35.368652, 149.15973],
+                [-35.357872, 149.15973]
+            ],
+            "label": "Perimeter line (closed loop)"
+        },
+        "alt_m": { "type": "number", "default": 50, "min": 10, "max": 300, "label": "Patrol altitude (m)" },
+        "width_m": { "type": "number", "default": 40, "min": 5, "max": 500, "label": "Corridor width (m)" }
+    },
+    "body": {
+        "op": "perimeter_patrol",
+        "comment": "Patrol a perimeter: a corridor pattern covers the boundary line; the camera triggers along each lane.",
+        "roles": {
+            "patrol": { "count": 1, "vehicle": "copter", "requires": ["camera"] }
+        },
+        "missions": {
+            "patrol": {
+                "loop": {
+                    "trigger": "op.start",
+                    "steps": [
+                        { "id": "takeoff", "nav": "takeoff", "alt": "{{alt_m}}" },
+                        {
+                            "id": "sweep", "pattern": "corridor",
+                            "path": "{{perimeter}}",
+                            "width": "{{width_m}}",
+                            "alt": "{{alt_m}}",
+                            "cam_trigger": "auto",
+                            "footprint": {
+                                "hfov_deg": 62.2, "vfov_deg": 48.8,
+                                "side_overlap": 0.3, "front_overlap": 0.6
+                            }
+                        }
+                    ],
+                    "end": "rtl",
+                    "end_backstop": { "timeout": 300, "then": "rtl" }
+                }
+            }
+        },
+        "handlers": { "comm_lost": "continue", "battery_low": "rtl" }
+    }
+}

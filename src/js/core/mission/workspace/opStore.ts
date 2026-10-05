@@ -101,8 +101,13 @@ export interface OpStoreState {
 export type OpAction =
     /** a new document (file/cloud load, template): resets history; file is a patch. */
     | { type: 'load'; op: Operation | null; file?: OpFilePatch; dirty?: boolean }
-    /** P6-04 stub — a fresh minimal document (real templates land with the library). */
-    | { type: 'newFromTemplate'; name?: string }
+    /**
+     * TASK-P6-04 — start a fresh document from an operation template:
+     * `op` is the already-substituted/validated expansion
+     * (library.ts fn_newOperationFromTemplate); name-only makes a bare
+     * minimal document (the palette's "new" path).
+     */
+    | { type: 'newFromTemplate'; name?: string; op?: Operation; file?: OpFilePatch }
     /** whole-document validated replace — the adapter's bulk edits (merge/import). */
     | { type: 'commit'; op: Operation; file?: OpFilePatch; group?: string }
     /** set one field of a role (undefined deletes); a missing role is created {count:1}. */
@@ -773,8 +778,15 @@ export class ClssOpStore {
                 return fn_ok(true);
             }
             case 'newFromTemplate': {
-                // P6-04 stub — a fresh minimal document the template
-                // library will replace with a real template expansion
+                // P6-04 — the library hands over the expanded document;
+                // name-only keeps the old minimal-document path.
+                if (p_action.op !== undefined && p_action.op !== null) {
+                    return this.fn_dispatch({
+                        type: 'load', op: p_action.op,
+                        file: { name: 'template', ...(p_action.file ?? {}) },
+                        dirty: true,
+                    });
+                }
                 const c_name = (typeof p_action.name === 'string' && p_action.name !== '')
                     ? p_action.name : 'operation';
                 const c_op: Operation = {

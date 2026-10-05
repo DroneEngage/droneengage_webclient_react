@@ -1,0 +1,83 @@
+{
+    "fileType": "de_template",
+    "schema": "de.template/1",
+    "kind": "operation",
+    "id": "rf_hunt",
+    "title": "RF hunt (SDR mast + drone)",
+    "desc": "A static SDR mast scans a band and re-emits detections as phone targets; a hunter copter launches on each fix and orbits the reported position.",
+    "tags": ["rf", "sdr", "static", "hunt", "copter"],
+    "min_schema": "de.operation/2",
+    "needs": ["sdr"],
+    "params": {
+        "rally": { "type": "geo", "default": [-35.363, 149.165, 40], "label": "Hunter rally point [lat, lng, alt]" },
+        "f_start_hz": { "type": "number", "default": 868000000, "min": 1000000, "max": 6000000000, "label": "Scan start (Hz)" },
+        "f_end_hz": { "type": "number", "default": 870000000, "min": 1000000, "max": 6000000000, "label": "Scan end (Hz)" },
+        "standby_alt_m": { "type": "number", "default": 40, "min": 10, "max": 300, "label": "Rally altitude (m)" },
+        "orbit_alt_m": { "type": "number", "default": 60, "min": 10, "max": 300, "label": "Orbit altitude (m)" },
+        "orbit_r_m": { "type": "number", "default": 150, "min": 20, "max": 2000, "label": "Orbit radius (m)" }
+    },
+    "body": {
+        "op": "rf_hunt",
+        "comment": "SDR mast listens; every phone-class fix sends the hunter to orbit the reported position (P4B orbit template on sys.target_new).",
+        "roles": {
+            "sdr_mast": { "count": 1, "vehicle": "static", "requires": ["sdr"] },
+            "hunter": { "count": 1, "vehicle": "copter" }
+        },
+        "events": {
+            "sdr.signal": {
+                "target": "phone",
+                "payload": { "pos": "geo", "unc_m": "number", "conf": "number" }
+            }
+        },
+        "missions": {
+            "sdr_mast": {
+                "watch_rf": {
+                    "trigger": "op.start",
+                    "steps": [
+                        {
+                            "id": "scan", "do": "sdr.scan",
+                            "with": { "f_start": "{{f_start_hz}}", "f_end": "{{f_end_hz}}" },
+                            "on_error": "end"
+                        },
+                        { "id": "listen", "gate": { "event": "sdr.signal" }, "timeout": 600, "on_timeout": "end" }
+                    ],
+                    "on_exit": [ { "do": "sdr.stop" } ],
+                    "end": "repeat",
+                    "repeat_min_s": 30
+                }
+            },
+            "hunter": {
+                "rally_hold": {
+                    "trigger": "op.start",
+                    "steps": [
+                        { "id": "takeoff", "nav": "takeoff", "alt": "{{standby_alt_m}}" },
+                        { "id": "goto", "nav": "wp", "pos": "{{rally}}" },
+                        { "id": "hold", "nav": "loiter", "pos": "{{rally}}", "unlim": true }
+                    ],
+                    "end": "hold",
+                    "end_backstop": { "timeout": 7200, "then": "rtl" }
+                },
+                "track_fix": {
+                    "trigger": {
+                        "event": "sys.target_new",
+                        "when": "${target.cls == 'phone'}",
+                        "once_per": "target"
+                    },
+                    "priority": 20,
+                    "gen": {
+                        "type": "orbit",
+                        "params": {
+                            "center": "${target.pos}",
+                            "r": "{{orbit_r_m}}",
+                            "turns": 6,
+                            "alt": "{{orbit_alt_m}}"
+                        }
+                    },
+                    "end": "hold",
+                    "end_backstop": { "timeout": 90, "then": "rtl" }
+                }
+            }
+        },
+        "handlers": { "comm_lost": "continue", "battery_low": "rtl" }
+    }
+}

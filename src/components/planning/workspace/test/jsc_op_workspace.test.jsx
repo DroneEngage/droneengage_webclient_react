@@ -122,10 +122,12 @@ describe('ClssOpWorkspace', () => {
         const panes = view.querySelectorAll('[data-role="workspace-pane"]');
         expect(panes).toHaveLength(6);
         expect(view.querySelector('[data-role="classic-panel-stub"]')).not.toBeNull();
-        // non-map tabs except flow hold their "coming with P6-NN"
-        // placeholders; the flow pane mounts the swimlane editor (P6-02)
-        expect(view.querySelectorAll('[data-role="tab-placeholder"]')).toHaveLength(4);
+        // non-map tabs except flow + library hold their "coming with
+        // P6-NN" placeholders; flow mounts the swimlane editor (P6-02),
+        // library the template catalog (P6-04)
+        expect(view.querySelectorAll('[data-role="tab-placeholder"]')).toHaveLength(3);
         expect(view.querySelector('[data-tab="flow"] [data-role="flow-view"]')).not.toBeNull();
+        expect(view.querySelector('[data-tab="library"] [data-role="library-view"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="replay"] [data-role="tab-placeholder"]').textContent).toContain('P6-08');
     });
 

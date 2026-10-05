@@ -527,6 +527,12 @@ export interface Mission {
     on_exit?: OnExitAction[];
     /** sensor missions only: minimum seconds between repeat starts when end='repeat' (>= 1, default 5). */
     repeat_min_s?: number;
+    /**
+     * P6-04 — authoring metadata the supervisor ignores: a library
+     * insertion stamps {template_id, ver} for traceability. Never
+     * compiled into a package.
+     */
+    meta?: Record<string, unknown>;
 }
 
 export interface Phase {

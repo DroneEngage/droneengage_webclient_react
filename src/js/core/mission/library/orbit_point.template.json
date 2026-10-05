@@ -1,0 +1,33 @@
+{
+    "fileType": "de_template",
+    "schema": "de.template/1",
+    "kind": "mission",
+    "id": "orbit_point",
+    "title": "Orbit point",
+    "desc": "Take off and orbit a fixed point — overwatch, photo, or comms coverage.",
+    "tags": ["orbit", "overwatch", "copter"],
+    "min_schema": "de.operation/2",
+    "vehicle": "copter",
+    "role": "scout",
+    "params": {
+        "center": { "type": "geo", "default": [-35.363, 149.165], "label": "Orbit center [lat, lng]" },
+        "alt_m": { "type": "number", "default": 60, "min": 10, "max": 300, "label": "Orbit altitude (m)" },
+        "r_m": { "type": "number", "default": 80, "min": 5, "max": 2000, "label": "Orbit radius (m)" },
+        "turns": { "type": "number", "default": 4, "min": 1, "max": 20, "label": "Turns (1..20)" }
+    },
+    "body": {
+        "trigger": "manual",
+        "steps": [
+            { "id": "takeoff", "nav": "takeoff", "alt": "{{alt_m}}" },
+            {
+                "id": "orbit", "pattern": "orbit",
+                "center": "{{center}}",
+                "r": "{{r_m}}",
+                "turns": "{{turns}}",
+                "alt": "{{alt_m}}"
+            }
+        ],
+        "end": "hold",
+        "end_backstop": { "timeout": 300, "then": "rtl" }
+    }
+}

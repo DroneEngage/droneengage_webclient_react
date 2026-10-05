@@ -36,13 +36,14 @@ import i18n from '../../../js/i18n.js'
 import ClssMain_Control_Buttons from '../jsc_ctrl_main_control_buttons.jsx'
 import { ClssVerifyFindings } from '../mission/jsc_ctrl_verify_findings.jsx'
 import { ClssFlowView } from './jsc_flow_view.jsx'
+import { ClssLibraryView } from './jsc_library_view.jsx'
 import { ClssOpMapPanel } from './jsc_op_map_panel.jsx'
 
 /** tab id -> the P6 task that fills it ('' = live content now). */
 const C_TABS = [
     { id: 'flow', task: '' },
     { id: 'map', task: '' },
-    { id: 'library', task: 'P6-04' },
+    { id: 'library', task: '' },
     { id: 'deploy', task: 'P6-05' },
     { id: 'run', task: 'P6-06' },
     { id: 'replay', task: 'P6-08' },
@@ -323,6 +324,8 @@ export function ClssOpWorkspace() {
                         </>)}
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}
+                        {c_t.id === 'library' && (
+                            <ClssLibraryView />)}
                         {c_t.task !== '' && (
                             <p className="text-muted css_margin_top_small" data-role="tab-placeholder">
                                 {i18n.t('comingSoon', { ns: 'opWorkspace', task: c_t.task, defaultValue: 'coming with {{task}}' })}

@@ -1,0 +1,55 @@
+{
+    "fileType": "de_template",
+    "schema": "de.template/1",
+    "kind": "mission",
+    "id": "sector_scan",
+    "title": "Sector scan (dynamic)",
+    "desc": "P4B template mission: on each new phone-class target the region around it is split into strips and every bidder sweeps its sector with a camera lawnmower.",
+    "tags": ["search", "camera", "dynamic", "copter"],
+    "min_schema": "de.operation/2",
+    "needs": ["camera"],
+    "vehicle": "copter",
+    "role": "searcher",
+    "count": 3,
+    "events": {
+        "phone.signal": {
+            "target": "phone",
+            "payload": { "pos": "geo", "unc_m": "number", "conf": "number" }
+        }
+    },
+    "params": {
+        "alt_m": { "type": "number", "default": 60, "min": 10, "max": 300, "label": "Sweep altitude (m)" },
+        "spacing_m": { "type": "number", "default": 40, "min": 2, "max": 500, "label": "Lane spacing (m)" },
+        "max_n": { "type": "number", "default": 3, "min": 1, "max": 12, "label": "Max sectors (bidders)" },
+        "bid_window_s": { "type": "number", "default": 5, "min": 1, "max": 60, "label": "Bid window (s)" }
+    },
+    "body": {
+        "trigger": {
+            "event": "sys.target_new",
+            "when": "${target.cls == 'phone'}",
+            "once_per": "target"
+        },
+        "priority": 30,
+        "allocate": {
+            "policy": "partition",
+            "split": "strips",
+            "region": "${square_around(target.pos, max(300, 3 * target.unc_m))}",
+            "max_n": "{{max_n}}",
+            "bid_window_s": "{{bid_window_s}}"
+        },
+        "gen": {
+            "type": "lawnmower",
+            "params": {
+                "area": "${alloc.sector}",
+                "spacing": "{{spacing_m}}",
+                "alt": "{{alt_m}}"
+            }
+        },
+        "each_point": {
+            "actions": [ { "on": "reached", "do": "camera.capture" } ]
+        },
+        "approval": "auto",
+        "end": "hold",
+        "end_backstop": { "timeout": 120, "then": "rtl" }
+    }
+}

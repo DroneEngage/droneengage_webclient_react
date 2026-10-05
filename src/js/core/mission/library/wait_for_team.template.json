@@ -1,0 +1,39 @@
+{
+    "fileType": "de_template",
+    "schema": "de.template/1",
+    "kind": "mission",
+    "id": "wait_for_team",
+    "title": "Wait-for-team barrier",
+    "desc": "Take off, announce 'team.ready' and hold at the rally point until every bound member of the role reports ready — then emit 'team.go' for the follow-on missions to trigger on (P4A barrier).",
+    "tags": ["barrier", "fleet", "copter"],
+    "min_schema": "de.operation/2",
+    "role": "team",
+    "count": 2,
+    "events": {
+        "team.ready": { "persist": "run", "payload": {} },
+        "team.go": { "persist": "run", "payload": {} }
+    },
+    "params": {
+        "rally": { "type": "geo", "default": [-35.363, 149.165, 40], "label": "Rally point [lat, lng, alt]" },
+        "alt_m": { "type": "number", "default": 40, "min": 10, "max": 300, "label": "Hold altitude (m)" },
+        "wait_s": { "type": "number", "default": 600, "min": 30, "max": 7200, "label": "Barrier timeout (s)" }
+    },
+    "body": {
+        "trigger": "op.start",
+        "steps": [
+            { "id": "takeoff", "nav": "takeoff", "alt": "{{alt_m}}" },
+            { "id": "rally", "nav": "wp", "pos": "{{rally}}" },
+            { "id": "ready", "emit": "team.ready" },
+            {
+                "id": "wait",
+                "gate": { "all_of": [ { "event": "team.ready", "from": "{{role}}", "n": "all" } ] },
+                "timeout": "{{wait_s}}",
+                "on_timeout": "continue",
+                "pos": "{{rally}}"
+            },
+            { "id": "go", "emit": "team.go" }
+        ],
+        "end": "hold",
+        "end_backstop": { "timeout": 7200, "then": "rtl" }
+    }
+}

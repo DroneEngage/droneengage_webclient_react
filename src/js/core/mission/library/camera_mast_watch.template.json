@@ -1,0 +1,32 @@
+{
+    "fileType": "de_template",
+    "schema": "de.template/1",
+    "kind": "mission",
+    "id": "camera_mast_watch",
+    "title": "Camera mast watch",
+    "desc": "A fixed camera waits for a detection event, captures a frame and reports it — then repeats.",
+    "tags": ["camera", "static", "sensor", "watch"],
+    "min_schema": "de.operation/2",
+    "needs": ["camera"],
+    "vehicle": "static",
+    "role": "cam_mast",
+    "events": {
+        "detect.detected": { "payload": { "pos": "geo", "conf": "number" } },
+        "watch.report": { "payload": { "pos": "geo", "conf": "number" } }
+    },
+    "params": {
+        "watch_s": { "type": "number", "default": 900, "min": 10, "max": 86400, "label": "Watch timeout (s)" },
+        "repeat_min_s": { "type": "number", "default": 10, "min": 1, "max": 3600, "label": "Repeat pause (s)" }
+    },
+    "body": {
+        "trigger": "op.start",
+        "steps": [
+            { "id": "seen", "gate": { "event": "detect.detected" }, "timeout": "{{watch_s}}", "on_timeout": "end" },
+            { "id": "shot", "do": "camera.capture" },
+            { "id": "tell", "emit": "watch.report", "payload_from": "seen" }
+        ],
+        "on_exit": [ { "do": "camera.record", "with": { "on": false } } ],
+        "end": "repeat",
+        "repeat_min_s": "{{repeat_min_s}}"
+    }
+}

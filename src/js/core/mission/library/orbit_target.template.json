@@ -1,0 +1,42 @@
+{
+    "fileType": "de_template",
+    "schema": "de.template/1",
+    "kind": "mission",
+    "id": "orbit_target",
+    "title": "Orbit target (dynamic)",
+    "desc": "P4B template mission: on each new person-class target the triggered vehicle orbits the reported position.",
+    "tags": ["orbit", "target", "dynamic", "copter"],
+    "min_schema": "de.operation/2",
+    "vehicle": "copter",
+    "role": "scout",
+    "events": {
+        "detect.detected": {
+            "target": "person",
+            "payload": { "tid": "string", "pos": "geo", "unc_m": "number", "conf": "number" }
+        }
+    },
+    "params": {
+        "alt_m": { "type": "number", "default": 60, "min": 10, "max": 300, "label": "Orbit altitude (m)" },
+        "r_m": { "type": "number", "default": 150, "min": 20, "max": 2000, "label": "Orbit radius (m)" },
+        "turns": { "type": "number", "default": 8, "min": 1, "max": 20, "label": "Turns (1..20)" }
+    },
+    "body": {
+        "trigger": {
+            "event": "sys.target_new",
+            "when": "${target.cls == 'person'}",
+            "once_per": "target"
+        },
+        "priority": 20,
+        "gen": {
+            "type": "orbit",
+            "params": {
+                "center": "${target.pos}",
+                "r": "{{r_m}}",
+                "turns": "{{turns}}",
+                "alt": "{{alt_m}}"
+            }
+        },
+        "end": "hold",
+        "end_backstop": { "timeout": 90, "then": "rtl" }
+    }
+}

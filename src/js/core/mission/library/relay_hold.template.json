@@ -1,0 +1,27 @@
+{
+    "fileType": "de_template",
+    "schema": "de.template/1",
+    "kind": "mission",
+    "id": "relay_hold",
+    "title": "Relay hold",
+    "desc": "Climb to altitude and hold position indefinitely — a comms/mesh relay overwatch point.",
+    "tags": ["relay", "comms", "overwatch", "copter"],
+    "min_schema": "de.operation/2",
+    "vehicle": "copter",
+    "role": "relay",
+    "params": {
+        "pos": { "type": "geo", "default": [-35.363, 149.165, 80], "label": "Hold point [lat, lng, alt]" },
+        "alt_m": { "type": "number", "default": 80, "min": 10, "max": 300, "label": "Climb altitude (m)" },
+        "r_m": { "type": "number", "default": 40, "min": 5, "max": 500, "label": "Loiter radius (m)" }
+    },
+    "body": {
+        "trigger": "op.start",
+        "steps": [
+            { "id": "takeoff", "nav": "takeoff", "alt": "{{alt_m}}" },
+            { "id": "goto", "nav": "wp", "pos": "{{pos}}" },
+            { "id": "hold", "nav": "loiter", "pos": "{{pos}}", "unlim": true, "radius": "{{r_m}}" }
+        ],
+        "end": "hold",
+        "end_backstop": { "timeout": 7200, "then": "rtl" }
+    }
+}

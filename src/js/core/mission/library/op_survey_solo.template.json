@@ -1,0 +1,51 @@
+{
+    "fileType": "de_template",
+    "schema": "de.template/1",
+    "kind": "operation",
+    "id": "survey_solo",
+    "title": "Single-drone survey",
+    "desc": "One camera copter sweeps a survey polygon with footprint-derived lane spacing and auto camera triggering, then returns home.",
+    "tags": ["survey", "mapping", "camera", "copter"],
+    "min_schema": "de.operation/2",
+    "needs": ["camera"],
+    "params": {
+        "area": {
+            "type": "poly",
+            "default": [[-35.357872, 149.15973], [-35.357872, 149.170744], [-35.368652, 149.170744], [-35.368652, 149.15973]],
+            "label": "Survey area"
+        },
+        "alt_m": { "type": "number", "default": 60, "min": 10, "max": 300, "label": "Survey altitude (m)" },
+        "hfov_deg": { "type": "number", "default": 62.2, "min": 5, "max": 170, "label": "Camera hfov (deg)" },
+        "side_overlap": { "type": "number", "default": 0.3, "min": 0, "max": 0.9, "label": "Side overlap (0..0.9)" }
+    },
+    "body": {
+        "op": "survey_solo",
+        "comment": "Single-drone photogrammetry survey — footprint spacing, auto cam trigger, rtl at end.",
+        "roles": {
+            "survey": { "count": 1, "vehicle": "copter", "requires": ["camera"] }
+        },
+        "missions": {
+            "survey": {
+                "grid": {
+                    "trigger": "op.start",
+                    "steps": [
+                        { "id": "takeoff", "nav": "takeoff", "alt": "{{alt_m}}" },
+                        {
+                            "id": "sweep", "pattern": "survey",
+                            "area": "{{area}}",
+                            "alt": "{{alt_m}}",
+                            "footprint": {
+                                "hfov_deg": "{{hfov_deg}}", "vfov_deg": 48.8,
+                                "side_overlap": "{{side_overlap}}", "front_overlap": 0.6
+                            },
+                            "cam_trigger": "auto"
+                        }
+                    ],
+                    "end": "rtl",
+                    "end_backstop": { "timeout": 300, "then": "rtl" }
+                }
+            }
+        },
+        "handlers": { "comm_lost": "continue", "battery_low": "rtl" }
+    }
+}

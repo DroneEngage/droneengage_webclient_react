@@ -1,0 +1,40 @@
+{
+    "fileType": "de_template",
+    "schema": "de.template/1",
+    "kind": "mission",
+    "id": "deliver_point",
+    "title": "Deliver to point",
+    "desc": "Fly to a drop point, descend, hold and release the payload — the release waits for operator approval (P4B-09).",
+    "tags": ["deliver", "payload", "approval", "copter"],
+    "min_schema": "de.operation/2",
+    "needs": ["payload"],
+    "vehicle": "copter",
+    "role": "courier",
+    "params": {
+        "dest": { "type": "geo", "default": [-35.363, 149.165], "label": "Drop point [lat, lng]" },
+        "transit_alt_m": { "type": "number", "default": 40, "min": 10, "max": 300, "label": "Transit altitude (m)" },
+        "drop_alt_m": { "type": "number", "default": 15, "min": 2, "max": 100, "label": "Drop altitude (m)" },
+        "hover_s": { "type": "number", "default": 120, "min": 10, "max": 900, "label": "Hold before release (s)" }
+    },
+    "body": {
+        "trigger": "manual",
+        "priority": 10,
+        "gen": {
+            "type": "deliver",
+            "params": {
+                "to": "{{dest}}",
+                "transit_alt": "{{transit_alt_m}}",
+                "drop_alt": "{{drop_alt_m}}",
+                "hover_s": "{{hover_s}}"
+            }
+        },
+        "each_point": {
+            "actions": [
+                { "on": "start", "do": "payload.release", "approval": "operator" }
+            ]
+        },
+        "approval": "operator",
+        "end": "rtl",
+        "end_backstop": { "timeout": 60, "then": "rtl" }
+    }
+}
