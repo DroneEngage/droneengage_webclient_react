@@ -54,7 +54,7 @@ export interface Finding {
 const DEG = Math.PI / 180;
 
 /** lane<k>_* / c<c>_lane<k>_* -> the lane part; other tags are their own key. */
-function fn_laneKey(tag: string): string {
+export function fn_laneKey(tag: string): string {
     const m = /^(c\d+_)?lane\d+/.exec(tag);
     return m === null ? tag : m[0];
 }
@@ -103,9 +103,10 @@ function fn_laneActions(list: StepAction[] | undefined): StepAction[] {
 /**
  * Expand one pattern step into plain nav/set steps (authoring order —
  * see the file header for the lane layout). `from` is the last
- * positioned nav step before the pattern, or null.
+ * positioned nav step before the pattern, or null. Exported for the
+ * P6-03B pattern tools' per-step preview (workspace/patternProjection).
  */
-function fn_expandPatternStep(step: PatternStep, from: LatLng | null, path: string, notes: Finding[]): Step[] {
+export function fn_expandPatternStep(step: PatternStep, from: LatLng | null, path: string, notes: Finding[]): Step[] {
     const kind = step.pattern;
     const laneKind = kind === 'survey' || kind === 'corridor';
 
@@ -317,7 +318,7 @@ function fn_expandPatternStep(step: PatternStep, from: LatLng | null, path: stri
 }
 
 /** the [lat,lng] a nav step leaves the vehicle at (expansion-aware `from`). */
-function fn_stepPos(step: Step): LatLng | null {
+export function fn_stepPos(step: Step): LatLng | null {
     if ('nav' in step && step.nav !== 'rtl' && step.pos !== undefined
         && Array.isArray(step.pos) && step.pos.length >= 2
         && typeof step.pos[0] === 'number' && typeof step.pos[1] === 'number') {

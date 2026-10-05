@@ -15,7 +15,10 @@ import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
+import { js_patternLayer } from '../../../js/plan/js_pattern_layer.js';
 import { fn_mapLayerLegend } from '../../../js/core/mission/workspace/mapProjection';
+import { fn_patternGate } from '../../../js/core/mission/workspace/patternProjection';
+import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 import i18n from '../../../js/i18n.js';
 
 function fn_T(p_key, p_default, p_params) {
@@ -23,6 +26,12 @@ function fn_T(p_key, p_default, p_params) {
         ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_params ?? {}),
     });
 }
+
+/** Add-pattern gate refusal -> its tooltip key. */
+const CONST_GATE_KEY = {
+    noop: 'patGateNoop', nomission: 'patGateNoMission', static: 'patGateStatic',
+    template: 'patGateTemplate', sensor: 'patGateSensor',
+};
 
 export function ClssOpMapPanel({ p_active }) {
     const c_state = useOpStore();
@@ -38,6 +47,12 @@ export function ClssOpMapPanel({ p_active }) {
     const c_diag = js_opMapEditor.fn_diag();
     const c_legend = fn_mapLayerLegend(c_state.op);
     const c_canEdit = c_state.op !== null;
+    // P6-03B — the Add-pattern gate (the tooltip names the refusal).
+    const c_patGate = fn_patternGate(c_state.op, c_state.selection);
+    const c_patGateTip = (c_patGate.ok === true)
+        ? fn_T('mapAddPatternTip', 'draw a mission pattern on the map')
+        : fn_T(CONST_GATE_KEY[c_patGate.reason] ?? 'patGateNoMission',
+            'pattern tools unavailable here');
 
     return (
         <div className="col-12 padding_zero css_margin_top_small" data-role="op-map-panel">
@@ -69,9 +84,29 @@ export function ClssOpMapPanel({ p_active }) {
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="map-draw-cancel"
                     title={fn_T('mapDrawCancelTip', 'cancel the current draw')}
-                    onClick={() => js_opMapEditor.fn_cancelDraw()}>
+                    onClick={() => { js_opMapEditor.fn_cancelDraw(); js_patternLayer.fn_cancelDraw(); }}>
                     {fn_T('mapDrawCancel', 'cancel draw')}</button>
+                {/* P6-03B — Add pattern: pick a kind, then draw its shape.
+                 *  Disabled (with the reason as the tooltip) on static
+                 *  roles / sensor / template missions / no selection. */}
+                <select className="form-select form-select-sm d-inline-block"
+                    style={{ width: 'auto' }} data-role="map-add-pattern"
+                    disabled={!c_canEdit || c_patGate.ok !== true}
+                    title={c_patGateTip} value=""
+                    onChange={(e) => {
+                        if (e.target.value !== '') js_patternLayer.fn_startDraw(e.target.value);
+                    }}>
+                    <option value="">{fn_T('mapAddPattern', 'add pattern…')}</option>
+                    <option value="survey">{fn_T('patKindSurvey', 'survey')}</option>
+                    <option value="corridor">{fn_T('patKindCorridor', 'corridor')}</option>
+                    <option value="orbit">{fn_T('patKindOrbit', 'orbit')}</option>
+                    <option value="expanding_square">{fn_T('patKindSq', 'expanding square')}</option>
+                </select>
             </div>
+
+            {/* P6-03B — the selected pattern step's edit surface (the same
+             *  panel the flow side panel opens). */}
+            <ClssPatternPanel />
 
             {/* the last refused edit, verbatim (validation bounces back here) */}
             {c_diag !== null && Array.isArray(c_diag.errors) && c_diag.errors.length > 0 && (

@@ -39,6 +39,7 @@ import { fn_missionIsSensor } from '../../../js/core/mission/validate';
 import opSchema from '../../../js/core/mission/operation.v2.schema.json';
 
 import { ClssSensorMissionEditor } from '../mission/jsc_ctrl_sensor_mission_editor.jsx';
+import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 
 const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
 const c_selectCls = 'form-select form-select-sm w-auto txt-theme-aware bg-dark';
@@ -1052,6 +1053,11 @@ export function ClssFlowView(p_props) {
                                 data-role="side-close"
                                 onClick={() => setOpen(null)}>✕</button>
                         </div>
+                        {/* P6-03B — the pattern panel mounts only when the
+                         *  shared selection names a step of THIS mission. */}
+                        {(c_state.selection?.role === m_open.role
+                            && c_state.selection?.mission === m_open.mission) && (
+                            <ClssPatternPanel />)}
                         <ClssFlowSteps role={m_open.role} mission={m_open.mission} op={c_op} />
                     </div>)}
             </div>
@@ -1140,7 +1146,16 @@ function ClssFlowSteps(p_props) {
         <div data-role="flow-steps">
             {c_steps.map((s, i) => (
                 <div key={'fs' + i + (s?.id ?? '')} data-role="flow-step"
-                    className="d-flex flex-wrap align-items-center gap-1 mb-1 border-start border-secondary ps-1">
+                    className="d-flex flex-wrap align-items-center gap-1 mb-1 border-start border-secondary ps-1"
+                    onClick={(e) => {
+                        // P6-03B — a row click shares the step selection
+                        // (pattern steps open their panel); buttons excluded.
+                        if (e.target.closest('button') !== null || s?.id === undefined) return;
+                        js_opStore.fn_dispatch({
+                            type: 'select',
+                            selection: { role: p_props.role, mission: p_props.mission, step: s.id },
+                        });
+                    }}>
                     <span className="text-muted">{i + 1}.</span>
                     <span className="txt-theme-aware">{s?.id ?? '?'}</span>
                     <span className="text-muted" title={JSON.stringify(s)}>{fn_stepSummary(s)}</span>

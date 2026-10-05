@@ -44,6 +44,7 @@ import {
     fn_mapNewWpStep, fn_mapAnchorDefault, fn_mastFootprint,
     fn_mapNewFenceId,
 } from '../core/mission/workspace/mapProjection';
+import { js_patternLayer } from './js_pattern_layer.js';
 
 /** map/preview debounce — spec: ~150 ms after the last input change. */
 const CONST_PREVIEW_DEBOUNCE_MS = 150;
@@ -184,6 +185,9 @@ export class ClssOpMapEditor {
             js_eventEmitter.fn_subscribe(js_event.EE_unitUpdated, this, this.f_onUnit);
             js_eventEmitter.fn_subscribe(js_event.EE_unitNavUpdated, this, this.f_onUnit);
             js_eventEmitter.fn_subscribe(js_event.EE_opVerifyUpdated, this, this.f_onVerify);
+            // P6-03B — the pattern layer shares this dispatch so every
+            // gesture is one store action on the same undo trail.
+            js_patternLayer.fn_setActive(true, (p_action) => this.fn_dispatchOp(p_action));
             this.m_attachRetries = 0;
             this.fn_attach();
             this.fn_refresh();
@@ -193,6 +197,7 @@ export class ClssOpMapEditor {
                 this.fn_applyCase(c_case);
             }
         } else {
+            js_patternLayer.fn_setActive(false);
             this.fn_detach();
             this.fn_clearAll();
             if (this.m_unsubStore !== null && this.m_unsubStore !== undefined) {
@@ -307,6 +312,8 @@ export class ClssOpMapEditor {
             this.fn_resetPreview();
         }
         this.fn_syncPreview();
+        // P6-03B — lanes/handles for every pattern step (cached per step).
+        js_patternLayer.fn_refresh(c_op, c_sel);
     }
 
     /** drop layers whose key the projection no longer wants. */
@@ -435,6 +442,16 @@ export class ClssOpMapEditor {
                                 { ...c_style, radius: c_pat.outline.radius })
                             : L.polyline([], c_style);
                     c_layer.m_opPatType = c_pat.outline.type;
+                    // P6-03B — clicking an authored outline selects its
+                    // step (the same panel the flow editor opens).
+                    c_layer.on('click', () => {
+                        const p = c_layer.m_opPat;
+                        if (p === undefined || p === null) return;
+                        js_operation.fn_dispatchEdit({
+                            type: 'select',
+                            selection: { role: p.role, mission: p.mid, step: p.step },
+                        });
+                    });
                     this.m_patterns.set(c_key, c_layer);
                     c_layer.addTo(c_map);
                 } else if (c_layer.m_opPatType !== c_pat.outline.type) {
@@ -448,6 +465,8 @@ export class ClssOpMapEditor {
                     c_layer.setLatLng(fn_ll(c_pat.outline.center));
                     c_layer.setRadius(c_pat.outline.radius);
                 }
+                c_layer.m_opPat = { role: c_grp.role, mid: c_grp.mission,
+                    index: c_pat.index, step: c_pat.id };
                 c_layer.bindTooltip(
                     `${c_mKey} ${c_pat.id} — pattern:${c_pat.pattern}`,
                     { sticky: true });
