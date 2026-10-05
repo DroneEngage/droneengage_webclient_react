@@ -34,13 +34,16 @@ export function fn_runElapsedText(p_ms) {
 
 export function ClssRunBanner(p_props) {
     const c_run = p_props.p_run;
-    const c_now = Date.now();
+    // TASK-P6-08: p_now is the replay cursor (fleet ms); unset = live.
+    const c_replay = (typeof p_props.p_now === 'number');
+    const c_now = c_replay ? p_props.p_now : Date.now();
     const c_banner = fn_runBanner(c_run, c_now);
     const c_fleet = js_fleetClock.fn_nowFleet();
     // elapsed since the first fleet-stamped traffic (the START's own
     // t_start lands there); null while the clock never synced
-    const c_elapsed_ms = (c_fleet.tq >= 1 && c_banner.first_fleet_ms !== null)
-        ? Math.max(0, c_fleet.ms - c_banner.first_fleet_ms)
+    const c_elapsed_ms = (c_banner.first_fleet_ms !== null &&
+        (c_replay === true || c_fleet.tq >= 1))
+        ? Math.max(0, c_now - c_banner.first_fleet_ms)
         : null;
     const c_targets = c_banner.targets;
     const c_targetText = ['candidate', 'confirmed', 'dismissed', 'served']
@@ -67,7 +70,7 @@ export function ClssRunBanner(p_props) {
             <span className="d-inline-flex align-items-center gap-1" data-role="run-elapsed">
                 <span className="text-muted">{fn_T('runElapsed', 'elapsed')}:</span>
                 <span className="txt-theme-aware">{fn_runElapsedText(c_elapsed_ms)}</span>
-                {c_fleet.tq === 0 &&
+                {c_fleet.tq === 0 && c_replay !== true &&
                     <span className="badge bg-secondary" data-role="run-tq0"
                         title={fn_T('runTq0', 'no fleet clock — relative time shown')}>tq 0</span>}
             </span>

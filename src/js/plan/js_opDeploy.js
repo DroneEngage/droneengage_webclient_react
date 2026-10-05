@@ -36,6 +36,7 @@ import { js_opVerify } from './js_opVerify.js';
 import { AndruavClientFacade } from '../protocol/server_comm/js_andruav_facade.js';
 import { js_fleetClock } from '../fleet/js_fleetClock.js';
 import { js_fleetRoster } from '../fleet/js_fleetRoster.js';
+import { js_gcsJournal } from '../fleet/js_gcsJournal.js';
 import { js_opStore } from '../core/mission/workspace/opStore';
 import { compileOperation } from '../core/mission/compile';
 import { fn_packageWire, fn_opHash } from '../core/mission/packageHash';
@@ -488,6 +489,8 @@ class ClssOpDeploy {
             }));
             this.m_session.fn_markSent(u.party, now);
         }
+        js_gcsJournal.fn_noteOperator(run,
+            `prepare op=${op.op} units=${units.map((u) => u.party).join(',')}`);
         this.fn_persist();
         js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
         return { ok: true, errors: [] };
@@ -592,6 +595,8 @@ class ClssOpDeploy {
         this.m_session.fn_data().tStart = t_start;
         this.m_session.fn_noteStartSent(Date.now());
         this.m_startAborted = false;
+        js_gcsJournal.fn_noteOperator(this.m_session.fn_run(),
+            `start t_start=${t_start ?? 'now'}`);
         this.fn_setDeploy(fn_deployStarted(this.fn_deploy(), t_start ?? 0));
         this.fn_persist();
         js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
@@ -601,6 +606,8 @@ class ClssOpDeploy {
     /** ABORT every bound vehicle. */
     fn_sendAbort(p_why) {
         if (this.m_session === null) return;
+        js_gcsJournal.fn_noteOperator(this.m_session.fn_run(),
+            `abort why=${p_why ?? ''}`);
         const ms = fn_abortMsg({ run: this.m_session.fn_run(), why: p_why });
         for (const u of this.m_session.fn_units()) {
             AndruavClientFacade.API_sendOpControl(u.party, ms);

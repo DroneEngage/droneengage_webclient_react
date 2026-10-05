@@ -22,6 +22,7 @@
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { js_factLog } from './js_factLog.js';
+import { js_gcsJournal } from './js_gcsJournal.js';
 import * as js_session from '../state/session.js';
 import { js_speak } from '../js_speak.js';
 
@@ -110,6 +111,12 @@ class CApprovalQueue {
             last_ms: 0,
         };
         this.fn_send(d);
+        // P6-08 — the operator journal: the decision + what it answered
+        js_gcsJournal.fn_noteOperator(d.run,
+            `approval ${p_decision} ${(typeof p_row.kind === 'string') ? p_row.kind : ''}` +
+            ` req=${p_row.req} unit=${p_row.party}` +
+            ((typeof p_row.mission === 'string' && p_row.mission !== '')
+                ? ` mission=${p_row.mission}` : ''));
         js_eventEmitter.fn_dispatch(js_event.EE_approvalQueueUpdated, {});
     }
 

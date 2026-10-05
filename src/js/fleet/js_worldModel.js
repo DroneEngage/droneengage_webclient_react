@@ -36,6 +36,7 @@ import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_operation } from '../plan/js_operation.js';
 import { js_fleetRoster } from './js_fleetRoster.js';
 import { js_fleetClock } from './js_fleetClock.js';
+import { js_gcsJournal } from './js_gcsJournal.js';
 import * as js_session from '../state/session.js';
 import * as js_andruav_facade from '../protocol/server_comm/js_andruav_facade.js';
 import * as js_andruavMessages from '../protocol/messages/js_andruavMessages.js';
@@ -284,6 +285,8 @@ class CWorldModelStore {
         this.fn_noteDecisions({ entry: { v: 1, run: p_run, ops: [op] },
                                 senderID: own, receivedAt: Date.now() });
         this.fn_sendDecisions(p_run, [op]);
+        // P6-08 — the operator journal: the target decision
+        js_gcsJournal.fn_noteOperator(p_run, `target ${p_tid} -> ${p_st}`);
         // a fresh decision: the next mismatch resends right away
         delete this.m_resend[p_run];
         this.fn_armWatch();

@@ -1,0 +1,176 @@
+/**
+ * TASK-P6-08 — report.ts: the post-operation debrief report generator.
+ *
+ * Pure and self-contained: fn_buildReport(model, opts) returns one
+ * standalone HTML document (inline styles, no external assets) that the
+ * operator saves and prints to PDF. The report carries the run header
+ * (operation, run id, fleet-time window, generation stamp), the
+ * per-unit summary (role, clock quality, last state, faults), the
+ * merged anomaly/event stream, the photo/detection pin table, the
+ * world-model target outcomes and the operator actions the GCS journal
+ * recorded — every item stamped in elapsed-from-start and absolute
+ * time.
+ */
+
+import type { ReplayModel, ReplayUnitFold } from './merge';
+
+export interface ReportOptions {
+    /** wall clock the report was generated at (defaults to now). */
+    generated_ms?: number;
+    /** optional note injected under the header. */
+    note?: string;
+}
+
+function esc(p_s: string): string {
+    return p_s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** h:mm:ss.sss elapsed text relative to the extent start. */
+function fn_elapsed(p_t: number, p_t0: number): string {
+    const ms = Math.max(0, Math.round(p_t - p_t0));
+    const s = Math.floor(ms / 1000);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    const mm = String(m).padStart(2, '0');
+    const ss = String(sec).padStart(2, '0');
+    return `${h > 0 ? h + ':' : ''}${mm}:${ss}.${String(ms % 1000).padStart(3, '0')}`;
+}
+
+function fn_iso(p_t: number): string {
+    try { return new Date(p_t).toISOString(); }
+    catch (e) { return String(p_t); }
+}
+
+function fn_stamp(p_t: number, p_t0: number): string {
+    return `${fn_elapsed(p_t, p_t0)} · ${fn_iso(p_t)}`;
+}
+
+function fn_unitSummary(u: ReplayUnitFold, p_t0: number): string {
+    const last = u.frames.length > 0 ? u.frames[u.frames.length - 1].s : null;
+    const nFault = u.history.filter((h) => h.kind === 'fault').length;
+    const clock = u.clock.synced === true
+        ? `tq ${u.clock.tq_max}${u.clock.err_ms_max > 0 ? ` ±${u.clock.err_ms_max}ms` : ''}`
+        : 'UNSYNCED';
+    return `<tr>
+<td>${esc(u.name || u.unit)}</td><td>${esc(u.role || '—')}</td>
+<td>${esc(clock)}</td><td>${esc(last?.state ?? '—')}</td>
+<td>${esc(last?.mission_id ?? '—')}</td>
+<td>${last?.operation_ended === true ? 'yes' : 'no'}</td>
+<td>${nFault}</td>
+<td>${fn_elapsed(u.first_t, p_t0)} … ${fn_elapsed(u.last_t, p_t0)}</td>
+</tr>`;
+}
+
+function fn_unitHistory(u: ReplayUnitFold, p_t0: number): string {
+    const rows = u.history.map((h) =>
+        `<tr><td>${fn_stamp(h.t_ms, p_t0)}</td><td>${esc(h.kind)}</td>` +
+        `<td>${esc(h.mission ?? '')}</td><td>${esc(h.text)}</td></tr>`);
+    return `<h3>${esc(u.name || u.unit)} <small>(${esc(u.unit)})</small></h3>
+<table><thead><tr><th>t</th><th>kind</th><th>mission</th><th>detail</th></tr></thead>
+<tbody>${rows.join('\n')}</tbody></table>`;
+}
+
+/**
+ * The self-contained debrief report. `p_model` is the merged replay
+ * model; missing pieces render as explicit "—" so a partial collection
+ * still produces a readable document.
+ */
+export function fn_buildReport(p_model: ReplayModel, p_opts?: ReportOptions): string {
+    const t0 = p_model.extent !== null ? p_model.extent.t0 : 0;
+    const gen = p_opts?.generated_ms ?? Date.now();
+
+    const unitRows = p_model.units.map((u) => fn_unitSummary(u, t0)).join('\n');
+
+    const anomalyRows = p_model.anomalies.map((a) =>
+        `<tr><td>${fn_stamp(a.t_ms, t0)}</td><td>${esc(a.unit)}</td>` +
+        `<td>${esc(a.kind)}</td><td>${esc(a.text)}</td></tr>`).join('\n');
+
+    const pinRows = p_model.pins.map((p) =>
+        `<tr><td>${fn_stamp(p.t_ms, t0)}</td><td>${esc(p.unit)}</td>` +
+        `<td>${esc(p.kind)}</td><td>${esc(p.event || '—')}</td>` +
+        `<td>${esc(p.file ?? '—')}</td>` +
+        `<td>${p.pos !== null ? `${p.pos[0].toFixed(6)}, ${p.pos[1].toFixed(6)}` : '—'}</td>` +
+        `<td>${esc(p.tid ?? '—')}</td></tr>`).join('\n');
+
+    const targetRows = [...p_model.targets.values()].map((t) => {
+        const last = t.states.length > 0 ? t.states[t.states.length - 1] : null;
+        const pos = t.positions.length > 0 ? t.positions[t.positions.length - 1].pos : null;
+        return `<tr><td>${esc(t.tid)}</td><td>${esc(t.cls || '—')}</td>` +
+            `<td>${esc(last?.st ?? 'candidate')}</td><td>${esc(last?.by ?? '—')}</td>` +
+            `<td>${pos !== null ? `${pos[0].toFixed(6)}, ${pos[1].toFixed(6)}` : '—'}</td>` +
+            `<td>${t.members}</td><td>${t.states.length}</td></tr>`;
+    }).join('\n');
+
+    const opRows = p_model.operator_actions.map((a) =>
+        `<tr><td>${fn_stamp(a.t_ms, t0)}</td><td>${esc(a.unit)}</td>` +
+        `<td>${esc(a.text)}</td></tr>`).join('\n');
+
+    const phaseRows = p_model.phases.map((p) =>
+        `<tr><td>${fn_stamp(p.t_ms, t0)}</td><td>${esc(p.unit)}</td>` +
+        `<td>${esc(p.phase)}</td></tr>`).join('\n');
+
+    const warnRows = p_model.warnings.map((w) => `<li>${esc(w)}</li>`).join('\n');
+
+    const unitHistories = p_model.units.map((u) => fn_unitHistory(u, t0)).join('\n');
+
+    return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Debrief — ${esc(p_model.operation_name || p_model.run)}</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:24px;color:#222;font-size:13px}
+h1{font-size:20px} h2{font-size:15px;border-bottom:1px solid #ccc;margin-top:24px}
+h3{font-size:13px;margin:12px 0 4px}
+table{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:12px}
+th,td{border:1px solid #ccc;padding:2px 6px;text-align:left;vertical-align:top}
+th{background:#eee}
+.meta td{border:none;padding:1px 8px 1px 0}
+.warn{color:#a60}
+@media print{body{margin:8mm}}
+</style></head><body>
+<h1>Operation debrief — ${esc(p_model.operation_name || '(unnamed)')}</h1>
+<table class="meta">
+<tr><td><b>run</b></td><td>${esc(p_model.run)}</td></tr>
+<tr><td><b>operation hash</b></td><td>${esc(p_model.operation_hash || '—')}</td></tr>
+<tr><td><b>window</b></td><td>${p_model.extent !== null
+        ? `${fn_iso(p_model.extent.t0)} → ${fn_iso(p_model.extent.t1)}` +
+          ` (${fn_elapsed(p_model.extent.t1, t0)})`
+        : '—'}</td></tr>
+<tr><td><b>generated</b></td><td>${fn_iso(gen)}</td></tr>
+</table>
+${p_opts?.note !== undefined && p_opts.note !== ''
+        ? `<p>${esc(p_opts.note)}</p>` : ''}
+${warnRows !== '' ? `<h2 class="warn">Collection warnings</h2><ul>${warnRows}</ul>` : ''}
+
+<h2>Units</h2>
+<table><thead><tr><th>unit</th><th>role</th><th>clock</th><th>final state</th>
+<th>final mission</th><th>op ended</th><th>faults</th><th>journal span</th></tr></thead>
+<tbody>${unitRows}</tbody></table>
+
+${phaseRows !== '' ? `<h2>Phases</h2>
+<table><thead><tr><th>t</th><th>unit</th><th>phase</th></tr></thead>
+<tbody>${phaseRows}</tbody></table>` : ''}
+
+<h2>Anomalies (${p_model.anomalies.length})</h2>
+${anomalyRows !== '' ? `<table><thead><tr><th>t</th><th>unit</th><th>kind</th><th>detail</th></tr></thead>
+<tbody>${anomalyRows}</tbody></table>` : '<p>none</p>'}
+
+<h2>Pins — photos &amp; detections (${p_model.pins.length})</h2>
+${pinRows !== '' ? `<table><thead><tr><th>t</th><th>unit</th><th>kind</th><th>event</th>
+<th>file</th><th>position</th><th>target</th></tr></thead>
+<tbody>${pinRows}</tbody></table>` : '<p>none</p>'}
+
+<h2>Targets (${p_model.targets.size})</h2>
+${targetRows !== '' ? `<table><thead><tr><th>tid</th><th>class</th><th>final state</th>
+<th>by</th><th>last position</th><th>members</th><th>updates</th></tr></thead>
+<tbody>${targetRows}</tbody></table>` : '<p>none</p>'}
+
+${opRows !== '' ? `<h2>Operator actions</h2>
+<table><thead><tr><th>t</th><th>unit</th><th>action</th></tr></thead>
+<tbody>${opRows}</tbody></table>` : ''}
+
+<h2>Per-unit history</h2>
+${unitHistories}
+</body></html>`;
+}

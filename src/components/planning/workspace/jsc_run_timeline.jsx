@@ -57,10 +57,17 @@ const MARK_STYLE = {
 
 export function ClssRunTimeline(p_props) {
     const c_run = p_props.p_run;
-    const c_now = fn_now();
+    // TASK-P6-08 replay mode: p_now is the replay cursor — the window
+    // defaults to the run extent (no follow-now), clicks on the rows
+    // seek via p_onSeek, and the journal hover reads p_journal
+    // (the replay model's own stamped lines) instead of js_runJournal.
+    const c_replay = (typeof p_props.p_now === 'number');
+    const c_now = c_replay ? { t_ms: p_props.p_now, tq: 1 } : fn_now();
+    const c_journal = p_props.p_journal ?? js_runJournal;
     const c_journalV = useRunJournal();    // re-render while journal pages land
 
-    // view window: null = follow-now (right edge tracks now)
+    // view window: null = follow-now (right edge tracks now);
+    // in replay null = the whole run extent
     const [m_view, setView] = useState(null);        // {t0, t1} | null
     const [m_hover, setHover] = useState(null);      // {x, y, party, t_ms}
     const [m_scroll, setScroll] = useState(0);
@@ -68,12 +75,16 @@ export function ClssRunTimeline(p_props) {
     const m_areaRef = useRef(null);
 
     const c_extent = (c_run !== null) ? fn_timelineExtent(c_run) : null;
-    const c_t1 = (m_view !== null) ? m_view.t1 : c_now.t_ms;
+    const c_t1 = (m_view !== null) ? m_view.t1
+        : (c_replay ? (c_extent?.t1 ?? c_now.t_ms) : c_now.t_ms);
     const c_t0 = (m_view !== null) ? m_view.t0
-        : Math.max(0, ((c_extent !== null) ? Math.min(c_extent.t0, c_now.t_ms - C_DEFAULT_SPAN_MS)
-                                           : c_now.t_ms - C_DEFAULT_SPAN_MS));
+        : (c_replay
+            ? Math.min((c_extent !== null) ? c_extent.t0 : c_t1 - C_DEFAULT_SPAN_MS,
+                       c_t1 - C_MIN_SPAN_MS)
+            : Math.max(0, ((c_extent !== null) ? Math.min(c_extent.t0, c_now.t_ms - C_DEFAULT_SPAN_MS)
+                                               : c_now.t_ms - C_DEFAULT_SPAN_MS)));
     const c_span = Math.max(C_MIN_SPAN_MS, c_t1 - c_t0);
-    const c_following = m_view === null;
+    const c_following = m_view === null && c_replay !== true;
 
     const c_rows = useMemo(() => {
         if (c_run === null) return [];
@@ -137,7 +148,23 @@ export function ClssRunTimeline(p_props) {
         setView({ t0: d.t0 + c_dt, t1: d.t1 + c_dt });
     }, []);
 
-    const fn_onDragEnd = useCallback(() => { m_dragRef.current = null; }, []);
+    const c_onSeek = p_props.p_onSeek;
+    const fn_onDragEnd = useCallback((e) => {
+        const d = m_dragRef.current;
+        m_dragRef.current = null;
+        // a sub-pixel drag on a replay timeline is a click-to-seek
+        if (d !== null && e !== null && e !== undefined &&
+            typeof c_onSeek === 'function' &&
+            Math.abs(e.clientX - d.x0) < 4) {
+            const c_rect = m_areaRef.current?.getBoundingClientRect();
+            if (c_rect === null || c_rect === undefined) return;
+            const c_frac = (e.clientX - c_rect.left - C_LABEL_W) /
+                Math.max(1, c_rect.width - C_LABEL_W);
+            if (c_frac >= 0 && c_frac <= 1) {
+                c_onSeek(d.t0 + c_frac * (d.t1 - d.t0));
+            }
+        }
+    }, [c_onSeek]);
 
     /* ---------------------------- hover ------------------------------ */
 
@@ -151,16 +178,16 @@ export function ClssRunTimeline(p_props) {
             return;
         }
         const c_t = c_t0 + c_frac * c_span;
-        js_runJournal.fn_request(p_row.party_id, c_run.run_id);
+        c_journal.fn_request(p_row.party_id, c_run.run_id);
         setHover({ x: e.clientX - c_rect.left, y: e.clientY - c_rect.top,
                    party: p_row.party_id, t_ms: c_t });
-    }, [c_t0, c_span, c_run]);
+    }, [c_t0, c_span, c_run, c_journal]);
 
     const c_hoverLines = (m_hover !== null && c_run !== null)
-        ? js_runJournal.fn_near(m_hover.party, c_run.run_id, m_hover.t_ms, 8)
+        ? c_journal.fn_near(m_hover.party, c_run.run_id, m_hover.t_ms, 8)
         : null;
     const c_hoverState = (m_hover !== null && c_run !== null)
-        ? js_runJournal.fn_state(m_hover.party, c_run.run_id) : 'idle';
+        ? c_journal.fn_state(m_hover.party, c_run.run_id) : 'idle';
 
     /* --------------------------- render ------------------------------ */
 
@@ -199,13 +226,14 @@ export function ClssRunTimeline(p_props) {
                     data-role="run-pan-right" aria-label={fn_T('runPanRight', 'pan right')}
                     title={fn_T('runPanRight', 'pan right')}
                     onClick={() => fn_pan(0.25)}>▶</button>
-                <button type="button"
-                    className={'btn btn-sm py-0 ' + (c_following ? 'btn-info' : 'btn-outline-info')}
-                    data-role="run-follow" aria-pressed={c_following}
-                    title={fn_T('runFollowTip', 'keep the window pinned to now')}
-                    onClick={c_following ? fn_unfollow : fn_follow}>
-                    {fn_T('runFollow', 'follow now')}
-                </button>
+                {c_replay !== true && (
+                    <button type="button"
+                        className={'btn btn-sm py-0 ' + (c_following ? 'btn-info' : 'btn-outline-info')}
+                        data-role="run-follow" aria-pressed={c_following}
+                        title={fn_T('runFollowTip', 'keep the window pinned to now')}
+                        onClick={c_following ? fn_unfollow : fn_follow}>
+                        {fn_T('runFollow', 'follow now')}
+                    </button>)}
                 {c_now.tq === 0 &&
                     <span className="badge bg-secondary ms-auto" data-role="run-tl-tq0"
                         title={fn_T('runTq0', 'no fleet clock — relative time shown')}>
@@ -242,7 +270,18 @@ export function ClssRunTimeline(p_props) {
                             p_t0={c_t0} p_span={c_span}
                             p_areaW={(m_areaRef.current?.clientWidth ?? 800)}
                             p_onHover={fn_onHover}
+                            p_journal={c_journal}
                             p_now={c_now.t_ms} />))}
+                    {/* the replay cursor line */}
+                    {c_replay === true &&
+                        c_now.t_ms >= c_t0 && c_now.t_ms <= c_t0 + c_span && (
+                        <div data-role="replay-cursor" style={{
+                            position: 'absolute', top: 0, height: '100%', width: 2,
+                            left: C_LABEL_W + ((c_now.t_ms - c_t0) / c_span) *
+                                ((m_areaRef.current?.clientWidth ?? 800) - C_LABEL_W),
+                            background: 'var(--bs-info)', zIndex: 2,
+                            pointerEvents: 'none',
+                        }} />)}
                 </div>
 
                 {/* hover tooltip: the journal lines around that instant */}
@@ -280,7 +319,8 @@ function ClssRunTimelineRow(p_props) {
     const c_span = p_props.p_span;
     const c_x = (t) => C_LABEL_W + ((t - c_t0) / c_span) * (p_props.p_areaW - C_LABEL_W);
     const c_journalMarks = (p_props.p_run !== null)
-        ? js_runJournal.fn_marks(c_row.party_id, p_props.p_run.run_id) : null;
+        ? (p_props.p_journal ?? js_runJournal)
+            .fn_marks(c_row.party_id, p_props.p_run.run_id) : null;
 
     return (
         <div data-role="run-tl-row" data-party={c_row.party_id}

@@ -27,6 +27,7 @@ import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_operation } from '../plan/js_operation.js';
 import { js_fleetClock } from './js_fleetClock.js';
+import { js_gcsJournal } from './js_gcsJournal.js';
 import * as js_session from '../state/session.js';
 import * as js_andruav_facade from '../protocol/server_comm/js_andruav_facade.js';
 
@@ -237,6 +238,8 @@ class CFactLog {
         if (typeof p_target === 'string' && p_target !== '') env.tgt = p_target;
         // our own fire joins the log so requests see it
         this.fn_noteEvent({ entry: env, senderID: env.src, receivedAt: Date.now() });
+        // P6-08 — the operator journal: a manual fact fire
+        js_gcsJournal.fn_noteOperator(p_run, `emit ${p_name}`);
         js_andruav_facade.AndruavClientFacade.API_sendEvent(CONST_FLEET_ALL, env);
         return env;
     }

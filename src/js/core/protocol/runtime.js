@@ -36,6 +36,7 @@ import { js_worldModel } from '../../fleet/js_worldModel.js';
 import { js_factLog } from '../../fleet/js_factLog.js';
 import { js_allocCoord } from '../../fleet/js_allocCoord.js';
 import { js_runStore } from '../../fleet/js_runStore.js';
+import { js_gcsJournal } from '../../fleet/js_gcsJournal.js';
 import { js_opDeploy } from '../../plan/js_opDeploy.js';
 import { CONST_TYPE_AndruavMessage_CommSignalsStatus,
          CONST_TYPE_AndruavMessage_ExternalGeoFence,
@@ -151,6 +152,7 @@ export function fn_handleFrame(p_frame, evt) {
             if (ev.name === '__fleetRoster') {
                 js_fleetRoster.fn_noteRoster(ev.payload);
                 js_runStore.fn_noteRoster(ev.payload);    // P6-06: the run store
+                js_gcsJournal.fn_noteRoster(ev.payload);  // P6-08: POS samples for replay
                 continue;
             }
             if (ev.name === '__fleetEvent') {
@@ -158,6 +160,7 @@ export function fn_handleFrame(p_frame, evt) {
                 js_factLog.fn_noteEvent(ev.payload);      // P4F-03: the GCS fact log
                 js_allocCoord.fn_noteEvent(ev.payload);   // P4B-05: the GCS allocation coordinator
                 js_runStore.fn_noteEvent(ev.payload);     // P6-06: timeline event marks
+                js_gcsJournal.fn_noteEvent(ev.payload);   // P6-08: the GCS journal (pins)
                 continue;
             }
             if (ev.name === '__fleetWorld') {

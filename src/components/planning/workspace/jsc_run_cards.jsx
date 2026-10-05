@@ -64,7 +64,9 @@ function fn_dur(p_s) {
 
 export function ClssRunCards(p_props) {
     const c_run = p_props.p_run;
-    const c_now = Date.now();
+    // TASK-P6-08: p_now is the replay cursor (fleet ms); unset = live.
+    const c_now = (typeof p_props.p_now === 'number')
+        ? p_props.p_now : Date.now();
 
     /**
      * The endurance lookup the pure fn_cardRows wants: compile the
