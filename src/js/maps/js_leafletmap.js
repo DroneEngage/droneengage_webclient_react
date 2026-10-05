@@ -632,6 +632,17 @@ class CLeafLetAndruavMap {
             this.m_Map.on('pm:create' , (x) => {
                 // survey borders are handled by js_surveyManager, they are not fences
                 if (js_surveyManager.fn_isSurveyBorder(x.layer)) return;
+                // TASK-P6-03 — shapes the workspace map editor armed carry
+                // options.deOpMapEdit ('area'|'fencePolygon'|…): they belong to
+                // the operation document, not the v1 geofence shape pipeline
+                // (no mapShapes entry, no fence shape-control notification).
+                if (x.layer.options !== undefined && x.layer.options !== null
+                    && x.layer.options.deOpMapEdit !== undefined)
+                {
+                    x.layer.pm.m_shape_type = x.shape;
+                    js_eventEmitter.fn_dispatch(js_event.EE_opMapShapeCreated, x.layer);
+                    return;
+                }
                 x.layer.pm.m_shape_type = x.shape;
                 js_eventEmitter.fn_dispatch(js_event.EE_onShapeCreated, x.layer)
                 // add to shapes list.

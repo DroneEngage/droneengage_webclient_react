@@ -12,6 +12,7 @@ import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { js_leafletmap } from '../maps/js_leafletmap.js';
 import { js_operation } from './js_operation.js';
+import { js_opMapEditor } from './js_op_map_editor.js';
 
 const C_RETRY_MAX = 40;   // ~32 s of 800 ms retries while the page's map inits
 const C_RETRY_MS = 800;
@@ -28,6 +29,9 @@ class COpFenceView {
         this.m_retryTimer = null;
         this.m_retries = 0;
         js_eventEmitter.fn_subscribe(js_event.EE_operationUpdated, this, () => this.fn_refresh());
+        // the workspace Map editor takes the op fences while it is active;
+        // it repaints us when it lets go.
+        js_eventEmitter.fn_subscribe(js_event.EE_opMapEditorChanged, this, () => this.fn_refresh());
     }
 
     fn_clear() {
@@ -74,6 +78,12 @@ class COpFenceView {
 
     fn_refresh() {
         this.fn_clear();
+        // TASK-P6-03 — while the workspace Map editor is active it owns the
+        // editable fence layers; this view stays read-only and stands down.
+        if (js_opMapEditor.fn_isActive() === true) {
+            this.m_retries = 0;
+            return;
+        }
         if (this.m_retryTimer !== null) {
             clearTimeout(this.m_retryTimer);
             this.m_retryTimer = null;

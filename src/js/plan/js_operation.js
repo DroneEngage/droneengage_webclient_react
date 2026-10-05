@@ -537,40 +537,12 @@ class ClssOperation {
     /**
      * Patch one step of a mission: keys in p_patch merge in (undefined
      * deletes the key); 'id' renames the step and repoints payload_from
-     * references of later steps in the same mission.
+     * references of later steps in the same mission. The store's
+     * 'updateStep' reducer owns the merge (TASK-P6-03 map editor shares it).
      */
     fn_updateStep(p_role, p_id, p_stepIdx, p_patch) {
         if (this.m_operation === null) return this.fn_editError('', 'no operation loaded');
-        const c_op = JSON.parse(JSON.stringify(this.m_operation));
-        const c_mis = c_op.missions?.[p_role]?.[p_id];
-        const c_step = c_mis?.steps?.[p_stepIdx];
-        if (c_mis === undefined || c_mis === null || !Array.isArray(c_mis.steps)) {
-            return this.fn_editError(`missions.${p_role}.${p_id}`, 'mission not found');
-        }
-        if (c_step === undefined || c_step === null) {
-            return this.fn_editError(`missions.${p_role}.${p_id}.steps[${p_stepIdx}]`, 'step not found');
-        }
-        const c_path = `missions.${p_role}.${p_id}.steps[${p_stepIdx}]`;
-        const c_ch = p_patch ?? {};
-        if (c_ch.id !== undefined && c_ch.id !== c_step.id) {
-            const nn = c_ch.id;
-            if (!RE_ID.test(nn)) {
-                return this.fn_editError(`${c_path}.id`, `step id '${nn}' must match ${RE_ID.source}`);
-            }
-            if (c_mis.steps.some((s, i) => i !== p_stepIdx && s.id === nn)) {
-                return this.fn_editError(`${c_path}.id`, `step id '${nn}' already used in this mission`);
-            }
-            for (const s of c_mis.steps) {
-                if (s !== c_step && s.payload_from === c_step.id) s.payload_from = nn;
-            }
-            c_step.id = nn;
-        }
-        for (const k of Object.keys(c_ch)) {
-            if (k === 'id') continue;
-            if (c_ch[k] === undefined) delete c_step[k];
-            else c_step[k] = c_ch[k];
-        }
-        return this.fn_commitEdit(c_op);
+        return this.fn_dispatchEdit({ type: 'updateStep', role: p_role, mission: p_id, index: p_stepIdx, patch: p_patch ?? {} });
     }
 
     /** append a step object to a mission (validated like every edit) */

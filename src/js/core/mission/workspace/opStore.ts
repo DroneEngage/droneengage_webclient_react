@@ -135,6 +135,14 @@ export type OpAction =
     /** remove a step by index. */
     | { type: 'deleteStep'; role: string; mission: string; index: number }
     /**
+     * TASK-P6-03 — patch one step's keys (the map editor's position drags).
+     * Keys in `patch` merge into the step; a key set to undefined deletes it.
+     * An 'id' patch renames the step and repoints payload_from references of
+     * the other steps of the same mission (the js_operation.fn_updateStep
+     * contract, moved into the store).
+     */
+    | { type: 'updateStep'; role: string; mission: string; index: number; patch: Record<string, unknown>; group?: string }
+    /**
      * Declare/patch/remove an event: {persist, payload, ttl_s, target,
      * serves} with null deleting a key (the classic panel's persist/
      * payload patch); changes === null removes the declaration.
@@ -600,6 +608,52 @@ export class ClssOpStore {
         return this.fn_withSteps(c_ctx, p_a.role, p_a.mission, c_steps);
     }
 
+    /**
+     * TASK-P6-03 — the map editor's step patch: keys merge into the step
+     * (undefined deletes), an 'id' patch renames it and repoints
+     * payload_from references of the mission's other steps.
+     */
+    private fn_reduceUpdateStep(p_a: Extract<OpAction, { type: 'updateStep' }>): ReduceOut {
+        const c_ctx = this.fn_missionSteps(p_a.role, p_a.mission);
+        if ('message' in c_ctx) return c_ctx;
+        if (p_a.index < 0 || p_a.index >= c_ctx.steps.length) {
+            return { path: `missions.${p_a.role}.${p_a.mission}.steps[${p_a.index}]`, message: 'step not found' };
+        }
+        const c_path = `missions.${p_a.role}.${p_a.mission}.steps[${p_a.index}]`;
+        const c_step = c_ctx.steps[p_a.index];
+        if (c_step === null || typeof c_step !== 'object') {
+            return { path: c_path, message: 'step not found' };
+        }
+        const c_patch = p_a.patch ?? {};
+        const c_next: Record<string, unknown> = { ...c_step };
+        if (c_patch.id !== undefined && c_patch.id !== c_step.id) {
+            const c_newId = String(c_patch.id);
+            if (!RE_ID.test(c_newId)) {
+                return { path: `${c_path}.id`, message: `step id '${c_newId}' must match ${RE_ID.source}` };
+            }
+            if (c_ctx.steps.some((s, i) => i !== p_a.index && s !== null && typeof s === 'object' && s.id === c_newId)) {
+                return { path: `${c_path}.id`, message: `step id '${c_newId}' already used in this mission` };
+            }
+        }
+        let c_steps = c_ctx.steps;
+        if (typeof c_patch.id === 'string' && c_patch.id !== c_step.id) {
+            // repoint payload_from references of the mission's other steps
+            c_steps = c_ctx.steps.map((s, i) => {
+                if (i === p_a.index || s === null || typeof s !== 'object') return s;
+                const c_s = s as unknown as Record<string, unknown>;
+                if (c_s.payload_from !== c_step.id) return s;
+                return { ...c_s, payload_from: c_patch.id } as Step;
+            });
+        }
+        for (const k of Object.keys(c_patch)) {
+            if (c_patch[k] === undefined) delete c_next[k];
+            else c_next[k] = c_patch[k];
+        }
+        const c_stepsOut = [...c_steps];
+        c_stepsOut[p_a.index] = c_next as unknown as Step;
+        return this.fn_withSteps(c_ctx, p_a.role, p_a.mission, c_stepsOut);
+    }
+
     private fn_reduceSetEvent(p_a: Extract<OpAction, { type: 'setEvent' }>): ReduceOut {
         const c_op = this.m_state.op;
         if (c_op === null) return { path: '', message: 'no operation loaded' };
@@ -751,6 +805,8 @@ export class ClssOpStore {
                 return this.fn_applyEdit(this.fn_reduceAddStep(p_action), {});
             case 'deleteStep':
                 return this.fn_applyEdit(this.fn_reduceDeleteStep(p_action), {});
+            case 'updateStep':
+                return this.fn_applyEdit(this.fn_reduceUpdateStep(p_action), { group: p_action.group });
             case 'setEvent':
                 return this.fn_applyEdit(this.fn_reduceSetEvent(p_action), {});
             case 'setPhase':

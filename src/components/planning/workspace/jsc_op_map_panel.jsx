@@ -1,0 +1,154 @@
+/**
+ * TASK-P6-03 — ClssOpMapPanel: the Map tab's editor control surface.
+ * The Leaflet drawing itself lives in js_opMapEditor (the impure layer
+ * manager); this panel owns its lifecycle (active while the Map tab is
+ * shown) and renders the non-map controls: draw tools, the altitude
+ * legend, the last refused edit verbatim, and the template anchor
+ * preview surface (fleet n + uncertainty sliders, result metrics).
+ *
+ * Every edit goes through js_opMapEditor -> one typed store action — the
+ * panel never holds an op copy (useOpStore supplies read-only state).
+ */
+import React, { useEffect, useState } from 'react';
+
+import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
+import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
+import { useOpStore } from '../../../js/hooks/useOpStore.js';
+import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
+import { fn_mapLayerLegend } from '../../../js/core/mission/workspace/mapProjection';
+import i18n from '../../../js/i18n.js';
+
+function fn_T(p_key, p_default, p_params) {
+    return i18n.t(p_key, {
+        ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_params ?? {}),
+    });
+}
+
+export function ClssOpMapPanel({ p_active }) {
+    const c_state = useOpStore();
+    const [, setTick] = useState(0);
+
+    // the editor lives exactly while the Map tab is shown
+    useEffect(() => {
+        js_opMapEditor.fn_setActive(p_active === true);
+    }, [p_active]);
+    useEffect(() => () => js_opMapEditor.fn_setActive(false), []);
+
+    const c_pv = js_opMapEditor.fn_previewState();
+    const c_diag = js_opMapEditor.fn_diag();
+    const c_legend = fn_mapLayerLegend(c_state.op);
+    const c_canEdit = c_state.op !== null;
+
+    return (
+        <div className="col-12 padding_zero css_margin_top_small" data-role="op-map-panel">
+            <EventBridge eventName={js_event.EE_opMapEditorChanged}
+                onEvent={() => setTick((v) => v + 1)} />
+
+            {/* draw tools — one store action per finished shape */}
+            <div className="d-flex flex-wrap gap-1" data-role="map-tools">
+                <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    data-role="map-draw-area" disabled={!c_canEdit}
+                    title={fn_T('mapDrawAreaTip', 'draw the operation area polygon on the map')}
+                    onClick={() => js_opMapEditor.fn_drawArea()}>
+                    {fn_T('mapDrawArea', 'draw the operation area')}</button>
+                <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    data-role="map-draw-fence-poly" disabled={!c_canEdit}
+                    title={fn_T('mapDrawFencePolyTip', 'draw a polygon fence')}
+                    onClick={() => js_opMapEditor.fn_drawFence('Polygon')}>
+                    {fn_T('mapDrawFencePoly', 'draw a fence (polygon)')}</button>
+                <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    data-role="map-draw-fence-circle" disabled={!c_canEdit}
+                    title={fn_T('mapDrawFenceCircleTip', 'draw a circle fence')}
+                    onClick={() => js_opMapEditor.fn_drawFence('Circle')}>
+                    {fn_T('mapDrawFenceCircle', 'draw a fence (circle)')}</button>
+                <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    data-role="map-draw-fence-line" disabled={!c_canEdit}
+                    title={fn_T('mapDrawFenceLineTip', 'draw a line fence')}
+                    onClick={() => js_opMapEditor.fn_drawFence('Line')}>
+                    {fn_T('mapDrawFenceLine', 'draw a fence (line)')}</button>
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                    data-role="map-draw-cancel"
+                    title={fn_T('mapDrawCancelTip', 'cancel the current draw')}
+                    onClick={() => js_opMapEditor.fn_cancelDraw()}>
+                    {fn_T('mapDrawCancel', 'cancel draw')}</button>
+            </div>
+
+            {/* the last refused edit, verbatim (validation bounces back here) */}
+            {c_diag !== null && Array.isArray(c_diag.errors) && c_diag.errors.length > 0 && (
+                <div className="alert alert-warning py-1 px-2 mt-1 mb-0" data-role="map-edit-refused">
+                    {c_diag.errors.map((msg, i) => (
+                        <div key={`diag${i}`} className="smaller2">{msg}</div>))}
+                </div>)}
+
+            {/* the altitude-layer legend (P4B-07): base/step/count + roles */}
+            {c_legend !== null && (
+                <div className="d-flex flex-wrap gap-1 mt-1" data-role="map-alt-legend"
+                    title={fn_T('mapLayersTip', 'altitude layers (relative frame)')}>
+                    <span className="badge bg-secondary">
+                        {fn_T('mapLayers', 'alt layers {{base}}+n·{{step}}m ×{{count}}',
+                            { base: c_legend.base, step: c_legend.step, count: c_legend.count })}</span>
+                    {c_legend.rows.filter((r) => r.role !== undefined).map((r) => (
+                        <span key={`l${r.index}`} className="badge bg-dark">
+                            {`L${r.index} @${r.alt}m — ${r.role}`}</span>))}
+                </div>)}
+
+            {/* template anchor preview controls + metrics */}
+            {c_pv !== null && (
+                <div className="border rounded p-1 mt-1" data-role="map-preview">
+                    <div className="d-flex flex-wrap align-items-center gap-2">
+                        <strong className="smaller2" data-role="map-preview-title">
+                            {fn_T('mapPreviewTitle', 'preview {{role}}.{{mission}}',
+                                { role: c_pv.role, mission: c_pv.mission })}</strong>
+                        <label className="smaller2 margin_zero">
+                            {fn_T('mapPreviewN', 'fleet n')}
+                            <input type="range" className="form-range d-inline-block align-middle ms-1"
+                                style={{ width: '80px' }} min={1} max={c_pv.max_n} step={1}
+                                value={c_pv.n ?? 1} data-role="map-preview-n"
+                                onChange={(e) => js_opMapEditor.fn_setPreviewN(e.target.value)} />
+                            <span className="ms-1">{c_pv.n ?? 1}/{c_pv.max_n}</span>
+                        </label>
+                        <label className="smaller2 margin_zero">
+                            {fn_T('mapPreviewUnc', 'unc ±m')}
+                            <input type="range" className="form-range d-inline-block align-middle ms-1"
+                                style={{ width: '80px' }} min={0} max={200} step={5}
+                                value={c_pv.unc_m} data-role="map-preview-unc"
+                                onChange={(e) => js_opMapEditor.fn_setPreviewUnc(e.target.value)} />
+                            <span className="ms-1">{c_pv.unc_m}m</span>
+                        </label>
+                    </div>
+                    {c_pv.result !== null && c_pv.result !== undefined && (
+                        <div className="smaller2 mt-1" data-role="map-preview-metrics">
+                            {c_pv.result.ok === true ? (
+                                <span>
+                                    {fn_T('mapPreviewStats',
+                                        '{{items}} items · {{route}} m · ~{{eta}} s · {{sectors}} sectors · {{ms}} ms',
+                                        {
+                                            items: c_pv.result.items_total,
+                                            route: Math.round(c_pv.result.route_m),
+                                            eta: Math.round(c_pv.result.eta_s),
+                                            sectors: c_pv.result.sectors.length,
+                                            ms: Math.round(c_pv.elapsed_ms ?? 0),
+                                        })}
+                                    <span className="text-muted ms-1" title={c_pv.result.hash}>
+                                        {`#${(c_pv.result.hash ?? '').slice(7, 19)}`}</span>
+                                    {c_pv.result.layer_limit !== undefined && (
+                                        <span className="text-warning ms-1">
+                                            {fn_T('mapPreviewLayerLimit',
+                                                'layers: wanted {{wanted}}, {{free}} free',
+                                                { wanted: c_pv.result.layer_limit.wanted, free: c_pv.result.layer_limit.free })}</span>)}
+                                    {c_pv.result.warnings.map((w, i) => (
+                                        <div key={`pvw${i}`} className="text-warning">{w}</div>))}
+                                </span>
+                            ) : (
+                                <span className="text-danger" data-role="map-preview-error">
+                                    {c_pv.result.error}</span>)}
+                            {c_pv.result.sectors?.filter((s) => s.error !== undefined).map((s) => (
+                                <div key={`pve${s.index}`} className="text-danger">
+                                    {`#${s.index} ${s.error}`}</div>))}
+                        </div>)}
+                </div>)}
+        </div>
+    );
+}
+
+export default ClssOpMapPanel;

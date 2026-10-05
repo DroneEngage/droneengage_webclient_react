@@ -36,6 +36,7 @@ import i18n from '../../../js/i18n.js'
 import ClssMain_Control_Buttons from '../jsc_ctrl_main_control_buttons.jsx'
 import { ClssVerifyFindings } from '../mission/jsc_ctrl_verify_findings.jsx'
 import { ClssFlowView } from './jsc_flow_view.jsx'
+import { ClssOpMapPanel } from './jsc_op_map_panel.jsx'
 
 /** tab id -> the P6 task that fills it ('' = live content now). */
 const C_TABS = [
@@ -314,7 +315,12 @@ export function ClssOpWorkspace() {
                         className={'tab-pane' + (m_tab === c_t.id ? ' show active' : '')}
                         data-role="workspace-pane" data-tab={c_t.id}
                         style={m_tab === c_t.id ? undefined : { display: 'none' }}>
-                        {c_t.id === 'map' && <ClssMain_Control_Buttons />}
+                        {c_t.id === 'map' && (<>
+                            {/* TASK-P6-03 — the interactive Leaflet editor beside
+                             *  the classic role/editors panel (kept 1:1). */}
+                            <ClssOpMapPanel p_active={m_tab === 'map'} />
+                            <ClssMain_Control_Buttons />
+                        </>)}
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}
                         {c_t.task !== '' && (
