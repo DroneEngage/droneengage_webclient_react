@@ -428,6 +428,26 @@ export interface SupervisorStatusPayload {
     /** P4B-09 — pending approval requests (oldest first); absent while
      *  none. The GCS answers each with an addressed 1090 sys.approval. */
     approvals?: SupervisorApproval[];
+    /** P3-03 — every "requires" namespace satisfied while a package loads. */
+    caps_ok?: boolean;
+    /** P4A-12 — last fence-install count (-1 = none yet → field absent). */
+    fences?: number;
+    /** P4A-04/4A-06 — the 1090 event-bus counters (fleet packages only):
+     *  {out, in, dup, drop, gap, via:{srv|p2p|…}, pending, undelivered,
+     *   undel, avg_delivery_ms, sq, sq_len, sq_drop} */
+    bus?: {
+        out?: number; in?: number; dup?: number; drop?: number; gap?: number;
+        via?: { [path: string]: number };
+        pending?: number; undelivered?: number; undel?: any;
+        avg_delivery_ms?: number;
+        sq?: string; sq_len?: number; sq_drop?: number;
+    };
+    /** P4A-08 W9 — the unit's world model: {n, det, dg, div:[party…]}. */
+    wm?: { n?: number; det?: number; dg?: string; div?: string[] };
+    /** P4F-02 — sticky evidence counters {n, bytes}. */
+    facts?: { n?: number; bytes?: number };
+    /** P4A-11 — phase-majority disagreement detail {maj}. */
+    ph_div?: { maj?: string };
     /** reply to {a:"plan"} ONLY (then no other field is set): one mission's
      *  FC items for the map */
     plan?: SupervisorPlan;
@@ -477,6 +497,9 @@ export interface RosterPayload {
     t?: number;                 // fleet-ms stamp (0 when tq 0)
     tq?: number;                // clock quality 0/1/2 (CLOCK.md T3)
     terr?: number;              // clock error estimate ms
+    hz?: number;                // the sender's roster rate (stale/lost thresholds)
+    al?: number;                // P4B-07: current altitude layer (-1 static mission, -2 ground)
+    stc?: boolean;              // a static unit (no FC); never flies / never layers
     sensors?: string[];         // static units: active sensor-lane missions
 }
 

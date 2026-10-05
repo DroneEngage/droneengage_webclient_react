@@ -805,6 +805,14 @@ function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult 
             // P4B-09 — pending approval requests (the approval queue
             // panel reads them; absent on older de_comm reports)
             approvals: Array.isArray(p.approvals) ? p.approvals : [],
+            // P3-03 / P4A-04/4A-06 / P4A-08 W9 / P4A-12 / P4F-02 — the
+            // extended status fields the Run view's vehicle cards read
+            caps_ok: (typeof p.caps_ok === 'boolean') ? p.caps_ok : null,
+            fences: (typeof p.fences === 'number') ? p.fences : null,
+            bus: (p.bus !== null && typeof p.bus === 'object') ? p.bus : null,
+            wm: (p.wm !== null && typeof p.wm === 'object') ? p.wm : null,
+            facts: (p.facts !== null && typeof p.facts === 'object') ? p.facts : null,
+            ph_div: (p.ph_div !== null && typeof p.ph_div === 'object') ? p.ph_div : null,
         } }],
         events: [{ name: js_event.EE_unitSupervisorUpdated, payload: unit }],
     };

@@ -1,0 +1,199 @@
+/**
+ * TASK-P6-06 — CRunStore tests: ordering, history bound, dirty-drain
+ * coalescing bookkeeping, decoder glue shape.
+ */
+import { CRunStore, RUN_HISTORY_MAX_PER_UNIT, RUN_TRAIL_MAX } from '../runStore';
+import type { SupervisorStatusPayload, RosterPayload } from '../../../protocol/messages';
+
+// jest injects describe/test/expect at runtime; no @types/jest is installed
+// and @jest/globals drags in the broken @types/node (see tsconfig "types": []).
+/* eslint-disable no-unused-vars -- declaration signatures only */
+declare function describe(name: string, fn: () => void): void;
+declare function test(name: string, fn: () => void): void;
+declare const expect: (actual: unknown) => {
+    toBe(expected: unknown): void;
+    toEqual(expected: unknown): void;
+    toBeNull(): void;
+    toBeGreaterThan(expected: number): void;
+    toBeGreaterThanOrEqual(expected: number): void;
+    toBeLessThanOrEqual(expected: number): void;
+    toContain(expected: unknown): void;
+    not: { toBe(expected: unknown): void; toBeNull(): void };
+};
+/* eslint-enable no-unused-vars */
+
+const PARTY = 'uav_1';
+const RUN = 'run-aaaa';
+
+function fn_status(p: Partial<SupervisorStatusPayload>): SupervisorStatusPayload {
+    return {
+        eng: 'v2', st: 'RUNNING', op: 'sar', role: 'scout', run: RUN,
+        mis: 'search', mst: 'ACTIVE', step: 'w1', seq: 1,
+        ...p,
+    };
+}
+
+function fn_roster(p: Partial<RosterPayload>): { senderID: string; entry: RosterPayload; receivedAt: number } {
+    return {
+        senderID: PARTY,
+        receivedAt: 1000,
+        entry: {
+            v: 1, op: 'sar', oh: '0123456789abcdef', run: RUN, src: PARTY,
+            role: 'scout', st: 'RUNNING', bat: 80,
+            pos: [30.0, 31.0, 50], tq: 2, t: 5_000_000,
+            ...p,
+        },
+    };
+}
+
+describe('CRunStore — status intake + history', () => {
+    test('creates the run + unit, records state/mission/step changes in order', () => {
+        const s = new CRunStore();
+        expect(s.fn_noteStatus(PARTY, fn_status({ st: 'READY', mis: undefined, mst: undefined }), 1000, 5_000_000)).toBe(true);
+        expect(s.fn_noteStatus(PARTY, fn_status({ st: 'RUNNING' }), 1100, 5_000_100)).toBe(true);
+        expect(s.fn_noteStatus(PARTY, fn_status({ step: 'w2', seq: 2 }), 1200, 5_000_200)).toBe(true);
+        const u = s.fn_unit(RUN, PARTY)!;
+        expect(u.status.state).toBe('RUNNING');
+        expect(u.history.map((e) => e.kind)).toEqual([
+            'state', 'step',              // READY note (mis stays null)
+            'state', 'mission',           // RUNNING + 'search' lands
+            'step',                       // w2
+        ]);
+        // fleet stamps land on the entries when the clock is synced
+        expect(u.history.every((e) => e.clock === 'fleet')).toBe(true);
+        expect(u.history[0].t_ms).toBe(5_000_000);
+    });
+
+    test('tq 0 stamps fall back to local rx and are marked "local"', () => {
+        const s = new CRunStore();
+        s.fn_noteStatus(PARTY, fn_status({ st: 'READY' }), 1000, null);
+        const u = s.fn_unit(RUN, PARTY)!;
+        expect(u.history[0].clock).toBe('local');
+        expect(u.history[0].t_ms).toBe(1000);
+    });
+
+    test('identical status notes append no history', () => {
+        const s = new CRunStore();
+        s.fn_noteStatus(PARTY, fn_status({}), 1000, 5_000_000);
+        s.fn_noteStatus(PARTY, fn_status({}), 1100, 5_000_100);
+        const u = s.fn_unit(RUN, PARTY)!;
+        const n = u.history.length;
+        s.fn_noteStatus(PARTY, fn_status({}), 1200, 5_000_200);
+        expect(u.history.length).toBe(n);
+    });
+
+    test('gate wait opens + releases a span entry pair', () => {
+        const s = new CRunStore();
+        s.fn_noteStatus(PARTY, fn_status({}), 1000, 5_000_000);
+        s.fn_noteStatus(PARTY, fn_status({ wait: { step: 'g', event: 'drop.ready', since: 2 } }), 1100, 5_000_100);
+        s.fn_noteStatus(PARTY, fn_status({}), 1500, 5_000_500);
+        const kinds = s.fn_unit(RUN, PARTY)!.history
+            .filter((e) => e.kind === 'gate').map((e) => e.gate);
+        expect(kinds).toEqual(['open', 'release']);
+    });
+
+    test('pause + fault + approvals + sep land as entries', () => {
+        const s = new CRunStore();
+        s.fn_noteStatus(PARTY, fn_status({}), 1000, 5_000_000);
+        s.fn_noteStatus(PARTY, fn_status({ pause: 'pilot:loiter' }), 1100, 5_000_100);
+        s.fn_noteStatus(PARTY, fn_status({ err: 'gps loss', st: 'FAULT' }), 1200, 5_000_200);
+        s.fn_noteStatus(PARTY, fn_status({
+            approvals: [{ req: 'r1', kind: 'activate', mission: 'search', summary: 'activate search', t_req: 0, left_s: 90, timeout_s: 120, policy: 'operator' }],
+            sep: [{ party: 'uav_2', h: 12, v: 3 }],
+        }), 1300, 5_000_300);
+        const h = s.fn_unit(RUN, PARTY)!.history;
+        const kinds = h.map((e) => e.kind);
+        expect(kinds).toContain('pause');
+        expect(kinds).toContain('fault');
+        expect(kinds).toContain('approval');
+        expect(kinds).toContain('sep');
+    });
+
+    test('history stays bounded at RUN_HISTORY_MAX_PER_UNIT', () => {
+        const s = new CRunStore();
+        s.fn_noteStatus(PARTY, fn_status({}), 0, 5_000_000);
+        const n = RUN_HISTORY_MAX_PER_UNIT + 50;
+        for (let i = 0; i < n; ++i) {
+            s.fn_noteStatus(PARTY, fn_status({ step: 'w' + (i % 2), seq: i }), 1000 + i, 5_000_000 + i);
+        }
+        const u = s.fn_unit(RUN, PARTY)!;
+        expect(u.history.length).toBe(RUN_HISTORY_MAX_PER_UNIT);
+        expect(u.history_dropped).toBeGreaterThan(0);
+        // the kept entries are the newest ones
+        expect(u.history[u.history.length - 1].t_ms).toBe(5_000_000 + n - 1);
+    });
+
+    test('history entries keep receive order (t_ms non-decreasing per feed)', () => {
+        const s = new CRunStore();
+        for (let i = 0; i < 20; ++i) {
+            s.fn_noteStatus(PARTY, fn_status({ step: 'w' + i }), i * 100, 5_000_000 + i * 100);
+        }
+        const h = s.fn_unit(RUN, PARTY)!.history;
+        for (let i = 1; i < h.length; ++i) {
+            expect(h[i].t_ms).toBeGreaterThanOrEqual(h[i - 1].t_ms);
+        }
+    });
+});
+
+describe('CRunStore — roster + events + dirty drain', () => {
+    test('roster lands the unit + grows the trail; replay rejected', () => {
+        const s = new CRunStore();
+        expect(s.fn_noteRoster(fn_roster({}), 5_000_000)).toBe(true);
+        const u = s.fn_unit(RUN, PARTY)!;
+        expect(u.roster!.battery_pct).toBe(80);
+        expect(u.trail.length).toBe(1);
+        // an older rx stamp is dropped (out-of-order replay)
+        expect(s.fn_noteRoster({ ...fn_roster({ bat: 10 }), receivedAt: 500 }, 5_000_000)).toBe(false);
+        expect(u.roster!.battery_pct).toBe(80);
+    });
+
+    test('a wrong sender/src pairing is dropped', () => {
+        const s = new CRunStore();
+        const d = fn_roster({});
+        expect(s.fn_noteRoster({ ...d, senderID: 'spoof' }, null)).toBe(false);
+        expect(s.fn_run(RUN)).toBeNull();
+    });
+
+    test('1090 envelopes mark the emitter row + the run event list', () => {
+        const s = new CRunStore();
+        const env = { v: 1, src: PARTY, run: RUN, n: 'target.found', id: 'e1', t: 5_000_100 };
+        expect(s.fn_noteEvent({ senderID: PARTY, entry: env, receivedAt: 100 })).toBe(true);
+        const run = s.fn_run(RUN)!;
+        expect(run.events.length).toBe(1);
+        expect(run.events[0].name).toBe('target.found');
+        const h = s.fn_unit(RUN, PARTY)!.history;
+        expect(h[h.length - 1].kind).toBe('event');
+        expect(h[h.length - 1].event).toBe('target.found');
+    });
+
+    test('fn_takeDirty drains once — the <= 5/s flush contract', () => {
+        const s = new CRunStore();
+        s.fn_noteStatus(PARTY, fn_status({}), 1000, 5_000_000);
+        s.fn_noteStatus(PARTY, fn_status({ step: 'w2' }), 1100, 5_000_100);
+        expect(s.fn_takeDirty()).toEqual([RUN]);
+        expect(s.fn_takeDirty()).toEqual([]);   // nothing new since the flush
+    });
+
+    test('the trail stays within the 10-minute window + hard cap', () => {
+        const s = new CRunStore();
+        const base = 5_000_000;
+        // every 4 s for > 10 min of fleet time, moving each beat
+        for (let i = 0; i < 200; ++i) {
+            const t = base + i * 4000;
+            s.fn_noteRoster({
+                ...fn_roster({ pos: [30.0 + i * 5e-5, 31.0, 50], t }),
+                receivedAt: i * 4000,
+            }, t);
+        }
+        const u = s.fn_unit(RUN, PARTY)!;
+        expect(u.trail.length).toBeLessThanOrEqual(RUN_TRAIL_MAX);
+        const newest = u.trail[u.trail.length - 1];
+        expect(newest.t_ms - u.trail[0].t_ms).toBeLessThanOrEqual(10 * 60 * 1000 + 1);
+    });
+
+    test('targets land on the run record', () => {
+        const s = new CRunStore();
+        s.fn_noteTargets(RUN, [{ tid: 't1', cls: 'fire', st: 'confirmed', pos: [30, 31], unc_m: 10, conf: 0.8 } as any], 1);
+        expect(s.fn_run(RUN)!.targets.length).toBe(1);
+    });
+});

@@ -76,6 +76,15 @@ jest.mock('../jsc_deploy_wizard.jsx', () => {
         ClssDeployWizard: () => React.createElement('div', { 'data-role': 'deploy-wizard-stub' }),
     };
 });
+// P6-06 — the Run tab's content is the run view, stubbed the
+// same way (its own test file covers banner/timeline/cards)
+jest.mock('../jsc_run_view.jsx', () => {
+    const React = require('react');
+    return {
+        __esModule: true,
+        ClssRunView: () => React.createElement('div', { 'data-role': 'run-view-stub' }),
+    };
+});
 
 const OP_MAIN = {
     fileType: 'de_operation',
@@ -131,13 +140,14 @@ describe('ClssOpWorkspace', () => {
         const panes = view.querySelectorAll('[data-role="workspace-pane"]');
         expect(panes).toHaveLength(6);
         expect(view.querySelector('[data-role="classic-panel-stub"]')).not.toBeNull();
-        // run + replay hold their "coming with P6-NN" placeholders;
+        // only replay still holds its "coming with P6-NN" placeholder;
         // flow mounts the swimlane editor (P6-02), library the template
-        // catalog (P6-04), deploy the P6-05 wizard
-        expect(view.querySelectorAll('[data-role="tab-placeholder"]')).toHaveLength(2);
+        // catalog (P6-04), deploy the P6-05 wizard, run the P6-06 view
+        expect(view.querySelectorAll('[data-role="tab-placeholder"]')).toHaveLength(1);
         expect(view.querySelector('[data-tab="flow"] [data-role="flow-view"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="library"] [data-role="library-view"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="deploy"] [data-role="deploy-wizard-stub"]')).not.toBeNull();
+        expect(view.querySelector('[data-tab="run"] [data-role="run-view-stub"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="replay"] [data-role="tab-placeholder"]').textContent).toContain('P6-08');
     });
 
