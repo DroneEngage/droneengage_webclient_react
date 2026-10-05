@@ -19,6 +19,7 @@ import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_operation } from './js_operation.js';
 import * as js_session from '../state/session.js';
+import { js_opStore } from '../core/mission/workspace/opStore';
 import { fn_verifyOperation, fn_ackKey } from '../core/mission/verify/index';
 import { fn_registryFromUnitCaps } from '../core/mission/capRegistry';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../core/mission/vehicleClass';
@@ -43,24 +44,8 @@ class ClssOpVerify {
          * drops them (stale counterexamples mislead).
          */
         this.m_dynRunning = false;
-        /**
-         * role -> [party] provider for the editor binding: set by the
-         * planning UI (jsc_ctrl_verify_findings module scope) so this
-         * store never imports the heavy map/plan chain — js_opDeploy
-         * stays testable without it.
-         */
-        this.m_tabBindingProvider = null;
         js_eventEmitter.fn_subscribe(js_event.EE_operationUpdated, this,
             () => this.fn_schedule());
-    }
-
-    /**
-     * The planning UI registers its tab-binding reader here (the plan
-     * tabs live in js_mapmission_planmanager — an import this store
-     * must not take). p_fn returns {role: [party, ...]} or {}.
-     */
-    fn_setTabBindingProvider(p_fn) {
-        this.m_tabBindingProvider = (typeof p_fn === 'function') ? p_fn : null;
     }
 
     /**
@@ -76,13 +61,13 @@ class ClssOpVerify {
     }
 
     /**
-     * The VerifyCtx the editor can offer: the role->unit binding from
-     * the plan tabs (m_selectedUnit per tab), each bound unit's
-     * capability registry and vehicle class, and the op's own fences.
-     * Empty maps are left undefined so a rule that needs them reports
-     * "not checked" instead of guessing.
-     * p_binding (optional) overrides the tab binding — the P4A-09 deploy
-     * dialog verifies against ITS draft binding, not the tabs'.
+     * The VerifyCtx the workspace can offer (P6-05): the role->unit
+     * binding from the op store's `deploy` slice — the ONE binding the
+     * Flow chips and the Deploy wizard share — each bound unit's
+     * capability registry and vehicle class, its reported home and
+     * battery level, and the op's own fences. Empty maps are left
+     * undefined so a rule that needs them reports "not checked" instead
+     * of guessing. p_binding (optional) overrides the store binding.
      */
     fn_buildCtx(p_binding) {
         const ctx = {};
@@ -103,7 +88,25 @@ class ClssOpVerify {
                     }
                     const cls = fn_isStaticUnit(unit) ? 'static'
                         : fn_classFromAndruav(unit.m_VehicleType).vehicle;
-                    if (cls !== undefined && cls !== null) fleet[party] = { cls };
+                    if (cls !== undefined && cls !== null) {
+                        // P6-05 — homes + battery: the geometry/endurance
+                        // rules (P5-04/P5-05) read them from fleet facts;
+                        // cls is the required key — no class, no entry
+                        const facts = { cls };
+                        const c_home = unit.m_Geo_Tags?.p_HomePoint;
+                        if (c_home !== null && c_home !== undefined && c_home.m_isValid === true
+                            && typeof c_home.lat === 'number' && typeof c_home.lng === 'number') {
+                            facts.home = (typeof c_home.alt === 'number')
+                                ? [c_home.lat, c_home.lng, c_home.alt]
+                                : [c_home.lat, c_home.lng];
+                        }
+                        const c_bat = unit.m_Power?._FCB?.p_Battery;
+                        if (c_bat?.p_hasPowerInfo === true
+                            && typeof c_bat.FCB_BatteryRemaining === 'number') {
+                            facts.battery_pct = c_bat.FCB_BatteryRemaining;
+                        }
+                        fleet[party] = facts;
+                    }
                 }
             }
             if (Object.keys(registries).length > 0) ctx.registries = registries;
@@ -116,11 +119,10 @@ class ClssOpVerify {
         return ctx;
     }
 
-    /** role -> [party] from the registered provider ({} when none). */
+    /** role -> [party] — the opStore deploy binding (P6-05 single source). */
     fn_tabBinding() {
-        const binding = (this.m_tabBindingProvider !== null)
-            ? this.m_tabBindingProvider() : {};
-        return (binding !== null && typeof binding === 'object') ? binding : {};
+        const c_binding = js_opStore.fn_getSnapshot().deploy.binding;
+        return (c_binding !== null && typeof c_binding === 'object') ? c_binding : {};
     }
 
     /**
@@ -150,14 +152,17 @@ class ClssOpVerify {
     }
 
     /**
-     * TASK-P5-06 — run the dynamic template checks in a Web Worker.
-     * ctx.dynamic is what turns the DYN rules on (needs:['dynamic']);
-     * the live editor uses the small sample set (8 uniform anchors —
-     * the deploy/CI run takes the full 20 via scripts/verify-op.js).
+     * TASK-P5-06 / P6-05 — run the dynamic template checks in a Web
+     * Worker. ctx.dynamic is what turns the DYN rules on
+     * (needs:['dynamic']); the live editor uses the small sample set
+     * (8 uniform anchors), the deploy wizard's verify step runs the
+     * full set (20 — the same count scripts/verify-op.js uses at CI).
+     * p_opts.binding makes the worker see the wizard's binding;
+     * p_opts.anchors overrides the sample count.
      * Returns false when a run is in flight, there is no op, or the
      * platform has no Worker.
      */
-    fn_checkTemplates() {
+    fn_checkTemplates(p_opts) {
         const op = js_operation.m_operation;
         if (op === null || this.m_dynRunning === true) return false;
         if (typeof Worker !== 'function') return false;
@@ -171,8 +176,11 @@ class ClssOpVerify {
         } catch (e) {
             return false;
         }
-        const ctx = this.fn_buildCtx();
-        ctx.dynamic = { anchors: 8 };
+        const ctx = this.fn_buildCtx(p_opts?.binding);
+        ctx.dynamic = {
+            anchors: (Number.isInteger(p_opts?.anchors) && p_opts.anchors > 0)
+                ? p_opts.anchors : 8,
+        };
         this.m_dynRunning = true;
         js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
         const finish = () => {
@@ -249,6 +257,19 @@ class ClssOpVerify {
         const key = fn_ackKey(p_finding);
         if (p_on === true) this.m_ack.add(key);
         else this.m_ack.delete(key);
+        js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
+    }
+
+    /**
+     * P6-05 — drop every acknowledgement: a changed operation or a
+     * changed deploy binding clears acks outright (strictly — not just
+     * the stale-key pruning fn_verifyNow does), so the wizard's Verify
+     * step always asks for fresh ticks after an edit.
+     */
+    fn_clearAcks() {
+        if (this.m_ack.size === 0) return;
+        this.m_ack = new Set();
+        this.m_sig = null;   // the next verify broadcast is not suppressed
         js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
     }
 

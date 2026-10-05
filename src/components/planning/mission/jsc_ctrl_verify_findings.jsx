@@ -7,21 +7,9 @@ import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js';
 import i18n from '../../../js/i18n.js';
 
-// the editor's verify context binding comes from the plan tabs: each
-// tab's selected unit binds its role. Registered at module scope so the
-// store itself never imports the plan manager (keeps js_opDeploy's
-// import chain light for tests).
-js_opVerify.fn_setTabBindingProvider(() => {
-    const binding = {};
-    for (const plan of js_mapmission_planmanager.fn_getPlans()) {
-        const role = plan?.m_role;
-        const party = plan?.m_selectedUnit;
-        if (typeof role !== 'string' || role === '') continue;
-        if (party === null || party === undefined || party === 0 || party === '') continue;
-        binding[role] = [...(binding[role] ?? []), String(party)];
-    }
-    return binding;
-});
+// TASK-P6-05 — the verifier context's binding is the opStore `deploy`
+// slice (fn_tabBinding reads it): the same binding the Flow chips and
+// the Deploy wizard use. The old plan-tab provider was retired here.
 
 /**
  * TASK-P5-01 — the verifier findings list, mounted inside the operation

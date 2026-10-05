@@ -1,0 +1,604 @@
+/**
+ * TASK-P6-05 — ClssDeployWizard: the Deploy tab's four-step deploy
+ * wizard (Bind → Verify → Prepare → Start → Run).
+ *
+ * A thin view: the step arithmetic lives in the pure
+ * core/mission/deploy/deployWizard.ts, the binding + wizard record in
+ * the opStore `deploy` slice (the same binding Flow and Verify read),
+ * and every wire/timer/persistence side effect in js_opDeploy. This
+ * component only renders state and calls the store APIs.
+ *
+ * Steps:
+ *   bind    roles × online-unit list with fit reasons + Suggest
+ *   verify  the full P5 verifier over the store binding (incl. the
+ *           dynamic Worker checks at the deploy anchor count) — errors
+ *           block, warnings need a tick, infos collapse
+ *   prepare per-role package summary (hash/size/schema/fences) + the
+ *           sent/READY/FAIL/armed/clock matrix with per-unit Retry
+ *   start   per-role start-mission pickers, arm exemptions, fleet-clock
+ *           quality + countdown, typed confirm before START
+ *   run     every unit answered 'started' — the workspace jumps to Run
+ *
+ * ABORT is always visible (P4A-09): it sends {a:"abort"} to the run's
+ * units and returns the wizard to Bind, keeping the binding draft.
+ */
+import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+
+import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
+import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
+import { useOpStore } from '../../../js/hooks/useOpStore.js';
+import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
+import { js_opVerify } from '../../../js/plan/js_opVerify.js';
+import { js_fleetClock } from '../../../js/fleet/js_fleetClock.js';
+import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
+import { fn_roleCountRange } from '../../../js/core/mission/deploy/binding';
+import {
+    fn_deployNextStep, fn_deployBack, fn_deployGoto, fn_deployStepIndex,
+    DEPLOY_STEPS,
+} from '../../../js/core/mission/deploy/deployWizard';
+import i18n from '../../../js/i18n.js';
+
+const PHASE_BADGE = {
+    pending: 'bg-secondary',
+    sent: 'bg-info text-dark',
+    ready: 'bg-success',
+    fail: 'bg-danger',
+    starting: 'bg-info text-dark',
+    started: 'bg-primary',
+};
+
+const STEP_LABEL = {
+    bind: 'stepBind', verify: 'stepVerify', prepare: 'stepPrepare',
+    start: 'stepStart', run: 'stepRun',
+};
+
+function fn_T(p_key, p_default) {
+    return i18n.t(p_key, { ns: 'opDeploy', defaultValue: p_default ?? p_key });
+}
+
+/** roster clock quality -> label ('—' when the unit never rosters). */
+function fn_clockBadge(p_v) {
+    const tq = p_v?.clockQuality;
+    if (tq === undefined || tq === null) {
+        return <span className="badge bg-secondary" data-role="clock-state">—</span>;
+    }
+    if (tq >= 2) return <span className="badge bg-success" data-role="clock-state">{fn_T('clockSynced', 'synced')}</span>;
+    if (tq === 1) return <span className="badge bg-warning text-dark" data-role="clock-state">{fn_T('clockHoldover', 'holdover')}</span>;
+    return <span className="badge bg-danger" data-role="clock-state">{fn_T('clockUnsynced', 'unsynced')}</span>;
+}
+
+/** arm-state cell of the deploy matrix. */
+function fn_armBadge(p_u) {
+    if (p_u.needsArm !== true) {
+        return <span className="badge bg-secondary">{fn_T('armNa', 'n/a')}</span>;
+    }
+    if (p_u.armedStale === true) {
+        return <span className="badge bg-warning text-dark">{fn_T('armedStale', 'armed? (stale)')}</span>;
+    }
+    return p_u.armed
+        ? <span className="badge bg-success">{fn_T('armed', 'armed')}</span>
+        : <span className="badge bg-warning text-dark">{fn_T('disarmed', 'disarmed')}</span>;
+}
+
+/** why a unit does not need arming (static / sensor start / ground). */
+function fn_exemptReason(p_op, p_role, p_vehicle) {
+    const c_role = p_op?.roles?.[p_role];
+    if (p_vehicle?.isStatic === true || c_role?.vehicle === 'static') {
+        return fn_T('exemptStatic', 'static — no arming');
+    }
+    if (c_role?.start === 'ground' && c_role?.auto_launch === true) {
+        return fn_T('exemptGround', 'ground start — auto-launch');
+    }
+    return fn_T('exemptSensor', 'sensor — no arming');
+}
+
+export function ClssDeployWizard({ p_onSwitchTab }) {
+    const c_state = useOpStore();
+    const c_op = c_state.op;
+    const c_deploy = c_state.deploy;
+    const [, fn_repaint] = useReducer((x) => x + 1, 0);
+    const [m_startMissions, setStartMissions] = useState({});
+    const [m_stepErrors, setStepErrors] = useState([]);
+    const m_prevStep = useRef(c_deploy.step);
+
+    // a GCS reload restores the persisted wizard record once the SAME
+    // operation is loaded (fn_restore is op-hash gated — safe to nudge)
+    useEffect(() => { js_opDeploy.fn_restore(); }, []);
+
+    // countdown/armed display tick — 1 s repaint while mounted
+    useEffect(() => {
+        const c_t = setInterval(() => fn_repaint(), 1000);
+        return () => clearInterval(c_t);
+    }, []);
+
+    // every unit answered 'started' -> the wizard is at 'run' and the
+    // workspace jumps to the Run tab (only on an observed transition —
+    // a restored 'run' state does not yank the tab)
+    useEffect(() => {
+        if (m_prevStep.current !== 'run' && c_deploy.step === 'run') {
+            if (typeof p_onSwitchTab === 'function') p_onSwitchTab('run');
+        }
+        m_prevStep.current = c_deploy.step;
+    }, [c_deploy.step, p_onSwitchTab]);
+
+    const c_session = js_opDeploy.fn_session();
+    const c_vehicles = js_opDeploy.fn_vehicles();
+    const c_check = js_opDeploy.fn_validate();
+    const c_gates = js_opDeploy.fn_gates();
+    const c_nextStep = fn_deployNextStep(c_deploy, c_gates);
+    const c_curIdx = fn_deployStepIndex(c_deploy.step);
+    const c_findings = js_opVerify.fn_findings();
+    const c_errors = c_findings.filter((f) => f.sev === 'error');
+    const c_warnings = c_findings.filter((f) => f.sev === 'warning');
+    const c_infos = c_findings.filter((f) => f.sev === 'info');
+    const c_dynRunning = js_opVerify.fn_dynRunning();
+
+    /* ------------------------------- handlers ------------------------------- */
+
+    const fn_onToggle = useCallback((p_role, p_party) => {
+        js_opDeploy.fn_toggleBound(p_role, p_party);
+    }, []);
+
+    const fn_onBack = useCallback(() => {
+        js_opDeploy.fn_setDeploy(fn_deployBack(c_deploy));
+    }, [c_deploy]);
+
+    const fn_onGoto = useCallback((p_step) => {
+        // only steps already visited may be jumped to (the pure goto clamps)
+        js_opDeploy.fn_setDeploy(fn_deployGoto(c_deploy, p_step));
+    }, [c_deploy]);
+
+    /**
+     * Next = the wizard's forward edge. verify -> prepare is the moment
+     * PREPARE goes out (fn_prepare re-verifies + compiles + sends); a
+     * failed send attempt keeps the wizard on verify with the errors.
+     */
+    const fn_onNext = useCallback(() => {
+        setStepErrors([]);
+        if (c_deploy.step === 'bind') {
+            if (!c_gates.bindingOk) return;
+            // entering verify: full re-verify + the dynamic Worker run
+            // against THIS binding (deploy = the full 20 anchors)
+            js_opVerify.fn_verifyNow(c_deploy.binding);
+            js_opVerify.fn_checkTemplates({ binding: c_deploy.binding, anchors: 20 });
+            js_opDeploy.fn_setDeploy({ step: 'verify' });
+            return;
+        }
+        if (c_deploy.step === 'verify') {
+            if (!c_gates.verifyOk) return;
+            const c_res = js_opDeploy.fn_prepare();
+            if (c_res.ok !== true) {
+                setStepErrors(c_res.errors ?? [{ path: '', message: 'PREPARE failed' }]);
+            }
+            return;
+        }
+        if (c_deploy.step === 'prepare' && c_gates.allReady) {
+            js_opDeploy.fn_setDeploy({ step: 'start' });
+        }
+    }, [c_deploy, c_gates]);
+
+    const fn_onReverify = useCallback(() => {
+        js_opVerify.fn_verifyNow(c_deploy.binding);
+        js_opVerify.fn_checkTemplates({ binding: c_deploy.binding, anchors: 20 });
+        fn_repaint();
+    }, [c_deploy.binding]);
+
+    const fn_onStart = useCallback(() => {
+        const c_fc = js_fleetClock.fn_nowFleet();
+        const c_unsynced = c_fc.tq === 0;
+        const c_sessionNow = js_opDeploy.fn_session();
+        const c_lines = (c_sessionNow === null) ? ''
+            : '\n' + c_sessionNow.fn_units().map((u) => `${u.role}: ${u.party}`).join('\n');
+        fn_do_modal_confirmation(
+            fn_T('confirmStartTitle', 'Start fleet'),
+            fn_T('confirmStartBody', 'Start the fleet run now? (t_start = now_fleet + 5 s)')
+                + c_lines
+                + (c_unsynced ? `\n${fn_T('tq0Warn', 'WARNING: no fleet time — units start on their own clocks')}` : ''),
+            () => {
+                const c_res = js_opDeploy.fn_sendStart(m_startMissions);
+                if (c_res.ok !== true) setStepErrors([{ path: '', message: c_res.error ?? 'start failed' }]);
+            },
+            fn_T('confirmStartBtn', 'Start'));
+    }, [m_startMissions]);
+
+    const fn_onAbort = useCallback(() => {
+        fn_do_modal_confirmation(
+            fn_T('confirmAbortTitle', 'Abort fleet deploy'),
+            fn_T('confirmAbortBody', 'Abort the deploy on every bound vehicle?'),
+            () => { js_opDeploy.fn_abortWizard('operator'); },
+            fn_T('confirmAbortBtn', 'Abort'));
+    }, []);
+
+    /* ------------------------------- sections ------------------------------- */
+
+    const fn_renderBind = () => {
+        const c_roles = Object.keys(c_op?.roles ?? {});
+        return (
+            <div data-role="step-bind">
+                <div className="d-flex align-items-center mb-2">
+                    <strong>{fn_T('bindTitle', 'Bind vehicles to roles')}</strong>
+                    <button type="button" className="btn btn-outline-light btn-sm ms-auto"
+                        data-role="deploy-suggest"
+                        onClick={() => js_opDeploy.fn_suggest()}>
+                        {fn_T('suggest', 'Suggest')}
+                    </button>
+                </div>
+                {c_roles.map((roleName) => {
+                    const c_role = c_op.roles[roleName];
+                    const c_range = fn_roleCountRange(c_role?.count);
+                    const c_bound = c_deploy.binding[roleName] ?? [];
+                    const c_countBad = c_bound.length < c_range.min || c_bound.length > c_range.max;
+                    const c_sorted = [...c_vehicles].sort((a, b) => {
+                        const fa = js_opDeploy.fn_fit(roleName, a).fit;
+                        const fb = js_opDeploy.fn_fit(roleName, b).fit;
+                        if (fa !== fb) return fa ? -1 : 1;
+                        return a.name.localeCompare(b.name);
+                    });
+                    return (
+                        <div key={roleName} className="mb-3" data-role="bind-role" data-role-name={roleName}>
+                            <div className="d-flex align-items-center mb-1">
+                                <strong className="me-2">{roleName}</strong>
+                                <span className={`badge ${c_countBad ? 'bg-danger' : 'bg-secondary'} me-2`}
+                                    data-role="bind-count">
+                                    {c_bound.length}/{c_range.min === c_range.max ? c_range.min : `${c_range.min}-${c_range.max}`}
+                                </span>
+                                <span className="text-muted small">
+                                    {c_role?.vehicle ?? 'any'}
+                                    {(c_role?.requires ?? []).length > 0
+                                        && ` · ${fn_T('requires', 'requires')} ${c_role.requires.join(', ')}`}
+                                    {(() => { const n = js_opDeploy.fn_fenceCount(roleName, null);
+                                        return n > 0 ? ` · ${fn_T('fencesTag', 'fences')} ${n}` : ''; })()}
+                                    {c_role?.start === 'ground' && ` · ${fn_T('groundTag', 'ground start')}`}
+                                </span>
+                            </div>
+                            <div className="list-group" style={{ maxHeight: '160px', overflowY: 'auto' }}>
+                                {c_sorted.length === 0 && (
+                                    <div className="list-group-item text-muted">{fn_T('noUnits', 'no online units')}</div>)}
+                                {c_sorted.map((v) => {
+                                    const c_fit = js_opDeploy.fn_fit(roleName, v);
+                                    const c_checked = c_bound.includes(v.party);
+                                    const c_bad = (c_fit.reasons ?? []).filter((r) => !r.ok);
+                                    const c_good = (c_fit.reasons ?? []).filter((r) => r.ok);
+                                    return (
+                                        <label key={v.party} data-role="bind-cell" data-party={v.party}
+                                            className="list-group-item list-group-item-action d-flex align-items-center py-1">
+                                            <input type="checkbox" className="form-check-input me-2"
+                                                checked={c_checked}
+                                                onChange={() => fn_onToggle(roleName, v.party)} />
+                                            <span className={c_fit.fit ? '' : 'text-muted'}>{v.name}</span>
+                                            {v.hasSupervisor !== true && (
+                                                <span className="badge bg-danger ms-2" data-role="no-supervisor">
+                                                    {fn_T('noSupervisor', 'no supervisor')}</span>)}
+                                            {v.deVersion !== undefined && (
+                                                <span className="badge bg-secondary ms-1">{v.deVersion}</span>)}
+                                            {v.pkgSchemas !== undefined && (
+                                                <span className="badge bg-secondary ms-1"
+                                                    title={fn_T('pkgSchemaTip', 'package schemas the unit accepts')}>
+                                                    {fn_T('pkgSchema', 'pkg')} {v.pkgSchemas.join('/')}</span>)}
+                                            <span className="ms-2">
+                                                {c_bad.length === 0
+                                                    ? c_good.map((r, i) => (
+                                                        <span key={i} className="badge bg-secondary me-1">{r.text}</span>))
+                                                    : c_bad.map((r, i) => (
+                                                        <span key={i} className="badge bg-danger me-1">{r.text}</span>))}
+                                            </span>
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    );
+                })}
+                {c_check.errors.length > 0 && (
+                    <div className="alert alert-danger py-1 small" data-role="bind-errors">
+                        {c_check.errors.map((e, i) => (
+                            <div key={i}>{e.path}: {e.message}</div>))}
+                    </div>)}
+            </div>
+        );
+    };
+
+    const fn_renderVerify = () => (
+        <div data-role="step-verify">
+            <div className="d-flex align-items-center mb-2">
+                <strong>{fn_T('verifyTitle', 'Verify')}</strong>
+                <button type="button" className="btn btn-outline-light btn-sm ms-auto"
+                    data-role="reverify" disabled={c_dynRunning}
+                    onClick={fn_onReverify}>
+                    {c_dynRunning
+                        ? fn_T('dynRunning', 'checking templates…')
+                        : fn_T('reverify', 'Re-verify')}
+                </button>
+            </div>
+            {c_errors.length > 0 && (
+                <div className="alert alert-danger py-1 small" data-role="verify-errors">
+                    {c_errors.map((f, i) => (
+                        <div key={i}>{`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}</div>))}
+                </div>)}
+            {c_warnings.length > 0 && (
+                <div className="alert alert-warning py-1 small" data-role="verify-warnings">
+                    <div className="text-dark mb-1">
+                        {fn_T('verifyAckTip', 'acknowledge each warning before deploy — the keys are stored with the package')}
+                    </div>
+                    {c_warnings.map((f, i) => (
+                        <label key={i} className="form-check-label d-flex align-items-center gap-1 text-dark"
+                            data-role="verify-ack-row">
+                            <input type="checkbox" className="form-check-input mt-0"
+                                checked={js_opVerify.fn_isAcked(f)}
+                                onChange={(e) => js_opVerify.fn_setAck(f, e.target.checked)} />
+                            {`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}
+                        </label>))}
+                </div>)}
+            {c_infos.length > 0 && (
+                <details className="small text-muted" data-role="verify-infos">
+                    <summary>{fn_T('infos', 'info')} ({c_infos.length})</summary>
+                    {c_infos.map((f, i) => (
+                        <div key={i}>{`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}</div>))}
+                </details>)}
+            {c_findings.length === 0 && (
+                <div className="text-muted small">{fn_T('verifyClean', 'no findings')}</div>)}
+        </div>
+    );
+
+    const fn_renderPackages = () => {
+        const c_packages = c_session?.fn_data().packages ?? {};
+        const c_keys = Object.keys(c_packages);
+        if (c_keys.length === 0) return null;
+        return (
+            <div className="mb-2" data-role="pkg-summary">
+                {c_keys.map((role) => {
+                    const c_pkg = c_packages[role];
+                    let c_schema = '';
+                    try { c_schema = JSON.parse(c_pkg.pkg).schema ?? ''; } catch (e) { /* never */ }
+                    return (
+                        <div key={role} className="small" data-role="pkg-row" data-pkg-role={role}>
+                            <span className="badge bg-secondary me-1">{role} → {c_pkg.vehicleClass}</span>
+                            <span className="text-muted" data-role="pkg-hash">{c_pkg.hash.slice(0, 19)}…</span>
+                            <span className="text-muted ms-2" data-role="pkg-size">{c_pkg.pkg.length} B</span>
+                            <span className="text-muted ms-2" data-role="pkg-schema">{c_schema}</span>
+                            <span className="text-muted ms-2" data-role="pkg-fences">
+                                {fn_T('fencesTag', 'fences')} {js_opDeploy.fn_fenceCount(role, null)}</span>
+                        </div>
+                    );
+                })}
+            </div>
+        );
+    };
+
+    const fn_renderMatrix = () => {
+        if (c_session === null) return null;
+        return (
+            <div className="mb-3" data-role="deploy-matrix">
+                <strong>{fn_T('matrix', 'Deploy matrix')}</strong>
+                <table className="table table-sm table-dark mb-0 mt-1">
+                    <thead>
+                        <tr>
+                            <th>{fn_T('colVehicle', 'vehicle')}</th>
+                            <th>{fn_T('colRole', 'role')}</th>
+                            <th title={fn_T('fencesTip', 'operation fences installed at PREPARE')}>{fn_T('colFences', 'fences')}</th>
+                            <th>{fn_T('colState', 'state')}</th>
+                            <th>{fn_T('colArmed', 'armed')}</th>
+                            <th>{fn_T('colClock', 'clock')}</th>
+                            <th>{fn_T('colDetail', 'detail')}</th><th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {c_session.fn_units().map((u) => (
+                            <tr key={u.party} data-role="matrix-row" data-party={u.party}>
+                                <td>{u.party}</td>
+                                <td><span className="badge bg-secondary">{u.role}</span></td>
+                                <td><span className="badge bg-secondary" data-role="fence-count">
+                                    {js_opDeploy.fn_fenceCount(u.role, u.party)}</span></td>
+                                <td><span className={`badge ${PHASE_BADGE[u.phase] ?? 'bg-secondary'}`}
+                                    data-role="matrix-phase">{u.phase}</span></td>
+                                <td>{fn_armBadge(u)}</td>
+                                <td>{fn_clockBadge(js_opDeploy.fn_vehicleByParty(u.party))}</td>
+                                <td className="small">
+                                    {u.phase === 'fail' && u.why === 'bad package'
+                                        ? fn_T('tooOld', 'unit software too old')
+                                        : (u.why ?? '')}</td>
+                                <td>
+                                    {(u.phase === 'fail' || u.phase === 'pending') && (
+                                        <button type="button"
+                                            className="btn btn-outline-light btn-sm py-0"
+                                            data-role="matrix-retry"
+                                            onClick={() => js_opDeploy.fn_retry(u.party)}>
+                                            {fn_T('retry', 'Retry')}
+                                        </button>)}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        );
+    };
+
+    const fn_renderPrepare = () => {
+        const c_blockers = (c_session !== null) ? c_session.fn_startBlockers() : [];
+        return (
+            <div data-role="step-prepare">
+                <strong>{fn_T('prepareTitle', 'Prepare')}</strong>
+                {fn_renderPackages()}
+                {fn_renderMatrix()}
+                {c_session !== null && !c_gates.allReady && c_blockers.length > 0 && (
+                    <div className="alert alert-warning py-1 small" data-role="prepare-blockers">
+                        {c_blockers.map((b, i) => (<div key={i}>{b}</div>))}
+                    </div>)}
+                {c_gates.allReady && (
+                    <div className="alert alert-success py-1 small" data-role="prepare-ready">
+                        {fn_T('allReady', 'all vehicles READY — continue to START')}
+                        {js_opDeploy.m_archived === true && ` · ${fn_T('archived', 'archived')}`}
+                    </div>)}
+            </div>
+        );
+    };
+
+    const fn_renderStart = () => {
+        const c_pkgs = c_session?.fn_data().packages ?? {};
+        const c_fc = js_fleetClock.fn_nowFleet();
+        const c_canStart = js_opDeploy.fn_canStart();
+        const c_blockers = (c_session !== null) ? c_session.fn_startBlockers() : [];
+        const c_byParty = {};
+        for (const v of c_vehicles) c_byParty[v.party] = v;
+        const c_msLeft = (c_session !== null && typeof c_session.fn_data().tStart === 'number' && c_session.fn_data().tStart > 0)
+            ? Math.max(0, c_session.fn_data().tStart - c_fc.ms) : null;
+        return (
+            <div data-role="step-start">
+                <strong>{fn_T('startTitle', 'Start')}</strong>
+                <div className="small text-muted mb-2">
+                    {fn_T('fleetClock', 'fleet clock')}: {fn_clockBadge({ clockQuality: c_fc.tq })}
+                    {c_fc.tq >= 1 && ` t_start = now + ${5} s`}
+                </div>
+                {fn_renderMatrix()}
+                {/* per-role start mission + per-vehicle arm requirement */}
+                {Object.keys(c_pkgs).map((role) => {
+                    const c_opts = c_pkgs[role].missions ?? [];
+                    const c_sel = m_startMissions[role] ?? '';
+                    return (
+                        <div key={role} className="d-flex align-items-center mb-1" data-role="start-role" data-role-name={role}>
+                            <label className="form-label small text-muted me-2 mb-0">
+                                {role} {fn_T('startMission', 'start mission')}
+                            </label>
+                            {c_opts.length > 1 && (
+                                <select className="form-select form-select-sm w-auto"
+                                    data-role="start-mission"
+                                    value={c_sel}
+                                    onChange={(e) => {
+                                        setStartMissions({ ...m_startMissions, [role]: e.target.value });
+                                        js_opDeploy.fn_setStartMission(role, e.target.value);
+                                    }}>
+                                    <option value=''>{fn_T('defaultMission', 'package default (op.start)')}</option>
+                                    {c_opts.map((m) => (
+                                        <option key={m.id} value={m.id}>
+                                            {m.id}{m.isStart ? ` ${fn_T('opStartTag', '(op.start)')}` : ''}{m.isSensor ? ` · ${fn_T('sensorTag', 'sensor')}` : ''}
+                                        </option>))}
+                                </select>)}
+                            <span className="ms-2 small text-muted">
+                                {(c_deploy.binding[role] ?? []).map((p) => {
+                                    const c_v = c_byParty[p];
+                                    const c_u = c_session?.fn_unit(p);
+                                    const c_txt = (c_u !== undefined && c_u.needsArm === true)
+                                        ? `${p}: ${fn_T('armRequired', 'must be armed')}`
+                                        : `${p}: ${fn_exemptReason(c_op, role, c_v)}`;
+                                    return <span key={p} className="badge bg-secondary me-1">{c_txt}</span>;
+                                })}
+                            </span>
+                        </div>
+                    );
+                })}
+                {c_msLeft !== null && c_msLeft > 0 && (
+                    <div className="alert alert-info py-1 small" data-role="start-countdown">
+                        {fn_T('countdown', 'starting in')} {Math.ceil(c_msLeft / 1000)} s
+                    </div>)}
+                {!c_canStart && c_blockers.length > 0 && (
+                    <div className="alert alert-warning py-1 small" data-role="start-blockers">
+                        {c_blockers.map((b, i) => (<div key={i}>{b}</div>))}
+                    </div>)}
+                <button type="button" className="btn btn-success btn-sm mt-1"
+                    data-role="deploy-start" disabled={!c_canStart}
+                    onClick={fn_onStart}>
+                    {fn_T('start', 'START fleet')}
+                </button>
+            </div>
+        );
+    };
+
+    const fn_renderRun = () => (
+        <div data-role="step-run">
+            <div className="alert alert-primary py-1 small" data-role="run-note">
+                {fn_T('running', 'the fleet run is live — vehicles report to the Run tab')}
+            </div>
+            {fn_renderMatrix()}
+            {typeof p_onSwitchTab === 'function' && (
+                <button type="button" className="btn btn-outline-light btn-sm"
+                    data-role="goto-run"
+                    onClick={() => p_onSwitchTab('run')}>
+                    {fn_T('gotoRun', 'Open Run tab')}
+                </button>)}
+        </div>
+    );
+
+    /* ------------------------------- render ------------------------------- */
+
+    if (c_op === null) {
+        return (
+            <div className="css_margin_top_small" data-role="deploy-wizard">
+                <p className="text-warning">{fn_T('noOp', 'Load or build an operation first (Op: panel).')}</p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="css_margin_top_small" data-role="deploy-wizard" data-step={c_deploy.step}>
+            {/* session + verifier + unit/roster events repaint the matrix */}
+            <EventBridge eventName={js_event.EE_opDeployUpdated} onEvent={() => {
+                // a binding change re-verifies against the new draft while
+                // the wizard sits on the verify step
+                if (js_opDeploy.fn_deploy().step === 'verify') {
+                    js_opVerify.fn_verifyNow(js_opDeploy.fn_binding());
+                }
+                fn_repaint();
+            }} />
+            <EventBridge eventName={js_event.EE_opVerifyUpdated} onEvent={() => fn_repaint()} />
+            <EventBridge eventName={js_event.EE_unitUpdated} onEvent={() => { js_opDeploy.fn_syncArmed(); fn_repaint(); }} />
+            <EventBridge eventName={js_event.EE_fleetRosterUpdated} onEvent={() => fn_repaint()} />
+
+            {/* step pills — clicks may only go backwards (goto clamps) */}
+            <ul className="nav nav-pills mb-2" data-role="deploy-steps">
+                {DEPLOY_STEPS.map((s) => {
+                    const c_i = fn_deployStepIndex(s);
+                    return (
+                        <li key={s} className="nav-item">
+                            <button type="button"
+                                className={`nav-link py-0 px-2 me-1 ${s === c_deploy.step ? 'active' : ''}`}
+                                data-role="deploy-step" data-step={s}
+                                disabled={c_i > c_curIdx}
+                                onClick={() => fn_onGoto(s)}>
+                                {fn_T(STEP_LABEL[s], s)}
+                            </button>
+                        </li>
+                    );
+                })}
+            </ul>
+
+            {m_stepErrors.length > 0 && (
+                <div className="alert alert-danger py-1 small" data-role="step-errors">
+                    {m_stepErrors.map((e, i) => (
+                        <div key={i}>{e.path !== '' ? `${e.path}: ` : ''}{e.message}</div>))}
+                </div>)}
+
+            {c_deploy.step === 'bind' && fn_renderBind()}
+            {c_deploy.step === 'verify' && fn_renderVerify()}
+            {c_deploy.step === 'prepare' && fn_renderPrepare()}
+            {c_deploy.step === 'start' && fn_renderStart()}
+            {c_deploy.step === 'run' && fn_renderRun()}
+
+            {/* bottom bar: Back / Next — ABORT always visible (P4A-09) */}
+            <div className="btn-group d-flex flex-wrap mt-2" data-role="deploy-footer">
+                <button type="button" className="btn btn-outline-secondary btn-sm"
+                    data-role="deploy-back" disabled={c_curIdx <= 0 || c_deploy.step === 'run'}
+                    onClick={fn_onBack}>
+                    {fn_T('wizBack', 'Back')}
+                </button>
+                <button type="button" className="btn btn-primary btn-sm"
+                    data-role="deploy-next" disabled={c_nextStep === null || c_deploy.step === 'start'}
+                    onClick={fn_onNext}>
+                    {c_deploy.step === 'verify' ? fn_T('prepare', 'PREPARE fleet') : fn_T('wizNext', 'Next')}
+                </button>
+                <button type="button" className="btn btn-outline-danger btn-sm"
+                    data-role="deploy-refresh" disabled={c_session === null}
+                    onClick={() => js_opDeploy.fn_sendStatus()}>
+                    {fn_T('refresh', 'Refresh status')}
+                </button>
+                <button type="button" className="btn btn-danger btn-sm"
+                    data-role="deploy-abort"
+                    onClick={fn_onAbort}>
+                    {fn_T('abort', 'ABORT')}
+                </button>
+            </div>
+        </div>
+    );
+}
+
+export default ClssDeployWizard;

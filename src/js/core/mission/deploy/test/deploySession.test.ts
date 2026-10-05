@@ -7,7 +7,7 @@
  */
 import {
     CDeploySession, fn_prepareMsg, fn_startMsg, fn_abortMsg, fn_statusMsg,
-    DEPLOY_PREPARE_TIMEOUT_MS,
+    DEPLOY_PREPARE_TIMEOUT_MS, DEPLOY_START_IN_MS,
     type DeploySessionData,
 } from '../deploySession';
 
@@ -103,6 +103,54 @@ describe('START gate', () => {
         s.fn_markSent('U1', 0);
         s.fn_noteReply('U1', { a: 'fail', run: 'run-1', why: 'wrong role' });
         expect(s.fn_canStart()).toBe(false);
+    });
+
+    it('P6-05 — a stale arm report does not count as armed', () => {
+        const s = mkSession([{ party: 'U1', role: 'r', armed: true }]);
+        s.fn_markSent('U1', 0);
+        s.fn_noteReply('U1', { a: 'ready', run: 'run-1' });
+        expect(s.fn_canStart()).toBe(true);
+        // the roster arm flag aged past the freshness window
+        s.fn_noteArmed('U1', true, true);
+        expect(s.fn_unit('U1')?.armed).toBe(false);
+        expect(s.fn_unit('U1')?.armedStale).toBe(true);
+        expect(s.fn_canStart()).toBe(false);
+        // a fresh report clears it
+        s.fn_noteArmed('U1', true, false);
+        expect(s.fn_canStart()).toBe(true);
+    });
+});
+
+describe('P6-05 — start-incomplete detection (L1)', () => {
+    it('a fail while a sibling is starting breaks the round', () => {
+        const s = mkSession([{ party: 'U1', role: 'r' }, { party: 'U2', role: 'r' }]);
+        s.fn_markStarting('U1');
+        s.fn_markStarting('U2');
+        s.fn_noteStartSent(1000);
+        expect(s.fn_startBroken(2000)).toBe(false);
+        s.fn_noteReply('U1', { a: 'started', run: 'run-1' });
+        s.fn_noteReply('U2', { a: 'fail', run: 'run-1', why: 'refused' });
+        expect(s.fn_startBroken(2000)).toBe(true);
+    });
+
+    it('a unit still starting past the deadline breaks the round', () => {
+        const s = mkSession([{ party: 'U1', role: 'r' }, { party: 'U2', role: 'r' }]);
+        s.fn_markStarting('U1');
+        s.fn_markStarting('U2');
+        s.fn_noteStartSent(1000);
+        s.fn_noteReply('U1', { a: 'started', run: 'run-1' });
+        // deadline = START send + start_in 5 s + 10 s grace = 1000 + 15000
+        expect(s.fn_startBroken(1000 + DEPLOY_START_IN_MS + 9000)).toBe(false);
+        expect(s.fn_startBroken(1000 + DEPLOY_START_IN_MS + 11000)).toBe(true);
+    });
+
+    it('no starting units -> nothing to break', () => {
+        const s = mkSession([{ party: 'U1', role: 'r' }]);
+        expect(s.fn_startBroken(1e9)).toBe(false);
+        s.fn_markStarting('U1');
+        s.fn_noteStartSent(0);
+        s.fn_noteReply('U1', { a: 'started', run: 'run-1' });
+        expect(s.fn_startBroken(1e9)).toBe(false);
     });
 });
 

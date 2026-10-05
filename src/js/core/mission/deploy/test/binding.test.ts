@@ -131,6 +131,21 @@ describe('fn_vehicleFitsRole - capabilities', () => {
                                  busyOp: 'rescue', busyState: 'READY' });
         expect(fn_vehicleFitsRole(op, 'cam', same, {}).fit).toBe(true);
     });
+
+    it('P6-05 — a unit that lists package schemas without de.package/2.2 fails fit', () => {
+        const c_caps = { camera: capEntry('m'), payload: capEntry('g') };
+        const old = mkV('U1', { caps: c_caps, pkgSchemas: ['de.package/2', 'de.package/2.1'] });
+        const f = fn_vehicleFitsRole(op, 'cam', old, {});
+        expect(f.fit).toBe(false);
+        expect(f.reasons.some((r) => r.code === 'schema' && !r.ok)).toBe(true);
+        const ok = mkV('U1', { caps: c_caps, pkgSchemas: ['de.package/2.1', 'de.package/2.2'] });
+        expect(fn_vehicleFitsRole(op, 'cam', ok, {}).fit).toBe(true);
+        // an unreported list shows 'unknown' and never blocks
+        const silent = mkV('U1', { caps: c_caps });
+        const g = fn_vehicleFitsRole(op, 'cam', silent, {});
+        expect(g.fit).toBe(true);
+        expect(g.reasons.some((r) => r.code === 'schema' && r.ok)).toBe(true);
+    });
 });
 
 describe('fn_validateBinding', () => {
@@ -173,9 +188,9 @@ describe('fn_validateBinding', () => {
 });
 
 describe('fn_suggestBinding', () => {
-    it('fills roles greedily up to max, never sharing a vehicle', () => {
+    it('P6-05 — fills roles up to MIN only, never sharing a vehicle', () => {
         const op = mkOp(
-            { cop: { count: { min: 1, max: 2 }, vehicle: 'copter' },
+            { cop: { count: { min: 1, max: 3 }, vehicle: 'copter' },
               spot: { count: 1, vehicle: 'static' } },
             { cop: { m: NAV_MISSION }, spot: { m: SENSOR_MISSION } },
         ) as Operation;
@@ -184,8 +199,60 @@ describe('fn_suggestBinding', () => {
             mkV('U1'), mkV('U2'), mkV('U3'),
         ];
         const b = fn_suggestBinding(op, vehicles);
-        expect(b['cop']).toEqual(['U1', 'U2']);
+        expect(b['cop']).toEqual(['U1']);          // min 1 — the operator adds U2/U3 by hand
         expect(b['spot']).toEqual(['S1']);
+    });
+
+    it('P6-05 — a vehicle fitting two roles cannot starve the scarcer one', () => {
+        // U1 fits both roles and is listed first; the scarcest-first
+        // matching must leave it (or move it) so 'cam' still reaches min
+        const op = mkOp(
+            { fly: { count: 1, vehicle: 'copter' },
+              cam: { count: 1, vehicle: 'copter', requires: ['camera'] } },
+            { fly: { m: NAV_MISSION }, cam: { m: SENSOR_MISSION } },
+        ) as Operation;
+        const camEntry = capEntry('cam_mod');
+        const vehicles = [
+            mkV('U1', { caps: { camera: camEntry } }),   // fits both roles
+            mkV('U2'),                                    // fly only
+        ];
+        const b = fn_suggestBinding(op, vehicles);
+        expect(b['cam']).toEqual(['U1']);
+        expect(b['fly']).toEqual(['U2']);
+    });
+
+    it('P6-05 — relocations let a shared vehicle unblock a stuck role', () => {
+        // 'lead' declared first and takes U1 greedily under the old
+        // algorithm; matching must hand U1 to 'escort' (only it fits)
+        // and give 'lead' U2 instead
+        const op = mkOp(
+            { lead: { count: 1, vehicle: 'copter' },
+              escort: { count: 1, vehicle: 'copter', requires: ['camera'] } },
+            { lead: { m: NAV_MISSION }, escort: { m: SENSOR_MISSION } },
+        ) as Operation;
+        const vehicles = [
+            mkV('U1', { caps: { camera: capEntry('cam_mod') } }),
+            mkV('U2'),
+        ];
+        const b = fn_suggestBinding(op, vehicles);
+        expect(b['escort']).toEqual(['U1']);
+        expect(b['lead']).toEqual(['U2']);
+    });
+
+    it('roles that cannot reach min are left short, not cross-classed', () => {
+        const op = mkOp(
+            { cop: { count: { min: 2, max: 3 }, vehicle: 'copter' },
+              anyR: { count: 1, vehicle: 'any' } },
+            { cop: { m: NAV_MISSION }, anyR: { m: NAV_MISSION } },
+        ) as Operation;
+        const vehicles = [mkV('U1'), mkV('P1', { vehicleClass: 'plane' })];
+        const b = fn_suggestBinding(op, vehicles);
+        // cop needs 2 copters — only U1 exists; anyR takes the plane
+        expect(b['cop']).toEqual(['U1']);
+        expect(b['anyR']).toEqual(['P1']);
+        const check = fn_validateBinding(op, b, vehicles);
+        expect(check.ok).toBe(false);
+        expect(check.errors.some((e) => e.message.indexOf('at least 2') >= 0)).toBe(true);
     });
 });
 
@@ -215,5 +282,14 @@ describe('role helpers', () => {
         expect(fn_roleNeedsArm(op, 'r', 'copter', 'look')).toBe(false);   // sensor start mission
         expect(fn_roleNeedsArm(op, 's', 'static')).toBe(false);          // static class
         expect(fn_roleNeedsArm(op, 's', 'copter')).toBe(false);          // all-sensor package
+    });
+
+    it('fn_roleNeedsArm: a ground-start role with auto_launch is exempt (P6-05)', () => {
+        const op = mkOp(
+            { g: { count: 1, start: 'ground', auto_launch: true },
+              g2: { count: 1, start: 'ground' } },
+            { g: { fly: NAV_MISSION }, g2: { fly: NAV_MISSION } }) as Operation;
+        expect(fn_roleNeedsArm(op, 'g', 'copter')).toBe(false);   // auto-launch ground role
+        expect(fn_roleNeedsArm(op, 'g2', 'copter')).toBe(true);   // ground without auto_launch still arms
     });
 });

@@ -31,6 +31,12 @@ import type {
     Operation, OperationEnd, Mission, Step, EventDecl, Phase, OpFence, TriggerRef, HandlerKey,
 } from '../types';
 import type { Finding } from '../verify/types';
+import { fn_opHash } from '../packageHash';
+import type { RoleBinding } from '../deploy/deployTypes';
+import {
+    fn_deployWizardInitial, fn_deploySanitizeBinding, fn_deployBindingEqual,
+    type DeployWizardState,
+} from '../deploy/deployWizard';
 
 /** undo history depth (decision U1). */
 const C_HISTORY_MAX = 100;
@@ -85,6 +91,18 @@ export interface OpHistoryEntry {
     selection: OpSelection;
 }
 
+/**
+ * TASK-P6-05 — the deploy wizard slice: the wizard record
+ * (deployWizard.ts — step, opHash, run, tStart) plus the live
+ * role -> party binding. This is the ONE binding every view shares:
+ * the Flow lane chips, the P5 verifier context and the Deploy tab all
+ * read it. It is fleet state, not document state — never an undo
+ * step, never dirty.
+ */
+export interface OpDeployState extends DeployWizardState {
+    binding: RoleBinding;
+}
+
 export interface OpStoreState {
     op: Operation | null;
     file: OpFileRef;
@@ -92,6 +110,7 @@ export interface OpStoreState {
     dirty: boolean;
     history: { past: OpHistoryEntry[]; future: OpHistoryEntry[] };
     checks: OpChecks;
+    deploy: OpDeployState;
 }
 
 /* ------------------------------------------------------------------ *
@@ -172,6 +191,12 @@ export type OpAction =
     | { type: 'setFile'; file: OpFilePatch }
     /** store the latest live-check output (js_opChecks) — never undo, never dirty. */
     | { type: 'setChecks'; checks: OpChecks }
+    /**
+     * TASK-P6-05 — merge a patch into the deploy slice (binding, wizard
+     * step, run, tStart, opHash). Binding values are sanitized; never an
+     * undo step, never dirty. js_opDeploy is the only writer.
+     */
+    | { type: 'setDeploy'; deploy: Partial<OpDeployState> }
     /** drop everything (the adapter's fn_clear). */
     | { type: 'reset' };
 
@@ -187,6 +212,10 @@ export interface OpDispatchResult {
  *  Pure helpers                                                       *
  * ------------------------------------------------------------------ */
 
+function fn_initialDeploy(): OpDeployState {
+    return { ...fn_deployWizardInitial(), binding: {} };
+}
+
 function fn_initialState(): OpStoreState {
     return {
         op: null,
@@ -195,6 +224,7 @@ function fn_initialState(): OpStoreState {
         dirty: false,
         history: { past: [], future: [] },
         checks: { errors: [], warnings: [], findings: [] },
+        deploy: fn_initialDeploy(),
     };
 }
 
@@ -765,6 +795,21 @@ export class ClssOpStore {
                 }
                 this.m_group = { key: undefined, t: 0 };
                 this.m_cleanOp = (p_action.dirty === true) ? null : c_stored;
+                /**
+                 * P6-05 — the deploy slice survives a load ONLY when the
+                 * incoming document is the same op the wizard state was
+                 * built for (the reload path re-loads the same .deop).
+                 * Any other document resets it — js_opDeploy's store
+                 * watch aborts a live run that no longer matches.
+                 */
+                let c_deploy = fn_initialDeploy();
+                if (c_stored !== null && this.m_state.deploy.opHash !== '') {
+                    try {
+                        if (fn_opHash(c_stored) === this.m_state.deploy.opHash) {
+                            c_deploy = this.m_state.deploy;
+                        }
+                    } catch (e) { /* a hashing hiccup never blocks a load */ }
+                }
                 this.m_state = {
                     ...this.m_state,
                     op: c_stored,
@@ -773,6 +818,7 @@ export class ClssOpStore {
                     dirty: p_action.dirty === true,
                     history: { past: [], future: [] },
                     checks: { errors: [], warnings: [], findings: [] },
+                    deploy: c_deploy,
                 };
                 this.fn_emit();
                 return fn_ok(true);
@@ -886,6 +932,21 @@ export class ClssOpStore {
                 this.m_state = { ...this.m_state, checks: p_action.checks };
                 this.fn_emit();
                 return fn_ok(true);
+            case 'setDeploy': {
+                const c_next: OpDeployState = { ...this.m_state.deploy, ...p_action.deploy };
+                if (p_action.deploy.binding !== undefined) {
+                    c_next.binding = fn_deploySanitizeBinding(p_action.deploy.binding);
+                }
+                const c_same = c_next.step === this.m_state.deploy.step
+                    && c_next.opHash === this.m_state.deploy.opHash
+                    && c_next.run === this.m_state.deploy.run
+                    && c_next.tStart === this.m_state.deploy.tStart
+                    && fn_deployBindingEqual(c_next.binding, this.m_state.deploy.binding);
+                if (c_same) return fn_ok(false);
+                this.m_state = { ...this.m_state, deploy: c_next };
+                this.fn_emit();
+                return fn_ok(true);
+            }
             case 'reset':
                 this.m_group = { key: undefined, t: 0 };
                 this.m_cleanOp = null;

@@ -16,7 +16,10 @@
  *  - one party may not be bound to two roles; all vehicles of a role must
  *    share one class (which also forbids static+flying mixes, S16)
  *  - a unit already bound to / running ANOTHER operation does not fit
- *  - Suggest fills roles greedily with fitting vehicles (up to max)
+ *  - Suggest (P6-05): a matching over the fitting vehicles, scarcest
+ *    role first, filling every role up to its MIN only — the operator
+ *    adds extras by hand; a vehicle fitting two roles cannot starve a
+ *    role a different assignment satisfies
  */
 import type { Operation, Role, RoleCount, VehicleClass, Mission } from '../types';
 import type { CapCapsMap, CapReportEntry } from '../capTypes';
@@ -171,6 +174,18 @@ export function fn_vehicleFitsRole(
             text: `running '${v.busyOp}'${v.busyState ? ` (${v.busyState})` : ''}` });
     }
 
+    // X1: a fleet deploy compiles to de.package/2.2 — a unit that lists
+    // the package schemas it accepts (comm.pkg_schemas) but not this one
+    // would answer 'fail "bad package"' at PREPARE; flag it at bind
+    // instead. An unreported list shows 'unknown', never a blocker.
+    if (v.pkgSchemas !== undefined) {
+        reasons.push(v.pkgSchemas.includes('de.package/2.2')
+            ? { ok: true, code: 'schema', text: 'accepts de.package/2.2' }
+            : { ok: false, code: 'schema', text: 'needs de.package/2.2' });
+    } else {
+        reasons.push({ ok: true, code: 'schema', text: 'pkg schema unknown' });
+    }
+
     return { party: v.party, fit: !reasons.some((r) => !r.ok), reasons };
 }
 
@@ -286,37 +301,154 @@ export function fn_validateBinding(
     return { ok: errors.length === 0, errors, partyRole, roleClass };
 }
 
+/** the class a candidate counts as for one role (isStatic wins). */
+function fn_vehicleCls(p_v: DeployVehicle): VehicleClass | undefined {
+    return p_v.isStatic ? 'static' : p_v.vehicleClass;
+}
+
 /**
- * Suggest: fill each role greedily (declaration order) with fitting,
- * not-yet-assigned vehicles, up to the role's max.
+ * TASK-P6-05 — Suggest, reworked per the P6-05 spec: a MATCHING over
+ * the fitting vehicles (augmenting paths, scarcest role first), so a
+ * vehicle that fits two roles can never block a valid assignment —
+ * when it has to move, its old role looks for a replacement.
+ * Roles fill up to their MIN only: the operator adds spare vehicles
+ * by hand. Roles that cannot reach min are left short — the binding
+ * validation lists them.
+ *
+ * Class rule: every role's members share one vehicle class. The role's
+ * class is picked by a budgeted search over candidate classes (for an
+ * 'any' role the class with the widest reach is tried first), and the
+ * capacitated matching runs under each pick until every role reaches
+ * min. When no assignment fills all roles, the scarcest-first pass
+ * still leaves the best partial binding.
  */
 export function fn_suggestBinding(
     op: Operation,
     vehicles: DeployVehicle[],
 ): RoleBinding {
+    const roleNames = Object.keys(op.roles ?? {});
     const binding: RoleBinding = {};
-    const partyRole: Record<string, string> = {};
-    for (const roleName of Object.keys(op.roles ?? {})) {
-        const { max } = fn_roleCountRange(op.roles?.[roleName]?.count);
-        const chosen: string[] = [];
-        for (const v of vehicles) {
-            if (chosen.length >= max) break;
-            if (partyRole[v.party] !== undefined) continue;
-            const fit = fn_vehicleFitsRole(op, roleName, v, { ...partyRole, [v.party]: roleName });
-            if (fit.fit) {
-                chosen.push(v.party);
-                partyRole[v.party] = roleName;
-            }
+    if (roleNames.length === 0) return binding;
+
+    // candidates ignore the 'bound' reason — the binding is built fresh
+    const c_cand: Record<string, DeployVehicle[]> = {};
+    const c_min: Record<string, number> = {};
+    const c_clsList: Record<string, VehicleClass[]> = {};
+    for (const c_roleName of roleNames) {
+        c_cand[c_roleName] = vehicles.filter((p_v) =>
+            fn_vehicleFitsRole(op, c_roleName, p_v, {}).fit);
+        c_min[c_roleName] = fn_roleCountRange(op.roles?.[c_roleName]?.count).min;
+        const c_cls: VehicleClass[] = [];
+        for (const c_v of c_cand[c_roleName]) {
+            const c_one = fn_vehicleCls(c_v);
+            if (c_one !== undefined && !c_cls.includes(c_one)) c_cls.push(c_one);
         }
-        binding[roleName] = chosen;
+        // widest reach first — the cheapest guess at a free class
+        c_cls.sort((a, b) =>
+            c_cand[c_roleName].filter((v) => fn_vehicleCls(v) === b).length
+            - c_cand[c_roleName].filter((v) => fn_vehicleCls(v) === a).length);
+        c_clsList[c_roleName] = c_cls;
     }
+    // scarcest first; declaration order is the tiebreak
+    const c_order = [...roleNames].sort((a, b) =>
+        (c_cand[a].length - c_cand[b].length)
+        || (roleNames.indexOf(a) - roleNames.indexOf(b)));
+
+    /**
+     * A capacitated bipartite matching under a fixed per-role class pick:
+     * repeatedly augment each role toward min. Augmenting paths relocate
+     * vehicles — a moved vehicle's old role finds a replacement through
+     * the same DFS — so the result is a max b-matching for the pick.
+     */
+    const fn_match = (
+        p_pick: Record<string, VehicleClass | undefined>,
+    ): { full: boolean; members: Record<string, string[]> } => {
+        const c_assign: Record<string, string> = {};   // party -> role
+        const c_members: Record<string, string[]> = {};
+        const fn_augment = (p_role: string, p_seenV: Set<string>, p_seenR: Set<string>): boolean => {
+            for (const c_v of c_cand[p_role]) {
+                if (fn_vehicleCls(c_v) !== p_pick[p_role]) continue;
+                if (p_seenV.has(c_v.party)) continue;
+                p_seenV.add(c_v.party);
+                const c_owner = c_assign[c_v.party];
+                if (c_owner === p_role) continue;       // already ours
+                if (c_owner === undefined) {
+                    c_assign[c_v.party] = p_role;
+                    (c_members[p_role] ??= []).push(c_v.party);
+                    return true;
+                }
+                if (p_seenR.has(c_owner)) continue;
+                p_seenR.add(c_owner);
+                // free the vehicle: the owner role must find a replacement
+                c_members[c_owner] = (c_members[c_owner] ?? []).filter((p) => p !== c_v.party);
+                delete c_assign[c_v.party];
+                if (fn_augment(c_owner, p_seenV, p_seenR)) {
+                    c_assign[c_v.party] = p_role;
+                    (c_members[p_role] ??= []).push(c_v.party);
+                    return true;
+                }
+                // no replacement — put the vehicle back
+                c_assign[c_v.party] = c_owner;
+                (c_members[c_owner] ??= []).push(c_v.party);
+            }
+            return false;
+        };
+        let c_full = true;
+        for (const c_roleName of c_order) {
+            while ((c_members[c_roleName]?.length ?? 0) < c_min[c_roleName]) {
+                if (!fn_augment(c_roleName, new Set(), new Set())) break;
+            }
+            if ((c_members[c_roleName]?.length ?? 0) < c_min[c_roleName]) c_full = false;
+        }
+        return { full: c_full, members: c_members };
+    };
+
+    // ---- the class-choice search, budgeted — a pick whose matching
+    // fills every role to min wins immediately; otherwise the pick with
+    // the most assigned members stands as the best partial binding
+    let c_found: Record<string, string[]> | null = null;
+    let c_bestMembers: Record<string, string[]> = {};
+    let c_bestScore = -1;
+    let c_budget = 256;
+    const c_pick: Record<string, VehicleClass | undefined> = {};
+    const fn_dfs = (p_i: number): void => {
+        if (c_found !== null || c_budget <= 0) return;
+        if (p_i >= c_order.length) {
+            c_budget--;
+            const c_res = fn_match(c_pick);
+            const c_score = Object.values(c_res.members).reduce((s, m) => s + m.length, 0);
+            if (c_res.full) { c_found = c_res.members; return; }
+            if (c_score > c_bestScore) { c_bestScore = c_score; c_bestMembers = c_res.members; }
+            return;
+        }
+        const c_r = c_order[p_i];
+        const c_cls = c_clsList[c_r];
+        if (c_cls.length === 0) {
+            c_pick[c_r] = undefined;
+            fn_dfs(p_i + 1);
+            return;
+        }
+        for (const c of c_cls) {
+            c_pick[c_r] = c;
+            fn_dfs(p_i + 1);
+            if (c_found !== null) return;
+        }
+    };
+    fn_dfs(0);
+
+    const c_members = c_found ?? c_bestMembers;
+
+    for (const c_roleName of roleNames) binding[c_roleName] = c_members[c_roleName] ?? [];
     return binding;
 }
 
 /**
- * S12: arming exemption. A bound vehicle needs to be armed only when its
- * role's package has FC items AND the chosen start mission is not a sensor
- * mission (a static role's package is all-sensor -> fc_items empty).
+ * S12 + P6-05: arming exemption. A bound vehicle needs to be armed only
+ * when its role's package has FC items AND the chosen start mission is
+ * not a sensor mission (a static role's package is all-sensor ->
+ * fc_items empty). A 'ground'-start role with auto_launch is exempt the
+ * same way de_comm treats it: the supervisor launches after approval,
+ * arming is not part of the START gate.
  */
 export function fn_roleNeedsArm(
     op: Operation,
@@ -325,6 +457,8 @@ export function fn_roleNeedsArm(
     startMission?: string,
 ): boolean {
     if (cls === 'static') return false;
+    const c_role = op.roles?.[roleName];
+    if (c_role?.start === 'ground' && c_role.auto_launch === true) return false;
     if (fn_roleAllSensor(op, roleName)) return false;
     if (startMission !== undefined) {
         const m = op.missions?.[roleName]?.[startMission] as Mission | undefined;

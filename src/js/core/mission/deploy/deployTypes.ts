@@ -26,12 +26,22 @@ export interface DeployVehicle {
     isStatic: boolean;
     /** m_Capabilities.caps (P3-02); {} when no report arrived */
     caps: CapCapsMap;
-    /** armed (m_isArmed / roster arm) */
+    /** armed (m_isArmed / roster arm) — false also when the roster flag is stale */
     armed: boolean;
+    /** P6-05 — the freshest arm report is older than 5 s: shown 'unknown', does not count */
+    armedStale?: boolean;
     /** operation the unit reports bound to / running; '' or undefined = free */
     busyOp?: string;
     /** its supervisor state while busy (RUNNING/PAUSED/READY/...) */
     busyState?: string;
+    /** P6-05 — newest fleet-roster clock quality ms.tq (0/1/2); undefined = no roster entry yet */
+    clockQuality?: number;
+    /** P6-05 — de.package schemas the unit advertises (caps comm.pkg_schemas); undefined = not reported */
+    pkgSchemas?: string[];
+    /** P6-05 — the unit's de_comm/de_common version tag (fn_getVersion); undefined = unreported */
+    deVersion?: string;
+    /** P6-05 — the unit reported a supervisor (1087): false = it cannot hold a deploy package */
+    hasSupervisor?: boolean;
 }
 
 export type FitReasonCode =
@@ -40,7 +50,8 @@ export type FitReasonCode =
     | 'sensor'    // static unit but the role has non-sensor missions
     | 'caps'      // a required namespace is missing
     | 'bound'     // already bound to another role in this binding
-    | 'busy';     // bound to / running another operation
+    | 'busy'      // bound to / running another operation
+    | 'schema';   // the unit does not accept the deploy package schema (P6-05)
 
 export interface FitReason {
     ok: boolean;

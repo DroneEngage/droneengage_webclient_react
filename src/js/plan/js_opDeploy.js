@@ -1,18 +1,32 @@
 /**
- * TASK-P4A-09 — js_opDeploy: the impure deploy store.
+ * TASK-P4A-09 / TASK-P6-05 — js_opDeploy: the impure deploy store.
  *
  * Owns everything the pure deploy core (core/mission/deploy/*) must not
  * touch: the unit list, the 1094 socket sends, the PREPARE timeout tick,
- * the fleet clock read for t_start, localStorage persistence (so a GCS
- * restart can restore the matrix via {a:"status"} replies) and the
- * de_package cloud archive. The dialog renders this store; all decisions
- * live in the pure core.
+ * the fleet clock read for t_start, storage persistence (so a GCS
+ * reload can restore the matrix via {a:"status"} replies) and the
+ * de_package cloud archive. The deploy wizard renders this store; all
+ * decisions live in the pure core.
  *
- * Flow: the dialog edits m_binding (fn_toggleBound/fn_suggest) ->
- * fn_prepare() validates + compiles one package per role ({fleet:true} ->
- * de.package/2.2) -> a fresh run UUID -> PREPARE to every bound party.
- * Replies arrive as __opControl pseudo-events via runtime.js ->
- * fn_noteReply(). START/ABORT/STATUS go out per party.
+ * P6-05 — state layout: the wizard record + the draft/live binding are
+ * the opStore `deploy` slice (the same binding Flow and Verify read).
+ * This class writes that slice, mirrors it into sessionStorage
+ * ('de_op_deploy_wizard_v1' — the GCS-reload restore record) and keeps
+ * the legacy localStorage session blob ('de_op_deploy_v1') so a GCS
+ * RESTART still restores the unit matrix.
+ *
+ * Flow: the wizard edits deploy.binding (fn_toggleBound/fn_suggest/
+ * fn_setBinding) -> fn_prepare() validates + compiles one package per
+ * role ({fleet:true} -> de.package/2.2) -> a fresh run UUID -> PREPARE
+ * to every bound party. Replies arrive as __opControl pseudo-events via
+ * runtime.js -> fn_noteReply(). START/ABORT/STATUS go out per party.
+ *
+ * Safety rules (P4A-09 review):
+ *   L1  START is all-or-nothing — a fail or a missing 'started' past
+ *       the deadline aborts the whole run.
+ *   L4  a binding change with a live run ABORTs the old run — the
+ *       fleet's cached bind map must never disagree with the store.
+ *   A   loading a different operation aborts a live run of the old op.
  */
 import * as js_session from '../state/session.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
@@ -21,8 +35,10 @@ import { js_operation } from './js_operation.js';
 import { js_opVerify } from './js_opVerify.js';
 import { AndruavClientFacade } from '../protocol/server_comm/js_andruav_facade.js';
 import { js_fleetClock } from '../fleet/js_fleetClock.js';
+import { js_fleetRoster } from '../fleet/js_fleetRoster.js';
+import { js_opStore } from '../core/mission/workspace/opStore';
 import { compileOperation } from '../core/mission/compile';
-import { fn_packageWire } from '../core/mission/packageHash';
+import { fn_packageWire, fn_opHash } from '../core/mission/packageHash';
 import { fn_registryFromUnitCaps, fn_registryFromStub } from '../core/mission/capRegistry';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../core/mission/vehicleClass';
 import {
@@ -34,9 +50,21 @@ import {
     CDeploySession, fn_prepareMsg, fn_startMsg, fn_abortMsg, fn_statusMsg,
     DEPLOY_START_IN_MS,
 } from '../core/mission/deploy/deploySession';
+import {
+    fn_deployWizardInitial, fn_deployRestore, fn_deployPrepared,
+    fn_deployStarted, fn_deployAllStarted,
+    fn_deployAbort, fn_deployBindingEqual, fn_deploySanitizeBinding,
+} from '../core/mission/deploy/deployWizard';
 
+/** legacy session blob — survives a browser RESTART (P4A-09 step 6). */
 const C_PERSIST_KEY = 'de_op_deploy_v1';
+/** P6-05 — the wizard record (step/opHash/run/tStart/binding) in sessionStorage. */
+const C_WIZARD_KEY = 'de_op_deploy_wizard_v1';
 const C_TICK_MS = 1000;
+/** while a run is live, {a:"status"} renews the units' READY state. */
+const C_STATUS_INTERVAL_MS = 60000;
+/** P4A-09 — an arm report older than this does not count as armed. */
+const C_ARMED_STALE_MS = 5000;
 
 function fn_newRunId() {
     return (typeof crypto !== 'undefined' && crypto.randomUUID)
@@ -47,36 +75,111 @@ function fn_newRunId() {
 class ClssOpDeploy {
 
     constructor() {
-        /** draft binding being edited before PREPARE: role -> [party] */
-        this.m_binding = {};
         /** active deploy session (null until PREPARE went out) */
         this.m_session = null;
         this.m_timer = null;
-        this.m_restored = false;
-        this.m_compile = null;   // last fn_compileAll() result for the dialog
+        this.m_compile = null;   // last fn_compileAll() result for the wizard
         this.m_archived = false; // cloud archive already done for this run
+        this.m_lastStatusAt = 0; // last {a:"status"} renewal send
+        this.m_startAborted = false;  // L1: abort already sent for this run
+        // store watch: op swap -> abort a stale run; deploy change -> persist
+        this.m_lastOp = undefined;
+        this.m_lastDeploy = undefined;
+        js_opStore.fn_subscribe(() => this.fn_onStore());
+    }
+
+    // ------------------------------------------------------------ store watch
+
+    /**
+     * P6-05 — the document/​deploy watcher. A new document whose hash is
+     * not the session's opHash retires the live run (ABORT to its
+     * units); every deploy-slice change is mirrored to storage.
+     * fn_restore is op-hash gated, so the same call drives both the
+     * mount path and the "op loaded after reload" path.
+     */
+    fn_onStore() {
+        const c_state = js_opStore.fn_getSnapshot();
+        if (c_state.op !== this.m_lastOp) {
+            this.m_lastOp = c_state.op;
+            this.m_compile = null;
+            js_opVerify.fn_clearAcks();    // a changed op clears acks (P6-05)
+            if (this.m_session !== null) {
+                const c_hash = (c_state.op !== null) ? this.fn_safeOpHash(c_state.op) : '';
+                if (c_hash !== this.m_session.fn_data().opHash) {
+                    this.fn_sendAbort('operation changed');
+                    this.m_session = null;
+                    this.m_archived = false;
+                }
+            }
+            this.fn_restore();
+        }
+        if (c_state.deploy !== this.m_lastDeploy) {
+            this.m_lastDeploy = c_state.deploy;
+            this.fn_persist();
+        }
+    }
+
+    /** fn_opHash wrapped — a hashing hiccup must never break deploy state. */
+    fn_safeOpHash(p_op) {
+        try { return fn_opHash(p_op); } catch (e) { return ''; }
     }
 
     // ------------------------------------------------------------ vehicles
 
-    /** CAndruavUnit -> DeployVehicle (the pure core's view of a unit). */
+    /**
+     * CAndruavUnit -> DeployVehicle (the pure core's view of a unit).
+     * P6-05: the fleet roster is consulted too — its operation/run say
+     * 'busy' even when no 1087 supervisor frame has arrived yet, its arm
+     * flag wins when fresh (older than 5 s -> armedStale, does not
+     * count), and its clock quality feeds the start matrix.
+     */
     fn_vehicleOf(p_unit) {
         if (p_unit === null || p_unit === undefined) return null;
         const cls = fn_classFromAndruav(p_unit.m_VehicleType).vehicle;
         const sv = p_unit.m_Supervisor;
-        const busy = (sv !== null && sv !== undefined &&
-                      (sv.st === 'RUNNING' || sv.st === 'PAUSED' ||
-                       (typeof sv.run === 'string' && sv.run !== '')))
-            ? { busyOp: (typeof sv.op === 'string' ? sv.op : '?'), busyState: sv.st }
-            : {};
+        const c_party = p_unit.getPartyID();
+        const c_entry = js_fleetRoster.fn_entryForParty(c_party);
+
+        let busy = {};
+        if (c_entry !== null && c_entry !== undefined
+            && c_entry.run_id !== '' && c_entry.state !== 'lost') {
+            busy = {
+                busyOp: c_entry.operation_name !== '' ? c_entry.operation_name : '?',
+                busyState: c_entry.supervisor_state,
+            };
+        } else if (sv !== null && sv !== undefined &&
+                   (sv.st === 'RUNNING' || sv.st === 'PAUSED' ||
+                    (typeof sv.run === 'string' && sv.run !== ''))) {
+            busy = { busyOp: (typeof sv.op === 'string' ? sv.op : '?'), busyState: sv.st };
+        }
+
+        // armed: a fresh roster arm flag beats the unit heartbeat copy;
+        // a stale one is shown but does not count (P4A-09 start safety)
+        let armed = p_unit.m_isArmed === true;
+        let armedStale = false;
+        if (c_entry !== null && c_entry !== undefined
+            && typeof c_entry.is_armed === 'boolean') {
+            armedStale = c_entry.age_ms > C_ARMED_STALE_MS;
+            armed = c_entry.is_armed === true && !armedStale;
+        }
+
+        const c_schemas = p_unit.m_Capabilities?.state?.comm?.pkg_schemas;
+        const c_ver = (typeof p_unit.fn_getVersion === 'function') ? p_unit.fn_getVersion() : undefined;
         return {
-            party: p_unit.getPartyID(),
-            name: p_unit.m_unitName || p_unit.getPartyID(),
+            party: c_party,
+            name: p_unit.m_unitName || c_party,
             online: p_unit.m_IsShutdown !== true,
             vehicleClass: cls,
             isStatic: fn_isStaticUnit(p_unit),
             caps: p_unit.m_Capabilities?.caps ?? {},
-            armed: p_unit.m_isArmed === true,
+            armed,
+            armedStale,
+            clockQuality: c_entry?.clock_quality,
+            pkgSchemas: Array.isArray(c_schemas)
+                ? c_schemas.filter((s) => typeof s === 'string') : undefined,
+            deVersion: (typeof c_ver === 'string' && c_ver !== '' && c_ver !== 'unknown')
+                ? c_ver : undefined,
+            hasSupervisor: sv !== null && sv !== undefined,
             ...busy,
         };
     }
@@ -100,14 +203,23 @@ class ClssOpDeploy {
         return this.fn_vehicleOf(unit);
     }
 
-    // ------------------------------------------------------------ binding draft
+    // ------------------------------------------------------------ binding (opStore.deploy)
 
-    fn_binding() { return this.m_binding; }
+    /** THE binding — the opStore deploy slice Flow/Verify share (P6-05). */
+    fn_binding() { return js_opStore.fn_getSnapshot().deploy.binding; }
 
-    /** rebuild party->role from the draft (fit checks need it live). */
+    /** the wizard record: step + opHash + run + tStart + binding. */
+    fn_deploy() { return js_opStore.fn_getSnapshot().deploy; }
+
+    /** write a patch into the deploy slice. */
+    fn_setDeploy(p_deploy) {
+        js_opStore.fn_dispatch({ type: 'setDeploy', deploy: p_deploy });
+    }
+
+    /** rebuild party->role from the binding (fit checks need it live). */
     fn_partyRole() {
         const m = {};
-        for (const [role, parties] of Object.entries(this.m_binding)) {
+        for (const [role, parties] of Object.entries(this.fn_binding())) {
             for (const p of parties) m[p] = role;
         }
         return m;
@@ -119,32 +231,62 @@ class ClssOpDeploy {
         return fn_vehicleFitsRole(op, p_role, p_vehicle, this.fn_partyRole());
     }
 
-    fn_toggleBound(p_role, p_party) {
-        const cur = this.m_binding[p_role] ?? [];
-        if (cur.includes(p_party)) {
-            this.m_binding[p_role] = cur.filter((p) => p !== p_party);
-        } else {
-            this.m_binding[p_role] = [...cur, p_party];
+    /**
+     * Write a new binding (P6-05): the store is the single source — the
+     * Flow chips and the verifier context update from the same write.
+     * P4A-09 L4: a live run's units hold the old fleet bind map, so a
+     * changed binding ABORTs the run and drops the session — the next
+     * PREPARE mints a fresh run id.
+     */
+    fn_setBinding(p_binding) {
+        const c_state = js_opStore.fn_getSnapshot();
+        if (fn_deployBindingEqual(c_state.deploy.binding, p_binding)) return;
+        const c_hadSession = this.m_session !== null;
+        this.m_compile = null;
+        if (c_hadSession) {
+            this.fn_sendAbort('binding changed');
+            this.m_session = null;
+            this.m_archived = false;
+            this.m_startAborted = false;
         }
+        js_opVerify.fn_clearAcks();      // a changed binding clears acks (P6-05)
+        const c_op = c_state.op;
+        this.fn_setDeploy({
+            binding: p_binding,
+            opHash: (c_op !== null) ? this.fn_safeOpHash(c_op) : '',
+            run: '',
+            tStart: 0,
+            ...(c_hadSession ? { step: 'bind' } : {}),
+        });
+        this.fn_persist();
         js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
     }
 
+    fn_toggleBound(p_role, p_party) {
+        const c_binding = this.fn_binding();
+        const c_cur = c_binding[p_role] ?? [];
+        this.fn_setBinding({
+            ...c_binding,
+            [p_role]: c_cur.includes(p_party)
+                ? c_cur.filter((p) => p !== p_party)
+                : [...c_cur, p_party],
+        });
+    }
+
     fn_setBound(p_role, p_parties) {
-        this.m_binding[p_role] = [...p_parties];
-        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+        this.fn_setBinding({ ...this.fn_binding(), [p_role]: [...p_parties] });
     }
 
     fn_suggest() {
         const op = js_operation.m_operation;
         if (op === null) return;
-        this.m_binding = fn_suggestBinding(op, this.fn_vehicles());
-        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+        this.fn_setBinding(fn_suggestBinding(op, this.fn_vehicles()));
     }
 
     fn_validate() {
         const op = js_operation.m_operation;
         if (op === null) return { ok: false, errors: [{ path: 'operation', message: 'no operation loaded' }], partyRole: {}, roleClass: {} };
-        return fn_validateBinding(op, this.m_binding, this.fn_vehicles());
+        return fn_validateBinding(op, this.fn_binding(), this.fn_vehicles());
     }
 
     /**
@@ -173,6 +315,7 @@ class ClssOpDeploy {
      * {path, message} for verbatim display.
      */
     fn_compileAll() {
+        const c_binding = this.fn_binding();
         const op = js_operation.m_operation;
         const out = { ok: false, packages: {}, errors: [] };
         if (op === null) {
@@ -191,7 +334,7 @@ class ClssOpDeploy {
 
         out.ok = true;
         for (const roleName of Object.keys(op.roles ?? {})) {
-            const parties = this.m_binding[roleName] ?? [];
+            const parties = c_binding[roleName] ?? [];
             const cls = fn_roleVehicleClass(op.roles[roleName], parties, byParty);
             if (cls.cls === undefined) {
                 out.ok = false;
@@ -234,19 +377,41 @@ class ClssOpDeploy {
     fn_session() { return this.m_session; }
     fn_runId() { return this.m_session ? this.m_session.fn_run() : null; }
 
+    /** the wizard's Next gates, computed for the current state. */
+    fn_gates() {
+        const c_session = this.m_session;
+        return {
+            bindingOk: this.fn_validate().ok,
+            verifyOk: js_opVerify.fn_gate().ok && js_opVerify.fn_dynRunning() !== true,
+            allReady: c_session !== null && c_session.fn_units().length > 0
+                && c_session.fn_units().every((u) => u.phase === 'ready'),
+            allStarted: c_session !== null && c_session.fn_allStarted(),
+        };
+    }
+
+    /** draft binding differs from the live session's — always false after
+     *  L4 aborts on the edit itself; kept for the wizard's notice text. */
+    fn_bindingChanged() {
+        return this.m_session !== null
+            && !fn_deployBindingEqual(this.fn_binding(), this.m_session.fn_data().binding);
+    }
+
     /**
      * Validate + compile, mint the run id, persist and send PREPARE to every
      * bound vehicle. Returns {ok, errors[]} - errors abort before any send.
+     * A live session is aborted first (redeploy or a binding the L4 rule
+     * could not catch — e.g. a session restored under an older binding).
      */
     fn_prepare() {
         const op = js_operation.m_operation;
         if (op === null) return { ok: false, errors: [{ path: 'operation', message: 'no operation loaded' }] };
+        const c_binding = this.fn_binding();
 
         // TASK-P5-01 — the verifier gate (V3) runs before any PREPARE
         // leaves: errors block outright, warnings block until the
-        // operator ticked each one (the dialog's checklist). Re-verified
-        // against the DRAFT binding so the verdict is current.
-        const c_findings = js_opVerify.fn_verifyNow(this.m_binding);
+        // operator ticked each one (the wizard's checklist). Re-verified
+        // against the STORE binding so the verdict is current.
+        const c_findings = js_opVerify.fn_verifyNow(c_binding);
         const c_verrors = c_findings.filter((f) => f.sev === 'error');
         if (c_verrors.length > 0) {
             return {
@@ -264,6 +429,14 @@ class ClssOpDeploy {
             };
         }
 
+        if (this.m_session !== null) {
+            // re-PREPARE — a new run every time; the old run is aborted
+            this.fn_sendAbort('redeploy');
+            this.m_session = null;
+            this.m_archived = false;
+            this.m_startAborted = false;
+        }
+
         const compiled = this.fn_compileAll();
         if (!compiled.ok) return { ok: false, errors: compiled.errors };
 
@@ -275,13 +448,14 @@ class ClssOpDeploy {
         for (const v of this.fn_vehicles()) byParty[v.party] = v;
 
         const units = [];
-        for (const [role, parties] of Object.entries(this.m_binding)) {
+        for (const [role, parties] of Object.entries(c_binding)) {
             const pkg = compiled.packages[role];
             for (const p of parties) {
                 const v = byParty[p];
                 units.push({
                     party: p, role, phase: 'pending',
                     armed: v ? v.armed : false,
+                    armedStale: v ? v.armedStale : false,
                     needsArm: fn_roleNeedsArm(op, role, pkg?.vehicleClass, pkg?.startMission),
                 });
             }
@@ -289,18 +463,21 @@ class ClssOpDeploy {
 
         this.m_session = new CDeploySession({
             op: op.op, opHash, run,
-            binding: JSON.parse(JSON.stringify(this.m_binding)),
+            binding: JSON.parse(JSON.stringify(c_binding)),
             packages: compiled.packages,
             units,
         });
         this.m_archived = false;
+        this.m_startAborted = false;
+        this.m_lastStatusAt = Date.now();
+        this.fn_setDeploy(fn_deployPrepared(this.fn_deploy(), run, opHash));
         this.fn_persist();
         this.fn_armTimer();
 
         // the whole bind map goes to every unit (a vehicle checks its own
         // party -> role and learns its fleet peers from the rest)
         const bind = {};
-        for (const [role, parties] of Object.entries(this.m_binding)) {
+        for (const [role, parties] of Object.entries(c_binding)) {
             for (const p of parties) bind[p] = role;
         }
         const now = Date.now();
@@ -339,14 +516,17 @@ class ClssOpDeploy {
 
     /**
      * Refresh the armed flags the session checks against (m_isArmed /
-     * supervisor state move without 1094 traffic).
+     * roster state move without 1094 traffic). A stale arm report does
+     * not count as armed (P6-05).
      */
     fn_syncArmed() {
         if (this.m_session === null) return;
         let changed = false;
         for (const u of this.m_session.fn_units()) {
             const v = this.fn_vehicleByParty(u.party);
-            if (v !== null) changed = this.m_session.fn_noteArmed(u.party, v.armed) || changed;
+            if (v !== null) {
+                changed = this.m_session.fn_noteArmed(u.party, v.armed, v.armedStale === true) || changed;
+            }
         }
         if (changed) js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
     }
@@ -358,13 +538,44 @@ class ClssOpDeploy {
     }
 
     /**
+     * The operator's per-role start-mission pick (start step). Stored on
+     * the session package so the START wire message and the arm
+     * exemption both follow the pick; needsArm is recomputed per bound
+     * unit (a sensor start mission exempts arming, S12).
+     */
+    fn_setStartMission(p_role, p_mission) {
+        const c_session = this.m_session;
+        if (c_session === null) return;
+        const c_pkg = c_session.fn_data().packages[p_role];
+        if (c_pkg === undefined) return;
+        c_pkg.startMission = (typeof p_mission === 'string' && p_mission !== '')
+            ? p_mission : undefined;
+        const op = js_operation.m_operation;
+        if (op !== null) {
+            for (const u of c_session.fn_units()) {
+                if (u.role === p_role) {
+                    u.needsArm = fn_roleNeedsArm(op, p_role, c_pkg.vehicleClass, c_pkg.startMission);
+                }
+            }
+        }
+        this.fn_persist();
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    /**
      * START the fleet: t_start = now_fleet + 5 s on the GCS's
      * server-synced clock; units without fleet time fall back to
      * start_in_ms from receipt. p_startMissions = {role: mission} overrides
      * (missing roles use the package's op.start mission).
+     * All-or-nothing (L1): any post-START failure aborts the run — see
+     * fn_checkStartBroken.
      */
     fn_sendStart(p_startMissions) {
         if (this.m_session === null) return { ok: false, error: 'no deploy session' };
+        this.fn_syncArmed();   // fresh arm check right before the send
+        if (!this.m_session.fn_canStart()) {
+            return { ok: false, error: 'fleet is not READY/armed' };
+        }
         const fc = js_fleetClock.fn_nowFleet();
         const t_start = fc.tq >= 1 ? fc.ms + DEPLOY_START_IN_MS : undefined;
         const start = {};
@@ -379,6 +590,9 @@ class ClssOpDeploy {
             this.m_session.fn_markStarting(u.party);
         }
         this.m_session.fn_data().tStart = t_start;
+        this.m_session.fn_noteStartSent(Date.now());
+        this.m_startAborted = false;
+        this.fn_setDeploy(fn_deployStarted(this.fn_deploy(), t_start ?? 0));
         this.fn_persist();
         js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
         return { ok: true, tStart: t_start };
@@ -395,8 +609,28 @@ class ClssOpDeploy {
     }
 
     /**
-     * Restore after a GCS restart: ask every bound unit for its state in
-     * this run; {a:"status"} replies rebuild the matrix.
+     * The wizard's ABORT / "new deploy": sends {a:"abort"} for the live
+     * run (if any) and returns the wizard to Bind, keeping the binding
+     * draft so the operator can re-prepare.
+     */
+    fn_abortWizard(p_why) {
+        const c_deploy = this.fn_deploy();
+        const c_res = fn_deployAbort(c_deploy);
+        if (this.m_session !== null) {
+            this.fn_sendAbort(p_why ?? (c_res.run !== '' ? c_res.run : 'operator'));
+            this.m_session = null;
+        }
+        this.m_compile = null;
+        this.m_archived = false;
+        this.m_startAborted = false;
+        this.fn_setDeploy({ ...c_res.state, binding: c_deploy.binding });
+        this.fn_persist();
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    /**
+     * Restore after a GCS reload/restart: ask every bound unit for its
+     * state in this run; {a:"status"} replies rebuild the matrix.
      */
     fn_sendStatus() {
         if (this.m_session === null) return;
@@ -415,7 +649,26 @@ class ClssOpDeploy {
         const party = p_data.unit?.getPartyID?.() ?? p_data.senderID;
         if (typeof party !== 'string') return;
         if (this.m_session.fn_noteReply(party, p_data.entry)) {
+            this.fn_checkStartBroken();
+            if (this.m_session.fn_allStarted()
+                && this.fn_deploy().step !== 'run') {
+                this.fn_setDeploy(fn_deployAllStarted(this.fn_deploy()));
+            }
             this.fn_persist();
+            js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+        }
+    }
+
+    /**
+     * L1 — a START round that went bad aborts the run: a unit failed
+     * after 'starting' or a unit never answered past its deadline
+     * (start_in + 10 s grace). Sent once per run.
+     */
+    fn_checkStartBroken() {
+        if (this.m_session === null || this.m_startAborted) return;
+        if (this.m_session.fn_startBroken(Date.now())) {
+            this.m_startAborted = true;
+            this.fn_sendAbort('start incomplete');
             js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
         }
     }
@@ -455,12 +708,14 @@ class ClssOpDeploy {
 
     // ------------------------------------------------------------ lifecycle
 
-    /** new binding round: drop the session (units get a fresh PREPARE). */
+    /** drop the deploy state entirely (units get a fresh PREPARE round). */
     fn_reset() {
+        if (this.m_session !== null) this.fn_sendAbort('new deploy');
         this.m_session = null;
-        this.m_binding = {};
         this.m_compile = null;
         this.m_archived = false;
+        this.m_startAborted = false;
+        this.fn_setDeploy({ ...fn_deployWizardInitial(), binding: {} });
         this.fn_persist();
         js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
     }
@@ -474,9 +729,18 @@ class ClssOpDeploy {
         if (this.m_session === null) return;
         const flipped = this.m_session.fn_tickTimeouts(Date.now());
         this.fn_syncArmed();
+        this.fn_checkStartBroken();
         if (this.m_session.fn_prepareSettled() &&
             this.m_session.fn_units().every((u) => u.phase === 'ready')) {
             this.fn_archive();
+        }
+        // the READY state on the vehicles expires — renew it while the
+        // run sits waiting for START (P4A-09 step 6 keepalive)
+        const c_units = this.m_session.fn_units();
+        if (c_units.some((u) => u.phase === 'ready')
+            && Date.now() - this.m_lastStatusAt > C_STATUS_INTERVAL_MS) {
+            this.m_lastStatusAt = Date.now();
+            this.fn_sendStatus();
         }
         if (flipped.length > 0) {
             this.fn_persist();
@@ -486,10 +750,23 @@ class ClssOpDeploy {
 
     // ------------------------------------------------------------ persistence
 
+    /**
+     * Persist deploy state: the wizard record (step/opHash/run/tStart/
+     * binding) to sessionStorage — the P6-05 GCS-reload restore source —
+     * plus the legacy localStorage session blob that lets a full browser
+     * restart still rebuild the matrix from {a:"status"} replies.
+     */
     fn_persist() {
+        const c_deploy = this.fn_deploy();
+        try {
+            window.sessionStorage.setItem(C_WIZARD_KEY, JSON.stringify({
+                ...c_deploy,
+                archived: this.m_archived,
+            }));
+        } catch (e) { /* storage blocked - the deploy still works live */ }
         try {
             const data = {
-                binding: this.m_binding,
+                binding: c_deploy.binding,
                 session: this.m_session ? this.m_session.fn_data() : null,
             };
             window.localStorage.setItem(C_PERSIST_KEY, JSON.stringify(data));
@@ -497,30 +774,108 @@ class ClssOpDeploy {
     }
 
     /**
-     * Load the persisted session (GCS restart path). 'sent' units go back
-     * to 'pending' - the STATUS replies will re-mark them.
+     * Restore after a GCS reload (P6-05): the sessionStorage wizard
+     * record only applies when its opHash matches the LOADED operation —
+     * a different document means a stale record stays untouched.
+     * Binding comes from the record; the unit matrix is rebuilt by
+     * recompiling the packages (deterministic: same op, same binding,
+     * same hashes) and asking every bound unit for its state via
+     * {a:"status",run}. Falls back to the legacy localStorage session
+     * blob when no wizard record exists (browser restart).
      */
     fn_restore() {
-        if (this.m_restored) return;
-        this.m_restored = true;
         try {
-            const raw = window.localStorage.getItem(C_PERSIST_KEY);
-            if (raw === null) return;
-            const data = JSON.parse(raw);
-            this.m_binding = data.binding ?? {};
-            if (data.session !== null && data.session !== undefined) {
-                for (const u of data.session.units ?? []) {
-                    if (u.phase === 'sent' || u.phase === 'starting') {
-                        u.phase = 'pending';
-                        u.why = 'restore pending';
+            const c_state = js_opStore.fn_getSnapshot();
+            const c_op = c_state.op;
+            if (c_op === null) return false;
+            const c_opHash = this.fn_safeOpHash(c_op);
+            if (c_opHash === '') return false;
+
+            const c_rawW = window.sessionStorage?.getItem(C_WIZARD_KEY);
+            if (typeof c_rawW === 'string' && c_rawW !== '') {
+                const c_rec = JSON.parse(c_rawW);
+                const c_wiz = fn_deployRestore(c_rec);
+                if (c_wiz.opHash === c_opHash) {
+                    const c_binding = fn_deploySanitizeBinding(c_rec.binding);
+                    this.fn_setDeploy({ binding: c_binding, ...c_wiz });
+                    this.m_archived = c_rec.archived === true;
+                    if (c_wiz.run !== '' && this.m_session === null) {
+                        // rebuild the session: same op + same binding ->
+                        // same packages/hashes; units start pending and
+                        // the status replies re-mark them (stale armed
+                        // flags are never trusted — synced fresh below)
+                        const c_compiled = this.fn_compileAll();
+                        if (c_compiled.ok) {
+                            const c_units = [];
+                            for (const [role, parties] of Object.entries(c_binding)) {
+                                for (const p of parties) {
+                                    c_units.push({
+                                        party: p, role, phase: 'pending',
+                                        armed: false, needsArm: fn_roleNeedsArm(
+                                            c_op, role,
+                                            c_compiled.packages[role]?.vehicleClass,
+                                            c_compiled.packages[role]?.startMission),
+                                    });
+                                }
+                            }
+                            this.m_session = new CDeploySession({
+                                op: c_op.op, opHash: c_opHash, run: c_wiz.run,
+                                binding: c_binding,
+                                packages: c_compiled.packages,
+                                units: c_units,
+                                tStart: c_wiz.tStart,
+                            });
+                            this.m_startAborted = false;
+                            this.fn_armTimer();
+                            this.fn_sendStatus();
+                            this.fn_syncArmed();
+                        } else {
+                            // no session can be rebuilt — the run is
+                            // orphaned; keep the binding, back to bind
+                            this.fn_setDeploy({ step: 'bind', run: '', tStart: 0 });
+                        }
                     }
+                    this.fn_persist();
+                    js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+                    return true;
                 }
-                this.m_session = new CDeploySession(data.session);
-                this.fn_armTimer();
-                this.fn_sendStatus();
             }
+
+            // legacy path: the P4A-09 localStorage session blob
+            const c_rawL = window.localStorage.getItem(C_PERSIST_KEY);
+            if (c_rawL === null) return false;
+            const data = JSON.parse(c_rawL);
+            const c_binding = fn_deploySanitizeBinding(data.binding);
+            if (data.session !== null && typeof data.session === 'object') {
+                const c_sess = data.session;
+                if (c_sess.opHash === c_opHash) {
+                    for (const u of c_sess.units ?? []) {
+                        if (u.phase === 'sent' || u.phase === 'starting') {
+                            u.phase = 'pending';
+                            u.why = 'restore pending';
+                        }
+                        u.armed = false;   // stale arm flags never survive a reload
+                    }
+                    this.m_session = new CDeploySession(c_sess);
+                    this.fn_setDeploy({
+                        binding: fn_deploySanitizeBinding(c_sess.binding ?? c_binding),
+                        step: this.m_session.fn_allStarted() ? 'run' : 'prepare',
+                        run: c_sess.run ?? '',
+                        opHash: c_opHash, tStart: c_sess.tStart ?? 0,
+                    });
+                    this.fn_armTimer();
+                    this.fn_sendStatus();
+                    this.fn_syncArmed();
+                }
+            } else if (Object.keys(c_binding).length > 0) {
+                this.fn_setDeploy({ binding: c_binding });
+            }
+            this.fn_persist();
+            js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+            return true;
         } catch (e) {
             this.m_session = null;
+            return false;
         }
     }
 }

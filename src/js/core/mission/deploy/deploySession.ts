@@ -39,8 +39,14 @@ export interface DeployUnitState {
     hash?: string;
     /** ms stamp of the last PREPARE send (caller clock) */
     sentAt?: number;
+    /**
+     * effective armed: the freshest source said armed AND the report was
+     * not stale (P6-05 — an arm flag older than 5 s does not count).
+     */
     armed: boolean;
-    /** false for static roles / sensor start missions (S12) */
+    /** the last arm report was stale — display hint, armed stays false */
+    armedStale?: boolean;
+    /** false for static roles / sensor start missions / ground auto-launch (S12, P6-05) */
     needsArm: boolean;
 }
 
@@ -55,6 +61,8 @@ export interface DeploySessionData {
     units: DeployUnitState[];
     /** the GCS's fleet-time start stamp once START went out (0 = none) */
     tStart?: number;
+    /** P6-05 — caller-clock ms when START went out (the L1 deadline base) */
+    startSentAt?: number;
 }
 
 export class CDeploySession {
@@ -201,12 +209,39 @@ export class CDeploySession {
             this.m_s.units.every((u) => u.phase === 'started');
     }
 
+    /**
+     * P6-05 — the START round went bad: START already went out but some
+     * unit failed in the 'starting' window, or a unit is still waiting
+     * past its deadline (START send + start_in_ms + 10 s grace). The
+     * impure store turns a true here into a fleet ABORT — START is
+     * all-or-nothing, half-started fleets are never left running.
+     */
+    fn_noteStartSent(now: number): void {
+        this.m_s.startSentAt = now;
+    }
+
+    fn_startBroken(now: number): boolean {
+        const c_sent = this.m_s.startSentAt;
+        if (c_sent === undefined) return false;          // no START round yet
+        if (this.fn_allStarted()) return false;          // the round completed
+        if (this.m_s.units.some((u) => u.phase === 'fail')) return true;
+        return (now - c_sent) > DEPLOY_START_IN_MS + 10000;
+    }
+
     // ------------------------------------------------ live updates
 
-    fn_noteArmed(party: string, armed: boolean): boolean {
+    /**
+     * Update a unit's armed flag. `stale` = the freshest arm source is
+     * older than the 5 s freshness window — the flag is then shown as
+     * 'unknown' and does NOT count toward the START gate (P6-05).
+     */
+    fn_noteArmed(party: string, armed: boolean, stale?: boolean): boolean {
         const u = this.fn_unit(party);
-        if (u === undefined || u.armed === armed) return false;
-        u.armed = armed;
+        if (u === undefined) return false;
+        const c_effective = armed === true && stale !== true;
+        if (u.armed === c_effective && u.armedStale === stale) return false;
+        u.armed = c_effective;
+        u.armedStale = stale;
         return true;
     }
 }

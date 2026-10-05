@@ -124,13 +124,15 @@ export function ClssFlowView(p_props) {
         if (c_op === null) return null;
         return fn_flowLayout(c_op, {
             ctx: js_opVerify.fn_buildCtx(),
-            binding: js_opDeploy.fn_binding(),
+            // P6-05 — the lane chips read the store's deploy binding
+            // directly, the same source the Deploy wizard edits
+            binding: c_state.deploy.binding,
             findings: c_state.checks.findings,
             collapsedRoles: m_collRoles,
             collapsedPhases: m_collPhases,
             search: m_search,
         });
-    }, [c_op, c_state.checks.findings, m_collRoles, m_collPhases, m_search]);
+    }, [c_op, c_state.deploy.binding, c_state.checks.findings, m_collRoles, m_collPhases, m_search]);
 
     // measure every rendered port into overlay coordinates (jsdom: all 0)
     useLayoutEffect(() => {

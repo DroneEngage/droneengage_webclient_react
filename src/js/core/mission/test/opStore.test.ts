@@ -8,6 +8,7 @@
  */
 
 import { ClssOpStore } from '../workspace/opStore';
+import { fn_opHash } from '../packageHash';
 import type { Operation, Mission, Step, Phase, OpFence } from '../types';
 
 // jest injects describe/test/expect at runtime; no @types/jest is
@@ -492,5 +493,75 @@ describe('opStore — selection / checks / subscription', () => {
         const res = store.fn_dispatch({ type: 'addMission', role: 'solo', id: 'frozen', mission: frozen });
         expect(res.ok).toBe(true);
         expect(store.fn_getSnapshot().op?.missions?.solo.frozen).toEqual(frozen);
+    });
+});
+
+describe('opStore — the deploy slice (P6-05)', () => {
+    test('setDeploy merges a patch — no undo step, no dirty', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({
+            type: 'setDeploy',
+            deploy: { binding: { solo: ['U1'] }, step: 'verify', opHash: 'h1' },
+        });
+        const s = store.fn_getSnapshot();
+        expect(s.deploy.binding).toEqual({ solo: ['U1'] });
+        expect(s.deploy.step).toBe('verify');
+        expect(s.deploy.opHash).toBe('h1');
+        expect(s.history.past).toHaveLength(0);
+        expect(s.dirty).toBe(false);
+    });
+
+    test('setDeploy sanitizes the binding — dupes, empties and dead roles drop', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({
+            type: 'setDeploy',
+            deploy: { binding: { solo: ['U1', 'U1', '', 'U2'], empty: [] } as never },
+        });
+        expect(store.fn_getSnapshot().deploy.binding).toEqual({ solo: ['U1', 'U2'] });
+    });
+
+    test('an identical patch is a no-op — no emit', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'setDeploy', deploy: { binding: { solo: ['U1'] }, step: 'bind' } });
+        let n = 0;
+        store.fn_subscribe(() => { n += 1; });
+        const res = store.fn_dispatch({ type: 'setDeploy', deploy: { binding: { solo: ['U1'] }, step: 'bind' } });
+        expect(res.changed).toBe(false);
+        expect(n).toBe(0);
+    });
+
+    test('load keeps the deploy slice only when the doc hash still matches', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({
+            type: 'setDeploy',
+            deploy: {
+                binding: { solo: ['U1'] }, step: 'prepare',
+                opHash: fn_opHash(OP_MAIN), run: 'run-1',
+            },
+        });
+        // reloading the SAME document keeps the wizard record (the GCS
+        // reload path re-loads the same .deop)
+        store.fn_dispatch({ type: 'load', op: OP_MAIN });
+        let s = store.fn_getSnapshot();
+        expect(s.deploy.run).toBe('run-1');
+        expect(s.deploy.step).toBe('prepare');
+        // a DIFFERENT document resets it — js_opDeploy's store watch
+        // aborts the stale run
+        const other = { ...OP_MAIN, op: 'other_op' } as unknown as Operation;
+        store.fn_dispatch({ type: 'load', op: other });
+        s = store.fn_getSnapshot();
+        expect(s.deploy.run).toBe('');
+        expect(s.deploy.step).toBe('bind');
+        expect(s.deploy.binding).toEqual({});
+    });
+
+    test('reset clears the deploy slice', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'setDeploy', deploy: { binding: { solo: ['U1'] }, run: 'r' } });
+        store.fn_dispatch({ type: 'reset' });
+        const s = store.fn_getSnapshot();
+        expect(s.deploy.binding).toEqual({});
+        expect(s.deploy.step).toBe('bind');
+        expect(s.deploy.run).toBe('');
     });
 });
