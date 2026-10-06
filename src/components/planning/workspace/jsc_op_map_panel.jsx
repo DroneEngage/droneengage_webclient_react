@@ -46,6 +46,9 @@ export function ClssOpMapPanel({ p_active }) {
     const c_pv = js_opMapEditor.fn_previewState();
     const c_diag = js_opMapEditor.fn_diag();
     const c_legend = fn_mapLayerLegend(c_state.op);
+    // the pattern select still needs an existing document (a pattern is
+    // a mission step); the draw tools auto-create a bare op on the
+    // finished shape (js_opMapEditor.fn_onShapeCreated)
     const c_canEdit = c_state.op !== null;
     // P6-03B — the Add-pattern gate (the tooltip names the refusal).
     const c_patGate = fn_patternGate(c_state.op, c_state.selection);
@@ -62,22 +65,22 @@ export function ClssOpMapPanel({ p_active }) {
             {/* draw tools — one store action per finished shape */}
             <div className="d-flex flex-wrap gap-1" data-role="map-tools">
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="map-draw-area" disabled={!c_canEdit}
+                    data-role="map-draw-area"
                     title={fn_T('mapDrawAreaTip', 'draw the operation area polygon on the map')}
                     onClick={() => js_opMapEditor.fn_drawArea()}>
                     {fn_T('mapDrawArea', 'draw the operation area')}</button>
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="map-draw-fence-poly" disabled={!c_canEdit}
+                    data-role="map-draw-fence-poly"
                     title={fn_T('mapDrawFencePolyTip', 'draw a polygon fence')}
                     onClick={() => js_opMapEditor.fn_drawFence('Polygon')}>
                     {fn_T('mapDrawFencePoly', 'draw a fence (polygon)')}</button>
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="map-draw-fence-circle" disabled={!c_canEdit}
+                    data-role="map-draw-fence-circle"
                     title={fn_T('mapDrawFenceCircleTip', 'draw a circle fence')}
                     onClick={() => js_opMapEditor.fn_drawFence('Circle')}>
                     {fn_T('mapDrawFenceCircle', 'draw a fence (circle)')}</button>
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="map-draw-fence-line" disabled={!c_canEdit}
+                    data-role="map-draw-fence-line"
                     title={fn_T('mapDrawFenceLineTip', 'draw a line fence')}
                     onClick={() => js_opMapEditor.fn_drawFence('Line')}>
                     {fn_T('mapDrawFenceLine', 'draw a fence (line)')}</button>

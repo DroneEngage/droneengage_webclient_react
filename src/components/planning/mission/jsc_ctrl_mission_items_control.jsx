@@ -11,6 +11,8 @@ import { ClssSinglePlanContainer } from './jsc_ctrl_single_plan_container.jsx';
 import { setSelectedMissionFilePathToRead } from '../../../js/app/js_main.js';
 import ClssFence_Shape_Control from '../fence/jsc_fence_shape_control.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
+import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
+import { fn_opFenceFromShape, fn_opFencePathStyle } from '../../../js/plan/js_op_fence.js';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../../../js/core/mission/vehicleClass';
 
 const CONST_FENCE_TAB_ID = 'fences';
@@ -130,6 +132,9 @@ export default class ClssMission_Container extends React.Component {
         if (p_shape.pm.m_shape_type !== 'Marker') {
             // A fence shape was drawn: add it to the combined list and select it.
             js_mapmission_planmanager.fn_addFence(p_shape);
+            // the workspace treats the drawn shape as the operation
+            // fence's editable geometry from the start — no staging step
+            if (js_opMapEditor.fn_isActive() === true) this.fn_autoAdoptOpFence(p_shape);
             this.setState({ p_fences: js_mapmission_planmanager.fn_getFences().slice() });
             this.m_active_id = CONST_FENCE_TAB_ID;
             return;
@@ -154,6 +159,36 @@ export default class ClssMission_Container extends React.Component {
             }
         }
         v_mission.fn_addMarker(p_shape);
+    }
+
+    /**
+     * Workspace only: adopt a just-drawn fence shape into op.fences at
+     * once (the same defaults the fence card's fn_init applies). The
+     * shape stays on the map as the fence's classic editing surface —
+     * linked through m_opFenceId — and m_opFenceDocSig records the
+     * stored fence so the op map editor knows the shape already
+     * represents it (fn_shapeBacksFence) instead of doubling it.
+     */
+    fn_autoAdoptOpFence(p_shape) {
+        if (p_shape.m_geofenceInfo == null) {
+            p_shape.m_geofenceInfo = {
+                m_geoFenceName: ('fence_' + js_common.fn_generateRandomString(4)),
+                m_valid: false,
+                m_shouldKeepOutside: false,
+                m_deleted: false,
+            };
+        }
+        const c_fence = fn_opFenceFromShape(p_shape);
+        if (c_fence === null) return;
+        const c_res = js_operation.fn_upsertFence(c_fence, p_shape.m_opFenceId);
+        if (c_res.ok === true) {
+            p_shape.m_opFenceId = c_res.fence.id;
+            p_shape.m_opFenceDocSig = JSON.stringify(c_res.fence);
+            // the shape IS the fence's rendering (the op projection is
+            // suppressed for it) — wear the op fence style so it looks
+            // identical to a workspace-drawn fence, not a staged shape
+            p_shape.setStyle(fn_opFencePathStyle(c_res.fence));
+        }
     }
 
     fn_onFenceTabClick(p_shape) {

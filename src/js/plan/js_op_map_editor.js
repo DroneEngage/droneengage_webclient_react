@@ -45,6 +45,7 @@ import {
     fn_mapNewWpStep, fn_mapAnchorDefault, fn_mastFootprint,
     fn_mapNewFenceId,
 } from '../core/mission/workspace/mapProjection';
+import { fn_opFencePathStyle } from './js_op_fence.js';
 import { js_patternLayer } from './js_pattern_layer.js';
 
 /** map/preview debounce — spec: ~150 ms after the last input change. */
@@ -751,19 +752,83 @@ export class ClssOpMapEditor {
      *  Fences                                                          *
      * -------------------------------------------------------------- */
 
+    /**
+     * One fence's contextmenu actions, looked up live at click time so a
+     * rename or flag change between refreshes cannot act on stale data:
+     * rename (prompt), keep inside/outside (the classic card's
+     * "Restricted Area"), the hard flag, and delete. Every edit is one
+     * setFence dispatch — a rename rides previousId like a pm:edit does.
+     */
+    fn_fenceActions(p_fenceId) {
+        const c_f = js_operation.m_operation?.fences?.find((f) => f.id === p_fenceId);
+        if (c_f === undefined || c_f === null) return [];
+        const c_patch = (p_changes) => this.fn_dispatchOp({
+            type: 'setFence', fence: { ...c_f, ...p_changes }, previousId: c_f.id,
+        });
+        return [
+            {
+                label: fn_t('mapFenceRename', "rename fence '{{id}}'", { id: c_f.id }),
+                fn: () => {
+                    const c_in = window.prompt(
+                        fn_t('mapFenceIdPrompt', 'Fence id (lowercase letters, digits and _):'), c_f.id);
+                    if (c_in === null) return;
+                    const c_name = c_in.trim();
+                    if (c_name === '' || c_name === c_f.id) return;
+                    // invalid or taken ids are refused by the store — the
+                    // verdict lands in the panel's diag line verbatim
+                    c_patch({ id: c_name });
+                },
+            },
+            {
+                label: (c_f.keep === 'outside')
+                    ? fn_t('mapFenceKeepIn', "fence '{{id}}': restricted (keep outside) — click for flyable",
+                        { id: c_f.id })
+                    : fn_t('mapFenceKeepOut', "fence '{{id}}': flyable (keep inside) — click for restricted",
+                        { id: c_f.id }),
+                fn: () => c_patch({ keep: c_f.keep === 'outside' ? 'inside' : 'outside' }),
+            },
+            {
+                label: (c_f.hard === true)
+                    ? fn_t('mapFenceHardOff', "fence '{{id}}': hard ON — click for soft", { id: c_f.id })
+                    : fn_t('mapFenceHardOn', "fence '{{id}}': hard OFF — click for hard", { id: c_f.id }),
+                fn: () => c_patch({ hard: !(c_f.hard === true) }),
+            },
+            {
+                label: fn_t('mapDeleteFence', "delete fence '{{id}}'", { id: c_f.id }),
+                fn: () => this.fn_dispatchOp({ type: 'setFence', fence: null, previousId: c_f.id }),
+            },
+        ];
+    }
+
+    /**
+     * A classic fence shape adopted into the operation keeps drawing
+     * itself — the Fences-tab card edits it through m_opFenceId — so
+     * projecting its op fence too would stack a second layer on top.
+     * Skip the projection while the doc still matches the fence the
+     * shape last upserted (m_opFenceDocSig); an undo, load, or edit
+     * made outside the card lifts the suppression and the projection
+     * reappears beside the stale shape.
+     */
+    fn_shapeBacksFence(p_op, p_id) {
+        const c_raw = p_op?.fences?.find((f) => f !== null && f !== undefined && f.id === p_id);
+        if (c_raw === undefined || c_raw === null) return false;
+        const c_sig = JSON.stringify(c_raw);
+        for (const c_shape of js_mapmission_planmanager.fn_getFences()) {
+            if (c_shape.m_opFenceId === p_id && c_shape.m_opFenceDocSig === c_sig) return true;
+        }
+        return false;
+    }
+
     fn_syncFences(p_op) {
         const c_map = js_leafletmap.m_Map;
         const c_fences = fn_mapFences(p_op);
         const c_seen = new Set();
         for (const c_f of c_fences) {
+            if (this.fn_shapeBacksFence(p_op, c_f.id) === true) continue;
             const c_key = `fnc:${c_f.id}`;
             c_seen.add(c_key);
             let c_layer = this.m_fences.get(c_key);
-            const c_style = {
-                color: c_f.hard ? '#d32f2f' : '#f57c00',
-                weight: 2, dashArray: c_f.keep === 'outside' ? '2 6' : null,
-                fillOpacity: 0.08, pmIgnore: false,
-            };
+            const c_style = { ...fn_opFencePathStyle(c_f), pmIgnore: false };
             if (c_layer === undefined) {
                 c_layer = (c_f.shape === 'circle')
                     ? L.circle(fn_ll(c_f.center ?? [0, 0]),
@@ -774,10 +839,7 @@ export class ClssOpMapEditor {
                 c_layer.on('pm:edit', () => this.fn_onFenceEdited(c_layer));
                 c_layer.on('contextmenu', (e) => {
                     L.DomEvent.stopPropagation(e);
-                    this.fn_openMenu(e.latlng, [{
-                        label: fn_t('mapDeleteFence', "delete fence '{{id}}'", { id: c_f.id }),
-                        fn: () => this.fn_dispatchOp({ type: 'setFence', fence: null, previousId: c_f.id }),
-                    }]);
+                    this.fn_openMenu(e.latlng, this.fn_fenceActions(c_layer.m_opFenceId));
                 });
                 this.m_fences.set(c_key, c_layer);
                 c_layer.addTo(c_map);
@@ -795,10 +857,7 @@ export class ClssOpMapEditor {
                 c_layer.on('pm:edit', () => this.fn_onFenceEdited(c_layer));
                 c_layer.on('contextmenu', (e) => {
                     L.DomEvent.stopPropagation(e);
-                    this.fn_openMenu(e.latlng, [{
-                        label: fn_t('mapDeleteFence', "delete fence '{{id}}'", { id: c_f.id }),
-                        fn: () => this.fn_dispatchOp({ type: 'setFence', fence: null, previousId: c_f.id }),
-                    }]);
+                    this.fn_openMenu(e.latlng, this.fn_fenceActions(c_layer.m_opFenceId));
                 });
                 this.m_fences.set(c_key, c_layer);
                 c_layer.addTo(c_map);
@@ -829,6 +888,13 @@ export class ClssOpMapEditor {
         if (!this.m_active) return;
         const c_kind = p_layer.options?.deOpMapEdit;
         const c_shape = p_layer.pm?.m_shape_type;
+        // like the classic "update operation fence" path (fn_addFence):
+        // the first workspace draw creates the bare document it lands
+        // in, so the draw tools work before any op is loaded
+        if ((c_kind === 'area' || c_kind === 'fence')
+            && js_operation.m_operation === null) {
+            this.fn_dispatchOp({ type: 'newFromTemplate' });
+        }
         if (c_kind === 'area') {
             const c_ring = p_layer.getLatLngs()?.[0] ?? [];
             this.fn_dispatchOp({
@@ -855,7 +921,16 @@ export class ClssOpMapEditor {
                 const c_ring = p_layer.getLatLngs()?.[0] ?? [];
                 c_fence.points = c_ring.map((p) => [p.lat, p.lng]);
             }
-            this.fn_dispatchOp({ type: 'setFence', fence: c_fence });
+            const c_res = this.fn_dispatchOp({ type: 'setFence', fence: c_fence });
+            if (c_res !== null && typeof c_res === 'object' && c_res.ok === true) {
+                // like the classic fence card after a draw: surface the
+                // new fence's settings so it can be named / flagged now
+                const c_center = p_layer.getBounds?.().getCenter?.()
+                    ?? p_layer.getLatLng?.();
+                if (c_center !== undefined && c_center !== null) {
+                    this.fn_openMenu(c_center, this.fn_fenceActions(c_fence.id));
+                }
+            }
         }
     }
 

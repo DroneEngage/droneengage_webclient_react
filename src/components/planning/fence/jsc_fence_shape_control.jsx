@@ -8,7 +8,7 @@ import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 import { js_andruavAuth } from '../../../js/protocol/auth/js_andruav_auth.js'
 import { js_surveyManager } from '../../../js/plan/js_survey_manager.js'
 import { js_operation } from '../../../js/plan/js_operation.js'
-import { fn_opFenceFromShape } from '../../../js/plan/js_op_fence.js'
+import { fn_opFenceFromShape, fn_opFencePathStyle } from '../../../js/plan/js_op_fence.js'
 import { fn_do_modal_alert } from '../../../js/app/js_main.js'
 import { CONST_EXPERIMENTAL_FEATURES_ENABLED } from '../../../js/config/constants.js'
 import i18n from '../../../js/i18n.js'
@@ -173,6 +173,11 @@ class ClssShapeControl extends React.Component {
         if (c_res.ok === true)
         {
             this.props.shape.m_opFenceId = c_res.fence.id;
+            // the stored fence at this sync — the op map editor skips
+            // projecting the fence while this still holds (the shape
+            // IS the fence's editable geometry)
+            this.props.shape.m_opFenceDocSig = JSON.stringify(c_res.fence);
+            this.props.shape.setStyle(fn_opFencePathStyle(c_res.fence));
             if (p_silent !== true)
             {
                 fn_do_modal_alert(i18n.t('opPanel:adoptFenceTitle'),
@@ -216,11 +221,24 @@ class ClssShapeControl extends React.Component {
 			this.props.shape.m_geofenceInfo.m_geoFenceName      = v_name;
 			this.props.shape.m_geofenceInfo.m_maximumDistance   = 0;
 
-			let color;
-			if(this.props.shape.m_geofenceInfo.m_shouldKeepOutside) {color='#FF1493';} else {color='#32CD32';}
-            this.props.shape.setStyle({
-                color: color
-            });
+            if (this.props.shape.m_opFenceId !== null && this.props.shape.m_opFenceId !== undefined)
+            {
+                // a shape linked to an operation fence IS its rendering
+                // (the op projection is suppressed for it) — wear the op
+                // fence style so it matches workspace-drawn fences
+                this.props.shape.setStyle(fn_opFencePathStyle({
+                    keep: this.props.shape.m_geofenceInfo.m_shouldKeepOutside === true ? 'outside' : 'inside',
+                    hard: (parseInt(this.props.shape.m_geofenceInfo.isHardFence) || 0) !== 0,
+                }));
+            }
+            else
+            {
+                let color;
+                if(this.props.shape.m_geofenceInfo.m_shouldKeepOutside) {color='#FF1493';} else {color='#32CD32';}
+                this.props.shape.setStyle({
+                    color: color
+                });
+            }
 			this.props.shape.m_geofenceInfo.m_valid = true;
             this.fn_updateToolTip();
      }
@@ -547,7 +565,11 @@ export default class ClssFence_Shape_Control extends React.Component {
             if (c_fence !== null)
             {
                 const c_res = js_operation.fn_upsertFence(c_fence, p_shape.m_opFenceId);
-                if (c_res.ok === true) p_shape.m_opFenceId = c_res.fence.id;
+                if (c_res.ok === true)
+                {
+                    p_shape.m_opFenceId = c_res.fence.id;
+                    p_shape.m_opFenceDocSig = JSON.stringify(c_res.fence);
+                }
             }
         }
         this.setState({m_shape: p_shape});
@@ -563,6 +585,7 @@ export default class ClssFence_Shape_Control extends React.Component {
         {
             js_operation.fn_removeFence(p_shape.m_opFenceId);
             p_shape.m_opFenceId = null;
+            p_shape.m_opFenceDocSig = null;
         }
         if (p_shape.m_geofenceInfo!= null)
         {

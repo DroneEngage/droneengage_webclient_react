@@ -97,6 +97,20 @@ export function fn_opFenceFromShape(p_shape) {
 }
 
 /**
+ * Leaflet path options for an op fence — the single style the workspace
+ * map editor projects and a classic shape backing an op fence wears, so
+ * both render identically (soft orange / hard red, dashed keep-outside).
+ */
+export function fn_opFencePathStyle(p_fence) {
+    return {
+        color: p_fence?.hard === true ? '#d32f2f' : '#f57c00',
+        weight: 2,
+        dashArray: p_fence?.keep === 'outside' ? '2 6' : null,
+        fillOpacity: 0.08,
+    };
+}
+
+/**
  * Does an op fence apply to a role: `roles` absent or empty = every
  * flying role; otherwise the role must be listed.
  */

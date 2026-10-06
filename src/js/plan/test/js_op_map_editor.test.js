@@ -12,7 +12,10 @@ import { js_mapmission_planmanager } from '../js_mapmissionPlanManager.js';
 import { js_opMapEditor } from '../js_op_map_editor.js';
 
 jest.mock('../js_mapmissionPlanManager.js', () => ({
-    js_mapmission_planmanager: { fn_getPlans: jest.fn(() => []) },
+    js_mapmission_planmanager: {
+        fn_getPlans: jest.fn(() => []),
+        fn_getFences: jest.fn(() => []),
+    },
 }));
 jest.mock('../../maps/js_leafletmap.js', () => ({
     js_leafletmap: { m_Map: null, fn_hideItem: jest.fn(), fn_showItem: jest.fn() },
@@ -87,5 +90,35 @@ describe('op map editor — mirrored-mission suppression', () => {
             fn_plan({ m_opMissionSig: null, m_opMissionDocSig: null }),
         ]);
         expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm1')).toBe(false);
+    });
+});
+
+describe('op map editor — classic-shape-backed fence suppression', () => {
+    const FENCE = { id: 'fence_a', shape: 'polygon', keep: 'inside', hard: false, points: [[30, 31], [30.001, 31], [30.001, 31.001]] };
+    const OP_F = { ...OP, fences: [FENCE] };
+    const fn_shape = (p_over) => ({
+        m_opFenceId: 'fence_a',
+        m_opFenceDocSig: JSON.stringify(FENCE),
+        ...p_over,
+    });
+
+    test('a shape linked to the fence suppresses its projection', () => {
+        js_mapmission_planmanager.fn_getFences.mockReturnValue([fn_shape()]);
+        expect(js_opMapEditor.fn_shapeBacksFence(OP_F, 'fence_a')).toBe(true);
+    });
+
+    test('no shape, a stale doc sig, or an unlinked shape projects normally', () => {
+        js_mapmission_planmanager.fn_getFences.mockReturnValue([]);
+        expect(js_opMapEditor.fn_shapeBacksFence(OP_F, 'fence_a')).toBe(false);
+
+        js_mapmission_planmanager.fn_getFences.mockReturnValue([
+            fn_shape({ m_opFenceDocSig: '{"stale":true}' }),
+        ]);
+        expect(js_opMapEditor.fn_shapeBacksFence(OP_F, 'fence_a')).toBe(false);
+
+        js_mapmission_planmanager.fn_getFences.mockReturnValue([
+            fn_shape({ m_opFenceId: 'other' }),
+        ]);
+        expect(js_opMapEditor.fn_shapeBacksFence(OP_F, 'fence_a')).toBe(false);
     });
 });
