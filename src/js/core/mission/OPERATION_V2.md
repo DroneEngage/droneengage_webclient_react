@@ -55,7 +55,9 @@ whole value. Expressions are allowed **only** in this whitelist
 | sensor `do.with.*` | only when the sensor mission's trigger is an event |
 
 Roots available per context (validator-checked): `event` (trigger event:
-`n`, `p`, `src`, `t`, `tgt`), `target` (on `sys.target_*`/target-bearing
+`n`, `p`, `src`, `t`, `tgt` — `src` is the **source unit's** party id;
+a payload field such as a gpio notification's `src` cause is
+`event.p.src`), `target` (on `sys.target_*`/target-bearing
 events: `tid`, `cls`, `pos`, `unc_m`, `conf`, `st`), `self` (`pos`,
 `bat`, `role`, `party`, `alt_layer`), `op` (`area`, `params`), and
 `alloc` — **only inside a template that declares `allocate`**
@@ -414,6 +416,12 @@ copies the activation event's payload (an event trigger, or a branch that
 jumped here — `manual`/`op.start` activations carry `{}`, which the
 validator warns about when only some activations carry a payload).
 Literal `payload` keys override the copied ones.
+
+Scope: an `emit` always reaches this unit's modules and supervisor. It
+reaches **other units** only on the 1090 fleet bus — a fleet package, a
+started run, a declared name — so a `trigger`, `gate` or `branch` that
+expects another unit's event only works inside a fleet package; on a
+non-fleet package every event stays local to its unit.
 
 ### `branch` — a gate with two exits
 
