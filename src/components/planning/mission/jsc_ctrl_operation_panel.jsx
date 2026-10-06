@@ -1295,15 +1295,20 @@ export class ClssOperationPanel extends React.Component {
     fn_doUploadCompiled(v_andruavUnit) {
         const c_result = js_operation.m_compileResult;
         if (c_result === null || c_result.ok !== true) return;  // errors already shown
-        // TASK-P5-01 — the deploy gate is always on: re-verify now so the
-        // verdict cannot go stale, then refuse errors and un-acked warnings
-        js_opVerify.fn_verifyNow();
-        const c_vgate = js_opVerify.fn_gate();
-        if (c_vgate.ok !== true) {
+        const c_wire = fn_packageWire(c_result.package);
+        // TASK-P5-01 / VG-03 — the ONE deploy verdict both send paths
+        // share: re-verifies now (errors + un-acked warnings + the
+        // template-run state, 20 anchors required) and re-checks the
+        // compiled package on the wire
+        const c_verdict = js_opVerify.fn_deployVerdict(undefined,
+            { [c_result.package.role]: c_wire });
+        if (c_verdict.ok !== true) {
+            const c_shown = c_verdict.errors.slice(0, 5);
             fn_do_modal_alert('Upload Package',
-                (c_vgate.errors > 0
-                    ? `${c_vgate.errors} verifier error(s) — fix them before upload.`
-                    : `${c_vgate.pendingWarnings} warning(s) need acknowledgement in the Verify list.`));
+                'The deploy gate refuses this package — not sent:\n' +
+                c_shown.map((e) => `${e.path !== '' ? e.path + ' — ' : ''}${e.message}`).join('\n') +
+                (c_verdict.errors.length > c_shown.length
+                    ? `\n…and ${c_verdict.errors.length - c_shown.length} more` : ''));
             return;
         }
         // the nav adapter never swaps the mission the FC is flying (AUTO) nor
@@ -1319,14 +1324,6 @@ export class ClssOperationPanel extends React.Component {
                     'DE-Pilot is flying the drone — disable DE-Pilot before loading a package.');
                 return;
             }
-        }
-        const c_wire = fn_packageWire(c_result.package);
-        const c_pkgErrors = js_opVerify.fn_packageErrors(c_wire);
-        if (c_pkgErrors.length > 0) {
-            fn_do_modal_alert('Upload Package',
-                `The compiled package fails its safety re-check — not sent: ` +
-                c_pkgErrors.map((f) => `${f.rule}: ${f.msg}`).join('; '));
-            return;
         }
         const c_op = c_result.package.op;
         const c_role = c_result.package.role;

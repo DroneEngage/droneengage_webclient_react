@@ -418,26 +418,14 @@ class ClssOpDeploy {
         if (op === null) return { ok: false, errors: [{ path: 'operation', message: 'no operation loaded' }] };
         const c_binding = this.fn_binding();
 
-        // TASK-P5-01 — the verifier gate (V3) runs before any PREPARE
-        // leaves: errors block outright, warnings block until the
-        // operator ticked each one (the wizard's checklist). Re-verified
+        // TASK-P5-01 / VG-03 — the ONE deploy verdict runs before any
+        // PREPARE leaves: errors block outright, warnings block until
+        // the operator ticked each one, a template run must exist at
+        // the full 20 anchors and not be running/failed. Re-verified
         // against the STORE binding so the verdict is current.
-        const c_findings = js_opVerify.fn_verifyNow(c_binding);
-        const c_verrors = c_findings.filter((f) => f.sev === 'error');
-        if (c_verrors.length > 0) {
-            return {
-                ok: false,
-                errors: c_verrors.map((f) => ({ path: f.path, message: `${f.rule}: ${f.msg}` })),
-            };
-        }
-        const c_pending = js_opVerify.fn_pendingWarnings();
-        if (c_pending.length > 0) {
-            return {
-                ok: false,
-                errors: c_pending.map((f) => ({
-                    path: f.path, message: `${f.rule} needs acknowledgement: ${f.msg}`,
-                })),
-            };
+        const c_verdict = js_opVerify.fn_deployVerdict(c_binding);
+        if (c_verdict.ok !== true) {
+            return { ok: false, errors: c_verdict.errors };
         }
 
         if (this.m_session !== null) {

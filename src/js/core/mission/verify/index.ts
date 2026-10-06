@@ -16,6 +16,9 @@
  *   types: Severity, Finding, VerifyCtx, Rule, FindingSeed, EmitFinding,
  *          FleetFacts, FenceSet, DemProvider, Airframe
  *   consts: VER_GATE_RULE ('VER-000'), VER_CRASH_RULE ('VER-001')
+ *   deploy gate (VG-03): fn_dynSig, fn_dynRunFromWorker, fn_dynRunFailed,
+ *          fn_mergeDynamic, fn_packageFindings, fn_deployVerdict, DynRun;
+ *          consts VER_DYN_PENDING_RULE ('VER-002'), DEPLOY_ANCHORS (20)
  *
  * Rule modules live at `verify/<name>.ts` and call fn_registerRule at
  * module scope (import it from './registry' — non-circular; './index'
@@ -49,3 +52,9 @@ export {
     VER_GATE_RULE, VER_CRASH_RULE,
 } from './verify';
 export { fn_opNeedsDynamic } from './dynamic';
+export {
+    fn_dynSig, fn_dynRunFromWorker, fn_dynRunFailed, fn_mergeDynamic,
+    fn_packageFindings, fn_deployVerdict,
+    VER_DYN_PENDING_RULE, DEPLOY_ANCHORS,
+} from './gate';
+export type { DynRun } from './gate';

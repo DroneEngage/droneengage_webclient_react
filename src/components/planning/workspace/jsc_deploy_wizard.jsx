@@ -11,8 +11,10 @@
  * Steps:
  *   bind    roles × online-unit list with fit reasons + Suggest
  *   verify  the full P5 verifier over the store binding (incl. the
- *           dynamic Worker checks at the deploy anchor count) — errors
- *           block, warnings need a tick, infos collapse
+ *           dynamic Worker checks at the deploy anchor count — the
+ *           deploy gate accepts nothing below the full 20, so a lighter
+ *           editor run shows as a VER-002 error row) — errors block,
+ *           warnings need a tick, infos collapse
  *   prepare per-role package summary (hash/size/schema/fences) + the
  *           sent/READY/FAIL/armed/clock matrix with per-unit Retry
  *   start   per-role start-mission pickers, arm exemptions, fleet-clock

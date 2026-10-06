@@ -21,18 +21,20 @@ import { js_operation } from './js_operation.js';
 import * as js_session from '../state/session.js';
 import { js_opStore } from '../core/mission/workspace/opStore';
 import {
-    fn_verifyOperation, fn_verifyPackage, fn_ackKey, fn_sortFindings, fn_opNeedsDynamic,
+    fn_verifyOperation, fn_ackKey,
+    fn_dynSig as fn_dynSigPure, fn_dynRunFromWorker, fn_dynRunFailed,
+    fn_mergeDynamic, fn_packageFindings,
+    fn_deployVerdict as fn_deployVerdictPure,
+    VER_DYN_PENDING_RULE, DEPLOY_ANCHORS,
 } from '../core/mission/verify/index';
 import { fn_registryFromUnitCaps } from '../core/mission/capRegistry';
-import { fn_canonicalJson } from '../core/mission/canonicalJson';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../core/mission/vehicleClass';
 
+// TASK-VG-03 — the pending-template gate rule id moved to verify/gate.ts;
+// the re-export keeps the js_opVerify import path working
+export { VER_DYN_PENDING_RULE };
+
 const C_DEBOUNCE_MS = 300;
-
-/** gate finding: the op needs a dynamic (template) run that has not happened for this op + binding. */
-export const VER_DYN_PENDING_RULE = 'VER-002';
-
-const fn_isDyn = (f) => typeof f?.rule === 'string' && f.rule.startsWith('DYN-');
 
 class ClssOpVerify {
     constructor() {
@@ -53,8 +55,20 @@ class ClssOpVerify {
          * stale and the VER-002 gate error asks for a new run.
          */
         this.m_dynRunning = false;
-        /** last completed worker run: {sig, findings} of its DYN-* rows, or null */
+        /**
+         * last finished/failed worker run: the verify/gate.ts DynRun
+         * ({sig, anchors, findings, failed?}) or null — anchors is the
+         * sample count it ran with, so an 8-anchor editor run never
+         * counts as deploy grade (VG-03, OD-7)
+         */
         this.m_dyn = null;
+        /**
+         * VG-03 — the deploy merge of the same live findings: m_findings
+         * plus the VER-002 row a sub-20-anchor / running / failed /
+         * missing run produces. fn_gate() and fn_deployVerdict() read
+         * THIS list; the editor renders m_findings.
+         */
+        this.m_deployFindings = [];
         js_eventEmitter.fn_subscribe(js_event.EE_operationUpdated, this,
             () => this.fn_schedule());
     }
@@ -146,29 +160,19 @@ class ClssOpVerify {
         const op = js_operation.m_operation;
         if (op === null) {
             this.m_findings = [];
+            this.m_deployFindings = [];
         } else {
             const ctx = this.fn_buildCtx(p_binding);
-            const findings = fn_verifyOperation(op, ctx);
-            const gated = findings.length === 1 && findings[0].rule === 'VER-000';
-            if (!gated && fn_opNeedsDynamic(op)) {
-                // the live ctx never carries `dynamic` — splice in the
-                // worker's DYN rows for this exact op + binding, or block
-                const kept = findings.filter((f) => !fn_isDyn(f));
-                if (this.m_dyn !== null && this.m_dyn.sig === this.fn_dynSig(op, ctx)) {
-                    kept.push(...this.m_dyn.findings);
-                } else {
-                    kept.push({
-                        rule: VER_DYN_PENDING_RULE, sev: 'error', path: '',
-                        msg: this.m_dynRunning
-                            ? 'template checks are running — wait for them to finish'
-                            : 'template checks have not run for this operation and binding — ' +
-                              'run Check templates (or Re-verify in the deploy wizard)',
-                    });
-                }
-                this.m_findings = fn_sortFindings(kept);
-            } else {
-                this.m_findings = findings;
-            }
+            const live = fn_verifyOperation(op, ctx);
+            const sig = this.fn_dynSig(op, ctx);
+            // VG-03 — one op pass, two merges: the editor sees any
+            // completed run's rows (minAnchors 1); the deploy gate
+            // demands the full DEPLOY_ANCHORS run and adds the VER-002
+            // anchor error when a lighter run is all that exists
+            this.m_findings = fn_mergeDynamic(live, op, sig, this.m_dyn,
+                { running: this.m_dynRunning, minAnchors: 1 });
+            this.m_deployFindings = fn_mergeDynamic(live, op, sig, this.m_dyn,
+                { running: this.m_dynRunning, minAnchors: DEPLOY_ANCHORS });
         }
         // acks live only while their finding does
         const live = new Set(this.m_findings
@@ -211,10 +215,9 @@ class ClssOpVerify {
             return false;
         }
         const ctx = this.fn_buildCtx(p_opts?.binding);
-        ctx.dynamic = {
-            anchors: (Number.isInteger(p_opts?.anchors) && p_opts.anchors > 0)
-                ? p_opts.anchors : 8,
-        };
+        const c_anchors = (Number.isInteger(p_opts?.anchors) && p_opts.anchors > 0)
+            ? p_opts.anchors : 8;
+        ctx.dynamic = { anchors: c_anchors };
         const sig = this.fn_dynSig(op, ctx);
         const binding = p_opts?.binding;
         this.m_dynRunning = true;
@@ -230,13 +233,21 @@ class ClssOpVerify {
             const msg = e.data;
             if (msg === null || typeof msg !== 'object') return;
             if (msg.type === 'done') {
-                this.fn_storeDynamic(sig, msg.findings ?? []);
+                this.fn_storeDynamic(sig, c_anchors, msg.findings ?? []);
                 finish();
             } else if (msg.type === 'error') {
+                // VG-03 R3 — a failed run is stored as failed: the gate
+                // says "template checks failed", not "have not run"
+                this.m_dyn = fn_dynRunFailed(sig, c_anchors,
+                    (typeof msg.error === 'string' && msg.error !== '')
+                        ? msg.error : 'worker error');
                 finish();
             }
         };
-        worker.onerror = () => finish();
+        worker.onerror = (e) => {
+            this.m_dyn = fn_dynRunFailed(sig, c_anchors, e?.message ?? 'worker error');
+            finish();
+        };
         worker.postMessage({ op, ctx });
         return true;
     }
@@ -244,42 +255,46 @@ class ClssOpVerify {
     /**
      * The identity a dynamic run is valid for: the op content plus the
      * binding it sampled with (homes/battery are deliberately left out —
-     * they move live and would invalidate every run).
+     * they move live and would invalidate every run). Thin wrapper over
+     * verify/gate.ts fn_dynSig — kept for the existing call/test shape.
      */
     fn_dynSig(p_op, p_ctx) {
-        const binding = {};
-        for (const [role, parties] of Object.entries(p_ctx?.binding ?? {})) {
-            binding[role] = [...parties].sort();
-        }
-        return fn_canonicalJson([p_op, binding]);
+        return fn_dynSigPure(p_op, p_ctx?.binding);
     }
 
     /**
-     * Keep a finished worker run's DYN-* rows — only when the op and the
-     * binding are still the ones it sampled; an edit made while it ran
-     * leaves the gate pending (VER-002) instead of trusting stale rows.
+     * Keep a finished worker run (VG-03): the DYN-* rows AND the VER-001
+     * crashes attributed to a DYN rule, with the anchor count it sampled
+     * under — only when the op and the binding are still the ones it
+     * sampled; an edit made while it ran leaves the gate pending
+     * (VER-002) instead of trusting stale rows.
      */
-    fn_storeDynamic(p_sig, p_dynFindings) {
+    fn_storeDynamic(p_sig, p_anchors, p_dynFindings) {
         const op = js_operation.m_operation;
         if (op === null) return;
-        const dyn = (Array.isArray(p_dynFindings) ? p_dynFindings : []).filter(fn_isDyn);
-        this.m_dyn = { sig: p_sig, findings: dyn };
+        this.m_dyn = fn_dynRunFromWorker(p_sig, p_anchors, p_dynFindings);
     }
 
     /**
      * TASK-P5-03 defence in depth — the package-level rules over the
      * exact bytes that leave the GCS: the canonical wire string parsed
      * back, with its wire hash. Returns the error findings ([] = clean).
+     * Thin wrapper over verify/gate.ts fn_packageFindings.
      */
     fn_packageErrors(p_wire) {
-        let pkg;
-        try {
-            pkg = { ...JSON.parse(p_wire.pkg), hash: p_wire.hash };
-        } catch (e) {
-            return [{ rule: 'VER-001', sev: 'error', path: '',
-                msg: `package wire is not JSON: ${e?.message ?? String(e)}` }];
-        }
-        return fn_verifyPackage(pkg).filter((f) => f.sev === 'error');
+        return fn_packageFindings(p_wire);
+    }
+
+    /**
+     * TASK-VG-03 — the ONE deploy verdict both send paths share:
+     * re-verifies against p_binding (the store binding when undefined),
+     * then runs the pure verdict over m_deployFindings + m_ack +
+     * p_wires (per-role {pkg, hash} for the package re-check).
+     * Returns {ok, errors:[{path, message}]} for verbatim display.
+     */
+    fn_deployVerdict(p_binding, p_wires) {
+        this.fn_verifyNow(p_binding);
+        return fn_deployVerdictPure(this.m_deployFindings, this.m_ack, p_wires);
     }
 
     fn_dynRunning() {
@@ -337,11 +352,14 @@ class ClssOpVerify {
 
     /**
      * The deploy gate (V3): errors block, un-acked warnings block.
-     * Always on — there is no bypass flag.
+     * Always on — there is no bypass flag. VG-03: reads the DEPLOY
+     * findings (m_deployFindings) so the 20-anchor / running / failed
+     * VER-002 rows gate too.
      */
     fn_gate() {
-        const errors = this.fn_errorCount();
-        const pending = this.fn_pendingWarnings().length;
+        const errors = this.m_deployFindings.filter((f) => f.sev === 'error').length;
+        const pending = this.m_deployFindings.filter((f) =>
+            f.sev === 'warning' && !this.m_ack.has(fn_ackKey(f))).length;
         return { errors, pendingWarnings: pending, ok: errors === 0 && pending === 0 };
     }
 }

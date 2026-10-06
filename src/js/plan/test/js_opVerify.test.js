@@ -44,6 +44,7 @@ const rules = (p_findings) => p_findings.map((f) => f.rule);
 afterEach(() => {
     js_operation.m_operation = null;
     js_opVerify.m_findings = [];
+    js_opVerify.m_deployFindings = [];
     js_opVerify.m_ack = new Set();
     js_opVerify.m_dyn = null;
     js_opVerify.m_dynRunning = false;
@@ -60,7 +61,7 @@ describe('js_opVerify dynamic results at the deploy gate', () => {
     test('a finished run survives the pre-deploy re-verify and its errors block', () => {
         js_operation.m_operation = OP_TEMPLATE;
         const sig = js_opVerify.fn_dynSig(OP_TEMPLATE, js_opVerify.fn_buildCtx());
-        js_opVerify.fn_storeDynamic(sig, [DYN_ERROR]);
+        js_opVerify.fn_storeDynamic(sig, 20, [DYN_ERROR]);
         const f = js_opVerify.fn_verifyNow();
         expect(rules(f)).toContain('DYN-003');
         expect(rules(f)).not.toContain(VER_DYN_PENDING_RULE);
@@ -72,7 +73,7 @@ describe('js_opVerify dynamic results at the deploy gate', () => {
     test('an edit after the run makes it stale — VER-002 again', () => {
         js_operation.m_operation = OP_TEMPLATE;
         const sig = js_opVerify.fn_dynSig(OP_TEMPLATE, js_opVerify.fn_buildCtx());
-        js_opVerify.fn_storeDynamic(sig, [DYN_ERROR]);
+        js_opVerify.fn_storeDynamic(sig, 20, [DYN_ERROR]);
         js_operation.m_operation = { ...OP_TEMPLATE, op: 'dyn_good_edited' };
         const f = js_opVerify.fn_verifyNow();
         expect(rules(f)).toContain(VER_DYN_PENDING_RULE);
@@ -83,7 +84,7 @@ describe('js_opVerify dynamic results at the deploy gate', () => {
         js_operation.m_operation = OP_TEMPLATE;
         const sig = js_opVerify.fn_dynSig(OP_TEMPLATE,
             js_opVerify.fn_buildCtx({ scout: ['u1', 'u2'] }));
-        js_opVerify.fn_storeDynamic(sig, []);
+        js_opVerify.fn_storeDynamic(sig, 8, []);
         expect(rules(js_opVerify.fn_verifyNow({ scout: ['u2', 'u1'] })))
             .not.toContain(VER_DYN_PENDING_RULE);
         expect(rules(js_opVerify.fn_verifyNow({ scout: ['u1', 'u3'] })))

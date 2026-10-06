@@ -96,6 +96,9 @@ function fn_runLevel(p_input: Operation | Package, p_level: 'op' | 'package',
             p_out.push({
                 rule: VER_CRASH_RULE, sev: 'error', path: '',
                 msg: `rule ${rule.id} crashed: ${(e as Error)?.message ?? String(e)}`,
+                // VG-03 — the crashed rule's id lets the deploy gate keep
+                // a DYN rule crash inside the stored template run (R1)
+                data: { rule: rule.id },
             });
         }
     }
