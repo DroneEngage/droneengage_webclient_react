@@ -116,6 +116,8 @@ export type RunAttention = 'fault' | 'lost' | 'margin' | 'approval' | 'stale' | 
 
 export interface RunCardRow {
     party_id: string;
+    /** P6-07: the run this card belongs to (the actions' 1086/1094 run). */
+    run_id: string;
     name: string;
     role: string;
     vehicle_class: string;
@@ -131,6 +133,10 @@ export interface RunCardRow {
     wait_text: string;              // "waiting <event>" / ''
     stack_depth: number;
     sensors: { mission: string; step: string; state: string; left_s: number | null }[];
+    /** P6-07: the pause reason while the engine is PAUSED (null = not). */
+    pause: string | null;
+    /** P6-07: the package's activatable mission ids (sv.missions). */
+    missions: string[];
     battery_pct: number;            // -1 = unknown
     /** endurance estimate (s) the unit's battery still affords — the
      *  impure layer computes it (needs the compiled package); null when
@@ -202,6 +208,7 @@ export function fn_cardRows(p_run: RunState, p_now_ms: number,
         const last_rx = Math.max(s.status_rx_ms, u.roster?.received_at_ms ?? 0);
         rows.push({
             party_id: u.party_id,
+            run_id: p_run.run_id,
             name: u.name !== '' ? u.name : u.party_id,
             role: s.role ?? u.roster?.role ?? '',
             vehicle_class: u.vehicle_class,
@@ -220,6 +227,8 @@ export function fn_cardRows(p_run: RunState, p_now_ms: number,
                 mission: sl.m, step: sl.step ?? '', state: sl.st,
                 left_s: (typeof sl.left_s === 'number') ? sl.left_s : null,
             })),
+            pause: s.pause,
+            missions: s.missions,
             battery_pct: u.roster?.battery_pct ?? -1,
             endurance_s, work_s, margin_short,
             link,

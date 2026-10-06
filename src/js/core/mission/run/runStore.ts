@@ -166,10 +166,15 @@ export interface RunEventMark {
     t_ms: number;
     clock: RunClockKind;
     src: string;
-    name: string;               // env.n
+    name: string;               // env.n ('operator' for GCS action lines)
     id: string;                 // env.id
     /** a replay/relayed copy (env.rl set). */
     relayed: boolean;
+    /** P6-07: a one-line payload digest for the event log (env.p;
+     *  the operator line for 'operator' marks). */
+    summary: string;
+    /** P6-07: the addressed target (env.tgt), '' = fleet-wide. */
+    tgt: string;
 }
 
 export interface RunState {
@@ -224,6 +229,15 @@ function fn_prevInit(): RunPrevStatus {
 
 function fn_str(v: unknown): string | null {
     return (typeof v === 'string' && v !== '') ? v : null;
+}
+
+/** P6-07: the event log's payload digest — compact JSON, capped. */
+function fn_eventSummary(p_p: unknown): string {
+    if (p_p === null || typeof p_p !== 'object') return '';
+    let s = '';
+    try { s = JSON.stringify(p_p); } catch { s = ''; }
+    if (s === '{}' || s === '[]') return '';
+    return (s.length > 120) ? s.slice(0, 117) + '...' : s;
 }
 
 export class CRunStore {
@@ -560,6 +574,8 @@ export class CRunStore {
             t_ms, clock, src: env.src, name: env.n,
             id: (typeof env.id === 'string') ? env.id : '',
             relayed: typeof env.rl === 'string' && env.rl !== '',
+            summary: fn_eventSummary(env.p),
+            tgt: (typeof env.tgt === 'string') ? env.tgt : '',
         });
         if (run.events.length > RUN_EVENTS_MAX) {
             const drop = run.events.length - RUN_EVENTS_MAX;
@@ -577,6 +593,32 @@ export class CRunStore {
             }, t_ms, clock);
         }
         this.fn_touch(run, rx_ms);
+        return true;
+    }
+
+    /**
+     * P6-07: a GCS operator action worth the event log (approval
+     * decisions, run control, sector releases, manual fires). Fed by
+     * js_gcsJournal.fn_noteOperator so every journalled action lands
+     * here once — the mark's name is 'operator', summary the text.
+     */
+    fn_noteOp(p_run_id: string, p_text: string, p_t_ms: number,
+        p_clock: RunClockKind): boolean {
+        if (typeof p_run_id !== 'string' || p_run_id === '') return false;
+        if (typeof p_text !== 'string' || p_text === '') return false;
+        const run = this.fn_runFor(p_run_id, true);
+        if (run === undefined) return false;
+        run.events.push({
+            t_ms: p_t_ms, clock: p_clock, src: 'gcs',
+            name: 'operator', id: '', relayed: false,
+            summary: p_text, tgt: '',
+        });
+        if (run.events.length > RUN_EVENTS_MAX) {
+            const drop = run.events.length - RUN_EVENTS_MAX;
+            run.events.splice(0, drop);
+            run.events_dropped += drop;
+        }
+        this.fn_touch(run, p_t_ms);
         return true;
     }
 

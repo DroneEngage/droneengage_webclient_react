@@ -731,6 +731,7 @@ export function fn_mergeReplay(p_sources: readonly ReplayJournalSource[],
             const id = fn_kv(text, 'id') ?? '';
             events.push({
                 t_ms, clock, src, name, id, relayed: false,
+                summary: text, tgt: fn_kv(text, 'tgt') ?? '',
             });
         }
 

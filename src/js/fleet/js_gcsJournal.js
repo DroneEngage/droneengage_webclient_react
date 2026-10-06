@@ -17,6 +17,7 @@
  * clock. The text shaping is trivial enough to live inline.
  */
 import { js_fleetClock } from './js_fleetClock.js';
+import { js_runStore } from './js_runStore.js';
 
 const C_GCS_STATE = '-';
 /** journal line budget per run — mirrors the supervisor's own bound. */
@@ -137,6 +138,8 @@ class CGcsJournal {
     fn_noteOperator(p_run, p_text) {
         if (typeof p_text !== 'string' || p_text === '') return;
         this.fn_push(p_run, 'OPERATOR', p_text);
+        // P6-07: the run's event log shows the same operator actions
+        js_runStore.fn_noteOp(p_run, p_text);
     }
 
     /* ---------------------------------------------------------- reads */

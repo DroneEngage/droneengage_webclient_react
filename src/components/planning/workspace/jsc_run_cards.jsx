@@ -11,15 +11,22 @@
  * (server path only while P2P is deferred), the roster `tq` badge, the
  * altitude layer, and the last-update age.
  *
- * Observer only — the cards carry no actions (P6-07 owns them).
+ * TASK-P6-07 — the cards also carry the per-vehicle operator actions:
+ * a collapsed "actions" strip (pause/resume the nav lane, end the
+ * active mission, stop a sensor slot, activate a mission, stop the
+ * engine) — every send goes through js_operatorActions so the 1086
+ * wire and the OPERATOR journal line stay together. Hidden while a
+ * replay cursor is set (p_now).
  */
-import React, { useMemo } from 'react';
+import React from 'react';
 
 import i18n from '../../../js/i18n.js';
 import { fn_cardRows } from '../../../js/core/mission/run/runView';
 import { fn_roleVehicle, fn_rolePackage, fn_airframeFor, fn_estimateRemaining } from '../../../js/core/mission/verify/estimate';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opVerify } from '../../../js/plan/js_opVerify.js';
+import { js_operatorActions } from '../../../js/fleet/js_operatorActions.js';
+import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { quad_icon, planes_icon, rover_icon } from '../../../js/config/assets.js';
 
 const CONST_STATIC_ICON = '/images/antenna.png';
@@ -62,23 +69,37 @@ function fn_dur(p_s) {
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export function ClssRunCards(p_props) {
-    const c_run = p_props.p_run;
-    // TASK-P6-08: p_now is the replay cursor (fleet ms); unset = live.
-    const c_now = (typeof p_props.p_now === 'number')
-        ? p_props.p_now : Date.now();
+export class ClssRunCards extends React.Component {
+    constructor(props) {
+        super(props);
+        // the verify ctx + the per-role compiled package cache — rebuilt
+        // whenever the run's version token moves (the function-component
+        // era's useMemo-on-version equivalent)
+        this.m_ctx = null;
+        this.m_ctxVer = -1;
+        this.m_pkgs = new Map();
+        this.fn_endurance = this.fn_endurance.bind(this);
+    }
+
+    /** the verify ctx, cached against the run's version token. */
+    fn_ctx(c_run) {
+        const ver = (c_run !== null && c_run !== undefined) ? c_run.version : -1;
+        if (ver !== this.m_ctxVer) {
+            this.m_ctxVer = ver;
+            this.m_pkgs = new Map();
+            try { this.m_ctx = js_opVerify.fn_buildCtx(); }
+            catch (e) { this.m_ctx = {}; }
+        }
+        return this.m_ctx;
+    }
 
     /**
      * The endurance lookup the pure fn_cardRows wants: compile the
-     * unit's role package once per render pass and walk it from the
-     * live mission/seq cursor — P5-05's estimate.
+     * unit's role package once per version and walk it from the live
+     * mission/seq cursor — P5-05's estimate.
      */
-    const c_ctx = useMemo(() => {
-        try { return js_opVerify.fn_buildCtx(); } catch (e) { return {}; }
-    }, [c_run !== null ? c_run.version : 0]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    const c_pkgs = useMemo(() => new Map(), [c_ctx]);
-    const fn_endurance = (u) => {
+    fn_endurance(u) {
+        const c_ctx = this.m_ctx;
         const c_op = js_operation.m_operation;
         const c_s = u.status;
         if (c_op === null || c_op === undefined) return null;
@@ -88,10 +109,10 @@ export function ClssRunCards(p_props) {
         if (c_role === '') return null;
         const c_cls = fn_roleVehicle(c_op, c_role, c_ctx);
         if (c_cls === 'static') return null;
-        let c_pkg = c_pkgs.get(c_role);
+        let c_pkg = this.m_pkgs.get(c_role);
         if (c_pkg === undefined) {
             c_pkg = fn_rolePackage(c_op, c_role, c_cls);
-            c_pkgs.set(c_role, c_pkg);
+            this.m_pkgs.set(c_role, c_pkg);
         }
         if (c_pkg === null) return null;
         const c_af = fn_airframeFor(c_op, c_role, u.party_id, c_cls, c_ctx).af;
@@ -108,135 +129,265 @@ export function ClssRunCards(p_props) {
             ? c_af.endurance_s * (1 - c_af.reserve_pct) * (c_bat / 100)
             : null;
         return { endurance_s: c_endurance_s, work_s: c_est.cost_worst_s };
-    };
-
-    const c_rows = (c_run !== null) ? fn_cardRows(c_run, c_now, fn_endurance) : [];
-    if (c_rows.length === 0) {
-        return (
-            <div className="text-muted p-2" data-role="run-cards-empty">
-                {fn_T('runNoUnits', 'no units in this run yet')}
-            </div>);
     }
 
-    return (
-        <div className="d-flex flex-wrap gap-2" data-role="run-cards">
-            {c_rows.map((c, i) => (
-                <ClssRunCard key={c.party_id} p_card={c} p_index={i} />))}
-        </div>
-    );
+    render() {
+        const c_run = this.props.p_run;
+        // TASK-P6-08: p_now is the replay cursor (fleet ms); unset = live.
+        const c_now = (typeof this.props.p_now === 'number')
+            ? this.props.p_now : Date.now();
+        this.fn_ctx(c_run);
+
+        const c_rows = (c_run !== null) ? fn_cardRows(c_run, c_now, this.fn_endurance) : [];
+        if (c_rows.length === 0) {
+            return (
+                <div className="text-muted p-2" data-role="run-cards-empty">
+                    {fn_T('runNoUnits', 'no units in this run yet')}
+                </div>);
+        }
+
+        const c_replay = (typeof this.props.p_now === 'number');
+        return (
+            <div className="d-flex flex-wrap gap-2" data-role="run-cards">
+                {c_rows.map((c, i) => (
+                    <ClssRunCard key={c.party_id} p_card={c} p_index={i}
+                        p_replay={c_replay} />))}
+            </div>
+        );
+    }
 }
 
-function ClssRunCard(p_props) {
-    const c = p_props.p_card;
-    const c_border = c.attention === 'fault' ? 'border-danger'
-        : (c.attention === 'lost' ? 'border-danger'
-        : (c.attention === 'margin' ? 'border-warning'
-        : (c.attention === 'approval' ? 'border-warning'
-        : (c.attention === 'stale' ? 'border-warning' : 'border-secondary'))));
-    return (
-        <div className={`card border ${c_border} p-1`} data-role="run-card"
-            data-party={c.party_id} data-attention={c.attention}
-            style={{ minWidth: 220, maxWidth: 260, fontSize: '12px' }}>
-            {/* header: icon + name + role + state badge */}
-            <div className="d-flex align-items-center gap-1" data-role="run-card-head">
-                <img src={fn_cardIcon(c, p_props.p_index)} alt=""
-                    width="24" height="24" />
-                <div className="text-truncate flex-grow-1">
-                    <strong className="txt-theme-aware" data-role="run-card-name">{c.name}</strong>
-                    <div className="text-muted" data-role="run-card-role"
-                        style={{ fontSize: '10px' }}>{c.role || '—'}</div>
+/** P6-07: an operator action with the spec's confirmation policy. */
+function fn_cardAction(p_card, p_verb, p_confirm, p_send) {
+    if (p_confirm !== true) { p_send(); return; }
+    fn_do_modal_confirmation(
+        `${p_verb} ${p_card.name}?`,
+        `${p_verb} ${p_card.name} — ${fn_T('runActIrrev', 'irreversible actions are journaled')}`,
+        (p_ok) => { if (p_ok === true) p_send(); });
+}
+
+class ClssRunCard extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_actions: false,   // the actions strip collapsed by default
+            m_actMid: '',       // the activate picker's selected mission
+        };
+    }
+
+    render() {
+        const c = this.props.p_card;
+        const { m_actions, m_actMid } = this.state;
+        const c_replay = this.props.p_replay === true;
+        const c_border = c.attention === 'fault' ? 'border-danger'
+            : (c.attention === 'lost' ? 'border-danger'
+            : (c.attention === 'margin' ? 'border-warning'
+            : (c.attention === 'approval' ? 'border-warning'
+            : (c.attention === 'stale' ? 'border-warning' : 'border-secondary'))));
+        return (
+            <div className={`card border ${c_border} p-1`} data-role="run-card"
+                data-party={c.party_id} data-attention={c.attention}
+                style={{ minWidth: 220, maxWidth: 260, fontSize: '12px' }}>
+                {/* header: icon + name + role + state badge */}
+                <div className="d-flex align-items-center gap-1" data-role="run-card-head">
+                    <img src={fn_cardIcon(c, this.props.p_index)} alt=""
+                        width="24" height="24" />
+                    <div className="text-truncate flex-grow-1">
+                        <strong className="txt-theme-aware" data-role="run-card-name">{c.name}</strong>
+                        <div className="text-muted" data-role="run-card-role"
+                            style={{ fontSize: '10px' }}>{c.role || '—'}</div>
+                    </div>
+                    {c.engine_state !== '' &&
+                        <span className={C_ENGINE_BADGE[c.engine_state] ?? 'badge bg-secondary'}
+                            data-role="run-card-state">{c.engine_state}</span>}
                 </div>
-                {c.engine_state !== '' &&
-                    <span className={C_ENGINE_BADGE[c.engine_state] ?? 'badge bg-secondary'}
-                        data-role="run-card-state">{c.engine_state}</span>}
+
+                {/* mission / step / wait / stack */}
+                <div className="mt-1" data-role="run-card-mission">
+                    <span className="text-muted">{fn_T('runCardMission', 'mission')}:</span>{' '}
+                    <span className="txt-theme-aware">{c.mission_id || '—'}</span>
+                    {c.mission_state !== '' &&
+                        <span className="text-muted"> ({c.mission_state})</span>}
+                </div>
+                {(c.step_id !== '' || c.seq !== null) && (
+                    <div data-role="run-card-step">
+                        <span className="text-muted">{fn_T('runCardStep', 'step')}:</span>{' '}
+                        <span className="txt-theme-aware">{c.step_id || '—'}</span>
+                        {c.seq !== null &&
+                            <span className="text-muted"> · seq {c.seq}</span>}
+                    </div>)}
+                {c.wait_text !== '' && (
+                    <div className="text-warning" data-role="run-card-wait">⏳ {c.wait_text}</div>)}
+                {c.stack_depth > 0 && (
+                    <div className="text-muted" data-role="run-card-stack"
+                        title={fn_T('runCardStackTip', 'preemption stack depth')}>
+                        {fn_T('runCardStack', 'stack {{count}}', { count: c.stack_depth })}</div>)}
+
+                {/* sensor-lane slots */}
+                {c.sensors.length > 0 && (
+                    <div className="mt-1" data-role="run-card-sensors">
+                        {c.sensors.map((s) => (
+                            <div key={s.mission} className="d-flex align-items-center gap-1"
+                                data-role="run-card-sensor">
+                                <span className={C_SENSOR_BADGE[s.state] ?? 'badge bg-secondary'}
+                                    style={{ fontSize: '9px' }}>{s.state}</span>
+                                <span className="txt-theme-aware">{s.mission}</span>
+                                {s.step !== '' && <span className="text-muted">· {s.step}</span>}
+                                {s.left_s !== null &&
+                                    <span className="text-muted">{fn_T('runCardSensorLeft', '{{s}}s left', { s: Math.round(s.left_s) })}</span>}
+                                {c_replay !== true &&
+                                    <button type="button"
+                                        className="btn btn-sm btn-outline-danger py-0 px-1"
+                                        style={{ fontSize: '9px', lineHeight: 1.2 }}
+                                        data-role="run-card-sensor-stop"
+                                        title={fn_T('runActSensorStopTip', 'end this sensor slot (on_exit runs)')}
+                                        onClick={() => fn_cardAction(c,
+                                            `${fn_T('runActSensorStop', 'stop sensor')} ${s.mission}`,
+                                            true,
+                                            () => js_operatorActions.fn_endSensorSlot(
+                                                c.party_id, c.run_id, s.mission))}>
+                                        ✕
+                                    </button>}
+                            </div>))}
+                    </div>)}
+
+                {/* battery + endurance vs remaining work */}
+                <div className="mt-1" data-role="run-card-power">
+                    <span className="text-muted">{fn_T('runCardBat', 'bat')}:</span>{' '}
+                    <span className={c.battery_pct >= 0 && c.battery_pct < 20 ? 'text-danger' : 'txt-theme-aware'}>
+                        {c.battery_pct >= 0 ? `${Math.round(c.battery_pct)}%` : '—'}</span>
+                    {(c.endurance_s !== null || c.work_s !== null) && (
+                        <span className={c.margin_short === true ? 'text-danger' : 'text-muted'}
+                            data-role="run-card-margin"
+                            title={fn_T('runCardMarginTip', 'battery endurance vs remaining work (worst case)')}>
+                            {` ≈ ${fn_dur(c.endurance_s)} ${fn_T('runCardLeft', 'left')}, ${fn_T('runCardWork', 'work')} ≈ ${fn_dur(c.work_s)}${c.margin_short === true ? ' ⚠' : ''}`}
+                        </span>)}
+                </div>
+
+                {/* link + clock + layer + age */}
+                <div className="d-flex flex-wrap gap-1 mt-1 align-items-center" data-role="run-card-meta">
+                    {c.link !== null && (
+                        <span className="badge bg-dark border border-secondary" data-role="run-card-link"
+                            title={fn_T('runCardLinkTip', '1090 bus receive counters (server path)')}>
+                            srv {c.link.via_srv}
+                            {c.link.delivered_pct !== null && ` · ${c.link.delivered_pct}%`}
+                        </span>)}
+                    {c.clock_quality !== null && (
+                        <span className={'badge ' + (c.clock_quality === 2 ? 'bg-success'
+                            : (c.clock_quality === 1 ? 'bg-warning text-dark' : 'bg-danger'))}
+                            data-role="run-card-tq"
+                            title={fn_T('runCardTqTip', 'fleet clock quality (0 none, 1 holdover, 2 synced)')}>
+                            tq {c.clock_quality}
+                        </span>)}
+                    {c.altitude_layer !== null && (
+                        <span className="badge bg-dark border border-info text-info"
+                            data-role="run-card-layer">L{c.altitude_layer}</span>)}
+                    {c.last_age_ms >= 0 && (
+                        <span className="text-muted" data-role="run-card-age"
+                            title={fn_T('runCardAgeTip', 'seconds since the last report')}>
+                            {Math.round(c.last_age_ms / 1000)}s</span>)}
+                </div>
+
+                {/* attention detail rows */}
+                {c.sep.length > 0 && (
+                    <div className="text-danger" data-role="run-card-sep">
+                        ⚠ SEP_ALERT {c.sep.map((h) => `${h.party} h=${h.h} v=${h.v}`).join(' · ')}</div>)}
+                {c.approvals > 0 && (
+                    <div className="text-warning" data-role="run-card-approvals">
+                        {fn_T('runCardApprovals', '{{count}} approval(s) pending', { count: c.approvals })}</div>)}
+                {c.caps_ok === false && (
+                    <div className="text-danger" data-role="run-card-caps">
+                        {fn_T('runCardCaps', 'missing capabilities')}</div>)}
+                {c.fences !== null && c.fences >= 0 && (
+                    <div className="text-muted" data-role="run-card-fences">
+                        {fn_T('runCardFences', '{{n}} fence(s) installed', { n: c.fences })}</div>)}
+
+                {/* P6-07 — operator actions (hidden while a replay cursor is set) */}
+                {c_replay !== true && (
+                    <div className="mt-1 border-top border-secondary pt-1" data-role="run-card-actions">
+                        <button type="button"
+                            className="btn btn-sm btn-outline-secondary w-100 py-0"
+                            style={{ fontSize: '11px' }}
+                            data-role="run-card-actions-toggle"
+                            onClick={() => this.setState({ m_actions: !m_actions })}>
+                            {fn_T('runActions', 'actions')} {m_actions ? '▾' : '▸'}
+                        </button>
+                        {m_actions === true && (
+                            <div className="d-flex flex-wrap gap-1 mt-1">
+                                {/* pause / resume — resume asks a confirmation */}
+                                {(c.pause === null || c.pause === '') ? (
+                                    <button type="button"
+                                        className="btn btn-sm btn-outline-warning py-0 px-1"
+                                        style={{ fontSize: '11px' }}
+                                        data-role="run-card-pause"
+                                        disabled={c.engine_state !== 'RUNNING'}
+                                        onClick={() => fn_cardAction(c, fn_T('runActPause', 'pause'),
+                                            false,
+                                            () => js_operatorActions.fn_pause(c.party_id, c.run_id))}>
+                                        {fn_T('runActPause', 'pause')}
+                                    </button>
+                                ) : (
+                                    <button type="button"
+                                        className="btn btn-sm btn-outline-success py-0 px-1"
+                                        style={{ fontSize: '11px' }}
+                                        data-role="run-card-resume"
+                                        onClick={() => fn_cardAction(c, fn_T('runActResume', 'resume'),
+                                            true,
+                                            () => js_operatorActions.fn_resume(c.party_id, c.run_id))}>
+                                        {fn_T('runActResume', 'resume')}
+                                    </button>)}
+                                {c.mission_id !== '' && (
+                                    <button type="button"
+                                        className="btn btn-sm btn-outline-danger py-0 px-1"
+                                        style={{ fontSize: '11px' }}
+                                        data-role="run-card-end-mission"
+                                        title={fn_T('runActEndTip', 'end the active mission — its end_state applies')}
+                                        onClick={() => fn_cardAction(c,
+                                            `${fn_T('runActEnd', 'end mission')} ${c.mission_id}`,
+                                            true,
+                                            () => js_operatorActions.fn_endMission(c.party_id, c.run_id))}>
+                                        {fn_T('runActEnd', 'end')} {c.mission_id}
+                                    </button>)}
+                                {c.missions.length > 0 && (
+                                    <span className="d-inline-flex gap-1 align-items-center">
+                                        <select className="form-select form-select-sm py-0"
+                                            style={{ fontSize: '11px', width: 'auto', maxWidth: '120px' }}
+                                            aria-label={fn_T('runActActivate', 'activate')}
+                                            data-role="run-card-activate-pick"
+                                            value={m_actMid}
+                                            onChange={(e) => this.setState({ m_actMid: e.target.value })}>
+                                            <option value="">{fn_T('runActActivate', 'activate')}…</option>
+                                            {c.missions.map((m) => (
+                                                <option key={m} value={m}>{m}</option>))}
+                                        </select>
+                                        <button type="button"
+                                            className="btn btn-sm btn-outline-primary py-0 px-1"
+                                            style={{ fontSize: '11px' }}
+                                            data-role="run-card-activate"
+                                            disabled={m_actMid === ''}
+                                            onClick={() => fn_cardAction(c,
+                                                `${fn_T('runActActivate', 'activate')} ${m_actMid}`,
+                                                true,
+                                                () => js_operatorActions.fn_activate(
+                                                    c.party_id, c.run_id, m_actMid))}>
+                                            {fn_T('runActGo', 'go')}
+                                        </button>
+                                    </span>)}
+                                <button type="button"
+                                    className="btn btn-sm btn-outline-danger py-0 px-1"
+                                    style={{ fontSize: '11px' }}
+                                    data-role="run-card-stop"
+                                    title={fn_T('runActStopTip', 'stop the engine — the run keeps the FC mission')}
+                                    onClick={() => fn_cardAction(c, fn_T('runActStop', 'stop'),
+                                        true,
+                                        () => js_operatorActions.fn_stop(c.party_id, c.run_id))}>
+                                    {fn_T('runActStop', 'stop')}
+                                </button>
+                            </div>)}
+                    </div>)}
             </div>
-
-            {/* mission / step / wait / stack */}
-            <div className="mt-1" data-role="run-card-mission">
-                <span className="text-muted">{fn_T('runCardMission', 'mission')}:</span>{' '}
-                <span className="txt-theme-aware">{c.mission_id || '—'}</span>
-                {c.mission_state !== '' &&
-                    <span className="text-muted"> ({c.mission_state})</span>}
-            </div>
-            {(c.step_id !== '' || c.seq !== null) && (
-                <div data-role="run-card-step">
-                    <span className="text-muted">{fn_T('runCardStep', 'step')}:</span>{' '}
-                    <span className="txt-theme-aware">{c.step_id || '—'}</span>
-                    {c.seq !== null &&
-                        <span className="text-muted"> · seq {c.seq}</span>}
-                </div>)}
-            {c.wait_text !== '' && (
-                <div className="text-warning" data-role="run-card-wait">⏳ {c.wait_text}</div>)}
-            {c.stack_depth > 0 && (
-                <div className="text-muted" data-role="run-card-stack"
-                    title={fn_T('runCardStackTip', 'preemption stack depth')}>
-                    {fn_T('runCardStack', 'stack {{count}}', { count: c.stack_depth })}</div>)}
-
-            {/* sensor-lane slots */}
-            {c.sensors.length > 0 && (
-                <div className="mt-1" data-role="run-card-sensors">
-                    {c.sensors.map((s) => (
-                        <div key={s.mission} className="d-flex align-items-center gap-1"
-                            data-role="run-card-sensor">
-                            <span className={C_SENSOR_BADGE[s.state] ?? 'badge bg-secondary'}
-                                style={{ fontSize: '9px' }}>{s.state}</span>
-                            <span className="txt-theme-aware">{s.mission}</span>
-                            {s.step !== '' && <span className="text-muted">· {s.step}</span>}
-                            {s.left_s !== null &&
-                                <span className="text-muted">{fn_T('runCardSensorLeft', '{{s}}s left', { s: Math.round(s.left_s) })}</span>}
-                        </div>))}
-                </div>)}
-
-            {/* battery + endurance vs remaining work */}
-            <div className="mt-1" data-role="run-card-power">
-                <span className="text-muted">{fn_T('runCardBat', 'bat')}:</span>{' '}
-                <span className={c.battery_pct >= 0 && c.battery_pct < 20 ? 'text-danger' : 'txt-theme-aware'}>
-                    {c.battery_pct >= 0 ? `${Math.round(c.battery_pct)}%` : '—'}</span>
-                {(c.endurance_s !== null || c.work_s !== null) && (
-                    <span className={c.margin_short === true ? 'text-danger' : 'text-muted'}
-                        data-role="run-card-margin"
-                        title={fn_T('runCardMarginTip', 'battery endurance vs remaining work (worst case)')}>
-                        {` ≈ ${fn_dur(c.endurance_s)} ${fn_T('runCardLeft', 'left')}, ${fn_T('runCardWork', 'work')} ≈ ${fn_dur(c.work_s)}${c.margin_short === true ? ' ⚠' : ''}`}
-                    </span>)}
-            </div>
-
-            {/* link + clock + layer + age */}
-            <div className="d-flex flex-wrap gap-1 mt-1 align-items-center" data-role="run-card-meta">
-                {c.link !== null && (
-                    <span className="badge bg-dark border border-secondary" data-role="run-card-link"
-                        title={fn_T('runCardLinkTip', '1090 bus receive counters (server path)')}>
-                        srv {c.link.via_srv}
-                        {c.link.delivered_pct !== null && ` · ${c.link.delivered_pct}%`}
-                    </span>)}
-                {c.clock_quality !== null && (
-                    <span className={'badge ' + (c.clock_quality === 2 ? 'bg-success'
-                        : (c.clock_quality === 1 ? 'bg-warning text-dark' : 'bg-danger'))}
-                        data-role="run-card-tq"
-                        title={fn_T('runCardTqTip', 'fleet clock quality (0 none, 1 holdover, 2 synced)')}>
-                        tq {c.clock_quality}
-                    </span>)}
-                {c.altitude_layer !== null && (
-                    <span className="badge bg-dark border border-info text-info"
-                        data-role="run-card-layer">L{c.altitude_layer}</span>)}
-                {c.last_age_ms >= 0 && (
-                    <span className="text-muted" data-role="run-card-age"
-                        title={fn_T('runCardAgeTip', 'seconds since the last report')}>
-                        {Math.round(c.last_age_ms / 1000)}s</span>)}
-            </div>
-
-            {/* attention detail rows */}
-            {c.sep.length > 0 && (
-                <div className="text-danger" data-role="run-card-sep">
-                    ⚠ SEP_ALERT {c.sep.map((h) => `${h.party} h=${h.h} v=${h.v}`).join(' · ')}</div>)}
-            {c.approvals > 0 && (
-                <div className="text-warning" data-role="run-card-approvals">
-                    {fn_T('runCardApprovals', '{{count}} approval(s) pending', { count: c.approvals })}</div>)}
-            {c.caps_ok === false && (
-                <div className="text-danger" data-role="run-card-caps">
-                    {fn_T('runCardCaps', 'missing capabilities')}</div>)}
-            {c.fences !== null && c.fences >= 0 && (
-                <div className="text-muted" data-role="run-card-fences">
-                    {fn_T('runCardFences', '{{n}} fence(s) installed', { n: c.fences })}</div>)}
-        </div>
-    );
+        );
+    }
 }
+
+export default ClssRunCards;

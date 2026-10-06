@@ -44,7 +44,10 @@ class CFleetRosterStore {
 
     /** party id -> display name via the unit list (falls back to the id) */
     fn_unitName(p_party) {
-        const unit = js_session.fn_getAndruavUnitList().fn_getUnit(p_party);
+        const list = js_session.fn_getAndruavUnitList();
+        const unit = (list !== null && list !== undefined &&
+            typeof list.fn_getUnit === 'function')
+            ? list.fn_getUnit(p_party) : null;
         return (unit !== null && unit !== undefined && unit.m_unitName) ? unit.m_unitName : p_party;
     }
 

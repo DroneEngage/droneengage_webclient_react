@@ -1598,3 +1598,35 @@ body.theme-vapor .alert-danger {
   color: #fff;
 }
 
+/* P6-07 — docked mode: the same panel inline, sticky at the top of the
+   Run tab instead of the floating bottom-centre box */
+.approval-queue-docked {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  z-index: 1004;
+}
+
+/* P6-07 — the keyboard-selected row ([j]/[k] move, [a]/[d] decide it) */
+.approval-queue-row-selected {
+  outline: 2px solid #ffc107;
+  outline-offset: -2px;
+}
+
+/* P6-07 — consumed requests linger greyed under the pending list */
+.approval-queue-resolved {
+  opacity: 0.55;
+}
+
+/* P6-07 — the correlated target still / its click zooms the map */
+.approval-queue-thumb {
+  height: 40px;
+  width: auto;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.approval-queue-details {
+  line-height: 1.4;
+}
+

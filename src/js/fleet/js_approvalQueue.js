@@ -18,6 +18,17 @@
  * The countdown shows the vehicle-provided `left_s` verbatim: the
  * vehicle's monotonic clock owns the timeout; the GCS never recomputes
  * it (CLOCK.md T1).
+ *
+ * P6-07 — operator-facing states: while a sent decision stays pending
+ * the row reports 'sent' (first send) then 'retrying' (a resend went
+ * out); when the vehicle drops the request the row moves to
+ * fn_resolved() for C_RESOLVED_MS as 'ack' — or 'too_late' when the
+ * last seen left_s had already hit 0 (the vehicle's own timeout won).
+ * While any request sits under C_NEAR_S the tick re-speaks a short
+ * alert at most every C_REALERT_MS, and the tab title flashes a
+ * '⚠ <n>' badge (the base title is captured once per busy episode and
+ * restored the moment the queue empties — works whatever page mounts
+ * the panel).
  */
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
@@ -26,16 +37,28 @@ import { js_gcsJournal } from './js_gcsJournal.js';
 import * as js_session from '../state/session.js';
 import { js_speak } from '../js_speak.js';
 
-const C_TICK_MS    = 1000;   // the scan/resend cadence
-const C_RESEND_MS  = 3000;   // an unanswered decision is resent at this pace
-const C_SEEN_CAP   = 256;    // request keys remembered for speak-once
+const C_TICK_MS     = 1000;   // the scan/resend cadence
+const C_RESEND_MS   = 3000;   // an unanswered decision is resent at this pace
+const C_SEEN_CAP    = 256;    // request keys remembered for speak-once
+const C_RESOLVED_MS = 10000;  // P6-07: a consumed request stays listed this long
+const C_RESOLVED_CAP = 16;    // P6-07: resolved rows kept at most
+const C_NEAR_S      = 30;     // P6-07: re-alert while any request is under this
+const C_REALERT_MS  = 20000;  // P6-07: ... at most every this
 
 class CApprovalQueue {
     constructor() {
-        /** '<party>|<req>' -> {party, run, req, decision, last_ms}. */
+        /** '<party>|<req>' -> {party, run, req, decision, sends, last_ms,
+         *  left_s, kind, mission, summary, unit_name}. */
         this.m_decided = {};
         /** keys currently/recently live - speak-once tracking. */
         this.m_seen = new Set();
+        /** key -> local ms the request first surfaced (image anchor). */
+        this.m_seenAt = {};
+        /** recently consumed requests: [{key,...,decision,outcome,at_ms}]. */
+        this.m_resolved = [];
+        this.m_lastRealert = 0;   // last near-timeout voice alert
+        this.m_title_base = null; // document.title before the flash (null = idle)
+        this.m_title_on = false;  // flash phase
         this.m_timer = setInterval(() => this.fn_tick(), C_TICK_MS);
     }
 
@@ -82,6 +105,13 @@ class CApprovalQueue {
                     timeout_s: (typeof a.timeout_s === 'number') ? a.timeout_s : null,
                     policy: (typeof a.policy === 'string') ? a.policy : '',
                     decision: (d !== undefined) ? d.decision : null,
+                    // P6-07: 'sent' after the first send, 'retrying' once a
+                    // resend went out while the request stays pending
+                    decision_state: (d === undefined) ? null
+                        : (d.sends > 1 ? 'retrying' : 'sent'),
+                    // P6-07: local ms this request first surfaced (image
+                    // correlation anchor - the popup's req.at equivalent)
+                    seen_ms: (this.m_seenAt[key] !== undefined) ? this.m_seenAt[key] : 0,
                 });
             }
         }
@@ -108,6 +138,14 @@ class CApprovalQueue {
             run: (typeof p_row.run === 'string') ? p_row.run : '',
             req: p_row.req,
             decision: p_decision,
+            // P6-07 — kept so the resolved row can be rendered after the
+            // request itself left the status
+            kind: (typeof p_row.kind === 'string') ? p_row.kind : '',
+            mission: (typeof p_row.mission === 'string') ? p_row.mission : '',
+            summary: (typeof p_row.summary === 'string') ? p_row.summary : '',
+            unit_name: (typeof p_row.unit_name === 'string') ? p_row.unit_name : p_row.party,
+            left_s: (typeof p_row.left_s === 'number') ? p_row.left_s : null,
+            sends: 0,
             last_ms: 0,
         };
         this.fn_send(d);
@@ -126,34 +164,109 @@ class CApprovalQueue {
             req: p_d.req, decision: p_d.decision, by: this.fn_ownParty(),
         });
         p_d.last_ms = Date.now();
+        p_d.sends = p_d.sends + 1;    // P6-07: >1 = 'retrying'
+    }
+
+    /**
+     * P6-07 — the last few seconds of requests the vehicle already
+     * consumed while our decision was in flight:
+     *   outcome 'ack'      — the request left the status (ack'ed)
+     *   outcome 'too_late' — its left_s had hit 0 first (the vehicle's
+     *                        own timeout already denied it)
+     */
+    fn_resolved() {
+        const now = Date.now();
+        return this.m_resolved.filter((r) => now - r.at_ms <= C_RESOLVED_MS);
+    }
+
+    /**
+     * P6-07 — flash the browser tab while requests wait: alternates the
+     * captured base title with '⚠ <count>' once a tick, restores the
+     * base the moment the queue empties. The base is captured once per
+     * busy episode so a title some other page set between episodes is
+     * never clobbered.
+     */
+    fn_titleFlash(p_pending) {
+        if (typeof document === 'undefined' || document === null) return;
+        if (p_pending > 0) {
+            if (this.m_title_base === null) {
+                this.m_title_base = document.title;
+                this.m_title_on = false;
+            }
+            this.m_title_on = !this.m_title_on;
+            document.title = (this.m_title_on === true)
+                ? '⚠ ' + p_pending + ' · ' + this.m_title_base
+                : this.m_title_base;
+        } else if (this.m_title_base !== null) {
+            document.title = this.m_title_base;
+            this.m_title_base = null;
+            this.m_title_on = false;
+        }
     }
 
     /**
      * 1 s scan: speak newly-seen requests, keep a decided request's run
-     * id fresh, resend while it stays pending, and forget decisions +
+     * id + last-known countdown fresh, resend while it stays pending,
+     * move a consumed request into the resolved list, re-alert while
+     * anything sits near its timeout, flash the tab title, and forget
      * seen keys once the request leaves the status.
      */
     fn_tick() {
         const rows = this.fn_pending();
         const live = new Set(rows.map((r) => r.key));
+        const now = Date.now();
         let changed = false;
+        let near = null;   // first request under C_NEAR_S (oldest first)
         for (const r of rows) {
+            if (near === null && typeof r.left_s === 'number' && r.left_s < C_NEAR_S) {
+                near = r;
+            }
             if (this.m_seen.has(r.key) !== true) {
                 this.m_seen.add(r.key);
+                this.m_seenAt[r.key] = now;
                 if (this.m_seen.size > C_SEEN_CAP) {
                     this.m_seen.delete(this.m_seen.values().next().value);
                 }
                 js_speak.fn_speak(r.unit_name + ' requests ' + r.kind + ' approval');
                 changed = true;
+                // P6-07 — the fresh-request voice IS the first alert; the
+                // 20 s re-alert cadence counts from it, not a doubled beep
+                if (near === r) this.m_lastRealert = now;
             }
             const d = this.m_decided[r.key];
-            if (d !== undefined) d.run = r.run;   // a new run re-addresses it
+            if (d !== undefined) {
+                d.run = r.run;          // a new run re-addresses it
+                d.left_s = r.left_s;    // last-known countdown -> ack/too_late
+                d.kind = r.kind;
+                d.mission = r.mission;
+                d.summary = r.summary;
+                d.unit_name = r.unit_name;
+            }
         }
-        const now = Date.now();
         for (const key of Object.keys(this.m_decided)) {
             const d = this.m_decided[key];
             if (live.has(key) !== true) {
-                delete this.m_decided[key];       // the vehicle consumed it
+                delete this.m_decided[key];
+                // P6-07 — the status broadcast is the ack: keep the
+                // answered request visible for a few seconds. If its
+                // countdown had already hit 0 the vehicle's own timeout
+                // denied it before our decision landed.
+                this.m_resolved.push({
+                    key: key,
+                    party: d.party,
+                    unit_name: d.unit_name,
+                    run: d.run,
+                    req: d.req,
+                    kind: d.kind,
+                    mission: d.mission,
+                    summary: d.summary,
+                    decision: d.decision,
+                    outcome: (typeof d.left_s === 'number' && d.left_s <= 0)
+                        ? 'too_late' : 'ack',
+                    at_ms: now,
+                });
+                if (this.m_resolved.length > C_RESOLVED_CAP) this.m_resolved.shift();
+                changed = true;
                 continue;
             }
             if (now - d.last_ms >= C_RESEND_MS) this.fn_send(d);
@@ -161,16 +274,34 @@ class CApprovalQueue {
         for (const key of Array.from(this.m_seen)) {
             if (live.has(key) !== true) {
                 this.m_seen.delete(key);          // re-raising it re-speaks
+                delete this.m_seenAt[key];
             }
         }
+        // P6-07 — near-timeout re-alert: a short voice note at most every
+        // C_REALERT_MS while any request sits under C_NEAR_S
+        if (near !== null && now - this.m_lastRealert >= C_REALERT_MS) {
+            this.m_lastRealert = now;
+            js_speak.fn_speak('approval for ' + near.unit_name + ' expires soon');
+        }
+        // resolved rows age out of the list
+        const keep = this.m_resolved.filter((r) => now - r.at_ms <= C_RESOLVED_MS);
+        if (keep.length !== this.m_resolved.length) {
+            this.m_resolved = keep;
+            changed = true;
+        }
+        this.fn_titleFlash(rows.length);
         if (changed) {
             js_eventEmitter.fn_dispatch(js_event.EE_approvalQueueUpdated, {});
         }
     }
 
     fn_clear() {
+        this.fn_titleFlash(0);    // hand the tab title back first
         this.m_decided = {};
         this.m_seen = new Set();
+        this.m_seenAt = {};
+        this.m_resolved = [];
+        this.m_lastRealert = 0;
     }
 }
 

@@ -45,6 +45,17 @@ jest.mock('../../../../js/state/session.js', () => ({
     fn_getAndruavUnitList: () => null,
     fn_getAndruavFacade: () => null,
 }));
+// P6-07: the replay view -> run banner -> js_operatorActions ->
+// js_andruav_facade -> js_andruav_ws (a ws singleton that can't
+// construct under jsdom) — the sends are mocked
+jest.mock('../../../../js/protocol/server_comm/js_andruav_facade.js', () => ({
+    AndruavClientFacade: {
+        API_supervisorAction: () => {},
+        API_sendOpControl: () => {},
+        API_sendEvent: () => {},
+        API_sendWorldDecision: () => {},
+    },
+}));
 jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
     js_opDeploy: { fn_binding: () => ({}) },
 }));
@@ -140,15 +151,15 @@ describe('ClssOpWorkspace', () => {
         const panes = view.querySelectorAll('[data-role="workspace-pane"]');
         expect(panes).toHaveLength(6);
         expect(view.querySelector('[data-role="classic-panel-stub"]')).not.toBeNull();
-        // only replay still holds its "coming with P6-NN" placeholder;
-        // flow mounts the swimlane editor (P6-02), library the template
-        // catalog (P6-04), deploy the P6-05 wizard, run the P6-06 view
-        expect(view.querySelectorAll('[data-role="tab-placeholder"]')).toHaveLength(1);
+        // every tab mounts real content — flow the swimlane editor
+        // (P6-02), library the template catalog (P6-04), deploy the
+        // P6-05 wizard, run the P6-06 view, replay the P6-08 view
+        expect(view.querySelectorAll('[data-role="tab-placeholder"]')).toHaveLength(0);
         expect(view.querySelector('[data-tab="flow"] [data-role="flow-view"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="library"] [data-role="library-view"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="deploy"] [data-role="deploy-wizard-stub"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="run"] [data-role="run-view-stub"]')).not.toBeNull();
-        expect(view.querySelector('[data-tab="replay"] [data-role="tab-placeholder"]').textContent).toContain('P6-08');
+        expect(view.querySelector('[data-tab="replay"] [data-role="replay-view"]')).not.toBeNull();
     });
 
     test('loading an op shows its name; undo/redo enable', () => {

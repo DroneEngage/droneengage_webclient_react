@@ -146,3 +146,106 @@ test('a decided row is marked in-flight while the request stays pending', () => 
     js_approvalQueue.fn_decide(row, 'approve');
     expect(js_approvalQueue.fn_pending()[0].decision).toBe('approve');
 });
+
+// ---------------------------------------------------------------------
+// P6-07 — decision states, resolved list, near-timeout re-alert, title
+// ---------------------------------------------------------------------
+
+test('sent -> retrying: a resend flips the row state', () => {
+    const nowSpy = jest.spyOn(Date, 'now');
+    let t = 1e6;
+    nowSpy.mockImplementation(() => t);
+    c_units.push(fn_unit('u1', { run: 'r1', approvals: [fn_req('a')] }));
+    js_approvalQueue.fn_tick();
+    const row = js_approvalQueue.fn_pending()[0];
+    js_approvalQueue.fn_decide(row, 'approve');
+    expect(c_sent.length).toBe(1);
+    expect(js_approvalQueue.fn_pending()[0].decision_state).toBe('sent');
+
+    t += 4000;                                       // past the resend cadence
+    js_approvalQueue.fn_tick();
+    expect(c_sent.length).toBe(2);
+    expect(js_approvalQueue.fn_pending()[0].decision_state).toBe('retrying');
+});
+
+test('a consumed decision resolves as ack, then fades after ~10 s', () => {
+    const nowSpy = jest.spyOn(Date, 'now');
+    let t = 1e6;
+    nowSpy.mockImplementation(() => t);
+    c_units.push(fn_unit('u1', { run: 'r1', approvals: [fn_req('a')] }));
+    js_approvalQueue.fn_tick();
+    const row = js_approvalQueue.fn_pending()[0];
+    js_approvalQueue.fn_decide(row, 'approve');
+
+    c_units.length = 0;
+    c_units.push(fn_unit('u1', { run: 'r1', approvals: [] }));   // consumed
+    js_approvalQueue.fn_tick();
+    const res = js_approvalQueue.fn_resolved();
+    expect(res.length).toBe(1);
+    expect(res[0].req).toBe('a');
+    expect(res[0].decision).toBe('approve');
+    expect(res[0].outcome).toBe('ack');
+    expect(res[0].unit_name).toBe('name-u1');
+
+    t += 11000;                                      // past C_RESOLVED_MS
+    js_approvalQueue.fn_tick();
+    expect(js_approvalQueue.fn_resolved().length).toBe(0);
+});
+
+test('a decision in flight when left_s hit 0 resolves as too_late', () => {
+    const nowSpy = jest.spyOn(Date, 'now');
+    let t = 1e6;
+    nowSpy.mockImplementation(() => t);
+    c_units.push(fn_unit('u1', { run: 'r1', approvals: [fn_req('a', { left_s: 0 })] }));
+    js_approvalQueue.fn_tick();
+    const row = js_approvalQueue.fn_pending()[0];
+    js_approvalQueue.fn_decide(row, 'approve');
+
+    c_units.length = 0;
+    c_units.push(fn_unit('u1', { run: 'r1', approvals: [] }));   // consumed
+    js_approvalQueue.fn_tick();
+    const res = js_approvalQueue.fn_resolved();
+    expect(res.length).toBe(1);
+    expect(res[0].outcome).toBe('too_late');
+});
+
+test('a request under 30 s re-speaks at most every 20 s', () => {
+    const nowSpy = jest.spyOn(Date, 'now');
+    let t = 1e6;
+    nowSpy.mockImplementation(() => t);
+    c_units.push(fn_unit('u1', { run: 'r1', approvals: [fn_req('a', { left_s: 25 })] }));
+    js_approvalQueue.fn_tick();
+    expect(c_spoken.length).toBe(1);                   // the new-request voice
+                                                       // (doubles as alert #1)
+
+    t += 10000;
+    js_approvalQueue.fn_tick();
+    expect(c_spoken.length).toBe(1);                   // inside the 20 s gate
+
+    t += 11000;                                        // 21 s since the alert
+    js_approvalQueue.fn_tick();
+    expect(c_spoken.length).toBe(2);
+    expect(c_spoken[1]).toContain('expires');
+
+    t += 10000;
+    js_approvalQueue.fn_tick();
+    expect(c_spoken.length).toBe(2);                   // gated again
+
+    t += 10000;                                        // 20 s since alert #2
+    js_approvalQueue.fn_tick();
+    expect(c_spoken.length).toBe(3);
+});
+
+test('the tab title flashes while requests pend and restores when empty', () => {
+    const base = document.title;
+    c_units.push(fn_unit('u1', { run: 'r1', approvals: [fn_req('a')] }));
+    js_approvalQueue.fn_tick();                        // flash on
+    expect(document.title).toContain('⚠');
+    expect(document.title).toContain('1');
+    js_approvalQueue.fn_tick();                        // flash off (alternates)
+    expect(document.title).toBe(base);
+    c_units.length = 0;
+    c_units.push(fn_unit('u1', { run: 'r1', approvals: [] }));
+    js_approvalQueue.fn_tick();
+    expect(document.title).toBe(base);                 // restored for good
+});

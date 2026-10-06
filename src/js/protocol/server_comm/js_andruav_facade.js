@@ -192,6 +192,8 @@ class CAndruavClientFacade {
      *   {a:"prepare", op, oh, run, bind, pkg, hash}   per bound vehicle
      *   {a:"start", run, t_start, start_in_ms, start?}
      *   {a:"abort", run, why}    {a:"status", run}
+     *   {a:"release", run, aid, index}  P6-07 — GCS-initiated sector
+     *   release (P4B-06 takeover); p_target is the sector's owner
      * p_target is a party id (never broadcast - the binding scopes it).
      */
     API_sendOpControl(p_target, p_ms) {
@@ -752,6 +754,9 @@ class CAndruavClientFacade {
      * TASK-P2-12 — send a supervisor action (1086) to the unit's de_comm:
      * {a: p_action, ...p_extra}. Actions: start, stop, pause, resume,
      * activate, fire, clear, status, journal (+ guided/goto helpers).
+     * P6-07 adds end_mission ({a:"end_mission"} for the nav lane's
+     * active mission; {a:"end_mission", lane:"sensor", mission} frees a
+     * sensor slot — both journal OPERATOR and refuse with a reason).
      * @param {object} p_andruavUnit - target unit
      * @param {string} p_action - the 'a' verb
      * @param {object} [p_extra] - extra wire fields (mission, event, from...)

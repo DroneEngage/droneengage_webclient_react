@@ -21,6 +21,25 @@ jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
 jest.mock('../../../../js/fleet/js_runMapLayer.js', () => ({
     js_runMapLayer: { fn_setActive: jest.fn(), fn_setRun: jest.fn() },
 }));
+// P6-07: js_operatorActions -> js_andruav_facade -> js_andruav_ws (a ws
+// singleton that can't construct under jsdom) — the sends are mocked
+jest.mock('../../../../js/protocol/server_comm/js_andruav_facade.js', () => ({
+    AndruavClientFacade: {
+        API_supervisorAction: () => {},
+        API_sendOpControl: () => {},
+        API_sendEvent: () => {},
+        API_sendWorldDecision: () => {},
+    },
+}));
+// P6-07: the cards/banner's confirmations + the approval queue all
+// reach js_main -> js_andruav_ws; the queue itself is stubbed (the
+// approval-panel tests live beside the component)
+jest.mock('../../../../js/app/js_main.js', () => ({
+    fn_do_modal_confirmation: () => {},
+}));
+jest.mock('../../../approvals/jsc_approval_queue.jsx', () => ({
+    ClssApprovalQueue: () => null,
+}));
 jest.mock('../../../../js/state/session.js', () => ({
     fn_getAndruavUnitList: () => null,
     fn_getAndruavFacade: () => null,

@@ -78,6 +78,18 @@ class CRunStoreLive {
             p_unit.m_unitName, this.fn_unitClass(p_unit)));
     }
 
+    /**
+     * P6-07: a GCS operator action — js_gcsJournal.fn_noteOperator calls
+     * this so every journalled action also lands in the run's event
+     * marks (the event log merges them with the 1090 traffic).
+     */
+    fn_noteOp(p_run, p_text) {
+        const c_fleet = this.fn_fleetNow();
+        this.fn_markChanged(this.m_store.fn_noteOp(p_run, p_text,
+            (c_fleet !== null) ? c_fleet : Date.now(),
+            (c_fleet !== null) ? 'fleet' : 'local'));
+    }
+
     /** EE_worldModelChanged payload {run, diff, targets} — run null on a
      *  world-model reset (empty every run's target table). */
     fn_onWorld(p_data) {
