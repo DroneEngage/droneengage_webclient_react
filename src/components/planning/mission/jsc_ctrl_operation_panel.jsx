@@ -1321,6 +1321,13 @@ export class ClssOperationPanel extends React.Component {
             }
         }
         const c_wire = fn_packageWire(c_result.package);
+        const c_pkgErrors = js_opVerify.fn_packageErrors(c_wire);
+        if (c_pkgErrors.length > 0) {
+            fn_do_modal_alert('Upload Package',
+                `The compiled package fails its safety re-check — not sent: ` +
+                c_pkgErrors.map((f) => `${f.rule}: ${f.msg}`).join('; '));
+            return;
+        }
         const c_op = c_result.package.op;
         const c_role = c_result.package.role;
         const c_missions = Object.keys(c_result.package.missions).join(', ');

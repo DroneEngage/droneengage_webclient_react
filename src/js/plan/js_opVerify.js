@@ -20,11 +20,19 @@ import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_operation } from './js_operation.js';
 import * as js_session from '../state/session.js';
 import { js_opStore } from '../core/mission/workspace/opStore';
-import { fn_verifyOperation, fn_ackKey } from '../core/mission/verify/index';
+import {
+    fn_verifyOperation, fn_verifyPackage, fn_ackKey, fn_sortFindings, fn_opNeedsDynamic,
+} from '../core/mission/verify/index';
 import { fn_registryFromUnitCaps } from '../core/mission/capRegistry';
+import { fn_canonicalJson } from '../core/mission/canonicalJson';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../core/mission/vehicleClass';
 
 const C_DEBOUNCE_MS = 300;
+
+/** gate finding: the op needs a dynamic (template) run that has not happened for this op + binding. */
+export const VER_DYN_PENDING_RULE = 'VER-002';
+
+const fn_isDyn = (f) => typeof f?.rule === 'string' && f.rule.startsWith('DYN-');
 
 class ClssOpVerify {
     constructor() {
@@ -40,10 +48,13 @@ class ClssOpVerify {
          * rules stay off the debounced path (V5): fn_checkTemplates runs
          * the sample grid in a Web Worker on explicit operator request
          * (live-editor set: 8 uniform anchors) and merges the DYN rows
-         * over the current findings. Re-verifying after an op edit
-         * drops them (stale counterexamples mislead).
+         * over the current findings. Every re-verify re-applies them
+         * while the op + binding are unchanged; an edit makes them
+         * stale and the VER-002 gate error asks for a new run.
          */
         this.m_dynRunning = false;
+        /** last completed worker run: {sig, findings} of its DYN-* rows, or null */
+        this.m_dyn = null;
         js_eventEmitter.fn_subscribe(js_event.EE_operationUpdated, this,
             () => this.fn_schedule());
     }
@@ -133,9 +144,32 @@ class ClssOpVerify {
      */
     fn_verifyNow(p_binding) {
         const op = js_operation.m_operation;
-        this.m_findings = (op === null)
-            ? []
-            : fn_verifyOperation(op, this.fn_buildCtx(p_binding));
+        if (op === null) {
+            this.m_findings = [];
+        } else {
+            const ctx = this.fn_buildCtx(p_binding);
+            const findings = fn_verifyOperation(op, ctx);
+            const gated = findings.length === 1 && findings[0].rule === 'VER-000';
+            if (!gated && fn_opNeedsDynamic(op)) {
+                // the live ctx never carries `dynamic` — splice in the
+                // worker's DYN rows for this exact op + binding, or block
+                const kept = findings.filter((f) => !fn_isDyn(f));
+                if (this.m_dyn !== null && this.m_dyn.sig === this.fn_dynSig(op, ctx)) {
+                    kept.push(...this.m_dyn.findings);
+                } else {
+                    kept.push({
+                        rule: VER_DYN_PENDING_RULE, sev: 'error', path: '',
+                        msg: this.m_dynRunning
+                            ? 'template checks are running — wait for them to finish'
+                            : 'template checks have not run for this operation and binding — ' +
+                              'run Check templates (or Re-verify in the deploy wizard)',
+                    });
+                }
+                this.m_findings = fn_sortFindings(kept);
+            } else {
+                this.m_findings = findings;
+            }
+        }
         // acks live only while their finding does
         const live = new Set(this.m_findings
             .filter((f) => f.sev === 'warning')
@@ -181,50 +215,71 @@ class ClssOpVerify {
             anchors: (Number.isInteger(p_opts?.anchors) && p_opts.anchors > 0)
                 ? p_opts.anchors : 8,
         };
+        const sig = this.fn_dynSig(op, ctx);
+        const binding = p_opts?.binding;
         this.m_dynRunning = true;
+        this.fn_verifyNow(binding);
         js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
         const finish = () => {
             this.m_dynRunning = false;
             try { worker.terminate(); } catch (e) { /* gone */ }
+            this.fn_verifyNow(binding);
+            js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
         };
         worker.onmessage = (e) => {
             const msg = e.data;
             if (msg === null || typeof msg !== 'object') return;
             if (msg.type === 'done') {
-                this.fn_mergeDynamic(msg.findings ?? []);
+                this.fn_storeDynamic(sig, msg.findings ?? []);
                 finish();
-                js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
             } else if (msg.type === 'error') {
                 finish();
-                js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
             }
         };
-        worker.onerror = () => {
-            finish();
-            js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
-        };
+        worker.onerror = () => finish();
         worker.postMessage({ op, ctx });
         return true;
     }
 
     /**
-     * Merge a worker run's DYN-* findings over the current list: the
-     * 'not checked: no dynamic' infos and any previous run's rows are
-     * replaced. Non-DYN findings are kept as the live verify left them.
+     * The identity a dynamic run is valid for: the op content plus the
+     * binding it sampled with (homes/battery are deliberately left out —
+     * they move live and would invalidate every run).
      */
-    fn_mergeDynamic(p_dynFindings) {
-        const dyn = (Array.isArray(p_dynFindings) ? p_dynFindings : [])
-            .filter((f) => typeof f?.rule === 'string' && f.rule.startsWith('DYN-'));
-        this.m_findings = [
-            ...this.m_findings.filter((f) => !(typeof f.rule === 'string' && f.rule.startsWith('DYN-'))),
-            ...dyn,
-        ];
-        // acks live only while their warning does
-        const live = new Set(this.m_findings
-            .filter((f) => f.sev === 'warning')
-            .map((f) => fn_ackKey(f)));
-        this.m_ack = new Set([...this.m_ack].filter((k) => live.has(k)));
-        this.m_sig = JSON.stringify(this.m_findings) + '|' + [...this.m_ack].sort().join(',');
+    fn_dynSig(p_op, p_ctx) {
+        const binding = {};
+        for (const [role, parties] of Object.entries(p_ctx?.binding ?? {})) {
+            binding[role] = [...parties].sort();
+        }
+        return fn_canonicalJson([p_op, binding]);
+    }
+
+    /**
+     * Keep a finished worker run's DYN-* rows — only when the op and the
+     * binding are still the ones it sampled; an edit made while it ran
+     * leaves the gate pending (VER-002) instead of trusting stale rows.
+     */
+    fn_storeDynamic(p_sig, p_dynFindings) {
+        const op = js_operation.m_operation;
+        if (op === null) return;
+        const dyn = (Array.isArray(p_dynFindings) ? p_dynFindings : []).filter(fn_isDyn);
+        this.m_dyn = { sig: p_sig, findings: dyn };
+    }
+
+    /**
+     * TASK-P5-03 defence in depth — the package-level rules over the
+     * exact bytes that leave the GCS: the canonical wire string parsed
+     * back, with its wire hash. Returns the error findings ([] = clean).
+     */
+    fn_packageErrors(p_wire) {
+        let pkg;
+        try {
+            pkg = { ...JSON.parse(p_wire.pkg), hash: p_wire.hash };
+        } catch (e) {
+            return [{ rule: 'VER-001', sev: 'error', path: '',
+                msg: `package wire is not JSON: ${e?.message ?? String(e)}` }];
+        }
+        return fn_verifyPackage(pkg).filter((f) => f.sev === 'error');
     }
 
     fn_dynRunning() {

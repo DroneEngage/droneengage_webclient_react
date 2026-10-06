@@ -162,10 +162,29 @@ fn_registerRule({
     run(input, ctx, emit) {
         const pkg = input as Package;
         const bySeq = new Map<number, string>();
+        const rowBySeq = new Map<number, { mission: string; kind: string }>();
         for (const row of pkg.manifest ?? []) {
-            if (row.seq !== undefined) bySeq.set(row.seq, row.kind);
+            if (row.seq !== undefined) {
+                bySeq.set(row.seq, row.kind);
+                rowBySeq.set(row.seq, { mission: row.mission, kind: row.kind });
+            }
         }
-        const checkTarget = (seq: unknown, owner: string, path: string): void => {
+        // a gate release is the forward step, not a resume/activation (D6):
+        // back-to-back gates release straight onto the next step's hold —
+        // legal only for the next hold of the same mission with nothing but
+        // the releasing gate's own contingency row in between
+        const nextHold = (from: number, seq: number, mission: string): boolean => {
+            const tgt = rowBySeq.get(seq);
+            if (tgt === undefined || tgt.mission !== mission
+                || (tgt.kind !== 'gate.hold' && tgt.kind !== 'branch.hold')) return false;
+            if (seq <= from) return false;
+            for (let s = from + 1; s < seq; ++s) {
+                const mid = rowBySeq.get(s);
+                if (mid === undefined || mid.mission !== mission || mid.kind !== 'gate.contingency') return false;
+            }
+            return true;
+        };
+        const checkTarget = (seq: unknown, owner: string, path: string, releaseFrom?: { seq: number; mission: string }): void => {
             if (typeof seq !== 'number') return;
             const kind = bySeq.get(seq);
             if (kind === undefined) {
@@ -173,6 +192,8 @@ fn_registerRule({
                     sev: 'error', path,
                     msg: `${owner} points at seq ${seq} — no manifest row exists there`,
                 });
+            } else if (releaseFrom !== undefined && nextHold(releaseFrom.seq, seq, releaseFrom.mission)) {
+                return;
             } else if (!RE_TARGET_KIND.test(kind)) {
                 emit({
                     sev: 'error', path,
@@ -183,7 +204,9 @@ fn_registerRule({
         };
         (pkg.manifest ?? []).forEach((row, i) => {
             checkTarget(row.release, `gate.hold release (mission '${row.mission}')`,
-                `manifest[${i}].release`);
+                `manifest[${i}].release`,
+                row.kind === 'gate.hold' && row.seq !== undefined
+                    ? { seq: row.seq, mission: row.mission } : undefined);
             checkTarget(row.then_seq, `branch.hold then_seq (mission '${row.mission}')`,
                 `manifest[${i}].then_seq`);
             checkTarget(row.else_seq, `branch.hold else_seq (mission '${row.mission}')`,
@@ -350,12 +373,15 @@ fn_registerRule({
                 const mpath = `missions.${role}.${mid}`;
                 for (const { a, path } of fn_missionActions(m, mpath)) {
                     if (typeof a.do !== 'string' || a.do.split('.')[0] !== 'payload') continue;
-                    if (a.approval !== 'auto') continue;
+                    // the compiler passes an omitted approval through and the
+                    // supervisor dispatches it ungated — omitted IS auto
+                    if (a.approval !== 'auto' && a.approval !== undefined) continue;
                     emit({
-                        sev, path: `${path}.approval`,
+                        sev, path: a.approval === undefined ? path : `${path}.approval`,
                         where: { role, mission: mid },
-                        msg: `physical action '${a.do}' is auto-approved — a payload ` +
-                             'release needs a real approval policy (operator or ' +
+                        msg: `physical action '${a.do}' is ` +
+                             (a.approval === undefined ? 'missing an approval (runs as auto)' : 'auto-approved') +
+                             ' — a payload release needs a real approval policy (operator or ' +
                              '{auto_with_veto: s})',
                     });
                 }

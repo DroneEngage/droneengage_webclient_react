@@ -48,3 +48,4 @@ export {
     fn_verifyOperation, fn_verifyPackage, fn_ackKey, fn_sortFindings,
     VER_GATE_RULE, VER_CRASH_RULE,
 } from './verify';
+export { fn_opNeedsDynamic } from './dynamic';

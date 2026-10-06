@@ -183,6 +183,16 @@ describe('TASK-P5-03 package safety rules', () => {
         expect(RULE(fn_verifyPackage(ok), 'SAF-003')).toHaveLength(0);
     });
 
+    test('SAF-003: back-to-back gates may release onto the next hold; any other hold target errors', () => {
+        // gate.hold seq 3 releases to seq 5 — the next gate's hold, past its own contingency
+        const base = fn_loadGolden('op_time_on_target.pkg.json');
+        expect(RULE(fn_verifyPackage(base), 'SAF-003')).toHaveLength(0);
+        // releasing backwards onto the earlier gate's hold is never the forward step
+        const back = JSON.parse(JSON.stringify(base)) as Package;
+        (back.manifest as Array<Record<string, unknown>>)[4].release = 3;
+        expect(ERRS(RULE(fn_verifyPackage(fn_rehash(back)), 'SAF-003')).length).toBeGreaterThan(0);
+    });
+
     test('SAF-004: a tampered hash and a wrong schema tag both error', () => {
         const base = fn_loadGolden('minimal.pkg.json');
         const badHash = JSON.parse(JSON.stringify(base)) as Package & { hash: string };
@@ -245,6 +255,19 @@ describe('TASK-P5-03 operation safety rules', () => {
         expect(ERRS(allowed)).toHaveLength(0);
         expect(allowed.every((f) => f.sev === 'warning')).toBe(true);
         expect(allowed.some((f) => f.path === 'params.allow_auto_physical')).toBe(true);
+    });
+
+    test('SAF-020: a physical action with no approval runs as auto and errors', () => {
+        const omitted = JSON.parse(JSON.stringify(WITH_PAYLOAD_AUTO));
+        delete omitted.missions.solo.main.steps[1].actions[0].approval;
+        const errs = ERRS(RULE(fn_verifyOperation(fn_op(omitted)), 'SAF-020'));
+        expect(errs).toHaveLength(1);
+        expect(errs[0].path).toBe('missions.solo.main.steps[1].actions[0]');
+        // an approval-gated release on a hold anchor stays clean
+        const gated = JSON.parse(JSON.stringify(omitted));
+        gated.missions.solo.main.steps[1] = { id: 'w', nav: 'loiter', pos: [30.1, 31.1, 50], time: 30,
+            actions: [{ on: 'reached', do: 'payload.release', approval: 'operator' }] };
+        expect(RULE(fn_verifyOperation(fn_op(gated)), 'SAF-020')).toHaveLength(0);
     });
 
     test('SAF-020: a ground-start role template activated with approval auto errors', () => {

@@ -1215,6 +1215,26 @@ function fn_checkSectors(p_emit: DynEmitter, p_region: LatLng[], p_secs: { index
  *  The shared report — computed once per (op, ctx)                     *
  * ------------------------------------------------------------------ */
 
+/**
+ * True when the DYN rules have something to sample — a template, or a
+ * sensor mission whose do/on_exit `with` carries a "${…}" expression.
+ * The deploy gate requires a dynamic run for exactly these ops.
+ */
+export function fn_opNeedsDynamic(p_op: Operation): boolean {
+    const hasExpr = (w: Record<string, unknown> | undefined): boolean =>
+        Object.values(w ?? {}).some((v) => fn_isExpr(v));
+    for (const lib of Object.values(p_op.missions ?? {})) {
+        for (const m of Object.values(lib ?? {})) {
+            if (m === null || typeof m !== 'object') continue;
+            if (m.gen !== undefined) return true;
+            if (!fn_missionIsSensor(m)) continue;
+            if ((m.steps ?? []).some((s) => 'do' in s && hasExpr(s.with))) return true;
+            if ((m.on_exit ?? []).some((x) => hasExpr(x.with))) return true;
+        }
+    }
+    return false;
+}
+
 const G_REPORTS = new WeakMap<VerifyCtx, { op: Operation; report: DynReport }>();
 
 /**

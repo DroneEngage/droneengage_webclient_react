@@ -358,6 +358,16 @@ class ClssOpDeploy {
                 continue;
             }
             const wire = fn_packageWire(res.package);
+            // TASK-P5-03 — the package-level rules gate what actually leaves
+            const c_pkgErrors = js_opVerify.fn_packageErrors(wire);
+            if (c_pkgErrors.length > 0) {
+                out.ok = false;
+                out.errors.push(...c_pkgErrors.map((f) => ({
+                    path: `roles.${roleName}.package${f.path !== '' ? '.' + f.path : ''}`,
+                    message: `${f.rule}: ${f.msg}`,
+                })));
+                continue;
+            }
             out.packages[roleName] = {
                 role: roleName,
                 vehicleClass: cls.cls,
