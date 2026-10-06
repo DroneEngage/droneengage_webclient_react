@@ -123,7 +123,8 @@ describe('P4B-02 DE-EXPR/1 — fn_exprRoots', () => {
 describe('P4B-02 DE-EXPR/1 — fuzz: 10 000 random strings never throw', () => {
     test('parse/eval always return a result and stay under the limits', () => {
         // deterministic LCG — same corpus every run
-        let seed = 123456789;
+        const SEED = 123456789;
+        let seed = SEED;
         const rnd = (): number => {
             seed = (seed * 1103515245 + 12345) >>> 0;
             return (seed >>> 8) / 16777216;
@@ -132,8 +133,25 @@ describe('P4B-02 DE-EXPR/1 — fuzz: 10 000 random strings never throw', () => {
         const ctx = { a: [1, 2, 3], b: { x: 5, y: 's' }, c: 'hi',
                       d: true, e: null, event: { p: { x: 2 } } };
         let parsed = 0, evaluated = 0, rejected = 0, threw = 0;
-        let maxEvalMs = 0, maxParseMs = 0;
+        const slow: string[] = [];
         let badSrc: string | null = null;
+        let badIdx = -1;
+        const SLOW_MS = 5;
+        // A single sample over SLOW_MS is almost always scheduler
+        // preemption, not the evaluator — this test once flaked only
+        // while the host was saturated by other jobs (A2.5). Re-measure
+        // the same input and keep the best time: scheduling jitter
+        // disappears on retry, a genuinely slow input stays slow.
+        const remeasure = (again: () => void, first: number): number => {
+            let best = first;
+            for (let k = 0; k < 5 && best > SLOW_MS; ++k) {
+                const t = performance.now();
+                again();
+                const dt = performance.now() - t;
+                if (dt < best) best = dt;
+            }
+            return best;
+        };
         const countNodes = (n: ExprAst): number => {
             let k = 1;
             if (n.a !== undefined) for (const c of n.a) k += countNodes(c);
@@ -156,16 +174,29 @@ describe('P4B-02 DE-EXPR/1 — fuzz: 10 000 random strings never throw', () => {
             try {
                 const t0 = performance.now();
                 const p = fn_parseExpr(src);
-                const tParse = performance.now() - t0;
-                if (tParse > maxParseMs) maxParseMs = tParse;
+                let tParse = performance.now() - t0;
+                if (tParse > SLOW_MS) {
+                    tParse = remeasure(() => { fn_parseExpr(src); }, tParse);
+                    if (tParse > SLOW_MS) {
+                        slow.push(`parse i=${i} seed=${SEED} ` +
+                            `${tParse.toFixed(1)}ms ${JSON.stringify(src)}`);
+                    }
+                }
                 if (p.ok) {
                     ++parsed;
                     okShape = countNodes(p.ast) <= EXPR_MAX_NODES &&
                               maxDepth(p.ast) <= EXPR_MAX_DEPTH;
                     const t1 = performance.now();
                     const r = fn_evalExpr(p.ast, ctx);
-                    const tEval = performance.now() - t1;
-                    if (tEval > maxEvalMs) maxEvalMs = tEval;
+                    let tEval = performance.now() - t1;
+                    if (tEval > SLOW_MS) {
+                        tEval = remeasure(
+                            () => { fn_evalExpr(p.ast, ctx); }, tEval);
+                        if (tEval > SLOW_MS) {
+                            slow.push(`eval i=${i} seed=${SEED} ` +
+                                `${tEval.toFixed(1)}ms ${JSON.stringify(src)}`);
+                        }
+                    }
                     ++evaluated;
                     // an eval error is {ok:false, error, path:'src:<n>'}
                     okShape = okShape && (r.ok ||
@@ -178,15 +209,17 @@ describe('P4B-02 DE-EXPR/1 — fuzz: 10 000 random strings never throw', () => {
             } catch {
                 ++threw;
             }
-            if (!okShape && badSrc === null) badSrc = src;
+            if (!okShape && badSrc === null) { badSrc = src; badIdx = i; }
         }
-        expect(badSrc).toBe(null);              // every result had the right shape
+        // the messages carry seed + index so a future flake is diagnosable
+        expect(badSrc === null ? null : `i=${badIdx} seed=${SEED} ` +
+            JSON.stringify(badSrc)).toBe(null);  // every result had the right shape
         expect(threw).toBe(0);
         expect(parsed + rejected).toBe(10000);  // every parse returned a result
         expect(evaluated).toBe(parsed);         // every ast evaluated a result
-        // DE-EXPR/1: <= 1 ms per evaluation on a laptop; the assertion
-        // leaves headroom for CI jitter while still catching real blowups
-        expect(maxEvalMs).toBeLessThan(5);
-        expect(maxParseMs).toBeLessThan(5);
+        // DE-EXPR/1: <= 1 ms per evaluation on a laptop; any input still
+        // over the bar after re-measurement is a real slowdown, listed
+        // here with its corpus index and source
+        expect(slow).toEqual([]);
     }, 120000);
 });
