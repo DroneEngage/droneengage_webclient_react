@@ -854,15 +854,35 @@ class CAndruavClientFacade {
     };
 
 
+    /**
+     * GF-01 - the operator's "fire event" rides the permission-gated 1086
+     * supervisor action ({a:"fire", event:<id>}), one send per agent unit,
+     * instead of a raw broadcast 1061 that every unit would act on
+     * unchecked. de_comm drops server-sourced 1061 at the pre-gate; the
+     * 1086 lands in the unit's onExternalEvent locally.
+     * p_andruavUnit null = every connected agent unit (GCS entries are
+     * skipped); units without mission-control permission answer with
+     * their normal 1086 error.
+     * @param {object} p_andruavUnit - target unit or null for all agents
+     * @param {*} p_event_id - the event id to fire
+     */
     API_FireDeEvent(p_andruavUnit, p_event_id) {
-        const c_party = p_andruavUnit != null ? p_andruavUnit.getPartyID() : null;
-
         if (CONST_EXPERIMENTAL_FEATURES_ENABLED === false) { // used to test behavior after removing code and as double check
             return;
         }
 
-        const cmd = CCommandAPI.API_FireDeEvent(p_andruavUnit, p_event_id);
-        js_andruav_ws.AndruavClientWS.API_sendCMD(c_party, cmd.mt, cmd.ms);
+        const v_extra = { event: String(p_event_id) };
+
+        if (p_andruavUnit !== null && p_andruavUnit !== undefined) {
+            this.API_supervisorAction(p_andruavUnit, 'fire', v_extra);
+            return;
+        }
+
+        const v_units = js_andruavUnit.AndruavUnitList.fn_getUnitsArray();
+        for (const [, v_unit] of v_units) {
+            if (v_unit === null || v_unit === undefined || v_unit.m_IsGCS === true) continue;
+            this.API_supervisorAction(v_unit, 'fire', v_extra);
+        }
     }
 
     // CODEBLOCK_START
