@@ -31,6 +31,10 @@ import DialogHost from '../components/DialogHost.jsx'
 import MapPopupHost from '../components/popups/MapPopupHost.jsx'
 import { fn_on_ready } from '../js/app/js_main.js'
 import { js_andruavAuth } from '../js/protocol/auth/js_andruav_auth.js'
+import * as js_session from '../js/state/session.js'
+import * as js_andruavMessages from '../js/protocol/messages/js_andruavMessages'
+import { EVENTS as js_event } from '../js/events/js_eventList.js'
+import { useEventSubscription } from '../js/hooks/useEventSubscription.js'
 import { js_leafletmap } from '../js/maps/js_leafletmap.js'
 
 fn_ensureVendorCSS(VENDOR_CSS.leaflet.id, VENDOR_CSS.leaflet.href);
@@ -149,6 +153,17 @@ const Planning = () => {
 		}
 	}, [navigate]);
 
+	// EE_onSocketStatus only fires on a status CHANGE, so seed from the
+	// socket's live status — same check the classic planner's inner
+	// controls (jsc_fence_shape_control, jsc_ctrl_mission_items_control)
+	// use. The workspace's buttons send unit commands and error out when
+	// pressed before login, so the workspace is gated on it below.
+	const [isSocketRegistered, setIsSocketRegistered] = useState(
+		() => js_session.fn_getAndruavWS()?.getSocketStatus() === js_andruavMessages.CONST_SOCKET_STATUS_REGISTERED);
+	useEventSubscription(js_event.EE_onSocketStatus, (p_params) => {
+		setIsSocketRegistered(p_params.status === js_andruavMessages.CONST_SOCKET_STATUS_REGISTERED);
+	});
+
 
 	js_preferences.fn_setMapEditor(true);
 
@@ -201,7 +216,9 @@ const Planning = () => {
 							</button>
 						</div>
 						{plannerMode === 'workspace'
-							? <ClssOpWorkspace />
+							? (isSocketRegistered
+								? <ClssOpWorkspace />
+								: <h4 className='css_margin_top_small'>{t('loginFirst', { ns: 'opWorkspace', defaultValue: 'Please login first.' })}</h4>)
 							: <ClssMain_Control_Buttons />}
 					</div>
 					<ClssApprovalQueue />
