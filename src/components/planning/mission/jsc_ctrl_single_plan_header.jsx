@@ -174,7 +174,7 @@ export class ClssSingle_Plan_Header extends React.Component {
             if (CONST_EXPERIMENTAL_FEATURES_ENABLED === true) {
                 v_item.push(
                     <div id="geofence3" key={'mp3' + this.props.p_mission.m_id + this.key} className="d-flex flex-wrap css_margin_top_small" >
-                        <ClssOperationPanel p_mission={this.props.p_mission} m_selected_unit={this.state.m_partyID} />
+                        <ClssOperationPanel p_mission={this.props.p_mission} m_selected_unit={this.state.m_partyID} p_hideVerify={this.props.p_hideVerify} />
                     </div>
                 );
             }

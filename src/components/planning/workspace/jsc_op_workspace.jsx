@@ -321,9 +321,11 @@ export function ClssOpWorkspace() {
                         style={m_tab === c_t.id ? undefined : { display: 'none' }}>
                         {c_t.id === 'map' && (<>
                             {/* TASK-P6-03 — the interactive Leaflet editor beside
-                             *  the classic role/editors panel (kept 1:1). */}
+                             *  the classic role/editors panel (kept 1:1). The
+                             *  panel's own Verify list is suppressed here: the
+                             *  workspace's findings drawer shows it on every tab. */}
                             <ClssOpMapPanel p_active={m_tab === 'map'} />
-                            <ClssMain_Control_Buttons />
+                            <ClssMain_Control_Buttons p_hideVerify={true} />
                         </>)}
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}

@@ -12,6 +12,10 @@ class ClssAndruavMissionPlanManager {
         this.m_activePlan = null;
         // Counter to track the number of missions created
         this.m_missionCounter = 1;
+        // Drawn geofence shapes (Leaflet layers). They outlive the mission
+        // panel - the workspace/classic switch remounts it, so the panel
+        // seeds its fence tab from here like it seeds p_plans above.
+        this.m_fenceShapes = [];
     }
 
     /**
@@ -70,6 +74,21 @@ class ClssAndruavMissionPlanManager {
     /** plans in creation order */
     fn_getPlans() {
         return Object.values(this.m_missionPlans);
+    }
+
+    /** drawn geofence shapes in creation order */
+    fn_getFences() {
+        return this.m_fenceShapes;
+    }
+
+    fn_addFence(p_shape) {
+        if (this.m_fenceShapes.includes(p_shape)) return;
+        this.m_fenceShapes.push(p_shape);
+    }
+
+    fn_removeFence(p_shape) {
+        const c_i = this.m_fenceShapes.indexOf(p_shape);
+        if (c_i !== -1) this.m_fenceShapes.splice(c_i, 1);
     }
 
     /** the plan (tab) bound to a role, or null */

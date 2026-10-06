@@ -7,6 +7,7 @@
     "warningsTip": "verifier warnings — each needs an acknowledgement before upload/deploy",
     "infosTip": "verifier info findings — display only",
     "pendingAck": "{{count}} warning(s) need acknowledgement",
+    "skippedChecks": "{{count}} check(s) skipped: {{reasons}}",
     "ackTip": "acknowledge this warning — the ack key is stored with the deployed package",
     "noFindings": "no verifier findings",
     "verifyAckTip": "acknowledge each warning before deploy — the keys are stored with the package",

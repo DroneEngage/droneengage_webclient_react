@@ -30,8 +30,9 @@ P4A-09 archive), **info** is display only.
 
 `VerifyCtx = { binding?, registries?, fleet?, fences?, dem?,
 airframes?, now?, seed? }` — every key optional (V4). A rule that
-lacks a `needs` key emits one info (`"<rule> not checked: no <key>"`)
-instead of guessing.
+lacks a `needs` key emits one info (`"not checked — <readable
+reason>"`, `data: { skipped: true, missing }`) instead of guessing; the
+UI collapses skipped rules into one summary row.
 
 ## How to add a rule
 

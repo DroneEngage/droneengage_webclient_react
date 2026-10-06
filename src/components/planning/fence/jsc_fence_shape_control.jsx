@@ -2,6 +2,7 @@ import React    from 'react';
 
 import {EVENTS as js_event} from '../../../js/events/js_eventList.js'
 import * as js_common from '../../../js/helpers/js_common.js'
+import * as js_session from '../../../js/state/session.js'
 import * as js_andruavMessages from '../../../js/protocol/messages/js_andruavMessages'
 import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 import { js_andruavAuth } from '../../../js/protocol/auth/js_andruav_auth.js'
@@ -484,10 +485,13 @@ export default class ClssFence_Shape_Control extends React.Component {
 	{
 		super ();
 		this.state = {
-			
+			// EE_onSocketStatus only fires on a status CHANGE: the
+            // workspace/classic switch remounts this control, so seed
+            // from the socket's live status instead of waiting.
+            is_connected: js_session.fn_getAndruavWS()?.getSocketStatus() === js_andruavMessages.CONST_SOCKET_STATUS_REGISTERED
 		};
 
-    
+
         // Event subscriptions are owned by EventBridge siblings rendered
         // below (see render()), which auto-unsubscribe on unmount via
         // useEventSubscription.

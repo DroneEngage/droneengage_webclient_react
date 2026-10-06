@@ -84,8 +84,13 @@ describe('ClssVerifyFindings', () => {
         // eight DYN rules (P5-06) add theirs without ctx.dynamic
         expect(view.querySelector('[data-role="count-warning"]').textContent).toContain('5');
         expect(view.querySelector('[data-role="count-info"]').textContent).toContain('20');
+        // the 17 skipped rules (CAP-001..005, END-001..004, DYN-001..008 —
+        // missing binding/fleet/dynamic ctx) collapse into one summary row
         const rows = view.querySelectorAll('[data-role="finding-row"]');
-        expect(rows.length).toBe(25);
+        expect(rows.length).toBe(8);
+        const skipped = view.querySelector('[data-role="skipped-checks"]');
+        expect(skipped).not.toBeNull();
+        expect(skipped.textContent).toContain('17');
         expect(view.querySelector('[data-rule="SAF-010"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="LIV-002"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="GEO-000"]')).not.toBeNull();

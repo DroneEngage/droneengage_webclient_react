@@ -86,7 +86,7 @@ describe('verifier engine', () => {
         const note = findings.filter((f) => f.rule === 'TST-NEEDS');
         expect(note).toHaveLength(1);
         expect(note[0].sev).toBe('info');
-        expect(note[0].msg).toBe('TST-NEEDS not checked: no dem');
+        expect(note[0].msg).toBe('not checked — no terrain (DEM) provider configured');
         expect(ran).toBe(false);
     });
 

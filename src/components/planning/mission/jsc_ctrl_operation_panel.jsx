@@ -145,6 +145,12 @@ export class ClssOperationPanel extends React.Component {
         if (c_plan === null || c_plan === undefined) return;
         c_plan.m_opMission = p_id;
         c_plan.m_opMissionSig = (p_id === '') ? null : this.fn_mapSig(c_plan);
+        // the op side of the sync: the workspace Map tab skips projecting a
+        // mission while the buffer still mirrors it exactly - both sigs must
+        // hold for the suppression (see js_op_map_editor.fn_planShowsMission)
+        const c_def = (p_id === '') ? undefined
+            : js_operation.m_operation?.missions?.[c_plan.m_role]?.[p_id];
+        c_plan.m_opMissionDocSig = (c_def === undefined || c_def === null) ? null : JSON.stringify(c_def);
         this.fn_bump();
     }
 
@@ -445,7 +451,7 @@ export class ClssOperationPanel extends React.Component {
     fn_onMissionEdit(p_role, p_id, p_changes) {
         const c_res = js_operation.fn_updateMission(p_role, p_id, p_changes);
         if (c_res.ok === true && p_changes.name !== undefined && this.fn_onMap() === p_id) {
-            this.props.p_mission.m_opMission = p_changes.name.trim();
+            this.fn_setOnMap(p_changes.name.trim());
         }
         this.fn_bump();
     }
@@ -1444,7 +1450,8 @@ export class ClssOperationPanel extends React.Component {
                 {this.fn_renderFences(c_key)}
                 {this.fn_renderEvents(c_key)}
                 {this.fn_renderActions(c_role, c_key)}
-                <ClssVerifyFindings key={'opvf' + c_key} />
+                {this.props.p_hideVerify !== true && (
+                    <ClssVerifyFindings key={'opvf' + c_key} />)}
                 {c_result !== null && c_result.ok === true && (
                     <ClssTemplatePreview
                         key={'optpl' + c_key}

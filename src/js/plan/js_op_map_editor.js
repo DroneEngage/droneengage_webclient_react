@@ -26,6 +26,7 @@ import i18n from '../i18n.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_leafletmap } from '../maps/js_leafletmap.js';
+import { js_mapmission_planmanager } from './js_mapmissionPlanManager.js';
 import { js_operation } from './js_operation.js';
 import { js_opStore } from '../core/mission/workspace/opStore';
 import { js_opVerify } from './js_opVerify.js';
@@ -152,6 +153,7 @@ export class ClssOpMapEditor {
         this.f_onShapeCreated = (layer) => this.fn_onShapeCreated(layer);
         this.f_onUnit = () => this.fn_refresh();
         this.f_onVerify = () => this.fn_refresh();
+        this.f_onMapMission = () => this.fn_refresh();
         this.f_onUnbinding = () => this.fn_setActive(false);
 
         // subscribed for the module's life — a counterexample link must
@@ -185,6 +187,11 @@ export class ClssOpMapEditor {
             js_eventEmitter.fn_subscribe(js_event.EE_unitUpdated, this, this.f_onUnit);
             js_eventEmitter.fn_subscribe(js_event.EE_unitNavUpdated, this, this.f_onUnit);
             js_eventEmitter.fn_subscribe(js_event.EE_opVerifyUpdated, this, this.f_onVerify);
+            // the plan buffer's edits are not store actions, but they lift
+            // the mirrored-mission suppression (fn_planShowsMission)
+            js_eventEmitter.fn_subscribe(js_event.EE_mapMissionUpdate, this, this.f_onMapMission);
+            js_eventEmitter.fn_subscribe(js_event.EE_onShapeEdited, this, this.f_onMapMission);
+            js_eventEmitter.fn_subscribe(js_event.EE_onShapeDeleted, this, this.f_onMapMission);
             // P6-03B — the pattern layer shares this dispatch so every
             // gesture is one store action on the same undo trail.
             js_patternLayer.fn_setActive(true, (p_action) => this.fn_dispatchOp(p_action));
@@ -208,6 +215,9 @@ export class ClssOpMapEditor {
             js_eventEmitter.fn_unsubscribe(js_event.EE_unitUpdated, this);
             js_eventEmitter.fn_unsubscribe(js_event.EE_unitNavUpdated, this);
             js_eventEmitter.fn_unsubscribe(js_event.EE_opVerifyUpdated, this);
+            js_eventEmitter.fn_unsubscribe(js_event.EE_mapMissionUpdate, this);
+            js_eventEmitter.fn_unsubscribe(js_event.EE_onShapeEdited, this);
+            js_eventEmitter.fn_unsubscribe(js_event.EE_onShapeDeleted, this);
             this.fn_resetPreview();
             this.m_diag = null;
             // the classic fence/alloc views repaint once the editor leaves
@@ -330,6 +340,32 @@ export class ClssOpMapEditor {
      *  Mission tracks + step markers                                   *
      * -------------------------------------------------------------- */
 
+    /**
+     * The classic plan buffer draws its own markers/path for the mission it
+     * was last synced with (m_opMission). When the buffer still mirrors that
+     * mission exactly — the buffer export still equals m_opMissionSig AND
+     * the mission doc still equals m_opMissionDocSig — the projection would
+     * stack a second, identical marker set on top of the plan's: skip it.
+     * Either side changing lifts the suppression, so unsaved buffer edits
+     * and store-side mission edits both become visible again.
+     */
+    fn_planShowsMission(p_op, p_role, p_mid) {
+        const c_def = p_op?.missions?.[p_role]?.[p_mid];
+        if (c_def === undefined || c_def === null) return false;
+        let c_docSig = null;
+        try { c_docSig = JSON.stringify(c_def); } catch (e) { return false; }
+        for (const c_plan of js_mapmission_planmanager.fn_getPlans()) {
+            if (c_plan.m_role !== p_role || c_plan.m_opMission !== p_mid) continue;
+            if ((c_plan.m_all_mission_items_shaps?.length ?? 0) === 0) continue;
+            if (c_plan.m_opMissionSig === null || c_plan.m_opMissionSig === undefined) continue;
+            if (c_plan.m_opMissionDocSig !== c_docSig) continue;
+            try {
+                if (c_plan.m_opMissionSig === c_plan.fn_exportToDE_V1(null)) return true;
+            } catch (e) { /* export failed — let the projection draw */ }
+        }
+        return false;
+    }
+
     fn_syncMissions(p_op, p_sel) {
         const c_map = js_leafletmap.m_Map;
         const c_groups = fn_mapMissions(p_op, p_sel ?? undefined);
@@ -339,6 +375,7 @@ export class ClssOpMapEditor {
         const c_seenPat = new Set();
 
         for (const c_grp of c_groups) {
+            if (this.fn_planShowsMission(p_op, c_grp.role, c_grp.mission) === true) continue;
             const c_selTop = (c_grp.selected === true);
             const c_editable = (c_grp.editable === true && c_grp.kind === 'flight');
             const c_mKey = `${c_grp.role}.${c_grp.mission}`;
@@ -373,7 +410,10 @@ export class ClssOpMapEditor {
                     opacity: c_selTop ? 0.95 : 0.55,
                     dashArray: c_grp.kind === 'template' ? '8 6' : null,
                 });
-                c_track.setZIndex(c_selTop ? 1000 : 100);
+                // Path has no setZIndex (that's GridLayer/FeatureGroup):
+                // stacking for a vector layer is bringToFront/bringToBack.
+                if (c_selTop === true) c_track.bringToFront();
+                else c_track.bringToBack();
                 c_track.bindTooltip(
                     `${c_mKey} — ${fn_t('mapStepsTip', '{{count}} steps', { count: c_grp.marks.length })}`,
                     { sticky: true });
@@ -398,7 +438,9 @@ export class ClssOpMapEditor {
                     + (c_it.alt !== undefined ? ` @${c_it.alt}m` : '');
                 let c_mark = (c_isHold ? this.m_holds : this.m_steps).get(c_key);
                 const c_icon = c_isHold ? CONST_HOLD_ICON : CONST_NAV_ICON;
-                const c_anchor = c_isHold ? [12, 24] : [16, 16];
+                // anchors: the hold pin lands on its tip (bottom-center);
+                // the nav square is centred on the step position
+                const c_anchor = c_isHold ? [12, 24] : [8, 8];
                 const c_size = c_isHold ? [24, 24] : [16, 16];
                 if (c_mark === undefined) {
                     c_mark = js_leafletmap.fn_CreateMarker(

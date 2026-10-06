@@ -33,7 +33,7 @@ export default class ClssMain_Control_Buttons extends React.Component {
                     <div id="c_missioncontrol" className="col col-sm-12 container-fluid localcontainer margin_zero css_margin_top_small">
                         <div className="row margin_zero">
                             <div className="col col-sm-12">
-                                <ClssMission_Container />
+                                <ClssMission_Container p_hideVerify={this.props.p_hideVerify} />
                             </div>
                         </div>
                     </div>

@@ -10,8 +10,8 @@
  * - VER-001 isolation: a rule that throws is caught and reported as an
  *   error finding — a crashed rule is never a silent pass.
  * - `needs`: a missing VerifyCtx key yields one info finding per rule
- *   ("<rule> not checked: no <key>") and the rule is skipped — it never
- *   guesses at data it does not have.
+ *   ("not checked — <readable reason>") and the rule is skipped — it
+ *   never guesses at data it does not have.
  *
  * Pure module — no DOM, no network, no clock, no mutation of the input.
  */
@@ -29,6 +29,23 @@ export const VER_GATE_RULE = 'VER-000';
 export const VER_CRASH_RULE = 'VER-001';
 
 const SEV_ORDER: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
+
+/**
+ * Readable reason for a missing VerifyCtx key — the "why" of a skipped
+ * rule shown next to its id ("DYN-001: not checked — …").
+ */
+const NEED_LABEL: Record<string, string> = {
+    dynamic: 'template checks have not run yet',
+    binding: 'no unit is bound to a role yet',
+    registries: 'no capability registry from a bound unit',
+    fleet: 'no bound vehicles online',
+    dem: 'no terrain (DEM) provider configured',
+    fences: 'the operation has no fences',
+};
+
+function fn_needReason(p_key: string): string {
+    return NEED_LABEL[p_key] ?? `no ${p_key}`;
+}
 
 /** V2 — deterministic finding order: sev, then rule, path, msg. */
 export function fn_sortFindings(p_list: Finding[]): Finding[] {
@@ -60,7 +77,9 @@ function fn_runLevel(p_input: Operation | Package, p_level: 'op' | 'package',
         if (missing.length > 0) {
             p_out.push({
                 rule: rule.id, sev: 'info', path: '',
-                msg: `${rule.id} not checked: no ${missing.join(', no ')}`,
+                // every consumer prepends `rule:` — the reason only here
+                msg: `not checked — ${missing.map(fn_needReason).join('; ')}`,
+                data: { skipped: true, missing },
             });
             continue;
         }

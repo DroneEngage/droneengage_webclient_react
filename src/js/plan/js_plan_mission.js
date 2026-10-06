@@ -40,10 +40,12 @@ export class ClssAndruavMissionPlan {
     // de.operation/2: every plan (tab) is one role of the operation - the
     // missions one drone flies, in parallel with the other roles' drones
     this.m_role = 'solo';
-    // mission of that role the map was last synced with ('' = none) and the
-    // map export at that time (a different export = edited since)
+    // mission of that role the map was last synced with ('' = none), the
+    // map export at that time (a different export = edited since), and the
+    // mission doc at that time (a different doc = changed store-side since)
     this.m_opMission = '';
     this.m_opMissionSig = null;
+    this.m_opMissionDocSig = null;
 
     // SU-05 — the unit this tab is bound to (its header's Drone dropdown;
     // null/0 = none) and the operator's vehicle-class pick from the class

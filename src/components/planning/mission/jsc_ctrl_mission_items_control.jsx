@@ -32,8 +32,12 @@ export default class ClssMission_Container extends React.Component {
         this.state = {
             m_update: 0,
             p_plans: c_seededPlans,
-            p_fences: [],
-            is_connected: false
+            // fences live on the plan manager like the plans do - a remount
+            // must not drop shapes that are still drawn on the map
+            p_fences: js_mapmission_planmanager.fn_getFences().slice(),
+            // EE_onSocketStatus only fires on a status CHANGE, so a remounted
+            // panel cannot wait for it: seed from the socket's live status
+            is_connected: js_session.fn_getAndruavWS()?.getSocketStatus() === js_andruavMessages.CONST_SOCKET_STATUS_REGISTERED
         };
 
         // active tab is either a mission plan id, or CONST_FENCE_TAB_ID for the shared fence editor
@@ -125,7 +129,8 @@ export default class ClssMission_Container extends React.Component {
 
         if (p_shape.pm.m_shape_type !== 'Marker') {
             // A fence shape was drawn: add it to the combined list and select it.
-            this.setState({ p_fences: [...this.state.p_fences, p_shape] });
+            js_mapmission_planmanager.fn_addFence(p_shape);
+            this.setState({ p_fences: js_mapmission_planmanager.fn_getFences().slice() });
             this.m_active_id = CONST_FENCE_TAB_ID;
             return;
         }
@@ -138,6 +143,16 @@ export default class ClssMission_Container extends React.Component {
         }
 
         let v_mission = js_mapmission_planmanager.fn_getCurrentMission();
+        if (v_mission === null || v_mission === undefined) {
+            // no role tab exists yet — drawing a waypoint creates one so
+            // the marker joins a mission instead of staying a loose icon
+            this.fn_addNewPathPlan();
+            v_mission = js_mapmission_planmanager.fn_getCurrentMission();
+            if (v_mission === null || v_mission === undefined) {
+                js_leafletmap.fn_hideItem(p_shape);
+                return;
+            }
+        }
         v_mission.fn_addMarker(p_shape);
     }
 
@@ -179,7 +194,8 @@ export default class ClssMission_Container extends React.Component {
         if (p_shape === null || p_shape === undefined ) return ;
         if (p_shape.m_main_de_mission == null) {
             // a fence shape was removed: drop it from the combined list.
-            this.setState({ p_fences: this.state.p_fences.filter(x => x !== p_shape) });
+            js_mapmission_planmanager.fn_removeFence(p_shape);
+            this.setState({ p_fences: js_mapmission_planmanager.fn_getFences().slice() });
             return;
         }
         p_shape.m_main_de_mission.fn_deleteMe(p_shape.id);
@@ -227,6 +243,7 @@ export default class ClssMission_Container extends React.Component {
             v_plan.m_role = c_role;
             v_plan.m_opMission = '';
             v_plan.m_opMissionSig = null;
+            v_plan.m_opMissionDocSig = null;
         }
         if (js_mapmission_planmanager.fn_getCurrentMission() === null && js_mapmission_planmanager.fn_getPlans().length > 0) {
             const c_first = js_mapmission_planmanager.fn_getPlans()[0];
@@ -295,6 +312,7 @@ export default class ClssMission_Container extends React.Component {
                             key={'umc' + v_plan.m_id}
                             p_missionPlan={v_plan}
                             p_isCurrent={v_plan.m_id === v_mission1.m_id}
+                            p_hideVerify={this.props.p_hideVerify}
                             onSelectUnit={(partyID) => this.fn_onPlanUnitSelected(v_plan, partyID)}
                         />
                     </div>

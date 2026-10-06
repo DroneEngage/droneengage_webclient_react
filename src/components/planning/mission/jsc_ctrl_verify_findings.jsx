@@ -46,8 +46,8 @@ export class ClssVerifyFindings extends React.Component {
         if (this.m_flag_mounted) this.setState({ m_update: this.state.m_update + 1 });
     }
 
-    T(k, d) {
-        return i18n.t(k, { ns: 'opVerify', defaultValue: d ?? k });
+    T(k, d, o) {
+        return i18n.t(k, { ns: 'opVerify', defaultValue: d ?? k, ...o });
     }
 
     /**
@@ -129,6 +129,11 @@ export class ClssVerifyFindings extends React.Component {
         const c_findings = js_opVerify.fn_findings();
         if (js_operation.m_operation === null) return null;
 
+        // rules whose ctx key was absent come back as "skipped" infos —
+        // one summary row instead of a row per rule (they were noise)
+        const c_skipped = c_findings.filter((f) => f.data?.skipped === true);
+        const c_list = c_findings.filter((f) => f.data?.skipped !== true);
+
         const c_errors = js_opVerify.fn_countBy('error');
         const c_warnings = js_opVerify.fn_countBy('warning');
         const c_infos = js_opVerify.fn_countBy('info');
@@ -136,7 +141,7 @@ export class ClssVerifyFindings extends React.Component {
 
         // group in first-seen order (findings arrive severity-sorted)
         const c_groups = new Map();
-        for (const f of c_findings) {
+        for (const f of c_list) {
             const g = this.fn_groupOf(f);
             if (!c_groups.has(g)) c_groups.set(g, []);
             c_groups.get(g).push(f);
@@ -156,7 +161,7 @@ export class ClssVerifyFindings extends React.Component {
                         title={this.T('infosTip')}>{`${c_infos} ${this.T('infos', 'info')}`}</span>
                     {c_pending > 0 && (
                         <span className="text-warning" data-role="pending-ack">
-                            {this.T('pendingAck', { count: c_pending })}
+                            {this.T('pendingAck', '{{count}} warning(s) need acknowledgement', { count: c_pending })}
                         </span>)}
                     <button type="button" className="btn btn-outline-info btn-sm ms-auto py-0"
                         data-role="check-templates"
@@ -177,6 +182,15 @@ export class ClssVerifyFindings extends React.Component {
                             {list.map((f, i) => this.fn_renderRow(f, i))}
                         </div>
                     ))}
+                    {c_skipped.length > 0 && (
+                        <div className="ps-1 text-muted" data-role="skipped-checks">
+                            {this.T('skippedChecks',
+                                '{{count}} check(s) skipped: {{reasons}}', {
+                                    count: c_skipped.length,
+                                    reasons: [...new Set(c_skipped.map((f) =>
+                                        String(f.msg).replace(/^not checked — /, '')))].join('; '),
+                                })}
+                        </div>)}
                 </div>
             </div>
         );
