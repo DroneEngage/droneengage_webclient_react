@@ -1,3 +1,22 @@
+/* the drag handle between the map (row_1) and the side panel (row_2) —
+   only visible in the side-by-side layout; the rows stack below 992px */
+.css_row_splitter {
+    display: none;
+}
+@media (min-width: 992px) {
+    .css_row_splitter {
+        display: block;
+        flex: 0 0 6px;
+        cursor: col-resize;
+        touch-action: none;
+        border-left: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    .css_row_splitter:hover,
+    .css_row_splitter:active {
+        background: rgba(255, 255, 255, 0.08);
+    }
+}
+
 /* Leaflet default marker icon paths are now configured in js_leafletmap.js
    via L.Icon.Default.mergeOptions(). The previous CSS `content: url(...)`
    hack caused a white border on the right/bottom of marker icons.

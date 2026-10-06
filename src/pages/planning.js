@@ -17,7 +17,7 @@ import 'leaflet';              // side-effect: sets window.L. Must load before
 import 'leaflet.pm';
 import 'jquery-ui-dist/jquery-ui.min.js';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation, withTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
@@ -31,6 +31,7 @@ import DialogHost from '../components/DialogHost.jsx'
 import MapPopupHost from '../components/popups/MapPopupHost.jsx'
 import { fn_on_ready } from '../js/app/js_main.js'
 import { js_andruavAuth } from '../js/protocol/auth/js_andruav_auth.js'
+import { js_leafletmap } from '../js/maps/js_leafletmap.js'
 
 fn_ensureVendorCSS(VENDOR_CSS.leaflet.id, VENDOR_CSS.leaflet.href);
 
@@ -54,15 +55,89 @@ function fn_writePlannerMode(p_mode) {
 	} catch (e) { /* storage unavailable — the pick simply isn't kept */ }
 }
 
+// the map/panel split — dragged by #row_split, remembered per browser.
+// Only meaningful at >=992px where css_mainbody is a side-by-side flex
+// row; below that the rows stack and the splitter is hidden by CSS.
+const C_PANEL_PERCENT_KEY = 'de.planning.panelPercent';
+const C_PANEL_MIN_PERCENT = 15;
+const C_PANEL_MAX_PERCENT = 70;
+const C_PANEL_DEFAULT_PERCENT = 33.3333;
+
+function fn_readPanelPercent() {
+	try {
+		const v = parseFloat(window.localStorage.getItem(C_PANEL_PERCENT_KEY));
+		if (Number.isFinite(v)) {
+			return Math.min(C_PANEL_MAX_PERCENT, Math.max(C_PANEL_MIN_PERCENT, v));
+		}
+	} catch (e) { /* storage unavailable */ }
+	return C_PANEL_DEFAULT_PERCENT;
+}
+
+function fn_writePanelPercent(p_percent) {
+	try {
+		window.localStorage.setItem(C_PANEL_PERCENT_KEY, String(p_percent));
+	} catch (e) { /* storage unavailable — the split simply isn't kept */ }
+}
+
 
 const Planning = () => {
 	const { t } = useTranslation(['home', 'opWorkspace']);
 	const navigate = useNavigate();
 	const [plannerMode, setPlannerMode] = useState(fn_readPlannerMode);
+	const [panelPercent, setPanelPercent] = useState(fn_readPanelPercent);
+	const mainBodyRef = useRef(null);
 
 	const fn_setPlannerMode = (p_mode) => {
 		setPlannerMode(p_mode);
 		fn_writePlannerMode(p_mode);
+	};
+
+	// inline widths only while the rows sit side-by-side (>=992px);
+	// the stacked layout keeps its media-query sizing
+	const [isWide, setIsWide] = useState(
+		() => window.matchMedia('(min-width: 992px)').matches);
+	useEffect(() => {
+		const c_mq = window.matchMedia('(min-width: 992px)');
+		const fn_onChange = (e) => setIsWide(e.matches === true);
+		if (c_mq.addEventListener !== undefined) c_mq.addEventListener('change', fn_onChange);
+		else c_mq.addListener(fn_onChange);
+		return () => {
+			if (c_mq.removeEventListener !== undefined) c_mq.removeEventListener('change', fn_onChange);
+			else c_mq.removeListener(fn_onChange);
+		};
+	}, []);
+
+	/**
+	 * Drag #row_split: the panel (row_2) takes the space from the pointer
+	 * to the right edge of mainBody, clamped to a sane range. Persisted
+	 * on release; the Leaflet map is told to relayout during the drag.
+	 */
+	const fn_onSplitterDown = (e) => {
+		e.preventDefault();
+		const c_body = mainBodyRef.current;
+		if (c_body === null || c_body === undefined) return;
+		const c_rect = c_body.getBoundingClientRect();
+		let v_last = panelPercent;
+		const c_grip = e.currentTarget;
+		c_grip.setPointerCapture?.(e.pointerId);
+		const fn_move = (ev) => {
+			v_last = Math.min(C_PANEL_MAX_PERCENT,
+				Math.max(C_PANEL_MIN_PERCENT, ((c_rect.right - ev.clientX) / c_rect.width) * 100));
+			setPanelPercent(v_last);
+			js_leafletmap.m_Map?.invalidateSize?.();
+		};
+		const fn_up = () => {
+			try { c_grip.releasePointerCapture?.(e.pointerId); }
+			catch (e2) { /* capture already gone (pointercancel) */ }
+			c_grip.removeEventListener('pointermove', fn_move);
+			c_grip.removeEventListener('pointerup', fn_up);
+			c_grip.removeEventListener('pointercancel', fn_up);
+			fn_writePanelPercent(v_last);
+			js_leafletmap.m_Map?.invalidateSize?.();
+		};
+		c_grip.addEventListener('pointermove', fn_move);
+		c_grip.addEventListener('pointerup', fn_up);
+		c_grip.addEventListener('pointercancel', fn_up);
 	};
 
 	// Defense-in-depth: the route guard in index.js already redirects
@@ -87,8 +162,9 @@ const Planning = () => {
 				<ClssHeaderControl no_3dmap is_planner/>
 			</div>
 
-			<div id='mainBody' className='css_mainbody' >
-				<div id="row_1" className="col-8">
+			<div id='mainBody' className='css_mainbody' ref={mainBodyRef}>
+				<div id="row_1" className="col-8"
+					style={isWide ? { flex: '1 1 0', minWidth: 0, maxWidth: 'none' } : undefined}>
 					<div id="row_1_1" className="row margin_zero">
 						<div id="displays" className="container-fluid localcontainer">
 							<div className="monitorview " id="div_map_view">
@@ -99,7 +175,12 @@ const Planning = () => {
 					</div>
 
 				</div>
-				<div id="row_2" className="col-lg-4 col-xl-4 col-xxl-4 col-12">
+				<div id="row_split" className="css_row_splitter" role="separator"
+					aria-orientation="vertical" data-role="planner-splitter"
+					title="drag to resize the panel"
+					onPointerDown={fn_onSplitterDown} />
+				<div id="row_2" className="col-lg-4 col-xl-4 col-xxl-4 col-12"
+					style={isWide ? { flex: `0 0 ${panelPercent}%`, maxWidth: `${panelPercent}%` } : undefined}>
 					<div id='andruavUnitList' className='col-12 padding_zero'>
 						<ClssAndruavUnitList show_card={false} tab_planning={true} tab_main={false} tab_log={false} tab_details={false} tab_module={false} />
 					</div>
