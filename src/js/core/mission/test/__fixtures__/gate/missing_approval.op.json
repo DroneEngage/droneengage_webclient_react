@@ -1,0 +1,21 @@
+{
+    "_note": "VG-05 gate negative — a payload.* action with NO approval field. The schema default is 'operator' but the compiler passes the omission through and the vehicle supervisor dispatches it ungated (de_comm treats missing as auto), so the SAF-020 op-level error is the only guard. The deploy pipeline verdict must report SAF-020 and refuse.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "gate_missing_approval",
+    "roles": { "drop": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "drop": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "loiter", "pos": [30.1, 31.1, 50], "time": 60,
+                      "actions": [ { "on": "reached", "do": "payload.release" } ] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

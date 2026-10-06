@@ -1,4 +1,41 @@
-# scripts/ — GLB model generators
+# scripts/ — GLB model generators + CI verifier gate
+
+## verify-all.js / verify-op.js — the CI verifier gate (TASK-P5-09, VG-05)
+
+`node scripts/verify-all.js [dir ...]` is the pure-Node verifier gate
+(pure-gates.yml runs it with no args). It transpiles `src/**/*.ts` on the
+fly — no build step needed. Sections:
+
+- **§1–§2 fixture pairs** — every `test/__fixtures__/verify/<RULE>.{bad,good}.{op,pkg}.json`
+  pair must produce / not-produce its rule's finding, and every
+  registered rule must own a pair.
+- **§3 extra roots** — every `*.op.json` / `*.deop` under the argument
+  roots (plus the default `scenarios/`, skipped with a `skip … (absent)`
+  line when missing) runs the **deploy pipeline**: op verify → DYN run
+  at the full 20 anchors → `fn_mergeDynamic` → compile per role →
+  package re-check → `fn_deployVerdict` with all warnings acked
+  (CI policy: only errors block). `*.pkg.json` files are checked at
+  **package** level via `fn_verifyPackage`.
+- **§4 builtin corpus** — every `library/*.template.json` with
+  `kind:"operation"` is instantiated with its param defaults and must
+  pass the same pipeline.
+- **§5 gate negatives** — every error-severity `DYN-*.bad` fixture,
+  `SAF-020.bad`, `__fixtures__/gate/missing_approval.op.json`, a
+  tampered wire hash (SAF-004), an 8-anchor run (VER-002) and a
+  simulated DYN crash (VER-001) must each make the verdict fail —
+  a pass means the deploy gate let a known defect through.
+
+Exit code and the `N file(s) checked, M violation(s)` summary are
+unchanged. `verify-op.js <file>` verifies a single op/ctx pair the same
+way for ad-hoc checks.
+
+Known issue (B8): ops using module actions outside the Phase-1 stub
+registry (`gpio.*`, `precision_landing.*`, …) fail validation with
+VER-000 — e.g. `../droneengage_simulation_land/scenarios/gpio`. That is
+a false block, not a gate bypass; it waits on the registry-aware
+validation work.
+
+## GLB model generators
 
 Standalone Node.js scripts that procedurally build the simple 3D vehicle
 models used by the 3D map (`js_map3d.js`) and emit them as binary glTF

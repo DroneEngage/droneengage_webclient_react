@@ -96,3 +96,50 @@ import './<name>';
   rather than emitting a false pass.
 - Estimates print their assumptions (V6) — see `ESTIMATES.md` when the
   endurance rules land (P5-05).
+
+## Rule semantics amendments (B6)
+
+Where the implementation deliberately sharpens or relaxes the P5 spec
+texts (decisions recorded in
+`Tasks/mission_planner/Redesigned/B6-verifier-gate/REDESIGN-NOTE.md`):
+
+- **P5-02 — `else` exits** (`eventGraph.ts`): a branch `else` target
+  counts as a reachable activation only when the branch's
+  `on_timeout === 'else'`; other `on_timeout` policies keep the else arm
+  out of the liveness graph (the supervisor also takes else only on
+  `on_timeout: "else"`).
+- **P5-02 — LIV-006 fleet count** (`eventGraph.ts`): barrier checks
+  count the **bound** units, falling back to the role's `min` count
+  when unbound — not the role max. The finding names which count it
+  used.
+- **P5-04 — pattern expansion** (`geometry.ts`): GEO-001/002/003/006
+  expand `pattern` steps through `fn_expandPatternStep` and check the
+  lanes the vehicle actually flies; the spec's "patterns NOT expanded"
+  note is superseded (map callers that need the raw form keep
+  `expandPatterns: false`).
+- **P5-04 — GEO-003 assumed home** (`geometry.ts`, OD-3): with no bound
+  unit home, `home_elev` is the *lowest* terrain under the role's items
+  and findings are capped at **warning**; with homes, the lowest bound
+  home is used.
+- **P5-05 — TIM-001 first emit** (`timing.ts`, OD-4): a sticky term is
+  released by the producer's *first* nominal emit, not the latest;
+  `all_of` is checked per term and `any_of` warns only when every term
+  is known and even the earliest is late.
+- **P5-05 — endurance legs** (`endurance.ts`): only the most expensive
+  alternative of one branch counts as nominal (the rest go to the
+  worst case), and the mission's own `end: rtl/land` leg is priced into
+  the nominal plan; both print as assumptions.
+- **P5-06 — generated legs** (`dynamic.ts`): DYN-003 checks fence
+  crossings on legs between consecutive generated points, not only on
+  the points and the transit leg.
+- **P5-06 — deploy grade** (`gate.ts`, OD-7): the deploy verdict
+  requires a completed dynamic run at `DEPLOY_ANCHORS = 20` whose
+  signature covers the exact operation + binding; the editor's
+  8-anchor run still shows live findings but never satisfies the gate.
+- **Ack key** (`verify.ts` `fn_ackKey`, OD-5):
+  `${rule}@${path}#<8 hex sha256(msg)>` — an ack survives only while
+  the identical warning exists; old-format keys in archives are kept
+  but never re-read for gating.
+- **Missing approval** (OD-1, rejected): the vehicle still runs a
+  package `action` row with no `approval` under the `auto` policy —
+  SAF-020 here is the only guard and must not be weakened.
