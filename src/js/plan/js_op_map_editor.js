@@ -446,9 +446,9 @@ export class ClssOpMapEditor {
                     + (c_it.alt !== undefined ? ` @${c_it.alt}m` : '');
                 let c_mark = (c_isHold ? this.m_holds : this.m_steps).get(c_key);
                 const c_icon = c_isHold ? CONST_HOLD_ICON : CONST_NAV_ICON;
-                // anchors: the hold pin lands on its tip (bottom-center);
-                // the nav square is centred on the step position
-                const c_anchor = c_isHold ? [12, 24] : [8, 8];
+                // anchors: hold pin and nav pin both land on their tip
+                // (bottom-center of the icon)
+                const c_anchor = c_isHold ? [12, 24] : [8, 16];
                 const c_size = c_isHold ? [24, 24] : [16, 16];
                 if (c_mark === undefined) {
                     c_mark = js_leafletmap.fn_CreateMarker(
