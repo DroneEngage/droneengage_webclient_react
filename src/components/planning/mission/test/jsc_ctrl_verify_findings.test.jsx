@@ -79,18 +79,19 @@ describe('ClssVerifyFindings', () => {
         // manual GCS fire can; SAF-022 (P5-03) adds battery_low +
         // comm_lost warnings and the fence-less geofence info; VER-010
         // adds the summary info; GEO-000 (P5-04) reports the missing DEM
-        // on a flying op; CAP-001..005 (P5-03) and END-001..004 (P5-05)
-        // each add one "not checked" info without binding/fleet ctx; the
-        // eight DYN rules (P5-06) add theirs without ctx.dynamic
+        // on a flying op; CAP-001 checks the unbound role against the
+        // stub (one info row); CAP-002..005 (P5-03) and END-001..004
+        // (P5-05) each add one "not checked" info without binding/fleet
+        // ctx; the eight DYN rules (P5-06) add theirs without ctx.dynamic
         expect(view.querySelector('[data-role="count-warning"]').textContent).toContain('5');
         expect(view.querySelector('[data-role="count-info"]').textContent).toContain('20');
-        // the 17 skipped rules (CAP-001..005, END-001..004, DYN-001..008 —
+        // the 16 skipped rules (CAP-002..005, END-001..004, DYN-001..008 —
         // missing binding/fleet/dynamic ctx) collapse into one summary row
         const rows = view.querySelectorAll('[data-role="finding-row"]');
-        expect(rows.length).toBe(8);
+        expect(rows.length).toBe(9);
         const skipped = view.querySelector('[data-role="skipped-checks"]');
         expect(skipped).not.toBeNull();
-        expect(skipped.textContent).toContain('17');
+        expect(skipped.textContent).toContain('16');
         expect(view.querySelector('[data-rule="SAF-010"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="LIV-002"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="GEO-000"]')).not.toBeNull();
@@ -111,7 +112,8 @@ describe('ClssVerifyFindings', () => {
             boxes.forEach((b) => b.click());
         });
         expect(js_opVerify.fn_gate().ok).toBe(true);
-        expect(js_opVerify.fn_ackKeys()).toEqual([
+        // keys are <rule>@<path>#<msg fingerprint>
+        expect(js_opVerify.fn_ackKeys().map((k) => k.replace(/#[0-9a-f]{8}$/, ''))).toEqual([
             'LIV-002@missions.scout.alpha.trigger',
             'LIV-002@missions.scout.beta.trigger',
             'SAF-010@missions.scout.beta.priority',

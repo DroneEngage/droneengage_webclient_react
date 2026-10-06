@@ -15,7 +15,9 @@
  *                     mission.
  *   LIV-002 (warning) only a manual GCS fire can produce the event —
  *                     info on a gate marked `operator: true` (a declared
- *                     operator checkpoint).
+ *                     operator checkpoint), and info when a plan producer
+ *                     exists behind an operator action (manual mission,
+ *                     approval).
  *   LIV-003 (error)   a deadlock cycle among consumed, non-live events
  *                     whose producers need each other — Tarjan SCC over
  *                     the producer-dependency graph, reported as a
@@ -26,9 +28,10 @@
  *                     'manual'-only missions -> info.
  *   LIV-005 (warning) steps behind a blocking gate whose condition can
  *                     never be satisfied are dead code.
- *   LIV-006 (warning) end.on / enter_on wait for events that can never
- *                     fire, or a {from: role, n} term needs more
- *                     producer vehicles than the role can ever muster.
+ *   LIV-006 (warning) end.on / enter_on wait for events nothing in the
+ *                     plan produces (only a GCS fire), or a {from: role,
+ *                     n} term needs more producer vehicles than the role
+ *                     can muster.
  *   LIV-007 (info)    a declared event is never consumed (target/serves
  *                     declarations and v1.<n> names are exempt).
  *
@@ -37,7 +40,8 @@
 
 import {
     fn_eventGraph, fn_eventLiveness, fn_eventTermViable, fn_roleVehicles,
-    type EventConsumer, type EventGraph, type EventLiveness, type EventStrength,
+    type EventConsumer, type EventGraph, type EventLiveness, type EventProducer, type EventStrength,
+    type EventTerm,
 } from './eventGraph';
 import { fn_registerRule } from './registry';
 import type { Operation } from '../types';
@@ -65,6 +69,19 @@ function fn_build(op: Operation, ctx: Parameters<typeof fn_eventGraph>[1]): {
 } {
     const g = fn_eventGraph(op, ctx);
     return { g, l: fn_eventLiveness(g) };
+}
+
+/**
+ * A producer the PLAN reaches for an operator-strength event: an emit
+ * whose step is reachable (behind a manual mission / approval) or an
+ * operator-based system producer (approval grant). undefined = only a
+ * GCS fire (1086) can produce it.
+ */
+function fn_planProducer(g: EventGraph, l: EventLiveness, name: string): EventProducer | undefined {
+    return (g.producers.get(name) ?? []).find((p) =>
+        (p.kind === 'emit' && p.mission !== undefined
+            && l.reach.get(p.mission)?.[p.stepIndex as number] !== undefined)
+        || (p.kind === 'system' && p.base === 'operator'));
 }
 
 /* ------------------------------------------------------------------ *
@@ -115,7 +132,26 @@ fn_registerRule({
         const { g, l } = fn_build(op, ctx);
         for (const [name, list] of g.consumers) {
             if (l.events.get(name) !== 'operator') continue;
+            // a plan producer that is reachable (at operator strength) means
+            // the plan DOES produce it — after an operator action upstream
+            // (a manual mission, an approval) — not only a GCS fire (spec:
+            // LIV-002 is "the only producers are operator")
+            const upstream = fn_planProducer(g, l, name);
             for (const c of list) {
+                // an end/enter_on only a GCS fire can satisfy is LIV-006's
+                if (upstream === undefined && (c.kind === 'end' || c.kind === 'enter_on')) continue;
+                if (upstream !== undefined) {
+                    emit({
+                        sev: 'info',
+                        path: c.path,
+                        where: fn_where(c),
+                        data: { strength: 'operator', producer: upstream.label },
+                        msg: `'${name}' is produced by ${upstream.label} only after an operator ` +
+                             'action upstream (a manual mission or an approval) — ' +
+                             'the plan cannot reach it on its own',
+                    });
+                    continue;
+                }
                 emit({
                     sev: c.operatorGate === true ? 'info' : 'warning',
                     path: c.path,
@@ -250,6 +286,10 @@ fn_registerRule({
             if (s === undefined || !AUTO_LIVE.has(s)) restricted.add(name);
         }
 
+        const autoTerm = (t: EventTerm): boolean => {
+            const st = l.events.get(t.event);
+            return st !== undefined && AUTO_LIVE.has(st) && fn_eventTermViable(g, l, t);
+        };
         const adj = new Map<string, DepEdge[]>();
         const pushEdge = (e: DepEdge): void => {
             const list = adj.get(e.from) ?? [];
@@ -259,8 +299,11 @@ fn_registerRule({
         for (const name of [...restricted].sort()) {
             for (const p of g.producers.get(name) ?? []) {
                 if (p.kind !== 'emit' || p.mission === undefined) continue;
-                // what the emit step's own blocking gates need
+                // what the emit step's own blocking gates need — a clause
+                // with an auto-live viable term (an any_of alternative) is
+                // released without a human and never blocks
                 for (const clause of p.clauses) {
+                    if (clause.some((t) => autoTerm(t))) continue;
                     for (const t of clause) {
                         if (!restricted.has(t.event)) continue;
                         const c = t.consumer;
@@ -279,7 +322,8 @@ fn_registerRule({
                 // else-branch) can activate it
                 const mi = g.missions.get(p.mission);
                 if (mi === undefined) continue;
-                const eventFree = mi.activation.some((ap) => {
+                const act = l.missions.get(p.mission);
+                const eventFree = (act !== undefined && AUTO_LIVE.has(act)) || mi.activation.some((ap) => {
                     if (ap.kind === 'trigger') return ap.event === undefined;
                     if (ap.kind === 'else') {
                         const r = l.reach.get(ap.fromMission as string);
@@ -431,17 +475,22 @@ fn_registerRule({
         for (const [name, list] of g.consumers) {
             const hasProducer = (g.producers.get(name) ?? []).length > 0;
             const live = l.events.get(name);
+            // every declared event is GCS-fireable, so "never live" alone
+            // almost never happens — the plan-level question is whether
+            // anything in the PLAN produces it (LIV-001 owns "no producer")
+            const planless = live === undefined
+                || (live === 'operator' && fn_planProducer(g, l, name) === undefined);
             for (const c of list) {
-                if ((c.kind === 'enter_on' || c.kind === 'end') &&
-                    live === undefined && hasProducer) {
+                if ((c.kind === 'enter_on' || c.kind === 'end') && hasProducer && planless) {
                     emit({
                         sev: 'warning',
                         path: c.path,
                         where: fn_where(c),
-                        msg: `'${c.label}' waits for '${name}', which can never be produced — ` +
+                        data: { event: name, gcs_fire_only: live !== undefined },
+                        msg: `'${c.label}' waits for '${name}', which nothing in the plan produces — ` +
                              (c.kind === 'end'
-                                 ? 'the operation can never end'
-                                 : 'the phase can never be entered'),
+                                 ? 'the operation ends only on a manual GCS fire (1086)'
+                                 : 'the phase is entered only on a manual GCS fire (1086)'),
                     });
                 }
                 if (c.kind === 'gate' && c.from !== undefined) {
@@ -455,7 +504,8 @@ fn_registerRule({
                             data: { event: name, from: c.from, required: c.n ?? 'all', available: have },
                             msg: `gate term waits for '${name}' from ` +
                                  `${c.n === 'all' ? 'all' : c.n ?? 1} vehicle(s) of role '${c.from}' — ` +
-                                 `only ${have} can produce it` +
+                                 `only ${have} can produce it ` +
+                                 `(${g.roleBound.has(c.from) ? 'bound units' : 'the role\'s minimum count'})` +
                                  (live === undefined ? ' (the event itself never fires)' : ''),
                         });
                     }

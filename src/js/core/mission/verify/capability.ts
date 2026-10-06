@@ -19,9 +19,11 @@
  *   CAP-005  warning a deprecated action alias is used
  *                    (`deprecated_alias` in the advert).
  *
- * Context (V4): `needs: binding, registries` (CAP-004 wants `fleet`).
- * The engine emits one "not checked" info when the editor has no bound
- * units yet. ctx.registries values may be real CapRegistry objects OR
+ * Context (V4): CAP-002/003/005 `needs: binding, registries`, CAP-004
+ * `binding, fleet`. CAP-001 always runs: unbound roles are checked
+ * against the Phase-1 stub, and a bound unit with no registry is a
+ * warning (the deploy gate needs an ack, never a silent skip).
+ * ctx.registries values may be real CapRegistry objects OR
  * serialized 1089 merged views (UnitCapabilities — the .ctx.json
  * fixture form); fn_asRegistry normalizes both.
  *
@@ -189,7 +191,8 @@ fn_registerRule({
     id: CAP_MISSING_RULE,
     title: 'role capability missing from a bound unit',
     level: 'op',
-    needs: ['binding', 'registries'],
+    // no `needs`: an unbound role is checked against the stub, and a bound
+    // unit with no registry is a warning — never a silent "not checked"
     run(input, ctx, emit) {
         const op = input as Operation;
         const stub = fn_registryFromStub();
@@ -251,10 +254,12 @@ fn_registerRule({
                 const reg = fn_asRegistry(ctx.registries?.[u], u);
                 if (reg === undefined) {
                     emit({
-                        sev: 'info', path: `roles.${role}`,
+                        sev: 'warning', path: `roles.${role}`,
                         where: { role },
-                        msg: `unit ${u} bound to role '${role}' has no capability ` +
-                             'registry — not checked',
+                        data: { unit: u },
+                        msg: `unit ${u} bound to role '${role}' has not reported its capabilities ` +
+                             '(1089) — the capability checks did not run for it; ' +
+                             'wait for it or acknowledge',
                     });
                     continue;
                 }

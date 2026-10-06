@@ -25,9 +25,10 @@
  * A gate/branch without pos holds at the previous positioned item — its
  * radius is still checked. `rtl` makes the position unknown (home), so
  * no leg is drawn across it. `land` without pos keeps the current one.
- * Generated geometry (pattern steps, templates) is NOT expanded here —
- * P5-06 checks it with the same functions. Sensor missions contribute no
- * items.
+ * Pattern steps are expanded through the compiler's own expansion, so
+ * their lanes are checked like authored waypoints; template geometry is
+ * generated at runtime — P5-06 checks it with the same functions. Sensor
+ * missions contribute no items.
  *
  * Frames: 'rel' alts are metres above home; 'abs' is AMSL; 'terrain'
  * items fly the FC's own terrain database — not verifiable against our
@@ -51,10 +52,11 @@ import {
     fn_dist, fn_polyToEnu, fn_project, fn_containsXySimple,
     fn_segmentsCrossXy, type LatLng, type Xy,
 } from '../geo/geoCore';
+import { fn_expandPatternStep, fn_stepPos } from '../patterns/expandPatterns';
 import { fn_verifyGeoLayers } from './geoLayers';
 import { fn_registerRule } from './registry';
 import type {
-    BranchStep, GateStep, Mission, NavStep, OpFence, Operation, Package,
+    BranchStep, GateStep, Mission, NavStep, OpFence, Operation, Package, PatternStep,
 } from '../types';
 import type { VerifyCtx } from './types';
 
@@ -120,14 +122,28 @@ export interface GeoItem {
     /** the item is meant to reach the ground (a land item) — GEO-003
      *  skips it and the legs that end on it (AGL 0 there is intended). */
     ground?: boolean;
+    /** the item was expanded from a `pattern` step — `path` is that step
+     *  (it has no `pos`/`radius` of its own to point a finding at). */
+    expanded?: boolean;
+}
+
+/** the doc path a finding about `key` ('pos' | 'radius') of an item attaches to. */
+export function fn_itemPath(p_item: GeoItem, p_key: 'pos' | 'radius'): string {
+    return p_item.expanded === true ? p_item.path : `${p_item.path}.${p_key}`;
 }
 
 /**
  * The ordered positioned items of one mission. `p_path` is the mission's
  * doc path (missions.<role>.<mid>); step paths are derived from the
  * steps[] index, matching validate.ts/compile.ts diagnostics.
+ *
+ * `expandPatterns: true` (the verifier) expands each `pattern` step
+ * through the compiler's own fn_expandPatternStep, so the lanes the
+ * vehicle flies are checked; without it a pattern contributes no items
+ * (the map draws patterns itself).
  */
-export function fn_missionItems(p_m: Mission, p_path: string): GeoItem[] {
+export function fn_missionItems(p_m: Mission, p_path: string,
+    p_opts?: { expandPatterns?: boolean }): GeoItem[] {
     const out: GeoItem[] = [];
     if (!Array.isArray(p_m.steps)) return out;
     /** pos[2] — the Pos union has no element 2 on the 2-el form. */
@@ -138,71 +154,96 @@ export function fn_missionItems(p_m: Mission, p_path: string): GeoItem[] {
     let lastAlt: number | undefined;
     let lastFrame: GeoFrame = 'rel';
     let broken = false;
+    // the pattern start corner follows the compiler: last positioned NAV step
+    let lastNavPos: LatLng | null = null;
+
+    const pushNav = (nav: NavStep, spath: string, expanded: boolean): void => {
+        const pos = nav.pos;
+        const at: LatLng | undefined = (Array.isArray(pos) && pos.length >= 2)
+            ? [pos[0], pos[1]] : undefined;
+        const base = { path: spath, step: nav.id, kind: 'nav' as const,
+            ...(expanded ? { expanded: true } : {}) };
+        switch (nav.nav) {
+            case 'takeoff':
+                if (at !== undefined) {
+                    out.push({
+                        ...base, pos: at, alt: fn_isNum(nav.alt) ? nav.alt : undefined,
+                        frame: 'rel', breakBefore: broken,
+                    });
+                    lastPos = at;
+                    lastAlt = fn_isNum(nav.alt) ? nav.alt : undefined;
+                    lastFrame = 'rel';
+                    broken = false;
+                } else {
+                    broken = true;   // takeoff at FC home — position unknown
+                }
+                break;
+            case 'wp':
+            case 'loiter':
+            case 'guided':
+                if (at !== undefined) {
+                    const frame: GeoFrame = (nav.frame === 'abs' || nav.frame === 'terrain')
+                        ? nav.frame : 'rel';
+                    out.push({
+                        ...base, pos: at, alt: alt3(pos), frame,
+                        radius: nav.nav === 'loiter' && fn_isNum(nav.radius)
+                            ? nav.radius : undefined,
+                        breakBefore: broken,
+                    });
+                    lastPos = at;
+                    lastAlt = alt3(pos);
+                    lastFrame = frame;
+                    broken = false;
+                }
+                break;
+            case 'land':
+                if (at !== undefined) {
+                    // lands on the ground: alt 0 relative unless pos carries one
+                    const alt = alt3(pos) ?? 0;
+                    out.push({
+                        ...base, pos: at, alt, frame: 'rel', breakBefore: broken,
+                        ground: true,
+                    });
+                    lastPos = at;
+                    lastAlt = alt;
+                    lastFrame = 'rel';
+                    broken = false;
+                }
+                // land without pos lands at the current position — no new item
+                break;
+            case 'rtl':
+                broken = true;   // goes home — the next item's origin is unknown
+                break;
+            default:
+                break;
+        }
+        const np = fn_stepPos(nav);
+        if (np !== null) lastNavPos = np;
+    };
+
     for (let i = 0; i < p_m.steps.length; ++i) {
         const step = p_m.steps[i];
         const spath = `${p_path}.steps[${i}]`;
         if (step === null || typeof step !== 'object') continue;
         if ('nav' in step) {
-            const nav = step as NavStep;
-            const pos = nav.pos;
-            const at: LatLng | undefined = (Array.isArray(pos) && pos.length >= 2)
-                ? [pos[0], pos[1]] : undefined;
-            switch (nav.nav) {
-                case 'takeoff':
-                    if (at !== undefined) {
-                        out.push({
-                            pos: at, alt: fn_isNum(nav.alt) ? nav.alt : undefined,
-                            frame: 'rel', path: spath, step: step.id,
-                            kind: 'nav', breakBefore: broken,
-                        });
-                        lastPos = at;
-                        lastAlt = fn_isNum(nav.alt) ? nav.alt : undefined;
-                        lastFrame = 'rel';
-                        broken = false;
-                    } else {
-                        broken = true;   // takeoff at FC home — position unknown
+            pushNav(step as NavStep, spath, false);
+            continue;
+        }
+        if ('pattern' in step) {
+            let expandedOk = false;
+            if (p_opts?.expandPatterns === true) {
+                try {
+                    const sub = fn_expandPatternStep(step as PatternStep, lastNavPos, spath, []);
+                    for (const s of sub) {
+                        if ('nav' in s) pushNav(s as NavStep, spath, true);
                     }
-                    break;
-                case 'wp':
-                case 'loiter':
-                case 'guided':
-                    if (at !== undefined) {
-                        const frame: GeoFrame = (nav.frame === 'abs' || nav.frame === 'terrain')
-                            ? nav.frame : 'rel';
-                        out.push({
-                            pos: at, alt: alt3(pos),
-                            frame, path: spath, step: step.id, kind: 'nav',
-                            radius: nav.nav === 'loiter' && fn_isNum(nav.radius)
-                                ? nav.radius : undefined,
-                            breakBefore: broken,
-                        });
-                        lastPos = at;
-                        lastAlt = alt3(pos);
-                        lastFrame = frame;
-                        broken = false;
-                    }
-                    break;
-                case 'land':
-                    if (at !== undefined) {
-                        // lands on the ground: alt 0 relative unless pos carries one
-                        const alt = alt3(pos) ?? 0;
-                        out.push({
-                            pos: at, alt, frame: 'rel', path: spath,
-                            step: step.id, kind: 'nav', breakBefore: broken,
-                            ground: true,
-                        });
-                        lastPos = at;
-                        lastAlt = alt;
-                        lastFrame = 'rel';
-                        broken = false;
-                    }
-                    // land without pos lands at the current position — no new item
-                    break;
-                case 'rtl':
-                    broken = true;   // goes home — the next item's origin is unknown
-                    break;
-                default:
-                    break;
+                    expandedOk = true;
+                } catch (e) {
+                    // the compiler reports the expansion overflow itself
+                }
+                // an unexpanded pattern still moves the vehicle: never
+                // check a straight leg across it
+                if (!expandedOk) broken = true;
             }
             continue;
         }
@@ -230,8 +271,7 @@ export function fn_missionItems(p_m: Mission, p_path: string): GeoItem[] {
                 broken = false;
             }
         }
-        // set/emit/do/pattern steps carry no static position (pattern
-        // geometry is generated — P5-06 checks it)
+        // set/emit/do steps carry no static position
     }
     return out;
 }
@@ -249,7 +289,7 @@ export function fn_opTracks(p_op: Operation): RoleTrack[] {
     for (const [role, lib] of Object.entries(p_op.missions ?? {})) {
         for (const [mid, m] of Object.entries(lib ?? {})) {
             if (m === null || typeof m !== 'object' || m.gen !== undefined) continue;
-            const items = fn_missionItems(m, `missions.${role}.${mid}`);
+            const items = fn_missionItems(m, `missions.${role}.${mid}`, { expandPatterns: true });
             if (items.length > 0) out.push({ role, mission: mid, path: `missions.${role}.${mid}`, items });
         }
     }
@@ -392,8 +432,12 @@ export function fn_fenceSegOk(p_f: OpFence, p_a: LatLng, p_b: LatLng, p_stepM = 
         for (let i = 0; i + 1 < pts.length; ++i) {
             if (fn_segmentsCrossXy(a, b, pts[i], pts[i + 1])) return false;
         }
-        // a parallel run hugging the wall still has to keep the margin
-        return fn_lineDistXy(pts, a) >= margin && fn_lineDistXy(pts, b) >= margin;
+        // a parallel run hugging the wall still has to keep the margin —
+        // measured along the whole leg, not only at its end points
+        for (let i = 0; i + 1 < pts.length; ++i) {
+            if (fn_segSegDistXy(a, b, pts[i], pts[i + 1]) < margin) return false;
+        }
+        return true;
     }
     if (p_f.shape === 'polygon') {
         if (ring.length < 3) return null;
@@ -451,7 +495,7 @@ fn_registerRule({
             for (const item of track.items) {
                 if (area !== null && !fn_containsXySimple(area.pts, area.proj.toEnu(item.pos))) {
                     emit({
-                        sev: 'error', path: `${item.path}.pos`,
+                        sev: 'error', path: fn_itemPath(item, 'pos'),
                         where: { role: track.role, mission: track.mission, step: item.step },
                         msg: `${item.kind} '${item.step}' is outside op.area`,
                     });
@@ -460,7 +504,7 @@ fn_registerRule({
                     const ok = fn_fencePointOk(f, item.pos);
                     if (ok === null || ok) continue;
                     emit({
-                        sev: 'error', path: `${item.path}.pos`,
+                        sev: 'error', path: fn_itemPath(item, 'pos'),
                         where: { role: track.role, mission: track.mission, step: item.step },
                         msg: `${item.kind} '${item.step}' violates ${f.keep === 'inside'
                             ? 'keep-inside' : 'keep-outside'} fence '${f.id}'`,
@@ -494,9 +538,9 @@ fn_registerRule({
                         .some((s) => !fn_containsXySimple(area.pts, area.proj.toEnu(s.p)));
                     if (bad) {
                         emit({
-                            sev: 'error', path: `${a.path}.pos`,
+                            sev: 'error', path: fn_itemPath(a, 'pos'),
                             where: { role: track.role, mission: track.mission, step: a.step },
-                            related: [`${b.path}.pos`],
+                            related: [fn_itemPath(b, 'pos')],
                             msg: `leg '${a.step}' -> '${b.step}' leaves op.area`,
                         });
                     }
@@ -505,9 +549,9 @@ fn_registerRule({
                     const ok = fn_fenceSegOk(f, a.pos, b.pos);
                     if (ok === null || ok) continue;
                     emit({
-                        sev: 'error', path: `${a.path}.pos`,
+                        sev: 'error', path: fn_itemPath(a, 'pos'),
                         where: { role: track.role, mission: track.mission, step: a.step },
-                        related: [`${b.path}.pos`],
+                        related: [fn_itemPath(b, 'pos')],
                         msg: `leg '${a.step}' -> '${b.step}' crosses ${f.keep === 'inside'
                             ? 'keep-inside' : 'keep-outside'} fence '${f.id}'`,
                     });
@@ -528,43 +572,63 @@ fn_registerRule({
         if (dem === undefined) return;   // GEO-000 reports "terrain not checked"
         const minAgl = fn_param(op, 'min_agl_m', MIN_AGL_M_DEFAULT);
 
-        for (const track of fn_opTracks(op)) {
-            if (!fn_roleFlies(op, track.role)) continue;
-            // home elevation: the DEM at a bound unit's home, else at the
-            // first item of the op (the assumption is printed, V6)
-            const assumptions: string[] = [];
-            let homeElev: number | null = null;
-            const units = (ctx.binding?.[track.role] ?? []).slice().sort();
-            for (const uid of units) {
+        const tracks = fn_opTracks(op);
+        /**
+         * One home elevation per role, shared by all its missions:
+         *   known  — the LOWEST DEM elevation among the bound units' homes
+         *            (the worst-case launch point of the fleet);
+         *   assumed — no unit home: the lowest terrain under the role's
+         *            positioned items. Terrain under the first item is NOT
+         *            the launch point — a first waypoint on a hill would
+         *            always read AGL = its relative alt. Assumed homes cap
+         *            the finding at warning (an estimate never blocks).
+         */
+        const roleHome = new Map<string, { elev: number; assumed: boolean; note: string } | null>();
+        const fn_roleHome = (role: string): { elev: number; assumed: boolean; note: string } | null => {
+            if (roleHome.has(role)) return roleHome.get(role) ?? null;
+            let best: { elev: number; assumed: boolean; note: string } | null = null;
+            for (const uid of (ctx.binding?.[role] ?? []).slice().sort()) {
                 const home = ctx.fleet?.[uid]?.home;
-                if (Array.isArray(home) && home.length >= 2 &&
-                    fn_isNum(home[0]) && fn_isNum(home[1])) {
-                    const e = dem.elevation(home[0], home[1]);
-                    if (e !== null) {
-                        homeElev = e;
-                        assumptions.push(
-                            `home_elev ${e.toFixed(1)} m from unit '${uid}' home (source: ${dem.source})`);
-                        break;
+                if (!Array.isArray(home) || home.length < 2 ||
+                    !fn_isNum(home[0]) || !fn_isNum(home[1])) continue;
+                const e = dem.elevation(home[0], home[1]);
+                if (e !== null && (best === null || e < best.elev)) {
+                    best = { elev: e, assumed: false,
+                        note: `home_elev ${e.toFixed(1)} m from unit '${uid}' home — the lowest bound home (source: ${dem.source})` };
+                }
+            }
+            if (best === null) {
+                for (const t of tracks) {
+                    if (t.role !== role) continue;
+                    for (const it of t.items) {
+                        const e = dem.elevation(it.pos[0], it.pos[1]);
+                        if (e !== null && (best === null || e < best.elev)) {
+                            best = { elev: e, assumed: true,
+                                note: `home_elev unknown — assumed ${e.toFixed(1)} m = the lowest terrain under ` +
+                                      `role '${role}' items (at '${it.step}'), the worst-case launch point; ` +
+                                      `findings capped at warning (source: ${dem.source})` };
+                        }
                     }
                 }
             }
-            if (homeElev === null) {
-                const first = track.items[0];
-                const e = first === undefined ? null : dem.elevation(first.pos[0], first.pos[1]);
-                if (e === null) {
-                    emit({
-                        sev: 'info', path: track.path,
-                        where: { role: track.role, mission: track.mission },
-                        msg: `terrain not checked for '${track.mission}' — no DEM coverage ` +
-                             `at home/first item (source: ${dem.source})`,
-                    });
-                    continue;
-                }
-                homeElev = e;
-                assumptions.push(
-                    `home_elev unknown — assumed ${e.toFixed(1)} m = terrain at first item ` +
-                    `'${first?.step}' (source: ${dem.source})`);
+            roleHome.set(role, best);
+            return best;
+        };
+
+        for (const track of tracks) {
+            if (!fn_roleFlies(op, track.role)) continue;
+            const home = fn_roleHome(track.role);
+            if (home === null) {
+                emit({
+                    sev: 'info', path: track.path,
+                    where: { role: track.role, mission: track.mission },
+                    msg: `terrain not checked for '${track.mission}' — no DEM coverage ` +
+                         `at the unit home or under the role's items (source: ${dem.source})`,
+                });
+                continue;
             }
+            const homeElev = home.elev;
+            const assumptions: string[] = [home.note];
 
             /** alt in AMSL when computable ('terrain' frame -> undefined). */
             const altAmsl = (item: GeoItem): number | undefined => {
@@ -586,7 +650,7 @@ fn_registerRule({
             const report = (sev: 'error' | 'warning', agl: number, path: string,
                 step: string, extra: { leg?: string; related?: string[] }): void => {
                 emit({
-                    sev, path,
+                    sev: home.assumed ? 'warning' : sev, path,
                     where: { role: track.role, mission: track.mission, step },
                     related: extra.related,
                     msg: `AGL ${agl.toFixed(1)} m < ${sev === 'error' ? '' : '2x '}min_agl_m ` +
@@ -602,8 +666,8 @@ fn_registerRule({
                 if (amsl === undefined) continue;
                 const agl = aglAt(item.pos, amsl);
                 if (agl === null) continue;
-                if (agl < minAgl) report('error', agl, `${item.path}.pos`, item.step, {});
-                else if (agl < 2 * minAgl) report('warning', agl, `${item.path}.pos`, item.step, {});
+                if (agl < minAgl) report('error', agl, fn_itemPath(item, 'pos'), item.step, {});
+                else if (agl < 2 * minAgl) report('warning', agl, fn_itemPath(item, 'pos'), item.step, {});
             }
             for (let i = 0; i + 1 < track.items.length; ++i) {
                 const a = track.items[i];
@@ -624,11 +688,11 @@ fn_registerRule({
                 if (min === null) continue;
                 const leg = `'${a.step}' -> '${b.step}'`;
                 if (min.agl < minAgl) {
-                    report('error', min.agl, `${a.path}.pos`, a.step,
-                        { leg, related: [`${b.path}.pos`] });
+                    report('error', min.agl, fn_itemPath(a, 'pos'), a.step,
+                        { leg, related: [fn_itemPath(b, 'pos')] });
                 } else if (min.agl < 2 * minAgl) {
-                    report('warning', min.agl, `${a.path}.pos`, a.step,
-                        { leg, related: [`${b.path}.pos`] });
+                    report('warning', min.agl, fn_itemPath(a, 'pos'), a.step,
+                        { leg, related: [fn_itemPath(b, 'pos')] });
                 }
             }
             if (uncovered > 0) {
@@ -707,24 +771,28 @@ fn_registerRule({
 
         for (let i = 0; i < roles.length; ++i) {
             for (let j = i + 1; j < roles.length; ++j) {
-                let best: { d: number; la: Leg; lb: Leg } | null = null;
+                // every horizontally close pair is a candidate — the
+                // closest one may be vertically separated while another
+                // close pass is not; report the closest UNSEPARATED pair
+                let best: { d: number; la: Leg; lb: Leg; bandA: [number, number]; bandB: [number, number] } | null = null;
                 for (const la of legsByRole.get(roles[i]) as Leg[]) {
                     const ea = enuOf(la);
                     const proj = fn_project(ea.mid);
                     for (const lb of legsByRole.get(roles[j]) as Leg[]) {
                         const d = fn_segSegDistXy(ea.a, ea.b,
                             proj.toEnu(lb.a.pos), proj.toEnu(lb.b.pos));
-                        if (best === null || d < best.d) best = { d, la, lb };
+                        if (d >= hsep || (best !== null && d >= best.d)) continue;
+                        const bA = band(la, lb);
+                        const bB = band(lb, la);
+                        // unverifiable bands (abs/terrain frames) never warn —
+                        // same "cannot be compared" reading as GEO-LAYERS
+                        if (bA === null || bB === null) continue;
+                        if (bA[0] - bB[1] >= vsep || bB[0] - bA[1] >= vsep) continue;
+                        best = { d, la, lb, bandA: bA, bandB: bB };
                     }
                 }
-                if (best === null || best.d >= hsep) continue;
-                const bandA = band(best.la, best.lb);
-                const bandB = band(best.lb, best.la);
-                // unverifiable bands (abs/terrain frames) never warn —
-                // same "cannot be compared" reading as GEO-LAYERS
-                if (bandA === null || bandB === null) continue;
-                const separated = bandA[0] - bandB[1] >= vsep || bandB[0] - bandA[1] >= vsep;
-                if (separated) continue;
+                if (best === null) continue;
+                const { bandA, bandB } = best;
                 emit({
                     sev: 'warning', path: best.la.track.path,
                     where: { role: roles[i], mission: best.la.track.mission, step: best.la.a.step },
@@ -844,7 +912,7 @@ fn_registerRule({
                 }
                 if (nearest !== null && (item.radius as number) > nearest.d) {
                     emit({
-                        sev: 'warning', path: `${item.path}.radius`,
+                        sev: 'warning', path: fn_itemPath(item, 'radius'),
                         where: { role: track.role, mission: track.mission, step: item.step },
                         msg: `hold radius ${item.radius} m > distance ${nearest.d.toFixed(1)} m ` +
                              `to the nearest edge (${nearest.what}) — the loiter may cross it`,

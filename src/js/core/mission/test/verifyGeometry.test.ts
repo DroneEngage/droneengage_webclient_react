@@ -213,6 +213,20 @@ describe('TASK-P5-04 fence evaluators', () => {
  *  the rules through the engine                                       *
  * ------------------------------------------------------------------ */
 
+describe('line fence margin along the whole leg', () => {
+    // a 55 m wall stub, 30 m margin
+    const stub: OpFence = {
+        id: 'stub', shape: 'line', keep: 'outside', hard: true, max_dist_m: 30,
+        points: [[30.0, 31.0], [30.0005, 31.0]],
+    };
+    test('a leg passing ~22 m past the wall end breaks the margin though its end points are ~1 km away', () => {
+        expect(fn_fenceSegOk(stub, [30.0007, 30.99], [30.0007, 31.01])).toBe(false);
+    });
+    test('the same leg ~165 m out keeps it', () => {
+        expect(fn_fenceSegOk(stub, [30.002, 30.99], [30.002, 31.01])).toBe(true);
+    });
+});
+
 describe('TASK-P5-04 GEO rules', () => {
 
     test('GEO-000/GEO-003: no DEM -> the single info, never a guess', () => {
@@ -267,7 +281,7 @@ describe('TASK-P5-04 GEO rules', () => {
         expect(RULE(clear, 'GEO-003')).toHaveLength(0);
     });
 
-    test('GEO-003 without bound fleet assumes home_elev = terrain at first item', () => {
+    test('GEO-003 without a unit home assumes the lowest terrain under the role, capped at warning', () => {
         const op = fn_op({
             missions: {
                 solo: {
@@ -284,7 +298,86 @@ describe('TASK-P5-04 GEO rules', () => {
         const findings = fn_verifyOperation(op, { dem: fn_hillDem() });
         const f = RULE(findings, 'GEO-003');
         expect(f.length).toBeGreaterThan(0);
-        expect(f[0].assumptions?.join(' ')).toContain('home_elev unknown');
+        expect(f.every((x) => x.sev !== 'error')).toBe(true);
+        expect(f[0].assumptions?.join(' ')).toContain('lowest terrain');
+    });
+
+    test('GEO-003: a FIRST waypoint on the hill is still caught (no first-item home)', () => {
+        // the hilltop wp is the role's first positioned item — the old
+        // "home = terrain at first item" read it as AGL 40 and passed
+        const op = fn_op({
+            missions: {
+                solo: {
+                    main: {
+                        trigger: 'op.start', end: 'hold',
+                        steps: [
+                            { id: 't', nav: 'takeoff', alt: 40 },
+                            { id: 'w', nav: 'wp', pos: [30.0009, 31.001, 40] },
+                            { id: 'v', nav: 'wp', pos: [30.0, 31.0, 40] },
+                        ],
+                    },
+                },
+            },
+        });
+        const f = RULE(fn_verifyOperation(op, { dem: fn_hillDem() }), 'GEO-003');
+        const hill = f.find((x) => x.where?.step === 'w' && x.data?.agl_m !== undefined);
+        expect(hill !== undefined).toBe(true);
+        expect(hill?.data?.agl_m).toBeLessThan(0);
+        // a known unit home keeps the full error severity
+        const known = RULE(fn_verifyOperation(op, {
+            dem: fn_hillDem(), binding: { solo: ['u1'] },
+            fleet: { u1: { cls: 'copter', home: [30.0, 31.0] } },
+        }), 'GEO-003');
+        expect(known.some((x) => x.sev === 'error' && x.where?.step === 'w')).toBe(true);
+    });
+
+    test('GEO-001/002: survey pattern lanes are checked against the fences', () => {
+        const op = fn_op({
+            fences: [{ id: 'nofly', shape: 'circle', center: [30.005, 31.005], radius_m: 100,
+                keep: 'outside', hard: true }],
+            missions: {
+                solo: {
+                    main: {
+                        trigger: 'op.start', end: 'rtl',
+                        steps: [
+                            { id: 't', nav: 'takeoff', alt: 30 },
+                            { id: 'w0', nav: 'wp', pos: [30.0, 31.0, 30] },
+                            { id: 's', pattern: 'survey', alt: 30, spacing: 40,
+                              area: [[30.001, 31.001], [30.001, 31.009], [30.009, 31.009], [30.009, 31.001]] },
+                            { id: 'w1', nav: 'wp', pos: [30.0, 30.9995, 30] },
+                        ],
+                    },
+                },
+            },
+        });
+        const legs = RULE(fn_verifyOperation(op), 'GEO-002');
+        expect(legs.length).toBeGreaterThan(0);
+        expect(legs.every((x) => x.path === 'missions.solo.main.steps[2]')).toBe(true);
+        // the map's default extraction is unchanged: a pattern adds no items
+        const items = fn_missionItems((op.missions as any).solo.main, 'missions.solo.main');
+        expect(items.map((i) => i.step)).toEqual(['w0', 'w1']);
+    });
+
+    test('GEO-004: a vertically separated closest crossing does not hide a same-altitude close pass', () => {
+        const op = fn_op({
+            roles: { a: { count: 1, vehicle: 'copter' }, b: { count: 1, vehicle: 'copter' } },
+            missions: {
+                a: { m: { trigger: 'op.start', end: 'rtl', steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'w1', nav: 'wp', pos: [30.000, 31.000, 30] },
+                    { id: 'w2', nav: 'wp', pos: [30.010, 31.000, 30] },
+                    { id: 'w3', nav: 'wp', pos: [30.010, 31.010, 80] },
+                    { id: 'w4', nav: 'wp', pos: [30.000, 31.010, 80] }] } },
+                b: { m: { trigger: 'op.start', end: 'rtl', steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'w1', nav: 'wp', pos: [30.005, 30.995, 80] },
+                    { id: 'w2', nav: 'wp', pos: [30.005, 31.005, 80] },
+                    { id: 'w3', nav: 'wp', pos: [30.0001, 31.0101, 80] }] } },
+            },
+        });
+        const f = RULE(fn_verifyOperation(op), 'GEO-004');
+        expect(f).toHaveLength(1);
+        expect(f[0].data?.band_a).toEqual([80, 80]);
     });
 
     test('GEO-003 uncovered terrain is an info, never a guess', () => {

@@ -36,7 +36,10 @@
  * Pure module — no DOM, no network, no clock; findings through `emit`.
  */
 
-import { fn_eventGraph, fn_eventLiveness } from './eventGraph';
+import {
+    fn_eventGraph, fn_eventLiveness,
+    type EventGraph, type EventLiveness, type EventStrength,
+} from './eventGraph';
 import { fn_registerRule } from './registry';
 import {
     fn_airframeFor, fn_estimateMission, fn_homeLeg, fn_rolePackage, fn_roleVehicle,
@@ -135,11 +138,44 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
             }
             const nominal: string[] = [];
             const extra: string[] = [];
+            const est = new Map<string, MissionEstimate | null>();
+            const fn_est = (mid: string): MissionEstimate | null => {
+                if (!est.has(mid)) est.set(mid, fn_estimateMission(pkg, mid, af, { home }));
+                return est.get(mid) ?? null;
+            };
+            // the then/else exits of one branch never both run: only the
+            // dearest alternative of each branch is nominal, the rest join
+            // the worst case like any other activatable mission
+            const altPick = new Map<string, string>();
             for (const mid of flightMids) {
                 const act = l.missions.get(`m:${role}.${mid}`);
-                if (act === 'internal') nominal.push(mid);
-                else if (act !== undefined) extra.push(mid);
+                if (act === 'internal') {
+                    const key = fn_branchAltKey(g, l, `m:${role}.${mid}`);
+                    if (key === null) {
+                        nominal.push(mid);
+                        continue;
+                    }
+                    const cur = altPick.get(key);
+                    const cost = (m: string): number => fn_est(m)?.cost_nom_s ?? -1;
+                    if (cur === undefined) {
+                        altPick.set(key, mid);
+                    } else if (cost(mid) > cost(cur)) {
+                        altPick.set(key, mid);
+                        extra.push(cur);
+                    } else {
+                        extra.push(mid);
+                    }
+                } else if (act !== undefined) {
+                    extra.push(mid);
+                }
             }
+            nominal.push(...altPick.values());
+            nominal.sort();
+            extra.sort();
+            if (altPick.size > 0) {
+                assumptions.push('branch then/else alternatives: only the dearest one per branch counts as nominal');
+            }
+            let endLegs = false;
             const estimates: MissionEstimate[] = [];
             let dist_m = 0;
             let t_nom = 0;
@@ -155,7 +191,7 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
                 }
             };
             for (const mid of nominal) {
-                const e = fn_estimateMission(pkg, mid, af, { home, startPos: home });
+                const e = fn_est(mid);
                 if (e === null) continue;
                 estimates.push(e);
                 dist_m += e.dist_m;
@@ -163,10 +199,19 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
                 t_worst += e.t_worst_s - e.ret_s;
                 costNom += e.cost_nom_s;
                 costWorst += e.cost_worst_s - e.ret_cost_s;
+                // the supervisor's own mission end (end: rtl | land) is
+                // flown in the nominal plan too — not only on a backstop
+                const endS = fn_missionEndS(e, (lib as Record<string, Mission>)[mid].end, af, home);
+                if (endS > 0) endLegs = true;
+                t_nom += endS;
+                costNom += endS;
                 noteFar(e);
             }
+            if (endLegs) {
+                assumptions.push("nominal includes each mission's end: rtl at cruise from its last point (land: descent)");
+            }
             for (const mid of extra) {
-                const e = fn_estimateMission(pkg, mid, af, { home, startPos: home });
+                const e = fn_est(mid);
                 if (e === null) continue;
                 estimates.push(e);
                 // the transfer leg: from the farthest point visited so far
@@ -175,7 +220,7 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
                 let dLeg = 0;
                 if (e.entry !== undefined) {
                     const from = farPos ?? (home !== undefined
-                        ? [home[0], home[1], home.length === 3 ? (home as [number, number, number])[2] : 0]
+                        ? [home[0], home[1], 0]
                         : undefined);
                     if (from !== undefined) {
                         dLeg = fn_dist([from[0], from[1]], [e.entry[0], e.entry[1]]);
@@ -218,6 +263,55 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
         }
     }
     return plans;
+}
+
+/**
+ * Seconds the supervisor's mission end costs after the segment: 'rtl' =
+ * home at cruise from the end-hold point (+ sink), 'land' = the descent,
+ * 'hold'/'repeat' = 0 (the backstop is the worst case's business).
+ */
+export function fn_missionEndS(p_e: MissionEstimate, p_end: Mission['end'], p_af: Airframe,
+    p_home: Pos | undefined): number {
+    const at = p_e.legs.find((x) => x.kind === 'end.hold')?.pos;
+    if (at === undefined) return 0;
+    const sink = p_af.sink_mps > 0 ? p_af.sink_mps : 1;
+    if (p_end === 'land') return at[2] / sink;
+    if (p_end === 'rtl' && p_home !== undefined) {
+        return fn_homeLeg(p_af, [at[0], at[1]], at[2], p_home).t_s;
+    }
+    return 0;
+}
+
+const STRENGTH_RANK: Record<EventStrength, number> = { internal: 3, external: 2, operator: 1 };
+
+/**
+ * The branch a mission is an exclusive alternative of: its internal
+ * activation comes ONLY through then/else exits of one branch step (no
+ * internal trigger, no second branch). null = not an alternative.
+ */
+export function fn_branchAltKey(p_g: EventGraph, p_l: EventLiveness, p_node: string): string | null {
+    const mi = p_g.missions.get(p_node);
+    if (mi === undefined) return null;
+    let key: string | null = null;
+    for (const ap of mi.activation) {
+        let st: EventStrength | undefined;
+        if (ap.kind === 'trigger') {
+            st = ap.event !== undefined ? p_l.events.get(ap.event) : ap.base;
+            if (st === 'internal') return null;
+            continue;
+        }
+        st = p_l.reach.get(ap.fromMission as string)?.[ap.stepIndex as number];
+        if (st !== undefined && ap.kind === 'then' && ap.event !== undefined) {
+            const es = p_l.events.get(ap.event);
+            st = es === undefined ? undefined
+                : (STRENGTH_RANK[es] < STRENGTH_RANK[st] ? es : st);
+        }
+        if (st !== 'internal') continue;
+        const k = `${ap.fromMission}#${ap.stepIndex}`;
+        if (key !== null && key !== k) return null;
+        key = k;
+    }
+    return key;
 }
 
 const fn_round = (v: number): number => Math.round(v);

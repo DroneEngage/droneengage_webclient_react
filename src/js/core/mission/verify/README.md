@@ -19,7 +19,7 @@ fn_verifyOperation(op: Operation, ctx?: VerifyCtx): Finding[]  // VER-000 gate i
 fn_verifyPackage(pkg: Package, ctx?: VerifyCtx): Finding[]
 fn_registerRule(r: Rule): void        // called at module scope of each rule file
 fn_registeredRules(): readonly Rule[]
-fn_ackKey(f: Finding): string         // `${rule}@${path}` — the stored ack key
+fn_ackKey(f: Finding): string         // `${rule}@${path}#<8 hex of sha256(msg)>` — the stored ack key
 ```
 
 `Finding = { rule, sev: 'error'|'warning'|'info', msg, path, where?,
@@ -89,7 +89,7 @@ import './<name>';
 
 - Rule ids are stable (`LIV-*`, `SAF-*`, `CAP-*`, `SEN-*`, `GEO-*`,
   `END-*`, `TIM-*`, `DYN-*`). Renaming needs an alias — acks are stored
-  as `<rule>@<path>`.
+  as `<rule>@<path>#<msg fingerprint>`.
 - Report through `emit` only; the engine stamps your rule id.
 - Never throw on purpose — a crash becomes a `VER-001` error finding.
 - A rule that cannot run without a context key declares it in `needs`

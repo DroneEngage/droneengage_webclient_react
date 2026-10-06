@@ -17,6 +17,7 @@
  */
 
 import { validateOperation } from '../validate';
+import { fn_sha256Hex } from '../sha256';
 import { fn_registeredRules } from './registry';
 import type {
     Finding, FindingSeed, Severity, VerifyCtx,
@@ -58,10 +59,13 @@ export function fn_sortFindings(p_list: Finding[]): Finding[] {
 
 /**
  * V3 — the acknowledgement key stored in the 1085 `ack` array and the
- * P4A-09 archive `meta.ack`: `${rule}@${path}`.
+ * P4A-09 archive `meta.ack`: `${rule}@${path}#${fp}`, fp = the first 8
+ * hex of sha256(msg). The rule id stays the stable prefix; the message
+ * fingerprint keeps two warnings on one path (per unit, per role pair)
+ * apart and drops an ack when its warning changes (worse numbers).
  */
 export function fn_ackKey(p_f: Finding): string {
-    return `${p_f.rule}@${p_f.path}`;
+    return `${p_f.rule}@${p_f.path}#${fn_sha256Hex(p_f.msg).slice(0, 8)}`;
 }
 
 /**

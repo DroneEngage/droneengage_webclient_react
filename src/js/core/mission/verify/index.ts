@@ -11,7 +11,7 @@
  *   fn_verifyPackage(pkg, ctx?)   -> Finding[]
  *   fn_registerRule(rule)         rules self-register per file
  *   fn_registeredRules()          every registered rule
- *   fn_ackKey(finding)            '${rule}@${path}' — the stored ack key
+ *   fn_ackKey(finding)            '${rule}@${path}#<msg fp>' — the stored ack key
  *   fn_sortFindings(list)         the V2 order (sev, rule, path, msg)
  *   types: Severity, Finding, VerifyCtx, Rule, FindingSeed, EmitFinding,
  *          FleetFacts, FenceSet, DemProvider, Airframe

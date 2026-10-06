@@ -416,6 +416,26 @@ describe('TASK-P5-03 capability rules', () => {
         expect(unbound.some((x) => x.sev === 'info' && x.msg.includes('stub'))).toBe(true);
     });
 
+    test('CAP-001 runs without any binding (the editor) — the stub check, never "not checked"', () => {
+        const f = RULE(fn_verifyOperation(fn_op(OP_SDR)), 'CAP-001');
+        expect(f.some((x) => x.data?.skipped === true)).toBe(false);
+        expect(f.some((x) => x.sev === 'info' && x.msg.includes('stub'))).toBe(true);
+    });
+
+    test('CAP-001: a bound unit that never reported capabilities is a warning, not a silent pass', () => {
+        // no unit reported -> ctx carries no registries at all (the deploy ctx)
+        const none = RULE(fn_verifyOperation(fn_op(OP_SDR), { binding: { eye: ['u_x'] } }), 'CAP-001');
+        expect(none).toHaveLength(1);
+        expect(none[0].sev).toBe('warning');
+        expect(none[0].msg).toContain('u_x');
+        // one reported, one did not
+        const mixed = RULE(fn_verifyOperation(fn_op(OP_SDR), {
+            binding: { eye: ['u_cam', 'u_x'] }, registries: { u_cam: U_CAM },
+        }), 'CAP-001');
+        expect(mixed.filter((x) => x.sev === 'warning')).toHaveLength(1);
+        expect(ERRS(mixed)).toHaveLength(0);
+    });
+
     test('CAP-001: a module event the unit does not advertise errors', () => {
         const op = fn_op({
             roles: { eye: { count: 1, vehicle: 'copter', requires: ['camera'] } },
@@ -679,6 +699,55 @@ describe('TASK-P5-03 sensor-lane rules', () => {
             },
         });
         expect(RULE(fn_verifyOperation(stopped), 'SEN-004')).toHaveLength(0);
+    });
+
+    test('SEN-002 counts the largest co-active set, not a greedy one', () => {
+        // a(sdr+camera) outranks b(sdr) and c(camera); greedy kept a and
+        // dropped b and c (4 active) — but b, c, d, e, f can all run (5)
+        const step = (doIds: string[]) => doIds.map((d, i) => ({ id: `d${i}`, do: d, timeout: 10 }));
+        const op = fn_op({
+            roles: { u: { count: 1, vehicle: 'copter',
+                requires: ['sdr', 'camera', 'sound', 'gpio', 'visual_tracker'] } },
+            missions: { u: {
+                a: { trigger: 'op.start', end: 'hold', priority: 10, steps: step(['sdr.scan', 'camera.capture']) },
+                b: { trigger: 'op.start', end: 'hold', steps: step(['sdr.scan']) },
+                c: { trigger: 'op.start', end: 'hold', steps: step(['camera.capture']) },
+                d: { trigger: 'op.start', end: 'hold', steps: step(['sound.say']) },
+                e: { trigger: 'op.start', end: 'hold', steps: step(['gpio.write']) },
+                f: { trigger: 'op.start', end: 'hold', steps: step(['visual_tracker.start']) },
+            } },
+        });
+        const f = RULE(fn_verifyOperation(op), 'SEN-002');
+        expect(f).toHaveLength(1);
+        expect(f[0].data?.missions).toEqual(['b', 'c', 'd', 'e', 'f']);
+    });
+
+    test('SEN-003 applies the default repeat_min_s (5 s) when it is left out', () => {
+        const op = fn_op({
+            roles: { u: { count: 1, vehicle: 'static', requires: ['sdr'] } },
+            events: { 'sdr.signal': {} },
+            missions: { u: { rep: {
+                trigger: 'op.start', end: 'repeat',
+                steps: [
+                    { id: 'd', do: 'sdr.scan', timeout: 10 },
+                    { id: 'g', gate: { event: 'sdr.signal' }, timeout: 2, on_timeout: 'continue' },
+                ],
+            } } },
+        });
+        const f = RULE(fn_verifyOperation(op), 'SEN-003');
+        expect(f).toHaveLength(1);
+        expect(f[0].msg).toContain('(default)');
+    });
+
+    test('SEN-004: a stop among the steps does not count — only on_exit runs on pre-emption', () => {
+        const op = fn_op({
+            roles: { u: { count: 1, vehicle: 'static', requires: ['sdr'] } },
+            missions: { u: { scan: {
+                trigger: 'op.start', end: 'hold',
+                steps: [{ id: 'd', do: 'sdr.scan', timeout: 10 }, { id: 's', do: 'sdr.stop', timeout: 10 }],
+            } } },
+        });
+        expect(RULE(fn_verifyOperation(op), 'SEN-004')).toHaveLength(1);
     });
 });
 

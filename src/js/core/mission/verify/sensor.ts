@@ -10,11 +10,13 @@
  *                    same-claim missions and suspended missions are not
  *                    counted).
  *   SEN-003  warning a repeat mission whose gate timeout is shorter
- *                    than repeat_min_s spins (re-arms instantly).
+ *                    than repeat_min_s (default 5) spins (re-arms
+ *                    instantly).
  *   SEN-004  info    a sensor mission starts a capability with a
- *                    matching stop but has no on_exit (sdr.scan without
- *                    sdr.stop, visual_tracker/camera without their
- *                    stop).
+ *                    matching stop but has no such stop in on_exit
+ *                    (sdr.scan without sdr.stop, visual_tracker/camera
+ *                    without their stop) — a step-level stop is skipped
+ *                    on pre-emption.
  *
  * Pure module — no DOM, no network, no clock, no mutation of the input.
  */
@@ -34,6 +36,9 @@ export const SEN_CONTEND_RULE = 'SEN-001';
 export const SEN_ACTIVE_RULE = 'SEN-002';
 export const SEN_REPEAT_RULE = 'SEN-003';
 export const SEN_STOP_RULE = 'SEN-004';
+
+/** schema default of Mission.repeat_min_s (seconds). */
+const REPEAT_MIN_S_DEFAULT = 5;
 
 /** action prefixes that hold a resource open until a matching stop. */
 const STOP_PAIRS: Record<string, string> = {
@@ -82,6 +87,34 @@ function fn_missionDoIds(p_m: Mission): string[] {
     (p_m.steps ?? []).forEach((s) => { if ('do' in s) ids.push(s.do); });
     (p_m.on_exit ?? []).forEach((x) => ids.push(x.do));
     return ids;
+}
+
+/**
+ * Indices of a largest subset of missions no two of which share a claimed
+ * namespace (exact branch-and-bound; a role carries a handful of sensor
+ * missions). Ties keep the lexicographically first index set.
+ */
+function fn_maxCompatible(p_list: { ns: Set<string> }[]): number[] {
+    const n = p_list.length;
+    const clash = (i: number, j: number): boolean =>
+        [...p_list[i].ns].some((x) => p_list[j].ns.has(x));
+    let best: number[] = [];
+    const pick: number[] = [];
+    const walk = (i: number): void => {
+        if (pick.length + (n - i) <= best.length) return;   // cannot beat best
+        if (i === n) {
+            best = pick.slice();
+            return;
+        }
+        if (pick.every((j) => !clash(i, j))) {
+            pick.push(i);
+            walk(i + 1);
+            pick.pop();
+        }
+        walk(i + 1);
+    };
+    walk(0);
+    return best;
 }
 
 /** the graph node id of a (role, mission-id) pair — undefined when absent. */
@@ -157,27 +190,13 @@ fn_registerRule({
                     return node !== undefined && live.missions.has(node);
                 });
             if (candidates.length <= 4) continue;
-            // same-claim pairs cannot both hold the lane: the higher
-            // priority wins (the lower is suspended while it runs); a tie
-            // keeps the first mission in document order — the FC's claim
-            // order is deterministic, either way only ONE runs.
+            // same-claim pairs cannot both hold the lane (the higher
+            // priority suspends the other) — the most missions that CAN
+            // run together is the maximum set with no shared claim
             const claims = candidates.map(([mid, m]) => ({
-                mid,
-                priority: (m as Mission).priority ?? 0,
-                ns: fn_missionClaims(m as Mission),
+                mid, ns: fn_missionClaims(m as Mission),
             }));
-            const active = new Set(claims.map((c) => c.mid));
-            for (let i = 0; i < claims.length; ++i) {
-                for (let j = i + 1; j < claims.length; ++j) {
-                    if (!active.has(claims[i].mid) || !active.has(claims[j].mid)) continue;
-                    const overlap = [...claims[i].ns].some((ns) => claims[j].ns.has(ns));
-                    if (!overlap) continue;
-                    const loser = claims[i].priority !== claims[j].priority
-                        ? (claims[i].priority > claims[j].priority ? claims[j].mid : claims[i].mid)
-                        : (claims[i].mid < claims[j].mid ? claims[j].mid : claims[i].mid);
-                    active.delete(loser);
-                }
-            }
+            const active = new Set(fn_maxCompatible(claims).map((i) => claims[i].mid));
             if (active.size <= 4) continue;
             emit({
                 sev: 'warning', path: `missions.${role}`,
@@ -204,17 +223,20 @@ fn_registerRule({
         for (const [role, lib] of Object.entries(op.missions ?? {})) {
             for (const [mid, m] of Object.entries(lib ?? {})) {
                 if (!fn_missionIsSensor(m as Mission)) continue;
-                if (m.end !== 'repeat' || typeof m.repeat_min_s !== 'number') continue;
+                if (m.end !== 'repeat') continue;
+                // the schema default applies when the author leaves it out
+                const minS = typeof m.repeat_min_s === 'number' ? m.repeat_min_s : REPEAT_MIN_S_DEFAULT;
                 (m.steps ?? []).forEach((s: Step, i: number) => {
                     if (!('gate' in s) || typeof s.timeout !== 'number') return;
-                    if (s.timeout >= (m.repeat_min_s as number)) return;
+                    if (s.timeout >= minS) return;
                     emit({
                         sev: 'warning',
                         path: `missions.${role}.${mid}.steps[${i}].timeout`,
                         where: { role, mission: mid, step: s.id },
-                        data: { timeout_s: s.timeout, repeat_min_s: m.repeat_min_s },
+                        data: { timeout_s: s.timeout, repeat_min_s: minS },
                         msg: `repeat mission '${mid}' gate '${s.id}' times out at ` +
-                             `${s.timeout} s < repeat_min_s ${m.repeat_min_s} — ` +
+                             `${s.timeout} s < repeat_min_s ${minS}` +
+                             (typeof m.repeat_min_s === 'number' ? '' : ' (default)') + ' — ' +
                              'the loop re-arms before the minimum repeat period',
                     });
                 });
@@ -237,16 +259,19 @@ fn_registerRule({
             for (const [mid, m] of Object.entries(lib ?? {})) {
                 if (!fn_missionIsSensor(m as Mission)) continue;
                 const ids = fn_missionDoIds(m as Mission);
+                // only on_exit runs when the pass is pre-empted or ends
+                // early — a stop placed among the steps is skipped then
+                const onExit = (m.on_exit ?? []).map((x) => x.do);
                 for (const [start, stop] of Object.entries(STOP_PAIRS)) {
                     if (!ids.includes(start)) continue;
-                    if (ids.includes(stop)) continue;
+                    if (onExit.includes(stop)) continue;
                     const path = `missions.${role}.${mid}`;
                     emit({
                         sev: 'info', path,
                         where: { role, mission: mid },
                         data: { start, stop },
-                        msg: `sensor mission '${mid}' runs '${start}' but never ` +
-                             `'${stop}' — an on_exit stop keeps the resource ` +
+                        msg: `sensor mission '${mid}' runs '${start}' without '${stop}' ` +
+                             `in on_exit — an on_exit stop keeps the resource ` +
                              'from leaking when the mission ends or is pre-empted',
                     });
                 }

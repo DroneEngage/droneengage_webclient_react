@@ -1138,6 +1138,21 @@ function fn_checkPoints(p_emit: DynEmitter, p_items: GenItem[], p_ctx: InstCtx,
             }
         }
     }
+    // the generated legs: a lane between two allowed points can still cut
+    // through a keep-outside fence (or out of a keep-inside one)
+    for (let i = 0; i + 1 < p_items.length; ++i) {
+        const a = fn_itemLla(p_items[i], p_ctx);
+        const b = fn_itemLla(p_items[i + 1], p_ctx);
+        for (const f of p_fences) {
+            if (fn_fenceSegOk(f, a, b) !== false) continue;
+            p_emit.add(DYN_GEO_RULE, {
+                sev: 'error', path: p_path, where: { role: p_role, mission: p_mid },
+                msg: `generated leg ${p_items[i].tag} -> ${p_items[i + 1].tag} ` +
+                     `crosses ${f.keep === 'inside' ? 'keep-inside' : 'keep-outside'} fence '${f.id}'`,
+                data: p_data({ fence: f.id, from: a, to: b }),
+            });
+        }
+    }
     // the transit leg: unit home -> first generated point, keep-outside only
     if (first !== null) {
         for (const f of p_fences) {

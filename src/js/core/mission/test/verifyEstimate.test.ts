@@ -32,6 +32,7 @@ declare const expect: (actual: any) => {
     toBeGreaterThan(expected: number): void;
     toBeCloseTo(expected: number, digits?: number): void;
     toContain(expected: unknown): void;
+    toHaveLength(expected: number): void;
     toMatchSnapshot(): void;
     not: { toBe(expected: unknown): void; toBeNull(): void; toBeUndefined(): void };
 };
@@ -275,5 +276,102 @@ describe('assumptions are printed (V6)', () => {
         for (const f of findings) {
             expect(Array.isArray(f.assumptions) && f.assumptions.length > 0).toBe(true);
         }
+    });
+});
+
+describe('review fixes — home datum, branch alternatives, mission end, TIM-001', () => {
+    const T = { id: 't', nav: 'takeoff', alt: 30 };
+    const fn_op = (o: Record<string, unknown>): Operation =>
+        ({ fileType: 'de_operation', schema: 'de.operation/2', op: 'est_fix', ...o } as unknown as Operation);
+
+    test('a reported AMSL home altitude never becomes the start altitude', () => {
+        const flat = fn_estimateMission(NAV_ALL_PKG, 'main', COPTER, { home: [30.0, 31.0] });
+        const amsl = fn_estimateMission(NAV_ALL_PKG, 'main', COPTER, { home: [30.0, 31.0, 300] });
+        expect(amsl?.t_nom_s).toBeCloseTo(flat?.t_nom_s as number, 6);
+        expect(amsl?.cost_worst_s).toBeCloseTo(flat?.cost_worst_s as number, 6);
+    });
+
+    const BRANCH_OP = fn_op({
+        roles: { a: { count: 1, vehicle: 'copter' } },
+        events: { 'op1.found': {} },
+        missions: { a: {
+            main: { trigger: 'op.start', end: 'hold', steps: [T,
+                { id: 'w', nav: 'wp', pos: [30.001, 31.0, 30] },
+                { id: 'b', branch: { if_event: 'op1.found', then: 'near', else: 'far' },
+                  timeout: 30, on_timeout: 'else' }] },
+            near: { trigger: 'manual', end: 'hold', steps: [{ id: 'w', nav: 'wp', pos: [30.002, 31.0, 30] }] },
+            far: { trigger: 'manual', end: 'hold', steps: [{ id: 'w', nav: 'wp', pos: [30.02, 31.0, 30] }] },
+        } },
+    });
+    const CTX: VerifyCtx = { binding: { a: ['u1'] }, fleet: { u1: { cls: 'copter', home: [30.0, 31.0] } } };
+
+    test('only the dearest then/else alternative of a branch is nominal', () => {
+        // op1.found is only GCS-fired, so 'near' (then) is operator-strength
+        // and 'far' (else, the timeout path) is internal — make both internal
+        // by giving the event a plan producer before the branch
+        const op = JSON.parse(JSON.stringify(BRANCH_OP));
+        op.missions.a.main.steps.splice(2, 0, { id: 'e', emit: 'op1.found' });
+        const [p] = fn_rolePlans(op, CTX);
+        expect(p.nominalMissions).toEqual(['far', 'main']);
+        expect(p.extraMissions).toEqual(['near']);
+        expect(p.assumptions.join(' ')).toContain('dearest one per branch');
+    });
+
+    test("a mission's end: rtl is flown in the nominal plan", () => {
+        const fn_cost = (p_end: string): number => {
+            const op = fn_op({
+                roles: { a: { count: 1, vehicle: 'copter' } },
+                missions: { a: { main: { trigger: 'op.start', end: p_end, steps: [T,
+                    { id: 'w', nav: 'wp', pos: [30.01, 31.0, 30] }] } } },
+            });
+            return fn_rolePlans(op, CTX)[0].cost_nom_s;
+        };
+        // ~1.1 km out at 5 m/s + 20 s sink from 30 m
+        const leg = fn_dist([30.01, 31.0], [30.0, 31.0]) / COPTER.cruise_mps + 30 / COPTER.sink_mps;
+        expect(fn_cost('rtl') - fn_cost('hold')).toBeCloseTo(leg, 3);
+        expect(fn_cost('land') - fn_cost('hold')).toBeCloseTo(30 / COPTER.sink_mps, 3);
+    });
+
+    /** a gate on role q waiting for 'op1.go' from producer roles. */
+    const fn_barrier = (p_gate: Record<string, unknown>): Operation => fn_op({
+        roles: { q: { count: 1, vehicle: 'copter' }, early: { count: 1, vehicle: 'copter' },
+            late: { count: 1, vehicle: 'copter' } },
+        events: { 'op1.go': {} },
+        missions: {
+            q: { m: { trigger: 'op.start', end: 'hold', steps: [T,
+                { id: 'g', gate: p_gate, timeout: 30, on_timeout: 'rtl' }] } },
+            early: { m: { trigger: 'op.start', end: 'hold', steps: [T,
+                { id: 'e1', emit: 'op1.go' },
+                { id: 'w', nav: 'wp', pos: [30.03, 31.0, 30] },
+                { id: 'e2', emit: 'op1.go' }] } },
+            late: { m: { trigger: 'op.start', end: 'hold', steps: [T,
+                { id: 'w', nav: 'wp', pos: [30.03, 31.0, 30] },
+                { id: 'e', emit: 'op1.go' }] } },
+        },
+    });
+    const HOMES: VerifyCtx = {
+        binding: { q: ['uq'], early: ['ue'], late: ['ul'] },
+        fleet: {
+            uq: { cls: 'copter', home: [30.0, 31.0] },
+            ue: { cls: 'copter', home: [30.0, 31.0] },
+            ul: { cls: 'copter', home: [30.0, 31.0] },
+        },
+    };
+    const TIM = (op: Operation) => {
+        const f = fn_verifyOperation(op, HOMES);
+        expect(f.some((x) => x.rule === 'VER-000')).toBe(false);
+        return f.filter((x) => x.rule === 'TIM-001');
+    };
+
+    test('TIM-001: the first emit releases a barrier, not the latest', () => {
+        // 'early' emits at take-off AND again ~3.3 km later — the first emit counts
+        expect(TIM(fn_barrier({ all_of: [{ event: 'op1.go', from: 'early', n: 1 }] }))).toHaveLength(0);
+        expect(TIM(fn_barrier({ all_of: [{ event: 'op1.go', from: 'late', n: 1 }] }))).toHaveLength(1);
+    });
+
+    test('TIM-001: an any_of barrier is late only when even its earliest term is', () => {
+        expect(TIM(fn_barrier({ any_of: [{ event: 'op1.go', from: 'late', n: 1 },
+            { event: 'op1.go', from: 'early', n: 1 }] }))).toHaveLength(0);
+        expect(TIM(fn_barrier({ any_of: [{ event: 'op1.go', from: 'late', n: 1 }] }))).toHaveLength(1);
     });
 });

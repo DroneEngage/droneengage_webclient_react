@@ -132,9 +132,16 @@ describe('verifier engine', () => {
         ]);
     });
 
-    test('fn_ackKey is <rule>@<path>', () => {
-        expect(fn_ackKey({ rule: 'SAF-010', sev: 'warning', msg: 'm', path: 'missions.solo.m1.priority' }))
-            .toBe('SAF-010@missions.solo.m1.priority');
+    test('fn_ackKey is <rule>@<path>#<msg fingerprint>', () => {
+        const key = fn_ackKey({ rule: 'SAF-010', sev: 'warning', msg: 'm', path: 'missions.solo.m1.priority' });
+        expect(key.startsWith('SAF-010@missions.solo.m1.priority#')).toBe(true);
+        expect(key.length).toBe('SAF-010@missions.solo.m1.priority#'.length + 8);
+        // two warnings on one path (two units) get distinct keys; a changed
+        // warning never reuses the old ack
+        const a = { rule: 'END-002', sev: 'warning' as const, path: 'missions.r', msg: 'unit u1: ~1000 s' };
+        expect(fn_ackKey(a)).not.toBe(fn_ackKey({ ...a, msg: 'unit u2: ~1000 s' }));
+        expect(fn_ackKey(a)).not.toBe(fn_ackKey({ ...a, msg: 'unit u1: ~1400 s' }));
+        expect(fn_ackKey(a)).toBe(fn_ackKey({ ...a }));
     });
 
     test('fn_sortFindings sorts in place', () => {

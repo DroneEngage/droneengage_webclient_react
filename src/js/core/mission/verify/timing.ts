@@ -9,9 +9,10 @@
  * triggered mission's activation time is unknown, so those missions are
  * skipped (relative estimates only, per spec).
  *
- *   TIM-001  warning  a barrier term {event, from: R} on role Q: the
- *                     latest producer's nominal emit time minus Q's
- *                     nominal gate arrival exceeds the gate timeout —
+ *   TIM-001  warning  a barrier term {event, from: R} on role Q: R's
+ *                     FIRST nominal emit minus Q's nominal gate arrival
+ *                     exceeds the gate timeout (all_of: per term; any_of:
+ *                     only when even the earliest known term is late) —
  *                     "barrier may time out (≈ X s late)"
  *   TIM-002  error/   time_at|arrive_at after_start_s earlier than the
  *              warning  earliest possible gate arrival (max_mps) — the
@@ -90,7 +91,7 @@ function fn_roleTimings(p_op: Operation, p_ctx: VerifyCtx): RoleTiming[] {
         if (pkg !== null) {
             const home = unit !== undefined ? p_ctx.fleet?.[unit]?.home : undefined;
             for (const [mid] of fn_startMissions(p_op, role)) {
-                const e = fn_estimateMission(pkg, mid, af, { home, startPos: home });
+                const e = fn_estimateMission(pkg, mid, af, { home });
                 if (e !== null) est.set(mid, e);
             }
         }
@@ -142,6 +143,27 @@ fn_registerRule({
         const op = input as Operation;
         const timings = fn_roleTimings(op, ctx);
         const byRole = new Map<string, RoleTiming>(timings.map((t) => [t.role, t]));
+        /**
+         * When a {event, from: R} term holds: the producing role's FIRST
+         * nominal emit of the event (every vehicle of R flies the same
+         * plan, so n vehicles emit together). undefined = not knowable
+         * (no op.start producer — a triggered mission has no absolute time).
+         */
+        const fn_termTime = (event: string, from: string): number | undefined => {
+            const prod = byRole.get(from);
+            if (prod === undefined) return undefined;
+            let first: number | undefined;
+            for (const [pmid, pm] of fn_startMissions(op, from)) {
+                const pest = prod.est.get(pmid);
+                if (pest === undefined) continue;
+                for (const ps of pm.steps ?? []) {
+                    if (!('emit' in ps) || ps.emit !== event) continue;
+                    const pt = pest.steps[ps.id]?.t_nom_s;
+                    if (pt !== undefined && (first === undefined || pt < first)) first = pt;
+                }
+            }
+            return first;
+        };
         for (const t of timings) {
             for (const [mid, m] of fn_startMissions(op, t.role)) {
                 const est = t.est.get(mid);
@@ -149,40 +171,57 @@ fn_registerRule({
                 for (const { step, index } of fn_gates(m)) {
                     const arr = est.steps[step.id]?.t_nom_s;
                     if (arr === undefined) continue;
-                    for (const { term } of fn_fromTerms(step)) {
-                        // latest nominal emit time among op.start missions of the producing role
-                        const prod = byRole.get(term.from);
-                        let latest: number | undefined;
-                        if (prod !== undefined) {
-                            for (const [pmid, pm] of fn_startMissions(op, term.from)) {
-                                const pest = prod.est.get(pmid);
-                                if (pest === undefined) continue;
-                                for (const ps of pm.steps ?? []) {
-                                    if (!('emit' in ps) || ps.emit !== term.event) continue;
-                                    const pt = pest.steps[ps.id]?.t_nom_s;
-                                    if (pt !== undefined && (latest === undefined || pt > latest)) latest = pt;
-                                }
-                            }
-                        }
-                        if (latest === undefined) continue;
-                        const late = latest - arr - step.timeout;
-                        if (late <= 0) continue;
+                    const report = (term: { event: string; from: string }, path: string, at: number,
+                        alt: number): void => {
+                        const late = at - arr - step.timeout;
                         emit({
                             sev: 'warning',
                             path: `missions.${t.role}.${mid}.steps[${index}].timeout`,
                             where: { role: t.role, mission: mid, step: step.id },
+                            related: [`missions.${t.role}.${mid}.steps[${index}].${path}`],
                             data: {
                                 event: term.event, from: term.from,
-                                producer_arrival_s: fn_round(latest),
+                                producer_arrival_s: fn_round(at),
                                 gate_arrival_s: fn_round(arr),
                                 timeout_s: step.timeout, late_s: fn_round(late),
+                                ...(alt > 1 ? { any_of_terms: alt } : {}),
                             },
                             assumptions: ASSUME_TIMING,
                             msg: `barrier '${step.id}' on ${t.role}.${mid} waits for '${term.event}' ` +
-                                 `from '${term.from}': latest producer arrives ~${fn_round(latest)} s ` +
-                                 `vs gate arrival ~${fn_round(arr)} s — may time out ` +
-                                 `(≈ ${fn_round(late)} s late vs timeout ${step.timeout} s)`,
+                                 `from '${term.from}'${alt > 1 ? ` (earliest of ${alt} any_of terms)` : ''}: ` +
+                                 `first producer emit ~${fn_round(at)} s vs gate arrival ~${fn_round(arr)} s — ` +
+                                 `may time out (≈ ${fn_round(late)} s late vs timeout ${step.timeout} s)`,
                         });
+                    };
+                    // all_of: every term must hold — each late term is a finding
+                    for (const { term, path } of fn_fromTerms(step).filter((x) => x.path.startsWith('gate.all_of'))) {
+                        const at = fn_termTime(term.event, term.from);
+                        if (at !== undefined && at - arr - step.timeout > 0) report(term, path, at, 1);
+                    }
+                    // any_of: the earliest term releases — late only when EVERY
+                    // term's time is known and even the earliest is late
+                    const anyOf = step.gate.any_of ?? [];
+                    if (anyOf.length > 0) {
+                        let best: { term: { event: string; from: string }; path: string; at: number } | null = null;
+                        let known = true;
+                        anyOf.forEach((x, j) => {
+                            if (typeof x === 'string' || x.from === undefined) {
+                                known = false;
+                                return;
+                            }
+                            const at = fn_termTime(x.event, x.from);
+                            if (at === undefined) {
+                                known = false;
+                                return;
+                            }
+                            if (best === null || at < best.at) {
+                                best = { term: { event: x.event, from: x.from }, path: `gate.any_of[${j}]`, at };
+                            }
+                        });
+                        const b = best as { term: { event: string; from: string }; path: string; at: number } | null;
+                        if (known && b !== null && b.at - arr - step.timeout > 0) {
+                            report(b.term, b.path, b.at, anyOf.length);
+                        }
                     }
                 }
             }

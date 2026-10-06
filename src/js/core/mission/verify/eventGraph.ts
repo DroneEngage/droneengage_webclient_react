@@ -17,7 +17,8 @@
  *   'system'   derived sys.* events — sys.phase_entered (a live
  *              enter_on), sys.op_end (a live end.on), sys.target_* (a
  *              live target-declared event), sys.alloc.* (an allocated
- *              template exists), sys.peer_lost/peer_back (a fleet),
+ *              template exists), sys.peer_lost/peer_back (a fleet —
+ *              'external': a fault, never guaranteed),
  *              sys.approval (a gated action/template exists), op.complete.
  *   'module'   a declared event a bound unit's registry advertises
  *              (ctx.registries) or the stub knows (capabilities.stub.ts
@@ -209,6 +210,8 @@ export interface EventGraph {
     roleMax: Map<string, number>;
     /** role -> min bound count. */
     roleMin: Map<string, number>;
+    /** role -> units actually bound (ctx.binding) — absent when the role is unbound. */
+    roleBound: Map<string, number>;
 }
 
 /** The fixed-point result. */
@@ -249,6 +252,8 @@ interface PendingBranch {
     ifEvent: string;
     then?: string;
     elseT?: string;
+    /** the else exit is taken only on an 'else' timeout — rtl/land never reach it. */
+    elseTaken: boolean;
     stepId: string;
 }
 
@@ -479,6 +484,7 @@ export function fn_eventGraph(p_op: Operation, p_ctx?: VerifyCtx): EventGraph {
                     pendingBranches.push({
                         role, srcMission: mNode, srcIdx: i,
                         ifEvent: bs.if_event, then: bs.then, elseT: bs.else, stepId: s.id,
+                        elseTaken: (s as BranchStep).on_timeout === 'else',
                     });
                     if (bs.then !== 'standby') {
                         edges.push({ kind: 'activates', from: sNode, to: `m:${role}.${bs.then}`, via: 'then' });
@@ -502,7 +508,7 @@ export function fn_eventGraph(p_op: Operation, p_ctx?: VerifyCtx): EventGraph {
                 });
             }
         }
-        if (typeof b.elseT === 'string' && b.elseT !== 'standby') {
+        if (b.elseTaken && typeof b.elseT === 'string' && b.elseT !== 'standby') {
             const tNode = `m:${b.role}.${b.elseT}`;
             if (missions.has(tNode)) {
                 (missions.get(tNode) as MissionInfo).activation.push({
@@ -564,7 +570,8 @@ export function fn_eventGraph(p_op: Operation, p_ctx?: VerifyCtx): EventGraph {
             list.push({ kind: 'system', label: 'operation complete', base: 'internal', roles: [], clauses: [] });
         } else if (name === 'sys.peer_lost' || name === 'sys.peer_back') {
             if (hasPeers) {
-                list.push({ kind: 'system', label: 'fleet presence', base: 'internal', roles: [], clauses: [] });
+                // a peer is lost only on a fault — live, never guaranteed
+                list.push({ kind: 'system', label: 'fleet presence', base: 'external', roles: [], clauses: [] });
             }
         } else if (name === 'sys.phase_entered') {
             if (enterOnEvents.length > 0) {
@@ -603,8 +610,12 @@ export function fn_eventGraph(p_op: Operation, p_ctx?: VerifyCtx): EventGraph {
         if (list.length === 0) producers.delete(name);   // no producer at all
     }
 
+    const roleBound = new Map<string, number>();
+    for (const [r, units] of Object.entries(ctx.binding ?? {})) {
+        if (Array.isArray(units) && units.length > 0) roleBound.set(r, units.length);
+    }
     return {
-        nodes, edges, producers, consumers, missions, events, declared, roleMax, roleMin,
+        nodes, edges, producers, consumers, missions, events, declared, roleMax, roleMin, roleBound,
     };
 }
 
@@ -619,22 +630,28 @@ function fn_weakest(a: EventStrength, b: EventStrength): EventStrength {
 }
 
 /**
- * Bound vehicles of `role` that can produce `name` under the current
+ * Vehicles of `role` that can produce `name` under the current
  * fixed-point state: a viable emit (or an attributed module advert)
- * means every bound vehicle of the role produces it — `n` counts
- * distinct vehicles, not missions. Exported for the LIV-006
- * role/count checks.
+ * means every vehicle of the role produces it — `n` counts distinct
+ * vehicles, not missions. The fleet counted is the units actually bound
+ * (ctx.binding), else the role's MINIMUM count — the smallest fleet the
+ * op lets the operator deploy, never the hoped-for maximum. Exported
+ * for the LIV-006 role/count checks.
  */
+export function fn_roleFleet(g: EventGraph, role: string): number {
+    return g.roleBound.get(role) ?? g.roleMin.get(role) ?? 0;
+}
+
 export function fn_roleVehicles(g: EventGraph, l: EventLiveness, name: string, role: string): number {
     let count = 0;
     for (const p of g.producers.get(name) ?? []) {
         if (p.kind === 'emit' && p.role === role) {
             const r = l.reach.get(p.mission as string);
             if (r !== undefined && r[p.stepIndex as number] !== undefined) {
-                count = Math.max(count, g.roleMax.get(role) ?? 0);
+                count = Math.max(count, fn_roleFleet(g, role));
             }
         } else if (p.kind === 'module' && p.roles.includes(role)) {
-            count = Math.max(count, g.roleMax.get(role) ?? 0);
+            count = Math.max(count, fn_roleFleet(g, role));
         }
     }
     return count;

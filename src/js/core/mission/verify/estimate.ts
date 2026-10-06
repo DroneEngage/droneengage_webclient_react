@@ -140,9 +140,16 @@ export function fn_rolePackage(p_op: Operation, p_role: string, p_cls: VehicleCl
 export const LOITER_DEFAULT_RADIUS_M = 60;
 
 export interface EstimateOpts {
-    /** home position for rtl legs and the contingency; absent -> those legs are 0 + an assumption. */
+    /**
+     * home position for rtl legs and the contingency; absent -> those legs
+     * are 0 + an assumption. Only lat/lng are read: a reported home alt is
+     * AMSL (MAVLink HOME_POSITION) and never a relative start altitude.
+     */
     home?: Pos;
-    /** where the vehicle starts the segment (default: home, else the first item). */
+    /**
+     * where the vehicle starts the segment; a 3rd element is the RELATIVE
+     * altitude there. Default: on the ground at home (alt 0).
+     */
     startPos?: Pos;
     /** speed already in force at segment start (default: airframe cruise). */
     startSpeed_mps?: number;
@@ -263,11 +270,12 @@ export function fn_estimateMission(p_pkg: Package, p_mission: string, p_af: Airf
     if (home === undefined) {
         assumptions.push('no home position — rtl/contingency legs count 0 distance');
     }
-    const start = opts.startPos ?? home;
+    const start = opts.startPos;
     const cur: WalkPos = {
-        pos: start !== undefined ? [start[0], start[1]] : null,
+        pos: start !== undefined ? [start[0], start[1]]
+            : (home !== undefined ? [home[0], home[1]] : null),
         alt: start !== undefined && start.length === 3 ? (start as [number, number, number])[2] : 0,
-        havePos: start !== undefined,
+        havePos: start !== undefined || home !== undefined,
     };
     if (!cur.havePos) {
         assumptions.push('start position unknown — the first leg counts 0 distance');
@@ -657,7 +665,7 @@ export function fn_estimateRemaining(p_pkg: Package, p_state: RemainingState, p_
     p_opts?: EstimateOpts): MissionEstimate | null {
     return fn_estimateMission(p_pkg, p_state.mission, p_af, {
         home: p_opts?.home,
-        startPos: p_state.pos ?? p_opts?.startPos ?? p_opts?.home,
+        startPos: p_state.pos ?? p_opts?.startPos,
         startSpeed_mps: p_state.speed_mps ?? p_opts?.startSpeed_mps,
         fromSeq: Math.max(1, p_state.seq),
     });

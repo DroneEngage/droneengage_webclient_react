@@ -182,3 +182,28 @@ describe('P5-06 worker protocol', () => {
         expect(dyn.length).toBeGreaterThan(0);
     });
 });
+
+describe('P5-06 DYN-003 generated legs', () => {
+    const AREA = [[30.04, 31.04], [30.052, 31.04], [30.052, 31.052], [30.04, 31.052]];
+    const fn_legOp = (p_radius: number): Operation => ({
+        fileType: 'de_operation', schema: 'de.operation/2', op: 'dyn_leg',
+        area: AREA,
+        roles: { scout: { count: 1, vehicle: 'copter' } },
+        // a no-fly disc inside the survey, between two lanes' end points
+        fences: [{ id: 'nofly', shape: 'circle', center: [30.046, 31.046], radius_m: p_radius,
+            keep: 'outside', hard: true }],
+        missions: { scout: { scan: {
+            trigger: 'manual', end: 'hold',
+            gen: { type: 'lawnmower', params: { area: AREA, spacing: 60, alt: 40 } },
+        } } },
+    } as unknown as Operation);
+
+    test('a lane whose end points are allowed but which cuts a keep-outside fence errors', () => {
+        const f = fn_findings(fn_legOp(40), { dynamic: { anchors: 0 }, seed: 1 }, 'DYN-003');
+        expect(f.some((x) => x.sev === 'error' && x.msg.includes('generated leg'))).toBe(true);
+    });
+
+    test('a fence the lanes pass between is clean', () => {
+        expect(fn_findings(fn_legOp(5), { dynamic: { anchors: 0 }, seed: 1 }, 'DYN-003')).toHaveLength(0);
+    });
+});

@@ -382,3 +382,136 @@ describe('goldens — no LIV errors', () => {
         });
     }
 });
+
+describe('branch else / any_of deadlock regressions', () => {
+    const fn_branchOp = (p_onTimeout: string): Operation => fn_op({
+        op: 'liv_else',
+        roles: { a: { count: 1, vehicle: 'copter' } },
+        events: { 'op1.found': {}, 'op1.done': {} },
+        end: { on: 'op1.done', then: { '*': 'rtl' } },
+        missions: { a: {
+            main: { trigger: 'op.start', end: 'rtl', steps: [NAV_T, NAV_W,
+                { id: 'b', branch: { if_event: 'op1.found', then: 'track', else: 'rescue' },
+                  timeout: 30, on_timeout: p_onTimeout }] },
+            track: { trigger: 'manual', end: 'rtl', steps: [NAV_W] },
+            rescue: { trigger: 'manual', end: 'rtl', steps: [NAV_W, { id: 'e', emit: 'op1.done' }] },
+        } },
+    });
+
+    it('a flight branch with on_timeout rtl never reaches its else target', () => {
+        const l = fn_eventLiveness(fn_eventGraph(fn_branchOp('rtl')));
+        expect(l.missions.get('m:a.rescue')).toBe('operator');
+        expect(l.events.get('op1.done')).toBe('operator');
+        // the op can now be seen to end only on a manual fire
+        expect(fn_rule(fn_branchOp('rtl'), 'LIV-002').some((f) => f.path === 'end.on')).toBe(true);
+    });
+
+    it("on_timeout 'else' still activates the else target automatically", () => {
+        const l = fn_eventLiveness(fn_eventGraph(fn_branchOp('else')));
+        expect(l.missions.get('m:a.rescue')).toBe('internal');
+    });
+
+    it('an any_of gate released by an auto-live alternative is not a deadlock', () => {
+        const op = fn_op({
+            op: 'liv_anyof',
+            roles: { a: { count: 1, vehicle: 'copter' }, b: { count: 1, vehicle: 'copter' } },
+            events: { 'op1.ready': {}, 'op1.alpha': {}, 'op1.beta': {} },
+            missions: {
+                a: { m: { trigger: 'manual', end: 'rtl', steps: [NAV_T,
+                    { id: 'g', gate: { any_of: ['op1.ready', 'op1.beta'] }, timeout: 60, on_timeout: 'rtl' },
+                    { id: 'e', emit: 'op1.alpha' }] } },
+                b: { m: { trigger: 'op.start', end: 'rtl', steps: [NAV_T,
+                    { id: 'r', emit: 'op1.ready' },
+                    { id: 'g', gate: { event: 'op1.alpha' }, timeout: 60, on_timeout: 'rtl' },
+                    { id: 'e', emit: 'op1.beta' }] } },
+            },
+        });
+        expect(fn_rule(op, 'LIV-003')).toHaveLength(0);
+        // without the auto-live alternative the cycle is real
+        const dead = JSON.parse(JSON.stringify(op));
+        dead.missions.a.m.steps[1].gate = { any_of: ['op1.beta'] };
+        expect(fn_rule(dead, 'LIV-003')).toHaveLength(1);
+    });
+});
+
+describe('LIV-002 upstream-operator / LIV-006 fleet size regressions', () => {
+    it('an event emitted by a manual mission is info, not a GCS-fire-only warning', () => {
+        const op = fn_op({
+            op: 'liv_manual',
+            roles: { a: { count: 1, vehicle: 'copter' }, b: { count: 1, vehicle: 'copter' } },
+            events: { 'op1.go': {}, 'op1.never': {} },
+            missions: {
+                a: { m: { trigger: 'manual', end: 'rtl', steps: [NAV_T, { id: 'e', emit: 'op1.go' }] } },
+                b: { m: { trigger: 'op.start', end: 'rtl', steps: [NAV_T,
+                    { id: 'g', gate: { event: 'op1.go' }, timeout: 60, on_timeout: 'rtl' },
+                    { id: 'h', gate: { event: 'op1.never' }, timeout: 60, on_timeout: 'rtl' }] } },
+            },
+        });
+        const f = fn_rule(op, 'LIV-002');
+        const go = f.find((x) => x.path === 'missions.b.m.steps[1].gate.event');
+        expect(go?.sev).toBe('info');
+        expect(go?.msg).toContain('a.m@e');
+        // a declared event nothing in the plan emits stays a warning
+        const never = f.find((x) => x.path === 'missions.b.m.steps[2].gate.event');
+        expect(never?.sev).toBe('warning');
+    });
+
+    const fn_quorum = (): Operation => fn_op({
+        op: 'liv_quorum',
+        roles: { s: { count: { min: 1, max: 3 }, vehicle: 'copter' }, l: { count: 1, vehicle: 'copter' } },
+        events: { 'op1.ready': {} },
+        missions: {
+            s: { m: { trigger: 'op.start', end: 'rtl', steps: [NAV_T, { id: 'e', emit: 'op1.ready' }] } },
+            l: { m: { trigger: 'op.start', end: 'rtl', steps: [NAV_T,
+                { id: 'g', gate: { all_of: [{ event: 'op1.ready', from: 's', n: 2 }] },
+                  timeout: 60, on_timeout: 'rtl' }, NAV_W] } },
+        },
+    });
+
+    it('a from:n quorum counts the role minimum, not its maximum', () => {
+        const f = fn_rule(fn_quorum(), 'LIV-006');
+        expect(f).toHaveLength(1);
+        expect(f[0].msg).toContain("minimum count");
+    });
+
+    it('a from:n quorum counts the units actually bound when there is a binding', () => {
+        const three = fn_verifyOperation(fn_quorum(), { binding: { s: ['u1', 'u2', 'u3'], l: ['u4'] } })
+            .filter((x) => x.rule === 'LIV-006');
+        expect(three).toHaveLength(0);
+        const one = fn_verifyOperation(fn_quorum(), { binding: { s: ['u1'], l: ['u4'] } })
+            .filter((x) => x.rule === 'LIV-006');
+        expect(one).toHaveLength(1);
+        expect(one[0].msg).toContain('bound units');
+    });
+});
+
+describe('low-item regressions — peer events, LIV-006 end/enter_on', () => {
+    it('sys.peer_lost is live but never guaranteed (external)', () => {
+        const op = fn_op({
+            op: 'liv_peer',
+            roles: { a: { count: 2, vehicle: 'copter' } },
+            missions: { a: { m: { trigger: 'op.start', end: 'rtl', steps: [NAV_T,
+                { id: 'g', gate: { event: 'sys.peer_lost' }, timeout: 60, on_timeout: 'continue' }] } } },
+        });
+        expect(fn_liveEventStrengths(fn_eventGraph(op)).get('sys.peer_lost')).toBe('external');
+    });
+
+    it('an end.on that only a GCS fire can satisfy is LIV-006, not a LIV-002 duplicate', () => {
+        const op = fn_op({
+            op: 'liv_end',
+            roles: { a: { count: 1, vehicle: 'copter' } },
+            events: { 'op1.done': {} },
+            end: { on: 'op1.done', then: { '*': 'rtl' } },
+            missions: { a: { m: { trigger: 'op.start', end: 'rtl', steps: [NAV_T, NAV_W] } } },
+        });
+        const l6 = fn_rule(op, 'LIV-006');
+        expect(l6).toHaveLength(1);
+        expect(l6[0].path).toBe('end.on');
+        expect(l6[0].sev).toBe('warning');
+        expect(fn_rule(op, 'LIV-002').some((f) => f.path === 'end.on')).toBe(false);
+        // once the plan emits it, the end rule is satisfiable — no LIV-006
+        const ok = JSON.parse(JSON.stringify(op));
+        ok.missions.a.m.steps.push({ id: 'e', emit: 'op1.done' });
+        expect(fn_rule(ok, 'LIV-006')).toHaveLength(0);
+    });
+});
