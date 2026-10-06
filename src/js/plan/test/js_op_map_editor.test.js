@@ -9,6 +9,7 @@
  * manager and the op doc only.
  */
 import { js_mapmission_planmanager } from '../js_mapmissionPlanManager.js';
+import { js_leafletmap } from '../../maps/js_leafletmap.js';
 import { js_opMapEditor } from '../js_op_map_editor.js';
 
 jest.mock('../js_mapmissionPlanManager.js', () => ({
@@ -18,7 +19,11 @@ jest.mock('../js_mapmissionPlanManager.js', () => ({
     },
 }));
 jest.mock('../../maps/js_leafletmap.js', () => ({
-    js_leafletmap: { m_Map: null, fn_hideItem: jest.fn(), fn_showItem: jest.fn() },
+    js_leafletmap: {
+        m_Map: null, m_isMapInit: false,
+        fn_hideItem: jest.fn(), fn_showItem: jest.fn(),
+        fn_pickMapPoint: jest.fn(() => () => {}),
+    },
 }));
 jest.mock('../js_opVerify.js', () => ({ js_opVerify: { fn_findings: () => [] } }));
 jest.mock('../js_opDeploy.js', () => ({ js_opDeploy: {} }));
@@ -120,5 +125,51 @@ describe('op map editor — classic-shape-backed fence suppression', () => {
             fn_shape({ m_opFenceId: 'other' }),
         ]);
         expect(js_opMapEditor.fn_shapeBacksFence(OP_F, 'fence_a')).toBe(false);
+    });
+});
+
+describe('op map editor — Library template-param capture + ghost preview', () => {
+    test('a geo pick delegates to the one-shot map pick', () => {
+        const cb = jest.fn();
+        expect(js_opMapEditor.fn_armParamPick('geo', cb)).toBe(true);
+        expect(js_leafletmap.fn_pickMapPoint).toHaveBeenCalled();
+        const c_pickCb = js_leafletmap.fn_pickMapPoint.mock.calls[0][0];
+        c_pickCb({ lat: 30, lng: 31 });
+        expect(cb).toHaveBeenCalledWith([30, 31]);
+    });
+
+    test('a poly pick arms the draw and the finished ring reaches the callback', () => {
+        const enableDraw = jest.fn();
+        js_leafletmap.m_Map = { pm: { enableDraw } };
+        const cb = jest.fn();
+        expect(js_opMapEditor.fn_armParamPick('poly', cb)).toBe(true);
+        expect(enableDraw).toHaveBeenCalledWith('Polygon',
+            expect.objectContaining({
+                pathOptions: expect.objectContaining({ deOpMapEdit: 'param' }),
+            }));
+
+        const c_layer = {
+            options: { deOpMapEdit: 'param' },
+            getLatLngs: () => [[{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }, { lat: 5, lng: 6 }]],
+        };
+        js_opMapEditor.fn_onShapeCreated(c_layer);
+        expect(js_leafletmap.fn_hideItem).toHaveBeenCalledWith(c_layer);
+        expect(cb).toHaveBeenCalledWith([[1, 2], [3, 4], [5, 6]]);
+        js_leafletmap.m_Map = null;
+    });
+
+    test('a param draw with nothing armed commits nothing', () => {
+        const c_layer = {
+            options: { deOpMapEdit: 'param' },
+            getLatLngs: () => [[{ lat: 1, lng: 2 }, { lat: 3, lng: 4 }, { lat: 5, lng: 6 }]],
+        };
+        expect(() => js_opMapEditor.fn_onShapeCreated(c_layer)).not.toThrow();
+        expect(js_leafletmap.fn_hideItem).toHaveBeenCalledWith(c_layer);
+    });
+
+    test('picks and preview refuse a missing map', () => {
+        js_leafletmap.m_Map = null;
+        expect(js_opMapEditor.fn_armParamPick('poly', jest.fn())).toBe(false);
+        expect(js_opMapEditor.fn_previewTemplateDoc(OP)).toBe(false);
     });
 });

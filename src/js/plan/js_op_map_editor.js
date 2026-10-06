@@ -40,7 +40,7 @@ import {
     fn_anchorPreview, ANCHOR_PREVIEW_DEFAULT_SPEED_MPS,
 } from '../core/mission/workspace/anchorPreview';
 import {
-    fn_mapMissions, fn_mapArea, fn_mapFences,
+    fn_mapMissions, fn_mapMissionDraw, fn_mapArea, fn_mapFences,
     fn_mapStaticRoles, fn_mapFindings, fn_mapDragPatch, fn_mapInsertIndex,
     fn_mapNewWpStep, fn_mapAnchorDefault, fn_mastFootprint,
     fn_mapNewFenceId,
@@ -129,6 +129,9 @@ export class ClssOpMapEditor {
         this.m_footprints = new Map();  // `ftp:<role>.<party>` -> L.polygon
         this.m_findings = new Map();    // finding key -> L.marker
         this.m_preview = new Map();     // `pv:*` -> L.layer
+        this.m_tplPv = [];              // Library template-preview ghost layers
+        this.m_tplPvDoc = null;         // {op, role?, mission?} — re-drawn on re-activation
+        this.m_paramPick = null;        // armed Library param capture {cb}
 
         // preview inputs are editor UI state, NOT op data.
         this.m_pv = {
@@ -199,6 +202,10 @@ export class ClssOpMapEditor {
             this.m_attachRetries = 0;
             this.fn_attach();
             this.fn_refresh();
+            // a Library template ghost survives tab round-trips — its
+            // layers were swept by fn_clearAll, redraw from the kept doc
+            // (no refit: the user's map position is theirs)
+            this.fn_drawTemplatePreview(false);
             if (this.m_pendingCase !== null) {
                 const c_case = this.m_pendingCase;
                 this.m_pendingCase = null;
@@ -885,8 +892,17 @@ export class ClssOpMapEditor {
         // one; hide it even when inactive so an armed draw finished after
         // a tab switch cannot leave a stray shape behind.
         js_leafletmap.fn_hideItem(p_layer);
-        if (!this.m_active) return;
         const c_kind = p_layer.options?.deOpMapEdit;
+        if (c_kind === 'param') {
+            // a Library template-param capture: hand the ring to the
+            // waiting callback — nothing is committed to the store
+            const c_pick = this.m_paramPick;
+            this.m_paramPick = null;
+            const c_ring = (p_layer.getLatLngs?.()?.[0] ?? []).map((p) => [p.lat, p.lng]);
+            if (c_pick !== null && c_ring.length >= 3) c_pick.cb(c_ring);
+            return;
+        }
+        if (!this.m_active) return;
         const c_shape = p_layer.pm?.m_shape_type;
         // like the classic "update operation fence" path (fn_addFence):
         // the first workspace draw creates the bare document it lands
@@ -966,6 +982,135 @@ export class ClssOpMapEditor {
 
     fn_cancelDraw() {
         js_leafletmap.m_Map?.pm.disableDraw();
+    }
+
+    /* -------------------------------------------------------------- *
+     *  Library: template-param capture + ghost preview                *
+     * -------------------------------------------------------------- */
+
+    /**
+     * Arm a one-shot map capture for a Library template param.
+     * 'geo' — the next map click fills [lat, lng] (fn_pickMapPoint owns
+     * draw-mode suspension + Esc cancel). 'poly' — a geoman polygon
+     * draw returns the outer ring through fn_onShapeCreated's 'param'
+     * branch; the drawn layer is discarded. Returns false when the map
+     * is not ready.
+     */
+    fn_armParamPick(p_kind, p_cb) {
+        if (p_cb === null || p_cb === undefined) return false;
+        if (p_kind === 'geo') {
+            return js_leafletmap.fn_pickMapPoint(
+                (p_pt) => p_cb([p_pt.lat, p_pt.lng])) !== null;
+        }
+        if (p_kind !== 'poly') return false;
+        const c_map = js_leafletmap.m_Map;
+        if (c_map === null || c_map === undefined) return false;
+        this.m_paramPick = { cb: p_cb };
+        c_map.pm.enableDraw('Polygon', {
+            tooltips: true,
+            pathOptions: { deOpMapEdit: 'param', color: '#00e5ff', dashArray: '4 4' },
+        });
+        return true;
+    }
+
+    /** drop an armed polygon capture (and its draw mode). */
+    fn_cancelParamPick() {
+        this.m_paramPick = null;
+        js_leafletmap.m_Map?.pm.disableDraw('Polygon');
+    }
+
+    /**
+     * The Library's "preview on map": a candidate document projected as
+     * dashed-cyan ghost layers — nothing is committed, the real
+     * projection stays untouched. p_role/p_mid focus a mission insert;
+     * absent = a whole operation template (area + fences + every
+     * mission). The doc is kept so a tab round-trip re-draws it.
+     */
+    fn_previewTemplateDoc(p_op, p_role, p_mid) {
+        this.fn_clearTemplatePreviewLayers();
+        this.m_tplPvDoc = null;
+        if (p_op === null || p_op === undefined
+            || js_leafletmap.m_Map === null || js_leafletmap.m_Map === undefined) {
+            return false;
+        }
+        this.m_tplPvDoc = { op: p_op, role: p_role, mission: p_mid };
+        this.fn_drawTemplatePreview(true);
+        return true;
+    }
+
+    /** forget the ghost (insert committed, another template selected). */
+    fn_clearTemplatePreview() {
+        this.m_tplPvDoc = null;
+        this.fn_clearTemplatePreviewLayers();
+    }
+
+    fn_clearTemplatePreviewLayers() {
+        for (const c_l of this.m_tplPv) {
+            js_leafletmap.fn_hideItem(c_l);
+        }
+        this.m_tplPv = [];
+    }
+
+    /** paint m_tplPvDoc — mission ghosts + (whole-op) area and fences. */
+    fn_drawTemplatePreview(p_fit) {
+        this.fn_clearTemplatePreviewLayers();   // idempotent — never stacks
+        const c_map = js_leafletmap.m_Map;
+        const c_doc = this.m_tplPvDoc;
+        if (c_doc === null || c_map === null || c_map === undefined) return;
+        const c_op = c_doc.op;
+        const c_lls = [];
+        const c_ghost = {
+            color: '#00e5ff', weight: 2, dashArray: '6 4',
+            fillOpacity: 0.05, pmIgnore: true, interactive: false,
+        };
+        const c_add = (p_layer, p_points) => {
+            p_layer.addTo(c_map);
+            this.m_tplPv.push(p_layer);
+            for (const c_p of (p_points ?? [])) c_lls.push(c_p);
+        };
+        const c_drawMission = (p_draw) => {
+            for (const c_run of p_draw.tracks) {
+                c_add(L.polyline(c_run.map(fn_ll), c_ghost), c_run);
+            }
+            for (const c_pat of p_draw.patterns) {
+                const c_o = c_pat.outline;
+                if (c_o.type === 'circle') {
+                    c_add(L.circle(fn_ll(c_o.center), { ...c_ghost, radius: c_o.radius }), [c_o.center]);
+                } else {
+                    c_add((c_o.type === 'polygon' ? L.polygon : L.polyline)(
+                        c_o.points.map(fn_ll), c_ghost), c_o.points);
+                }
+            }
+            for (const c_m of p_draw.marks) {
+                const c_dot = L.circleMarker(fn_ll(c_m.pos), {
+                    ...c_ghost, radius: 5, dashArray: null, fillOpacity: 0.5,
+                });
+                c_dot.bindTooltip(
+                    `${fn_esc(p_draw.role)}.${fn_esc(p_draw.mission)}: ${fn_esc(c_m.id ?? c_m.label)}`,
+                    { sticky: true });
+                c_add(c_dot, [c_m.pos]);
+            }
+        };
+        if (c_doc.role !== undefined && c_doc.mission !== undefined) {
+            c_drawMission(fn_mapMissionDraw(
+                c_op, c_doc.role, c_doc.mission, c_doc.role, c_doc.mission));
+        } else {
+            const c_area = fn_mapArea(c_op);
+            if (c_area !== null) c_add(L.polygon(c_area.map(fn_ll), c_ghost), c_area);
+            for (const c_f of fn_mapFences(c_op)) {
+                const c_st = { ...fn_opFencePathStyle(c_f), dashArray: '6 4', pmIgnore: true, interactive: false };
+                if (c_f.shape === 'circle' && Array.isArray(c_f.center)) {
+                    c_add(L.circle(fn_ll(c_f.center), { ...c_st, radius: c_f.radius_m ?? 0 }), [c_f.center]);
+                } else if (Array.isArray(c_f.points)) {
+                    c_add((c_f.shape === 'polygon' ? L.polygon : L.polyline)(
+                        c_f.points.map(fn_ll), c_st), c_f.points);
+                }
+            }
+            for (const c_draw of fn_mapMissions(c_op)) c_drawMission(c_draw);
+        }
+        if (p_fit === true && c_lls.length > 0) {
+            c_map.fitBounds(L.latLngBounds(c_lls.map(fn_ll)).pad(0.25));
+        }
     }
 
     /* -------------------------------------------------------------- *
@@ -1455,6 +1600,9 @@ export class ClssOpMapEditor {
         for (const t of this.m_areaTooltips) js_leafletmap.fn_hideItem(t);
         this.m_areaTooltips = [];
         this.m_dragging.clear();
+        // template ghosts leave with the editor; m_tplPvDoc survives so
+        // the next activation repaints them (fn_drawTemplatePreview)
+        this.fn_clearTemplatePreviewLayers();
     }
 }
 

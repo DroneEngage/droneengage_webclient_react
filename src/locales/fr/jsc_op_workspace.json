@@ -358,5 +358,11 @@
     "runLogColEvent": "event",
     "runLogColSummary": "payload",
     "runLogColTgt": "target",
-    "runLogEmpty": "no events yet"
+    "runLogEmpty": "no events yet",
+    "tplGeoPickTip": "set the point by clicking on the map",
+    "tplGeoAreaTip": "use the operation area centre (or the map centre)",
+    "tplPolyDrawTip": "draw the polygon on the map",
+    "tplPolyAreaTip": "use the operation area polygon",
+    "tplPreviewMap": "Preview on map",
+    "tplPreviewMapTip": "ghost the instantiated template on the map — nothing is committed yet"
 }

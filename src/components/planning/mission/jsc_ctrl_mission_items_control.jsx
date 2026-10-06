@@ -428,6 +428,10 @@ export default class ClssMission_Container extends React.Component {
             <div key="fsc" className="width_100">
                 {this.state.is_connected && (
                     <React.Fragment>
+                        {/* the v1 "Global Mission File" loader is classic-planner
+                         *  only — the workspace loads .deop through its own
+                         *  Save/Load toolbar */}
+                        {this.props.p_workspace !== true && (
                         <div className="row width_100 margin_zero css_margin_top_small">
                             <div className="col-12">
                                 <div className="form-inline">
@@ -448,6 +452,7 @@ export default class ClssMission_Container extends React.Component {
                                 </div>
                             </div>
                         </div>
+                        )}
                         <div className="row margin_zero">
                             <div className="col-11 text-warning">
                                 <p>Add a role - another drone flying in parallel (draw a shape on the map to add a Fence)</p>

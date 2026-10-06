@@ -21,6 +21,11 @@ import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
 import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
+import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
+import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
+import {
+    fn_mapAnchorDefault, fn_mapArea,
+} from '../../../js/core/mission/workspace/mapProjection';
 import { fn_capPresent } from '../../../js/core/mission/deploy/binding';
 import i18n from '../../../js/i18n.js';
 
@@ -177,26 +182,49 @@ function ClssParamField(p_props) {
                 c_set(c_out);
             };
             return (
-                <span className="d-inline-flex gap-1" data-role="tpl-param" data-param={p_props.p_name}>
+                <span className="d-inline-flex gap-1 align-items-start" data-role="tpl-param" data-param={p_props.p_name}>
                     {[0, 1, 2].map((i) => (
                         <input key={'g' + i} type="number" step="any"
                             className="form-control form-control-sm" style={{ width: '90px' }}
                             data-axis={i} placeholder={['lat', 'lng', 'alt'][i]}
                             value={c_arr[i] ?? ''} title={c_p.hint}
                             onChange={(e) => c_setIdx(i, e.target.value)} />))}
+                    {p_props.p_onMapAction !== undefined && (<>
+                        <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                            data-role="tpl-geo-pick" data-param={p_props.p_name}
+                            title={fn_T('tplGeoPickTip', 'set the point by clicking on the map')}
+                            onClick={() => p_props.p_onMapAction('geo-pick', p_props.p_name)}>⌖</button>
+                        <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                            data-role="tpl-geo-area" data-param={p_props.p_name}
+                            title={fn_T('tplGeoAreaTip', 'use the operation area centre (or the map centre)')}
+                            onClick={() => p_props.p_onMapAction('geo-area', p_props.p_name)}>⌂</button>
+                    </>)}
                 </span>);
         }
         case 'poly':
             return (
-                <textarea className="form-control form-control-sm" rows={2}
-                    style={{ fontFamily: 'monospace' }}
-                    data-role="tpl-param" data-param={p_props.p_name}
-                    value={typeof c_v === 'string' ? c_v : JSON.stringify(c_v ?? '')}
-                    title={c_p.hint ?? '[[lat,lng],…]'}
-                    onChange={(e) => {
-                        const raw = e.target.value;
-                        try { c_set(JSON.parse(raw)); } catch { c_set(raw); }
-                    }} />);
+                <span className="d-inline-flex gap-1 flex-grow-1 align-items-start"
+                    data-role="tpl-param" data-param={p_props.p_name}>
+                    <textarea className="form-control form-control-sm flex-grow-1" rows={2}
+                        style={{ fontFamily: 'monospace' }}
+                        value={typeof c_v === 'string' ? c_v : JSON.stringify(c_v ?? '')}
+                        title={c_p.hint ?? '[[lat,lng],…]'}
+                        onChange={(e) => {
+                            const raw = e.target.value;
+                            try { c_set(JSON.parse(raw)); } catch { c_set(raw); }
+                        }} />
+                    {p_props.p_onMapAction !== undefined && (
+                        <span className="d-inline-flex flex-column gap-1">
+                            <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                                data-role="tpl-poly-draw" data-param={p_props.p_name}
+                                title={fn_T('tplPolyDrawTip', 'draw the polygon on the map')}
+                                onClick={() => p_props.p_onMapAction('poly-draw', p_props.p_name)}>✎</button>
+                            <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                                data-role="tpl-poly-area" data-param={p_props.p_name}
+                                title={fn_T('tplPolyAreaTip', 'use the operation area polygon')}
+                                onClick={() => p_props.p_onMapAction('poly-area', p_props.p_name)}>▣</button>
+                        </span>)}
+                </span>);
         default:
             return (
                 <input type="text" className="form-control form-control-sm" data-role="tpl-param"
@@ -205,7 +233,35 @@ function ClssParamField(p_props) {
     }
 }
 
-export function ClssLibraryView() {
+/** the map centre — the last-resort anchor when no op area exists. */
+function fn_mapCenter() {
+    const c_c = js_leafletmap.m_Map?.getCenter?.();
+    return (c_c !== null && c_c !== undefined) ? [c_c.lat, c_c.lng] : null;
+}
+
+/**
+ * Context seeding: a geo/poly param's working default is the
+ * operation's own geometry (area centroid / area polygon), then the
+ * map centre — the coordinates baked into the document are template
+ * placeholders, not the user's site. The op is read from the store so
+ * memoized callbacks never seed from a stale render.
+ */
+function fn_seedParams(p_tpl) {
+    const c_op = js_opStore.fn_getSnapshot()?.op ?? null;
+    const c_defs = fn_templateDefaults(p_tpl);
+    for (const [name, decl] of Object.entries(p_tpl.params ?? {})) {
+        if (decl.type === 'geo') {
+            const c_pt = fn_mapAnchorDefault(c_op) ?? fn_mapCenter();
+            if (c_pt !== null) c_defs[name] = [...c_pt];
+        } else if (decl.type === 'poly') {
+            const c_area = fn_mapArea(c_op);
+            if (c_area !== null) c_defs[name] = c_area.map((p) => [...p]);
+        }
+    }
+    return c_defs;
+}
+
+export function ClssLibraryView(p_props) {
     const c_state = useOpStore();
     const c_op = c_state.op;
 
@@ -276,6 +332,70 @@ export function ClssLibraryView() {
 
     /* ------------------------- cloud round-trip ------------------------- */
 
+    /** geo/poly param buttons: pick/draw on the map or seed from the op. */
+    const fn_mapAction = (p_action, p_name) => {
+        const c_keepAlt = (p_prev, p_pt) => {
+            const c_old = p_prev?.[p_name];
+            return [
+                ...p_pt,
+                ...(Array.isArray(c_old) && typeof c_old[2] === 'number' ? [c_old[2]] : []),
+            ];
+        };
+        if (p_action === 'geo-pick') {
+            if (js_opMapEditor.fn_armParamPick('geo',
+                (p_pt) => setParams((prev) => ({ ...prev, [p_name]: c_keepAlt(prev, p_pt) })))) {
+                p_props.p_onSwitchTab?.('map');
+            }
+            return;
+        }
+        if (p_action === 'poly-draw') {
+            if (js_opMapEditor.fn_armParamPick('poly',
+                (p_pts) => setParams((prev) => ({ ...prev, [p_name]: p_pts })))) {
+                p_props.p_onSwitchTab?.('map');
+            }
+            return;
+        }
+        if (p_action === 'geo-area') {
+            const c_pt = fn_mapAnchorDefault(c_op) ?? fn_mapCenter();
+            if (c_pt === null) return;
+            setParams((prev) => ({ ...prev, [p_name]: c_keepAlt(prev, c_pt) }));
+            return;
+        }
+        if (p_action === 'poly-area') {
+            const c_area = fn_mapArea(c_op);
+            if (c_area === null) return;
+            setParams((prev) => ({ ...prev, [p_name]: c_area }));
+        }
+    };
+
+    /**
+     * "Preview on map": instantiate the template against the current op
+     * (verifier skipped — the real insert re-runs it) and ghost the
+     * result on the Map tab. Nothing is committed; inserting clears it.
+     */
+    const fn_preview = () => {
+        if (m_sel === null) return;
+        const c_tpl = m_sel.tpl;
+        if (c_tpl.kind === 'mission') {
+            const c_r = fn_insertMissionTemplate(c_op, c_tpl, m_params,
+                { role: c_selRole !== '' ? c_selRole : undefined, skipVerify: true });
+            if (c_r.ok !== true || c_r.op === undefined) {
+                setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
+                return;
+            }
+            js_opMapEditor.fn_previewTemplateDoc(c_r.op, c_r.role, c_r.mission);
+        } else {
+            const c_r = fn_newOperationFromTemplate(c_tpl, m_params, { skipVerify: true });
+            if (c_r.ok !== true || c_r.op === undefined) {
+                setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
+                return;
+            }
+            js_opMapEditor.fn_previewTemplateDoc(c_r.op);
+        }
+        setError(null);
+        p_props.p_onSwitchTab?.('map');
+    };
+
     const fn_refresh = useCallback(() => {
         setUserDocs({});
         const c_rq = fn_listTemplates();
@@ -309,12 +429,13 @@ export function ClssLibraryView() {
         const c_entry = fn_entry(c_chk.template, 'user',
             m_rows.find((r) => r.missionId === c_row.missionId));
         setSel(c_entry);
-        setParams(fn_templateDefaults(c_chk.template));
+        setParams(fn_seedParams(c_chk.template));
     }, [m_rows]);
 
     const fn_selectEntry = useCallback((p_e) => {
         setError(null);
         setNotice(null);
+        js_opMapEditor.fn_clearTemplatePreview();   // a previous ghost is stale
         if (p_e.stub === true) {
             // fetch the full document before preview/insert
             const c_rq = fn_loadTemplate(p_e.cloudId);
@@ -323,7 +444,7 @@ export function ClssLibraryView() {
             return;
         }
         setSel(p_e);
-        setParams(fn_templateDefaults(p_e.tpl));
+        setParams(fn_seedParams(p_e.tpl));
         setRole(p_e.tpl.kind === 'mission' ? (p_e.tpl.role ?? '') : '');
     }, []);
 
@@ -347,6 +468,7 @@ export function ClssLibraryView() {
             js_opStore.fn_dispatch({
                 type: 'select', selection: { role: c_r.role, mission: c_r.mission },
             });
+            js_opMapEditor.fn_clearTemplatePreview();
             setNotice(fn_T('tplInserted', "inserted '{{id}}' as {{mission}} into {{role}}",
                 { id: c_tpl.id, mission: c_r.mission, role: c_r.role }));
         } else {
@@ -361,6 +483,7 @@ export function ClssLibraryView() {
                 return;
             }
             js_opStore.fn_dispatch({ type: 'newFromTemplate', op: c_r.op, name: c_tpl.id });
+            js_opMapEditor.fn_clearTemplatePreview();
             setNotice(fn_T('tplCreated', "new operation '{{id}}' created", { id: c_tpl.id }));
         }
     };
@@ -486,7 +609,8 @@ export function ClssLibraryView() {
                                             title={name}>{p.label ?? name}</span>
                                         <ClssParamField p_name={name} p_param={p}
                                             p_value={m_params[name]}
-                                            p_onChange={(k, v) => setParams({ ...m_params, [k]: v })} />
+                                            p_onChange={(k, v) => setParams({ ...m_params, [k]: v })}
+                                            p_onMapAction={fn_mapAction} />
                                     </div>))}
                             </div>)}
 
@@ -511,13 +635,20 @@ export function ClssLibraryView() {
                             <div className="text-success mt-1" data-role="lib-notice"
                                 style={{ fontSize: '12px' }}>{m_notice}</div>)}
 
-                        <div className="mt-2">
+                        <div className="mt-2 d-flex gap-1">
                             <button type="button" className="btn btn-info btn-sm"
                                 data-role="lib-insert"
                                 onClick={fn_insert}>
                                 {m_sel.tpl.kind === 'mission'
                                     ? fn_T('libInsert', 'Insert into role')
                                     : fn_T('libNewOp', 'New operation')}
+                            </button>
+                            <button type="button" className="btn btn-outline-info btn-sm"
+                                data-role="lib-preview"
+                                title={fn_T('tplPreviewMapTip',
+                                    'ghost the instantiated template on the map — nothing is committed yet')}
+                                onClick={fn_preview}>
+                                {fn_T('tplPreviewMap', 'Preview on map')}
                             </button>
                         </div>
                     </>)}

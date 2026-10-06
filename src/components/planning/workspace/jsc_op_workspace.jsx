@@ -325,12 +325,12 @@ export function ClssOpWorkspace() {
                              *  panel's own Verify list is suppressed here: the
                              *  workspace's findings drawer shows it on every tab. */}
                             <ClssOpMapPanel p_active={m_tab === 'map'} />
-                            <ClssMain_Control_Buttons p_hideVerify={true} />
+                            <ClssMain_Control_Buttons p_hideVerify={true} p_workspace={true} />
                         </>)}
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}
                         {c_t.id === 'library' && (
-                            <ClssLibraryView />)}
+                            <ClssLibraryView p_onSwitchTab={setTab} />)}
                         {c_t.id === 'deploy' && (
                             <ClssDeployWizard p_onSwitchTab={setTab} />)}
                         {c_t.id === 'run' && (
