@@ -18,6 +18,10 @@
  *                    sensor-only roles).
  *   CAP-005  warning a deprecated action alias is used
  *                    (`deprecated_alias` in the advert).
+ *   CAP-006  warning a declared `<ns>.<key>.<verb>` name (a waited-on
+ *                    notification or an emitted command) addresses a
+ *                    resource key the bound unit's advert does not list
+ *                    (PF-03).
  *
  * Context (V4): CAP-002/003/005 `needs: binding, registries`, CAP-004
  * `binding, fleet`. CAP-001 always runs: unbound roles are checked
@@ -34,6 +38,7 @@ import {
     fn_checkParamsExpr, fn_registryFromStub, fn_registryFromUnitCaps,
     type CapRegistry,
 } from '../capRegistry';
+import { PHASE1_EVENT_NAMES } from '../capabilities.stub';
 import { fn_missionIsSensor } from '../validate';
 import { fn_registerRule } from './registry';
 import type {
@@ -52,6 +57,7 @@ export const CAP_PARAMS_RULE = 'CAP-002';
 export const CAP_PAYLOAD_RULE = 'CAP-003';
 export const CAP_CLASS_RULE = 'CAP-004';
 export const CAP_ALIAS_RULE = 'CAP-005';
+export const CAP_RESOURCE_RULE = 'CAP-006';
 
 /* ------------------------------------------------------------------ *
  *  Registry normalization                                              *
@@ -106,12 +112,14 @@ interface RoleUse {
     actions: UsedAction[];
     /** declared event names the role references (trigger/gate/branch). */
     events: { name: string; path: string }[];
+    /** declared event names the role's emit steps produce (commands/facts). */
+    emits: { name: string; path: string }[];
 }
 
 const RE_DOTTED = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 
 function fn_collectUse(p_op: Operation, p_role: string): RoleUse {
-    const use: RoleUse = { requires: [], actions: [], events: [] };
+    const use: RoleUse = { requires: [], actions: [], events: [], emits: [] };
     const role = p_op.roles?.[p_role];
     use.requires = Array.isArray(role?.requires) ? [...(role?.requires as string[])] : [];
     const declared = new Set<string>(Object.keys(p_op.events ?? {}));
@@ -121,6 +129,14 @@ function fn_collectUse(p_op: Operation, p_role: string): RoleUse {
         if (typeof name !== 'string' || !declared.has(name)) return;
         if (!RE_DOTTED.test(name) || name.startsWith('v1.')) return;
         use.events.push({ name, path });
+    };
+    const pushEmit = (name: unknown, path: string): void => {
+        // emit steps carry commands/facts into the same dotted surface —
+        // same declared+dotted gate, kept in a separate list so CAP-001's
+        // "waited on" semantics are unchanged
+        if (typeof name !== 'string' || !declared.has(name)) return;
+        if (!RE_DOTTED.test(name) || name.startsWith('v1.')) return;
+        use.emits.push({ name, path });
     };
     const pushTerm = (t: CondTerm, path: string): void =>
         pushEvent(typeof t === 'string' ? t : t.event, path);
@@ -157,6 +173,8 @@ function fn_collectUse(p_op: Operation, p_role: string): RoleUse {
                 (s.actions ?? []).forEach((a, j) => pushStepAction(a, `${spath}.actions[${j}]`, mid));
             } else if ('do' in s) {
                 pushAction(s.do, s.with, `${spath}`, mid);
+            } else if ('emit' in s) {
+                pushEmit(s.emit, `${spath}.emit`);
             } else if ('gate' in s) {
                 pushGate(s.gate, spath);
             } else if ('branch' in s) {
@@ -169,6 +187,24 @@ function fn_collectUse(p_op: Operation, p_role: string): RoleUse {
             pushAction(x?.do, x?.with, `${mpath}.on_exit[${j}]`, mid));
     }
     return use;
+}
+
+/**
+ * PF-03 — every name an `emit` step anywhere in the op produces (all
+ * roles, all missions, declared or not). A name the op itself emits is
+ * an op-internal fact: its producer is in the plan, so the CAP-001
+ * module-event leg never applies to it (liveness owns that question).
+ */
+function fn_opEmittedNames(p_op: Operation): ReadonlySet<string> {
+    const out = new Set<string>();
+    for (const lib of Object.values(p_op.missions ?? {})) {
+        for (const m of Object.values(lib ?? {})) {
+            for (const s of m.steps ?? []) {
+                if ('emit' in s && typeof s.emit === 'string') out.add(s.emit);
+            }
+        }
+    }
+    return out;
 }
 
 /** bound unit ids of a role ([] when unbound). */
@@ -196,6 +232,7 @@ fn_registerRule({
     run(input, ctx, emit) {
         const op = input as Operation;
         const stub = fn_registryFromStub();
+        const opEmitted = fn_opEmittedNames(op);
         const check = (role: string, use: RoleUse, reg: CapRegistry, label: string): void => {
             const missingNs = new Set<string>();
             for (const ns of use.requires) {
@@ -227,6 +264,21 @@ fn_registerRule({
                 for (const e of use.events) {
                     const ns = e.name.split('.')[0];
                     if (missingNs.has(ns)) continue;
+                    // PF-03 — three gates before the advert lookup:
+                    // (1) an event the op itself emits is op-internal;
+                    // (2) a name whose namespace the unit does not serve
+                    //     is not a module event on it (unless it is one
+                    //     of the stub-known names — sdr.signal & co. —
+                    //     which stay errors);
+                    // (3) a <ns>.<key>.<verb> resource name cannot be
+                    //     expressed in the advert's dot-less `events` map
+                    //     until PF-02's event_patterns — CAP-006 owns the
+                    //     key check for those
+                    if (opEmitted.has(e.name)) continue;
+                    if (!reg.namespaces().has(ns)
+                        && !PHASE1_EVENT_NAMES.has(e.name)) continue;
+                    if (e.name.split('.').length >= 3
+                        && reg.advertOf?.(ns)?.event_patterns === undefined) continue;
                     if (reg.event(e.name) !== undefined) continue;
                     emit({
                         sev: 'error', path: e.path,
@@ -429,6 +481,106 @@ fn_registerRule({
                         where: { role, mission: a.mission },
                         msg: `'${a.do}' is a deprecated alias on unit ${u}` +
                              (current !== undefined ? ` — use '${current}'` : ''),
+                    });
+                }
+            }
+        }
+    },
+});
+
+/* ------------------------------------------------------------------ *
+ *  CAP-006 — declared <ns>.<key>.<verb> resource names (TASK-PF-03)    *
+ * ------------------------------------------------------------------ */
+
+/** plain Levenshtein distance — short bounded keys, no cutoff needed. */
+function fn_editDistance(a: string, b: string): number {
+    const prev = new Array<number>(b.length + 1);
+    for (let j = 0; j <= b.length; ++j) prev[j] = j;
+    for (let i = 1; i <= a.length; ++i) {
+        let diag = prev[0];
+        prev[0] = i;
+        for (let j = 1; j <= b.length; ++j) {
+            const up = prev[j];
+            prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1,
+                diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+            diag = up;
+        }
+    }
+    return prev[b.length];
+}
+
+/**
+ * The resource keys a `<ns>.<key>.<verb>` name may address on this unit:
+ * the advert's `resources` map when present (PF-02), else the legacy
+ * gpio fallback — per-pin `state` keys plus per-pin `actions`, minus the
+ * reserved `write`/`read`. undefined = the advert carries no resource
+ * set for the namespace, so there is nothing to check against.
+ */
+function fn_resourceSet(reg: CapRegistry, ns: string): Set<string> | undefined {
+    const advert = reg.advertOf?.(ns);
+    if (advert === undefined) return undefined;
+    if (advert.resources !== undefined && advert.resources !== null) {
+        return new Set(Object.keys(advert.resources));
+    }
+    if (ns !== 'gpio') return undefined;
+    const set = new Set<string>([
+        ...Object.keys(advert.state ?? {}),
+        ...Object.keys(advert.actions ?? {}),
+    ]);
+    set.delete('write');
+    set.delete('read');
+    return set;
+}
+
+/** the nearest known key within edit distance 2 (deterministic: sorted). */
+function fn_didYouMean(key: string, known: readonly string[]): string | undefined {
+    let best: string | undefined;
+    let bestD = 3;
+    for (const k of known) {
+        const d = fn_editDistance(key, k);
+        if (d < bestD) {
+            bestD = d;
+            best = k;
+        }
+    }
+    return best;
+}
+
+fn_registerRule({
+    id: CAP_RESOURCE_RULE,
+    title: 'a declared <ns>.<key>.<verb> names a resource the unit lacks',
+    level: 'op',
+    needs: ['binding', 'registries'],
+    run(input, ctx, emit) {
+        const op = input as Operation;
+        for (const role of Object.keys(op.roles ?? {})) {
+            const use = fn_collectUse(op, role);
+            // notifications (trigger/gate/branch) and commands (emit)
+            // share the one <ns>.<key>.<verb> surface — both name a key
+            const names = use.events.concat(use.emits)
+                .filter((e) => e.name.split('.').length >= 3);
+            if (names.length === 0) continue;
+            for (const u of fn_boundUnits(ctx, role)) {
+                const reg = fn_asRegistry(ctx.registries?.[u], u);
+                if (reg === undefined || reg.source !== 'unit') continue;
+                const reported = new Set<string>();
+                for (const e of names) {
+                    const [ns, key] = e.name.split('.');
+                    const set = fn_resourceSet(reg, ns);
+                    if (set === undefined || set.has(key)) continue;
+                    // one finding per (unit, name, path)
+                    if (!reported.add(`${e.name}${e.path}`)) continue;
+                    const known = [...set].sort();
+                    const hint = fn_didYouMean(key, known);
+                    emit({
+                        sev: 'warning', path: e.path,
+                        where: { role },
+                        data: { unit: u, ns, key },
+                        msg: `'${e.name}' names ${ns} resource '${key}' — ` +
+                             `unit ${u} has no such resource ` +
+                             `(known: ${known.join(', ')})` +
+                             (hint !== undefined
+                                 ? ` — did you mean '${hint}'?` : ''),
                     });
                 }
             }

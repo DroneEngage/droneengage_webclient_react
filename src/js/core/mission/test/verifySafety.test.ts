@@ -141,6 +141,25 @@ const U_NOSDR = fn_registryFromUnitCaps(fn_unitCaps({
     camera: { module: 'de_camera', actions: { capture: {} } },
 }));
 
+/**
+ * PF-03 — the REAL gpio advert shape (gpioBuildAdvert): per-pin actions
+ * and per-pin state keys, and NO `events` map — the dynamic
+ * gpio.<pin>.<verb> surface lives in `desc` because advert event keys
+ * cannot contain dots.
+ */
+const U_GPIO = fn_registryFromUnitCaps(fn_unitCaps({
+    gpio: {
+        module: 'de_rpi_gpio',
+        actions: {
+            write: { params: { pin: { type: ['string', 'int'] }, value: { type: 'int', min: 0 } } },
+            read: { params: { pin: { type: ['string', 'int'] } } },
+            led: { params: { on: { type: 'bool' } } },
+            flash: { params: { on: { type: 'bool' } } },
+        },
+        state: { led: {}, flash: {}, btn: {}, btn_low: {} },
+    },
+}));
+
 /* ------------------------------------------------------------------ *
  *  Package-level SAF rules (defence in depth)                          *
  * ------------------------------------------------------------------ */
@@ -467,6 +486,178 @@ describe('TASK-P5-03 capability rules', () => {
         };
         const f = ERRS(RULE(fn_verifyOperation(op, ctx2), 'CAP-001'));
         expect(f.some((x) => x.msg.includes('sdr.signal'))).toBe(true);
+    });
+
+    test('CAP-001/PF-03: a gpio.<pin>.<verb> wait on a real advert is not an error', () => {
+        // the module cannot advertise the dynamic names (advert event
+        // keys are dot-less) — the pin is a resource, CAP-006 owns the key
+        const op = fn_op({
+            roles: { eye: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            events: { 'gpio.led.went_on': {} },
+            missions: {
+                eye: {
+                    main: {
+                        trigger: 'op.start', end: 'rtl',
+                        steps: [
+                            { id: 't', nav: 'takeoff', alt: 30 },
+                            { id: 'g', gate: { event: 'gpio.led.went_on' }, timeout: 60, on_timeout: 'rtl' },
+                            { id: 'r', nav: 'rtl' },
+                        ],
+                    },
+                },
+            },
+        });
+        const ctx = { binding: { eye: ['u_gpio'] }, registries: { u_gpio: U_GPIO } };
+        expect(ERRS(RULE(fn_verifyOperation(op, ctx), 'CAP-001'))).toHaveLength(0);
+    });
+
+    test('CAP-001/PF-03: an event another mission of the op emits is not a module event', () => {
+        const op = fn_op({
+            roles: { eye: { count: 1, vehicle: 'copter', requires: ['camera'] } },
+            events: { 'person.candidate': {} },
+            missions: {
+                eye: {
+                    spot: {
+                        trigger: 'op.start', end: 'hold',
+                        steps: [{ id: 'e', emit: 'person.candidate' }],
+                    },
+                    react: {
+                        trigger: 'person.candidate', end: 'hold',
+                        steps: [{ id: 'd', do: 'camera.capture', timeout: 10 }],
+                    },
+                },
+            },
+        });
+        const ctx = { binding: { eye: ['u_cam'] }, registries: { u_cam: U_CAM } };
+        expect(ERRS(RULE(fn_verifyOperation(op, ctx), 'CAP-001'))).toHaveLength(0);
+    });
+
+    test('CAP-006: a misspelled pin key warns once per unit, with a suggestion', () => {
+        const op = fn_op({
+            roles: { eye: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            events: { 'gpio.ledd.went_on': {} },
+            missions: {
+                eye: {
+                    main: {
+                        trigger: 'op.start', end: 'rtl',
+                        steps: [
+                            { id: 't', nav: 'takeoff', alt: 30 },
+                            { id: 'g', gate: { event: 'gpio.ledd.went_on' }, timeout: 60, on_timeout: 'rtl' },
+                            { id: 'r', nav: 'rtl' },
+                        ],
+                    },
+                },
+            },
+        });
+        const f = RULE(fn_verifyOperation(op, {
+            binding: { eye: ['u_gpio'] }, registries: { u_gpio: U_GPIO },
+        }), 'CAP-006');
+        expect(f).toHaveLength(1);
+        expect(f[0].sev).toBe('warning');
+        expect(f[0].data?.key).toBe('ledd');
+        expect(f[0].msg).toContain("did you mean 'led'");
+        // a warning never blocks the deploy gate (the ack flow owns it)
+        expect(ERRS(f)).toHaveLength(0);
+    });
+
+    test('CAP-006: an emitted gpio.<pin>.<verb> command checks the pin key too', () => {
+        const mk = (pin: string): Operation => fn_op({
+            roles: { eye: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            events: { [`gpio.${pin}.on`]: {} },
+            missions: {
+                eye: {
+                    main: {
+                        trigger: 'op.start', end: 'hold',
+                        steps: [{ id: 'e', emit: `gpio.${pin}.on` }],
+                    },
+                },
+            },
+        });
+        const ctx = { binding: { eye: ['u_gpio'] }, registries: { u_gpio: U_GPIO } };
+        // a known pin is silent
+        expect(RULE(fn_verifyOperation(mk('led'), ctx), 'CAP-006')).toHaveLength(0);
+        // an unknown pin warns
+        const f = RULE(fn_verifyOperation(mk('nope'), ctx), 'CAP-006');
+        expect(f).toHaveLength(1);
+        expect(f[0].sev).toBe('warning');
+        expect(f[0].data?.key).toBe('nope');
+    });
+
+    test('CAP-006: no check without an advert for the namespace', () => {
+        // u_cam has no gpio at all — CAP-001's requires leg owns that
+        const op = fn_op({
+            roles: { eye: { count: 1, vehicle: 'copter' } },
+            events: { 'gpio.led.went_on': {} },
+            missions: {
+                eye: {
+                    main: {
+                        trigger: 'op.start', end: 'hold',
+                        steps: [
+                            { id: 'g', gate: { event: 'gpio.led.went_on' }, timeout: 5, on_timeout: 'continue' },
+                        ],
+                    },
+                },
+            },
+        });
+        const f = RULE(fn_verifyOperation(op, {
+            binding: { eye: ['u_cam'] }, registries: { u_cam: U_CAM },
+        }), 'CAP-006');
+        expect(f).toHaveLength(0);
+    });
+
+    test('CAP-006: an advert resources map wins over the gpio fallback', () => {
+        const uRes = fn_registryFromUnitCaps(fn_unitCaps({
+            gpio: {
+                module: 'de_rpi_gpio',
+                resources: { bay0: {} },
+                actions: { write: {}, read: {}, led: {} },
+                state: { led: {} },
+            },
+        }));
+        const mk = (name: string): Operation => fn_op({
+            roles: { eye: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            events: { [name]: {} },
+            missions: {
+                eye: {
+                    main: {
+                        trigger: 'op.start', end: 'hold',
+                        steps: [
+                            { id: 'g', gate: { event: name }, timeout: 5, on_timeout: 'continue' },
+                        ],
+                    },
+                },
+            },
+        });
+        const ctx = { binding: { eye: ['u1'] }, registries: { u1: uRes } };
+        // declared resources win: bay0 is a resource even though the
+        // fallback sets (state/actions) do not list it
+        expect(RULE(fn_verifyOperation(mk('gpio.bay0.went_on'), ctx), 'CAP-006'))
+            .toHaveLength(0);
+        // ...and 'led' is NOT a resource when `resources` is present
+        const f = RULE(fn_verifyOperation(mk('gpio.led.went_on'), ctx), 'CAP-006');
+        expect(f).toHaveLength(1);
+        expect(f[0].data?.key).toBe('led');
+    });
+
+    test('CAP-006: a non-gpio namespace without resources is not checked', () => {
+        const op = fn_op({
+            roles: { eye: { count: 1, vehicle: 'copter', requires: ['sdr'] } },
+            events: { 'sdr.foo.bar': {} },
+            missions: {
+                eye: {
+                    main: {
+                        trigger: 'op.start', end: 'hold',
+                        steps: [
+                            { id: 'g', gate: { event: 'sdr.foo.bar' }, timeout: 5, on_timeout: 'continue' },
+                        ],
+                    },
+                },
+            },
+        });
+        const ctx = { binding: { eye: ['u_cam'] }, registries: { u_cam: U_CAM } };
+        expect(RULE(fn_verifyOperation(op, ctx), 'CAP-006')).toHaveLength(0);
+        // ...and CAP-001 stays silent too (the pattern leg owns it)
+        expect(ERRS(RULE(fn_verifyOperation(op, ctx), 'CAP-001'))).toHaveLength(0);
     });
 
     test('CAP-002: params that violate the unit advert error', () => {

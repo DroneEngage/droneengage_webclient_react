@@ -1,0 +1,43 @@
+{
+    "_note": "PF-03 — CAP-006 ctx: unit u1 serves gpio with the REAL wire advert shape (gpioBuildAdvert): per-pin actions + per-pin state keys and NO `events` map — the dynamic gpio.<pin>.* surface lives in `desc` because advert event keys are dot-less.",
+    "binding": { "eye": ["u1"] },
+    "registries": {
+        "u1": {
+            "caps": {
+                "gpio": {
+                    "ch": "c1", "module": "de_rpi_gpio", "ver": "1.4.1",
+                    "advert": {
+                        "schema": "de.cap/1", "ns": "gpio",
+                        "module": "de_rpi_gpio", "ver": "1.4.1",
+                        "desc": "events: gpio.<pin>.went_on|went_off|changed {v,src}; commands: gpio.<pin>.on|off|toggle|pulse{ms}|set{v}",
+                        "actions": {
+                            "write": {
+                                "params": {
+                                    "pin": { "type": ["string", "int"] },
+                                    "value": { "type": "int", "min": 0 }
+                                }
+                            },
+                            "read": {
+                                "params": {
+                                    "pin": { "type": ["string", "int"] }
+                                }
+                            },
+                            "led": {
+                                "timeout_s": 5,
+                                "params": {
+                                    "on": { "type": "bool" },
+                                    "pulse_ms": { "type": "int", "optional": true, "min": 1, "max": 4000 }
+                                }
+                            }
+                        },
+                        "state": {
+                            "led": { "type": "int", "desc": "GPIO 4 level" },
+                            "btn": { "type": "int", "desc": "GPIO 17 input level" }
+                        }
+                    }
+                }
+            },
+            "state": {}, "t": 0
+        }
+    }
+}

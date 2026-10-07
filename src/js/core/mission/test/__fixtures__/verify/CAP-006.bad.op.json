@@ -1,0 +1,22 @@
+{
+    "_note": "PF-03 — CAP-006 BAD: the op waits on gpio.ledd.went_on — u1's gpio advert has no 'ledd' resource ('led' exists; a warning with a did-you-mean is expected).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap006_bad",
+    "roles": { "eye": { "count": 1, "vehicle": "copter", "requires": ["gpio"] } },
+    "events": { "gpio.ledd.went_on": {} },
+    "missions": {
+        "eye": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "g", "gate": { "event": "gpio.ledd.went_on" },
+                      "timeout": 60, "on_timeout": "rtl" },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

@@ -136,6 +136,13 @@ texts (decisions recorded in
   requires a completed dynamic run at `DEPLOY_ANCHORS = 20` whose
   signature covers the exact operation + binding; the editor's
   8-anchor run still shows live findings but never satisfies the gate.
+- **PF-03 — resource names** (`capability.ts`): CAP-001's module-event
+  leg skips names the op itself emits, names outside the unit's
+  namespaces that are not stub-known, and `<ns>.<key>.<verb>` names an
+  advert cannot express; the new **CAP-006** warns (never errors) when
+  such a `<key>` is not in the bound unit's resource set — the advert's
+  `resources` map (PF-02), else the gpio fallback (`state` keys +
+  per-pin `actions` minus `write`/`read`).
 - **Ack key** (`verify.ts` `fn_ackKey`, OD-5):
   `${rule}@${path}#<8 hex sha256(msg)>` — an ack survives only while
   the identical warning exists; old-format keys in archives are kept

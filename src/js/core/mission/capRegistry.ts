@@ -22,7 +22,7 @@
 import { PHASE1_ACTIONS } from './capabilities.stub';
 import { fn_isExpr } from './expr/expr';
 import type {
-    CapAction, CapBridgeEntry, CapEvent, CapParam, CapReportEntry, CapScalarType,
+    CapAction, CapAdvert, CapBridgeEntry, CapEvent, CapParam, CapReportEntry, CapScalarType,
     UnitCapabilities,
 } from './capTypes';
 import type { ValidationError } from './validate';
@@ -59,6 +59,13 @@ export interface CapRegistry {
      */
     // eslint-disable-next-line no-unused-vars -- type signature params are documentation
     owner?(p_ns: string): string | undefined;
+    /**
+     * TASK-PF-03 — the raw advert serving a namespace (source 'unit'
+     * only; undefined for bridge namespaces and the stub). Lets CAP-006
+     * read resource sets that never became actions or events.
+     */
+    // eslint-disable-next-line no-unused-vars -- type signature params are documentation
+    advertOf?(p_ns: string): CapAdvert | undefined;
 }
 
 /** v1 namespaces served by the supervisor/de_comm bridge (README E9). */
@@ -114,6 +121,8 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
     const namespaces = new Set<string>();
     /** namespace -> owning module id (real adverts only — bridge has none). */
     const owners = new Map<string, string>();
+    /** namespace -> raw advert (real adverts only — bridge has none). */
+    const adverts = new Map<string, CapAdvert>();
 
     const addBridge = (ns: string, names: string[] | undefined): void => {
         for (const act of names ?? []) {
@@ -136,6 +145,7 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
         const advert = (entry as CapReportEntry).advert;
         const ownerModule = (entry as CapReportEntry).module;
         if (typeof ownerModule === 'string') owners.set(ns, ownerModule);
+        if (advert !== undefined && advert !== null) adverts.set(ns, advert);
         for (const act of Object.keys(advert?.actions ?? {})) {
             actions.set(`${ns}.${act}`, (advert.actions as Record<string, CapAction>)[act]);
         }
@@ -171,6 +181,7 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
         event: (name) => events.get(name),
         actions: () => [...actions.keys()].sort(),
         owner: (ns) => owners.get(ns),
+        advertOf: (ns) => adverts.get(ns),
     };
 }
 

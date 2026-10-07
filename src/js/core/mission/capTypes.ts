@@ -85,6 +85,19 @@ export interface CapAdvert {
     actions?: Record<string, CapAction>;
     events?: Record<string, CapEvent>;
     state?: Record<string, CapState>;
+    /**
+     * PF-02 (reserved): event name patterns for dynamic surfaces an
+     * `events` map cannot express (keys may embed the resource, e.g.
+     * "<pin>.went_on"). Unknown top-level keys are ignored by older
+     * validators — this is additive.
+     */
+    event_patterns?: Record<string, CapEvent>;
+    /**
+     * PF-02 (reserved): the named resources `<ns>.<key>.<verb>` commands
+     * and notifications address (gpio pins, sound clips, camera channels).
+     * The keys are the surface keys CAP-006 checks.
+     */
+    resources?: Record<string, { desc?: string }>;
 }
 
 /**

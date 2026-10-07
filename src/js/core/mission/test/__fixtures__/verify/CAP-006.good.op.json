@@ -1,0 +1,21 @@
+{
+    "_note": "PF-03 — CAP-006 GOOD: the op waits on gpio.btn.went_on (an input pin, state key only) and emits the gpio.led.on command — both keys are in u1's gpio resource set.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap006_good",
+    "roles": { "eye": { "count": 1, "vehicle": "copter", "requires": ["gpio"] } },
+    "events": { "gpio.btn.went_on": {}, "gpio.led.on": {} },
+    "missions": {
+        "eye": {
+            "main": {
+                "trigger": "gpio.btn.went_on",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "e", "emit": "gpio.led.on" },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}
