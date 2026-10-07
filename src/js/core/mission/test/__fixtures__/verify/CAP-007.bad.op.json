@@ -1,0 +1,22 @@
+{
+    "_note": "PF-02 — CAP-007 BAD: the op waits on gpio.led.on — a kind:\"command\" pattern on u1's gpio advert, never a fact the module emits. A warning (with the fact-twin hint gpio.led.went_on) is expected.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap007_bad",
+    "roles": { "eye": { "count": 1, "vehicle": "copter", "requires": ["gpio"] } },
+    "events": { "gpio.led.on": {} },
+    "missions": {
+        "eye": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "g", "gate": { "event": "gpio.led.on" },
+                      "timeout": 60, "on_timeout": "rtl" },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

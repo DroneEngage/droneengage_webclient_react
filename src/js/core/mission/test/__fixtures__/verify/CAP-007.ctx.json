@@ -1,0 +1,72 @@
+{
+    "_note": "PF-02 — CAP-007 ctx: unit u1 serves gpio with the REAL wire advert shape (gpioBuildAdvert): per-pin actions + per-pin state keys, NO `events` map, plus `resources` (key -> class) and `event_patterns` (`*.<verb>` facts + commands) for the dynamic gpio.<pin>.* surface.",
+    "binding": { "eye": ["u1"] },
+    "registries": {
+        "u1": {
+            "caps": {
+                "gpio": {
+                    "ch": "c1", "module": "de_rpi_gpio", "ver": "1.4.1",
+                    "advert": {
+                        "schema": "de.cap/1", "ns": "gpio",
+                        "module": "de_rpi_gpio", "ver": "1.4.1",
+                        "desc": "events: gpio.<pin>.went_on|went_off|changed {v,src}; commands: gpio.<pin>.on|off|toggle|pulse{ms}|set{v}",
+                        "actions": {
+                            "write": {
+                                "params": {
+                                    "pin": { "type": ["string", "int"] },
+                                    "value": { "type": "int", "min": 0 }
+                                }
+                            },
+                            "read": {
+                                "params": {
+                                    "pin": { "type": ["string", "int"] }
+                                }
+                            },
+                            "led": {
+                                "timeout_s": 5,
+                                "params": {
+                                    "on": { "type": "bool" },
+                                    "pulse_ms": { "type": "int", "optional": true, "min": 1, "max": 4000 }
+                                }
+                            }
+                        },
+                        "state": {
+                            "led": { "type": "int", "desc": "GPIO 4 level" },
+                            "btn": { "type": "int", "desc": "GPIO 17 input level" }
+                        },
+                        "resources": {
+                            "led": "out",
+                            "btn": "in"
+                        },
+                        "event_patterns": {
+                            "*.went_on": {
+                                "kind": "fact",
+                                "payload": {
+                                    "v": { "type": "int" },
+                                    "src": { "type": "string" }
+                                }
+                            },
+                            "*.went_off": {
+                                "kind": "fact",
+                                "payload": {
+                                    "v": { "type": "int" },
+                                    "src": { "type": "string" }
+                                }
+                            },
+                            "*.on": { "kind": "command", "res": ["out", "pwm"] },
+                            "*.off": { "kind": "command", "res": ["out", "pwm"] },
+                            "*.toggle": { "kind": "command", "res": ["out"] },
+                            "*.pulse": {
+                                "kind": "command", "res": ["out"],
+                                "payload": {
+                                    "ms": { "type": "int", "optional": true, "min": 1, "max": 4000 }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "state": {}, "t": 0
+        }
+    }
+}

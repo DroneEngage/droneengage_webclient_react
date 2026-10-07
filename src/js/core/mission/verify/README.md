@@ -143,6 +143,18 @@ texts (decisions recorded in
   such a `<key>` is not in the bound unit's resource set — the advert's
   `resources` map (PF-02), else the gpio fallback (`state` keys +
   per-pin `actions` minus `write`/`read`).
+- **PF-02 — pattern events** (`capRegistry.ts`, `capability.ts`):
+  adverts may carry `resources` ({key: class}) and `event_patterns`
+  (`*.<verb>` entries with `kind` fact|command, `res` class whitelist,
+  `payload`). `registry.event()` resolves a `<ns>.<key>.<verb>` name
+  through a matching fact pattern (exact `events` entries still win);
+  `registry.command()` does the same for command patterns;
+  `registry.resources(ns)` exposes the map. CAP-001's module-event leg
+  treats a pattern-resolved name as advertised — a 3+-token name with
+  no matching fact or command pattern is still the unknown-verb error;
+  CAP-006 additionally warns when the key's class is outside the verb
+  pattern's `res`; the new **CAP-007** warns when a waited-on name is a
+  command (only the plan's own emit can release the wait).
 - **Ack key** (`verify.ts` `fn_ackKey`, OD-5):
   `${rule}@${path}#<8 hex sha256(msg)>` — an ack survives only while
   the identical warning exists; old-format keys in archives are kept

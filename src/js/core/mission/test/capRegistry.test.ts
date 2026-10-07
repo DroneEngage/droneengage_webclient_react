@@ -154,6 +154,82 @@ describe('capRegistry — unit', () => {
     });
 });
 
+describe('capRegistry — pattern events (PF-02)', () => {
+    /** the PF-02 gpio advert shape: resources + event_patterns, no `events`. */
+    const fn_gpioCaps = (): UnitCapabilities => ({
+        caps: {
+            gpio: {
+                ch: 'g1', module: 'de_rpi_gpio', ver: '1.4.1',
+                advert: {
+                    schema: 'de.cap/1', ns: 'gpio', module: 'de_rpi_gpio', ver: '1.4.1',
+                    actions: {
+                        write: { params: { pin: { type: ['string', 'int'] }, value: { type: 'int' } } },
+                        led: { params: { on: { type: 'bool' } } },
+                    },
+                    state: { led: {}, btn: {}, servo: {} },
+                    resources: { led: 'out', btn: 'in', servo: 'pwm' },
+                    event_patterns: {
+                        '*.went_on': { kind: 'fact', payload: { v: { type: 'int' } } },
+                        '*.went_off': { kind: 'fact', payload: { v: { type: 'int' } } },
+                        '*.changed': { kind: 'fact', res: ['pwm'], payload: { v: { type: 'int' } } },
+                        '*.on': { kind: 'command', res: ['out', 'pwm'] },
+                        '*.pulse': {
+                            kind: 'command', res: ['out'],
+                            payload: { ms: { type: 'int', optional: true } },
+                        },
+                    },
+                },
+            },
+        },
+        state: {}, t: 1,
+    } as UnitCapabilities);
+
+    it('resolves a fact through event() and a command through command()', () => {
+        const reg = fn_registryFromUnitCaps(fn_gpioCaps(), 'u1');
+        expect(reg.event('gpio.led.went_on')?.payload?.v?.type).toBe('int');
+        expect(reg.event('gpio.led.on')).toBeUndefined();          // not a fact
+        expect(reg.command?.('gpio.led.on')?.kind).toBe('command');
+        expect(reg.command?.('gpio.led.pulse')?.payload?.ms?.type).toBe('int');
+        expect(reg.command?.('gpio.led.went_on')).toBeUndefined(); // not a command
+        // unknown verbs resolve neither way
+        expect(reg.event('gpio.led.went_onn')).toBeUndefined();
+        expect(reg.command?.('gpio.led.went_onn')).toBeUndefined();
+    });
+
+    it('enforces the pattern res class whitelist against the resources map', () => {
+        const reg = fn_registryFromUnitCaps(fn_gpioCaps(), 'u1');
+        // *.changed is pwm-only: servo resolves, led/btn do not
+        expect(reg.event('gpio.servo.changed')).not.toBeUndefined();
+        expect(reg.event('gpio.led.changed')).toBeUndefined();
+        expect(reg.event('gpio.btn.changed')).toBeUndefined();
+        // *.on is out|pwm: an input pin cannot take the command
+        expect(reg.command?.('gpio.btn.on')).toBeUndefined();
+        // a key absent from resources resolves nothing at all
+        expect(reg.event('gpio.ghost.went_on')).toBeUndefined();
+    });
+
+    it('exposes the advert resources map and keeps exact events winning', () => {
+        const caps = fn_gpioCaps();
+        const advert = (caps.caps.gpio as unknown as { advert: Record<string, unknown> }).advert;
+        advert.events = { booted: { payload: { ok: { type: 'bool' } } } };
+        const reg = fn_registryFromUnitCaps(caps, 'u1');
+        expect(reg.resources?.('gpio')).toEqual({ led: 'out', btn: 'in', servo: 'pwm' });
+        expect(reg.resources?.('camera')).toBeUndefined();
+        expect(reg.event('gpio.booted')?.payload?.ok?.type).toBe('bool');
+    });
+
+    it('a pre-PF-02 advert (no patterns/resources) keeps PF-03 behaviour', () => {
+        const caps = fn_gpioCaps();
+        const advert = (caps.caps.gpio as unknown as { advert: Record<string, unknown> }).advert;
+        delete advert.event_patterns;
+        delete advert.resources;
+        const reg = fn_registryFromUnitCaps(caps, 'u1');
+        expect(reg.event('gpio.led.went_on')).toBeUndefined();
+        expect(reg.command?.('gpio.led.on')).toBeUndefined();
+        expect(reg.resources?.('gpio')).toBeUndefined();
+    });
+});
+
 describe('fn_checkParams', () => {
     const act = (params: CapAction['params']): CapAction => ({ params });
 

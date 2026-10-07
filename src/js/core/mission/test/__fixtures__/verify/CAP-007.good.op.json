@@ -1,0 +1,23 @@
+{
+    "_note": "PF-02 — CAP-007 GOOD: the op waits on gpio.led.went_on (a fact pattern) and emits the gpio.led.on command — waits are on facts, commands go through emit.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap007_good",
+    "roles": { "eye": { "count": 1, "vehicle": "copter", "requires": ["gpio"] } },
+    "events": { "gpio.led.went_on": {}, "gpio.led.on": {} },
+    "missions": {
+        "eye": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "g", "gate": { "event": "gpio.led.went_on" },
+                      "timeout": 60, "on_timeout": "rtl" },
+                    { "id": "e", "emit": "gpio.led.on" },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

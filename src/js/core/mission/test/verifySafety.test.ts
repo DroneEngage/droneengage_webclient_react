@@ -142,10 +142,10 @@ const U_NOSDR = fn_registryFromUnitCaps(fn_unitCaps({
 }));
 
 /**
- * PF-03 — the REAL gpio advert shape (gpioBuildAdvert): per-pin actions
- * and per-pin state keys, and NO `events` map — the dynamic
- * gpio.<pin>.<verb> surface lives in `desc` because advert event keys
- * cannot contain dots.
+ * PF-02 — the REAL gpio advert shape (gpioBuildAdvert): per-pin actions
+ * and per-pin state keys, NO `events` map, plus `resources` (key ->
+ * class) and `event_patterns` (`*.<verb>` facts + commands) describing
+ * the dynamic gpio.<pin>.<verb> surface.
  */
 const U_GPIO = fn_registryFromUnitCaps(fn_unitCaps({
     gpio: {
@@ -155,8 +155,35 @@ const U_GPIO = fn_registryFromUnitCaps(fn_unitCaps({
             read: { params: { pin: { type: ['string', 'int'] } } },
             led: { params: { on: { type: 'bool' } } },
             flash: { params: { on: { type: 'bool' } } },
+            servo: { params: { v: { type: 'number', min: 0, max: 1 } } },
         },
-        state: { led: {}, flash: {}, btn: {}, btn_low: {} },
+        state: { led: {}, flash: {}, btn: {}, btn_low: {}, servo: {} },
+        resources: { led: 'out', flash: 'out', btn: 'in', btn_low: 'in', servo: 'pwm' },
+        event_patterns: {
+            '*.went_on': {
+                kind: 'fact',
+                payload: { v: { type: 'int' }, src: { type: 'string' } },
+            },
+            '*.went_off': {
+                kind: 'fact',
+                payload: { v: { type: 'int' }, src: { type: 'string' } },
+            },
+            '*.changed': {
+                kind: 'fact', res: ['pwm'],
+                payload: { v: { type: 'int' }, src: { type: 'string' } },
+            },
+            '*.on': { kind: 'command', res: ['out', 'pwm'] },
+            '*.off': { kind: 'command', res: ['out', 'pwm'] },
+            '*.toggle': { kind: 'command', res: ['out'] },
+            '*.pulse': {
+                kind: 'command', res: ['out'],
+                payload: { ms: { type: 'int', optional: true, min: 1, max: 4000 } },
+            },
+            '*.set': {
+                kind: 'command', res: ['pwm'],
+                payload: { v: { type: 'number', min: 0, max: 1 } },
+            },
+        },
     },
 }));
 
@@ -609,7 +636,7 @@ describe('TASK-P5-03 capability rules', () => {
         const uRes = fn_registryFromUnitCaps(fn_unitCaps({
             gpio: {
                 module: 'de_rpi_gpio',
-                resources: { bay0: {} },
+                resources: { bay0: 'out' },
                 actions: { write: {}, read: {}, led: {} },
                 state: { led: {} },
             },
@@ -658,6 +685,90 @@ describe('TASK-P5-03 capability rules', () => {
         expect(RULE(fn_verifyOperation(op, ctx), 'CAP-006')).toHaveLength(0);
         // ...and CAP-001 stays silent too (the pattern leg owns it)
         expect(ERRS(RULE(fn_verifyOperation(op, ctx), 'CAP-001'))).toHaveLength(0);
+    });
+
+    test('CAP-001/PF-02: a fact pattern resolves the name; an unknown verb still errors', () => {
+        const mk = (name: string): Operation => fn_op({
+            roles: { eye: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            events: { [name]: {} },
+            missions: {
+                eye: {
+                    main: {
+                        trigger: 'op.start', end: 'rtl',
+                        steps: [
+                            { id: 't', nav: 'takeoff', alt: 30 },
+                            { id: 'g', gate: { event: name }, timeout: 60, on_timeout: 'rtl' },
+                            { id: 'r', nav: 'rtl' },
+                        ],
+                    },
+                },
+            },
+        });
+        const ctx = { binding: { eye: ['u_gpio'] }, registries: { u_gpio: U_GPIO } };
+        // gpio.led.went_on resolves through the *.went_on fact pattern
+        expect(ERRS(RULE(fn_verifyOperation(mk('gpio.led.went_on'), ctx), 'CAP-001'))).toHaveLength(0);
+        // *.changed is pwm-only — btn (class 'in') never emits it
+        const cf = ERRS(RULE(fn_verifyOperation(mk('gpio.btn.changed'), ctx), 'CAP-001'));
+        expect(cf).toHaveLength(1);
+        // gpio.led.went_onn matches no pattern — the unknown-verb error
+        const f = ERRS(RULE(fn_verifyOperation(mk('gpio.led.went_onn'), ctx), 'CAP-001'));
+        expect(f).toHaveLength(1);
+        expect(f[0].msg).toContain('went_onn');
+    });
+
+    test('CAP-006/PF-02: an emitted command on the wrong resource class warns', () => {
+        const mk = (pin: string): Operation => fn_op({
+            roles: { eye: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            events: { [`gpio.${pin}.on`]: {} },
+            missions: {
+                eye: {
+                    main: {
+                        trigger: 'op.start', end: 'hold',
+                        steps: [{ id: 'e', emit: `gpio.${pin}.on` }],
+                    },
+                },
+            },
+        });
+        const ctx = { binding: { eye: ['u_gpio'] }, registries: { u_gpio: U_GPIO } };
+        // 'out' pin: *.on allows it — silent
+        expect(RULE(fn_verifyOperation(mk('led'), ctx), 'CAP-006')).toHaveLength(0);
+        // 'in' pin: the class leg warns
+        const f = RULE(fn_verifyOperation(mk('btn'), ctx), 'CAP-006');
+        expect(f).toHaveLength(1);
+        expect(f[0].sev).toBe('warning');
+        expect(f[0].msg).toContain("class 'in'");
+        // and it is never an error (the deploy gate is an ack, not a block)
+        expect(ERRS(f)).toHaveLength(0);
+    });
+
+    test('CAP-007/PF-02: a wait on a command-shaped name warns; a fact wait is silent', () => {
+        const mk = (name: string): Operation => fn_op({
+            roles: { eye: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            events: { [name]: {} },
+            missions: {
+                eye: {
+                    main: {
+                        trigger: 'op.start', end: 'rtl',
+                        steps: [
+                            { id: 't', nav: 'takeoff', alt: 30 },
+                            { id: 'g', gate: { event: name }, timeout: 60, on_timeout: 'rtl' },
+                            { id: 'r', nav: 'rtl' },
+                        ],
+                    },
+                },
+            },
+        });
+        const ctx = { binding: { eye: ['u_gpio'] }, registries: { u_gpio: U_GPIO } };
+        const f = RULE(fn_verifyOperation(mk('gpio.led.on'), ctx), 'CAP-007');
+        expect(f).toHaveLength(1);
+        expect(f[0].sev).toBe('warning');
+        expect(f[0].msg).toContain('command');
+        // the fact twin exists -> the suggestion names it
+        expect(f[0].msg).toContain('gpio.led.went_on');
+        // a waited-on fact pattern stays silent on every rule
+        expect(RULE(fn_verifyOperation(mk('gpio.led.went_on'), ctx), 'CAP-007')).toHaveLength(0);
+        // CAP-001 does not double-report the command-shaped name
+        expect(ERRS(RULE(fn_verifyOperation(mk('gpio.led.on'), ctx), 'CAP-001'))).toHaveLength(0);
     });
 
     test('CAP-002: params that violate the unit advert error', () => {

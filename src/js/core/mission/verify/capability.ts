@@ -20,8 +20,14 @@
  *                    (`deprecated_alias` in the advert).
  *   CAP-006  warning a declared `<ns>.<key>.<verb>` name (a waited-on
  *                    notification or an emitted command) addresses a
- *                    resource key the bound unit's advert does not list
- *                    (PF-03).
+ *                    resource key the bound unit's advert does not list,
+ *                    or whose class the verb's pattern does not allow
+ *                    (PF-03 / PF-02).
+ *   CAP-007  warning a trigger, gate term or branch waits on a name that
+ *                    matches a `kind:"command"` event pattern and no fact
+ *                    pattern — the Supervisor feeds the plan's own emits
+ *                    back, so only the plan itself can release the wait
+ *                    (PF-02).
  *
  * Context (V4): CAP-002/003/005 `needs: binding, registries`, CAP-004
  * `binding, fleet`. CAP-001 always runs: unbound roles are checked
@@ -58,6 +64,7 @@ export const CAP_PAYLOAD_RULE = 'CAP-003';
 export const CAP_CLASS_RULE = 'CAP-004';
 export const CAP_ALIAS_RULE = 'CAP-005';
 export const CAP_RESOURCE_RULE = 'CAP-006';
+export const CAP_COMMAND_WAIT_RULE = 'CAP-007';
 
 /* ------------------------------------------------------------------ *
  *  Registry normalization                                              *
@@ -279,7 +286,11 @@ fn_registerRule({
                         && !PHASE1_EVENT_NAMES.has(e.name)) continue;
                     if (e.name.split('.').length >= 3
                         && reg.advertOf?.(ns)?.event_patterns === undefined) continue;
-                    if (reg.event(e.name) !== undefined) continue;
+                    // PF-02: event() resolves facts through the advert's
+                    // event_patterns; a name that only matches a command
+                    // pattern is CAP-007's finding, not "not advertised"
+                    if (reg.event(e.name) !== undefined
+                        || reg.command?.(e.name) !== undefined) continue;
                     emit({
                         sev: 'error', path: e.path,
                         where: { role },
@@ -519,8 +530,10 @@ function fn_editDistance(a: string, b: string): number {
 function fn_resourceSet(reg: CapRegistry, ns: string): Set<string> | undefined {
     const advert = reg.advertOf?.(ns);
     if (advert === undefined) return undefined;
-    if (advert.resources !== undefined && advert.resources !== null) {
-        return new Set(Object.keys(advert.resources));
+    // PF-02: the advert's resources map wins when present
+    const resources = reg.resources?.(ns);
+    if (resources !== undefined && resources !== null) {
+        return new Set(Object.keys(resources));
     }
     if (ns !== 'gpio') return undefined;
     const set = new Set<string>([
@@ -565,22 +578,88 @@ fn_registerRule({
                 if (reg === undefined || reg.source !== 'unit') continue;
                 const reported = new Set<string>();
                 for (const e of names) {
-                    const [ns, key] = e.name.split('.');
+                    const parts = e.name.split('.');
+                    const [ns, key] = parts;
                     const set = fn_resourceSet(reg, ns);
-                    if (set === undefined || set.has(key)) continue;
+                    if (set === undefined) continue;
                     // one finding per (unit, name, path)
                     if (!reported.add(`${e.name}${e.path}`)) continue;
-                    const known = [...set].sort();
-                    const hint = fn_didYouMean(key, known);
+                    if (!set.has(key)) {
+                        const known = [...set].sort();
+                        const hint = fn_didYouMean(key, known);
+                        emit({
+                            sev: 'warning', path: e.path,
+                            where: { role },
+                            data: { unit: u, ns, key },
+                            msg: `'${e.name}' names ${ns} resource '${key}' — ` +
+                                 `unit ${u} has no such resource ` +
+                                 `(known: ${known.join(', ')})` +
+                                 (hint !== undefined
+                                     ? ` — did you mean '${hint}'?` : ''),
+                        });
+                        continue;
+                    }
+                    // PF-02: the key exists — the verb's pattern may still
+                    // exclude its class (e.g. emit gpio.btn.on on an input)
+                    const advert = reg.advertOf?.(ns);
+                    const cls = advert?.resources?.[key];
+                    const pat = advert?.event_patterns?.[`*.${parts.slice(2).join('.')}`];
+                    if (typeof cls === 'string' && pat !== undefined
+                        && Array.isArray(pat.res) && !pat.res.includes(cls)) {
+                        emit({
+                            sev: 'warning', path: e.path,
+                            where: { role },
+                            data: { unit: u, ns, key },
+                            msg: `'${e.name}' on unit ${u}: ${ns} resource ` +
+                                 `'${key}' is class '${cls}' — '${parts.slice(2).join('.')}' ` +
+                                 `is not offered to it (allowed: ${pat.res.join(', ')})`,
+                        });
+                    }
+                }
+            }
+        }
+    },
+});
+
+/* ------------------------------------------------------------------ *
+ *  CAP-007 — a waited-on name is a command, not a fact (TASK-PF-02)    *
+ * ------------------------------------------------------------------ */
+
+fn_registerRule({
+    id: CAP_COMMAND_WAIT_RULE,
+    title: 'a waited-on name is a command, not a fact',
+    level: 'op',
+    needs: ['binding', 'registries'],
+    run(input, ctx, emit) {
+        const op = input as Operation;
+        for (const role of Object.keys(op.roles ?? {})) {
+            const use = fn_collectUse(op, role);
+            const names = use.events.filter((e) => e.name.split('.').length >= 3);
+            if (names.length === 0) continue;
+            for (const u of fn_boundUnits(ctx, role)) {
+                const reg = fn_asRegistry(ctx.registries?.[u], u);
+                if (reg === undefined || reg.source !== 'unit') continue;
+                for (const e of names) {
+                    // a fact (exact or pattern) resolves — nothing to say;
+                    // names that match no pattern at all are CAP-001's /
+                    // CAP-006's findings
+                    if (reg.event(e.name) !== undefined) continue;
+                    if (reg.command?.(e.name) === undefined) continue;
+                    // the Supervisor feeds the plan's own emits back as
+                    // 'self' (playbook §2), so a wait on a command can be
+                    // released by the plan itself — warn, never error.
+                    // Suggest the fact twin when the same resource emits it
+                    const parts = e.name.split('.');
+                    const twin = `${parts[0]}.${parts[1]}.went_${parts.slice(2).join('.')}`;
+                    const hint = reg.event(twin) !== undefined
+                        ? ` — the fact is '${twin}'` : '';
                     emit({
                         sev: 'warning', path: e.path,
                         where: { role },
-                        data: { unit: u, ns, key },
-                        msg: `'${e.name}' names ${ns} resource '${key}' — ` +
-                             `unit ${u} has no such resource ` +
-                             `(known: ${known.join(', ')})` +
-                             (hint !== undefined
-                                 ? ` — did you mean '${hint}'?` : ''),
+                        data: { unit: u, name: e.name },
+                        msg: `'${e.name}' is a command on unit ${u} — ` +
+                             'a wait on it is only released by the ' +
+                             "plan's own emit" + hint,
                     });
                 }
             }

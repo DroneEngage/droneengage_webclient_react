@@ -68,6 +68,20 @@ export interface CapEvent {
     desc?: string;
 }
 
+/**
+ * A per-resource event pattern: the advert key is exactly `*.<verb>` and
+ * it resolves names `<ns>.<key>.<verb>` (TASK-PF-02). `kind` defaults to
+ * "fact"; `res` whitelists the `resources` classes the verb applies to
+ * (absent = all classes). `payload` uses the action param dialect.
+ */
+export interface CapEventPattern {
+    kind?: 'fact' | 'command';
+    /** allowed `resources` classes; absent = every class */
+    res?: string[];
+    payload?: Record<string, CapParam>;
+    desc?: string;
+}
+
 /** Advertised state member: mirrored through MODULE_STATE (6545). */
 export interface CapState {
     desc?: string;
@@ -86,18 +100,20 @@ export interface CapAdvert {
     events?: Record<string, CapEvent>;
     state?: Record<string, CapState>;
     /**
-     * PF-02 (reserved): event name patterns for dynamic surfaces an
-     * `events` map cannot express (keys may embed the resource, e.g.
-     * "<pin>.went_on"). Unknown top-level keys are ignored by older
-     * validators — this is additive.
+     * PF-02: event name patterns for dynamic surfaces an `events` map
+     * cannot express (names embed the resource, e.g. "<pin>.went_on").
+     * Keys are exactly "*.<verb>". Unknown top-level keys are ignored by
+     * older validators — this is additive.
      */
-    event_patterns?: Record<string, CapEvent>;
+    event_patterns?: Record<string, CapEventPattern>;
     /**
-     * PF-02 (reserved): the named resources `<ns>.<key>.<verb>` commands
-     * and notifications address (gpio pins, sound clips, camera channels).
-     * The keys are the surface keys CAP-006 checks.
+     * PF-02: the named resources `<ns>.<key>.<verb>` commands and
+     * notifications address (gpio pins, sound clips, camera channels):
+     * {key: class}, where the class name is module-defined and matched
+     * against a pattern's `res` whitelist. The keys are the surface keys
+     * CAP-006 checks.
      */
-    resources?: Record<string, { desc?: string }>;
+    resources?: Record<string, string>;
 }
 
 /**

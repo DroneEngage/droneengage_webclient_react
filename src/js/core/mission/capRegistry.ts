@@ -22,8 +22,8 @@
 import { PHASE1_ACTIONS } from './capabilities.stub';
 import { fn_isExpr } from './expr/expr';
 import type {
-    CapAction, CapAdvert, CapBridgeEntry, CapEvent, CapParam, CapReportEntry, CapScalarType,
-    UnitCapabilities,
+    CapAction, CapAdvert, CapBridgeEntry, CapEvent, CapEventPattern, CapParam,
+    CapReportEntry, CapScalarType, UnitCapabilities,
 } from './capTypes';
 import type { ValidationError } from './validate';
 
@@ -44,9 +44,24 @@ export interface CapRegistry {
     /** "<ns>.<act>" → params schema from the advert (or untyped stub hints). */
     // eslint-disable-next-line no-unused-vars -- type signature params are documentation
     action(p_name: string): CapRegistryAction | undefined;
-    /** "<ns>.<ev>" → advert event declaration (unit registry only). */
+    /** "<ns>.<ev>" → advert event declaration; a "<ns>.<key>.<verb>"
+     *  name resolves through the advert's kind:"fact" event_patterns
+     *  (PF-02; unit registry only). */
     // eslint-disable-next-line no-unused-vars -- type signature params are documentation
     event(p_name: string): CapEvent | undefined;
+    /**
+     * TASK-PF-02 — "<ns>.<key>.<verb>" → the matching kind:"command"
+     * event_pattern (unit registry only). Emit steps and CAP-007 use
+     * this; fact notifications resolve through event().
+     */
+    // eslint-disable-next-line no-unused-vars -- type signature params are documentation
+    command?(p_name: string): CapEventPattern | undefined;
+    /**
+     * TASK-PF-02 — the advert's `resources` map for `ns` ({key: class}),
+     * or undefined when the advert has none.
+     */
+    // eslint-disable-next-line no-unused-vars -- type signature params are documentation
+    resources?(p_ns: string): Record<string, string> | undefined;
     /**
      * SU-05 — every known action id, sorted (the planner's capability
      * picker). Aliases are included; bridge entries too.
@@ -102,8 +117,39 @@ export function fn_registryFromStub(): CapRegistry {
         namespaces: () => namespaces,
         action: (name) => actions.get(name),
         event: () => undefined,
+        command: () => undefined,
+        resources: () => undefined,
         actions: () => [...actions.keys()].sort(),
     };
+}
+
+/**
+ * PF-02 — resolve a dynamic name "<ns>.<key>.<verb>" against the
+ * advert's `event_patterns` + `resources`: the advert must have a
+ * "*.<verb>" pattern of `p_kind`, and when `resources` is present it
+ * must list `p_key` with a class allowed by the pattern's `res`
+ * (absent `res` = every class; absent `resources` = key unchecked).
+ * `p_verb` is everything after the second token — dot-less, so only a
+ * 3-token name can ever match.
+ */
+export function fn_matchEventPattern(
+    p_advert: CapAdvert | undefined,
+    p_key: string,
+    p_verb: string,
+    p_kind: 'fact' | 'command'
+): CapEventPattern | undefined {
+    const patterns = p_advert?.event_patterns;
+    if (patterns === undefined || patterns === null) return undefined;
+    const pat = patterns[`*.${p_verb}`];
+    if (pat === undefined || pat === null) return undefined;
+    if ((pat.kind ?? 'fact') !== p_kind) return undefined;
+    const resources = p_advert?.resources;
+    if (resources !== undefined && resources !== null) {
+        const cls = resources[p_key];
+        if (typeof cls !== 'string') return undefined;
+        if (pat.res !== undefined && !pat.res.includes(cls)) return undefined;
+    }
+    return pat;
 }
 
 /**
@@ -173,12 +219,25 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
             .map((name) => name.split('.')[1]));
     }
 
+    // PF-02 — dynamic "<ns>.<key>.<verb>" resolution through
+    // event_patterns + resources; exact `events` entries (two tokens)
+    // always win, so the pattern lookup only runs for 3+-token names
+    const findPattern = (name: string, kind: 'fact' | 'command'): CapEventPattern | undefined => {
+        const parts = name.split('.');
+        if (parts.length < 3) return undefined;
+        const advert = adverts.get(parts[0]);
+        if (advert === undefined) return undefined;
+        return fn_matchEventPattern(advert, parts[1], parts.slice(2).join('.'), kind);
+    };
+
     return {
         source: 'unit',
         unit: p_unit,
         namespaces: () => namespaces,
         action: (name) => actions.get(name),
-        event: (name) => events.get(name),
+        event: (name) => events.get(name) ?? findPattern(name, 'fact'),
+        command: (name) => findPattern(name, 'command'),
+        resources: (ns) => adverts.get(ns)?.resources,
         actions: () => [...actions.keys()].sort(),
         owner: (ns) => owners.get(ns),
         advertOf: (ns) => adverts.get(ns),
