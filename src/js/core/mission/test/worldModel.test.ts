@@ -37,8 +37,13 @@ const { createHash } = require('crypto');
 
 interface VectorCase {
     name: string;
-    detections: { id: string; cls: string; t: number; pos: [number, number];
-        unc_m: number; conf: number; src: string; origin?: number }[];
+    detections: ({ id: string; cls: string; t: number; src: string;
+        origin?: number } & (
+        { pos: [number, number]; unc_m: number; conf: number } |
+        /** a raw event payload - routed through fn_wmDetectionFromEvent
+         *  (the W5 payload-class filter); a null result means the
+         *  detection never entered the model */
+        { p: Record<string, unknown> }))[];
     decisions: { tid_ref: string; st: WmState; t: number; by: string; q?: number }[];
     /** optional: capped-away detections (decision anchors) */
     tombstones?: { id: string; cls: string; t: number; pos: [number, number];
@@ -74,8 +79,25 @@ function fn_policies(c: VectorCase): WmPolicyMap | undefined {
     return out;
 }
 
+/** flat entries pass through as-is; entries with a raw payload "p" go
+ *  through the event ingest (W5 filter) — a filtered detection is simply
+ *  absent from the model. */
+function fn_dets(c: VectorCase): WmDetection[] {
+    const out: WmDetection[] = [];
+    for (const d of c.detections) {
+        if ('p' in d) {
+            const det = fn_wmDetectionFromEvent(
+                { id: d.id, src: d.src, t: d.t, n: 'evt', p: d.p }, d.cls);
+            if (det !== null) out.push(det);
+        } else {
+            out.push(d);
+        }
+    }
+    return out;
+}
+
 function fn_compute(c: VectorCase): WmTarget[] {
-    return fn_wmCompute(c.detections, c.decisions, VECTORS.config,
+    return fn_wmCompute(fn_dets(c), c.decisions, VECTORS.config,
                         fn_tombs(c), fn_policies(c), c.clock, c.serves);
 }
 
@@ -126,9 +148,10 @@ describe('P4A-08 world model — order independence', () => {
     for (const c of CASES) {
         test(`permutations agree: ${c.name}`, () => {
             const ref = fn_compute(c);
+            const dets = fn_dets(c);
             for (let seed = 1; seed <= 8; ++seed) {
                 const t2 = fn_wmCompute(
-                    fn_shuffle(c.detections, seed * 31 + 7),
+                    fn_shuffle(dets, seed * 31 + 7),
                     fn_shuffle(c.decisions, seed * 17 + 3),
                     VECTORS.config, fn_tombs(c), fn_policies(c), c.clock,
                     c.serves !== undefined ? fn_shuffle(c.serves, seed * 13 + 5) : undefined);

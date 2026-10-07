@@ -2172,6 +2172,187 @@
         "digest_input": "d1:served:1",
         "digest": "61ea1dd9f9bb145c"
       }
+    },
+    {
+      "name": "payload class mismatch: a car box never anchors a person target",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "src": "u1",
+          "p": {
+            "pos": [
+              31,
+              35
+            ],
+            "conf": 0.9,
+            "class": "car"
+          }
+        },
+        {
+          "id": "d2",
+          "cls": "person",
+          "t": 2000,
+          "src": "u2",
+          "p": {
+            "pos": [
+              31.00009,
+              35
+            ],
+            "conf": 0.8,
+            "unc_m": 8,
+            "class": "person"
+          }
+        }
+      ],
+      "decisions": [
+        {
+          "tid_ref": "d1",
+          "st": "confirmed",
+          "t": 5,
+          "by": "g"
+        }
+      ],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d2",
+            "cls": "person",
+            "pos": [
+              31.00009,
+              35
+            ],
+            "unc_m": 8,
+            "conf": 0.8,
+            "st": "candidate",
+            "members": [
+              "d2"
+            ],
+            "srcs": [
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d2:candidate:1",
+        "digest": "a4b4af63c8cf7f2c"
+      }
+    },
+    {
+      "name": "payload class null or absent counts (legacy)",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "src": "u1",
+          "p": {
+            "pos": [
+              31,
+              35
+            ],
+            "class": null
+          }
+        },
+        {
+          "id": "d2",
+          "cls": "person",
+          "t": 2000,
+          "src": "u1",
+          "p": {
+            "pos": [
+              31.001,
+              35
+            ],
+            "conf": 0.7
+          }
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 50,
+            "conf": 0.5,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          },
+          {
+            "tid": "d2",
+            "cls": "person",
+            "pos": [
+              31.001,
+              35
+            ],
+            "unc_m": 50,
+            "conf": 0.7,
+            "st": "candidate",
+            "members": [
+              "d2"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1;d2:candidate:1",
+        "digest": "a306274c9266a44e"
+      }
+    },
+    {
+      "name": "payload class matching the declared class counts",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "src": "u1",
+          "p": {
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.9,
+            "class": "person"
+          }
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.9,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1",
+        "digest": "eb53f831d8f5fc15"
+      }
     }
   ]
 }

@@ -51,7 +51,7 @@ export const PHASE1_NAMESPACES: ReadonlySet<string> = new Set(
  * `<ns>.<ev>` ids a module fires as Sync_EventFire.
  */
 export const PHASE1_EVENTS: Record<string, { payload?: string[] }> = {
-    'detect.detected':   { payload: ['pos', 'conf'] },
+    'detect.detected':   { payload: ['pos', 'conf', 'class', 'unc_m'] },
     'sdr.signal':        { payload: ['pos', 'rssi_dbm'] },
     'camera.captured':   { payload: ['file'] },
     'payload.released':  {},
