@@ -25,6 +25,7 @@ import {
     fn_capWithArgs, fn_checkOpStart, fn_compileEmitStep, fn_compileStepActions, fn_normalizeTrigger,
 } from './compileActions';
 import { fn_holdItem, fn_contingencyItem } from './fcHolds';
+import { fn_compileLaunch, fn_launchFence } from './launch';
 import { MAV_CMD_NAV_LAST, MAV_FRAME_GLOBAL_RELATIVE_ALT } from './mavConst';
 import {
     RESERVED_MISSION_TARGET,
@@ -754,6 +755,9 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         pkg.role_start = role.start ?? 'air';
         pkg.auto_launch = role.auto_launch ?? false;
         if (role.layer !== undefined) pkg.role_layer = role.layer;
+        // P4F-04 — the bound role's launch envelope rides the package
+        // (hashed); a role without `launch` compiles byte-identical.
+        if (role.launch !== undefined) pkg.launch = fn_compileLaunch(role.launch, op);
         // P4B-07 — every role's reserved layer rides every package so
         // each coordinator/vehicle skips the same set (sorted unique);
         // ops without layered roles stay byte-identical.
@@ -828,6 +832,12 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         const fences = (op.fences ?? [])
             .filter((fence) => fence.roles === undefined || fence.roles.includes(p_binding.role))
             .map(fn_fenceWire);
+        // P4F-04 (D6) — the launch envelope becomes a hard keep-inside
+        // fence on this role's package: a breach inside the envelope
+        // stops the flight through the normal handler path.
+        if (pkg.launch !== undefined) {
+            fences.push(fn_fenceWire(fn_launchFence(p_binding.role, pkg.launch.envelope)));
+        }
         if (fences.length > 0) {
             pkg.fences = fences;
         }

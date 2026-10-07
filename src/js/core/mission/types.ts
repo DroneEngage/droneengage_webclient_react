@@ -104,6 +104,32 @@ export type OncePer = 'target' | 'event' | 'run';
 /** P4B-01 — role start state ($defs.roleStart): 'ground' roles may auto_launch. */
 export type RoleStart = 'air' | 'ground';
 
+/**
+ * P4F-04 — a role's unattended-launch envelope ($defs.roleLaunch): the
+ * bounds inside which a bound unit may launch without a live operator.
+ * `start:'ground'` + `auto_launch:true` required (validator-enforced).
+ */
+export interface RoleLaunch {
+    /** allow-listed provenance tokens: role names of this op, 'gcs', 'self'. */
+    sources: string[];
+    /** missions/templates of this role it may launch into (flight only). */
+    missions: string[];
+    /** 'op.area' or an explicit convex polygon [[lat,lng],…] (3..200 pts, <= 20 km across). */
+    area: 'op.area' | [number, number][];
+    /** metres, relative to home (flat-ground assumption); 10..500. */
+    max_alt_m: number;
+    /** metres horizontal from home; 50..20000. */
+    max_range_m: number;
+    /** seconds, arm -> landing/RTL complete; 60..7200. */
+    max_flight_s: number;
+    /** battery % 20..100; default params.launch_min_bat, else 60. */
+    min_bat?: number;
+    /** one grant's max validity, seconds 60..86400; default 14400. */
+    valid_for_s?: number;
+    /** launches per grant, 1..3; default 1. */
+    max_launches?: number;
+}
+
 /** P4B-01 — the operation's shared altitude layers ($defs.altLayers), relative frame. */
 export interface AltLayers {
     /** layer 0 altitude, metres. */
@@ -400,6 +426,12 @@ export interface Role {
     start?: RoleStart;
     /** P4B-09 — the supervisor may launch this role (start:'ground' only). */
     auto_launch?: boolean;
+    /**
+     * P4F-04 — the unattended-launch envelope: needs start:'ground' +
+     * auto_launch:true; compiled into the package's `launch` block and
+     * bounded by a hard keep-inside fence.
+     */
+    launch?: RoleLaunch;
     /** P4B-07 — a reserved altitude-layer index (< alt_layers.count, unique per role). */
     layer?: number;
 }
@@ -845,6 +877,35 @@ export interface FleetMeta {
 }
 
 /**
+ * P4F-04 — the resolved launch envelope carried in the package: the
+ * area as an explicit polygon (op.area resolved), every default filled
+ * in, plus speed_mps (params.speed, else 5 — the shared ETA rule the
+ * GCS and the vehicle both use for feasibility estimates).
+ */
+export interface PkgLaunchEnvelope {
+    sources: string[];
+    missions: string[];
+    area: [number, number][];
+    max_alt_m: number;
+    max_range_m: number;
+    max_flight_s: number;
+    min_bat: number;
+    valid_for_s: number;
+    max_launches: number;
+    speed_mps: number;
+}
+
+/**
+ * P4F-04 — the package launch block: the resolved envelope plus
+ * "sha256:" + hex(SHA-256(canonicalJson(envelope))). The grant a GCS
+ * sends on 1094 authorize binds to this hash.
+ */
+export interface PkgLaunch {
+    envelope: PkgLaunchEnvelope;
+    envelope_hash: string;
+}
+
+/**
  * P4A-12 — a compiled fence in the v1 wire form (js_plan_fence.js emits
  * the same object): n fence name, a hard (1|0), o keep-outside (1|0),
  * r int metres (circle radius_m; polygon/line max_dist_m or 0),
@@ -925,6 +986,11 @@ export interface Package {
      */
     role_start?: RoleStart;
     auto_launch?: boolean;
+    /**
+     * P4F-04 — the resolved launch envelope + hash, present iff the
+     * bound role declares `launch`. Part of the hashed content.
+     */
+    launch?: PkgLaunch;
     role_layer?: number;
     /**
      * P4B-07 — every role's reserved altitude-layer index (sorted

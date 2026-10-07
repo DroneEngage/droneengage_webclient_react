@@ -25,7 +25,7 @@ import {
 } from './geo/generators';
 import {
     fn_isConvex, fn_polyToEnu, fn_isSimpleXy, fn_project, fn_footprintSpacing,
-    fn_spanM, type LatLng,
+    fn_spanM, fn_containsXySimple, type LatLng,
 } from './geo/geoCore';
 import { OP_EVENT_NAMES, SYS_EVENT_PAYLOADS, type Operation } from './types';
 
@@ -2137,13 +2137,163 @@ function fn_validateFences(fences: unknown, roleVehicle: ReadonlyMap<string, str
     }
 }
 
+const LAUNCH_KEYS = fn_allowedKeys('roleLaunch');
+const LAUNCH_SOURCE_TOKENS = new Set(['gcs', 'self']);
+
+/** P4F-04 — the doc-level context a role's `launch` block resolves against. */
+interface RoleLaunchCtx {
+    roleNames: ReadonlySet<string>;
+    /** doc.missions[roleName] (raw, unvalidated) — the role's library */
+    missionsLib: unknown;
+    /** the declared+valid op.area polygon */
+    opArea?: LatLng[];
+    /** doc.handlers (raw) — geofence must resolve rtl|land (D6) */
+    handlers: unknown;
+    /** params.launch_min_bat when declared */
+    launchMinBat?: number;
+    /** op.alt_layers {base, step} when declared — the layer-alt check */
+    altLayers?: { base: number; step: number };
+}
+
+/**
+ * P4F-04 — the role's unattended-launch envelope: eligibility, allow-list,
+ * mission and area resolution, numeric ranges and the geofence handler.
+ */
+function fn_validateRoleLaunch(role: Record<string, unknown>, roleName: string,
+    path: string, ctx: RoleLaunchCtx, err: Sink, warn: Sink): void {
+    const launch = role.launch;
+    if (launch === undefined) return;
+    const lpath = `${path}.launch`;
+    if (!fn_isObject(launch)) {
+        err(lpath, 'launch must be an object {sources, missions, area, max_alt_m, max_range_m, max_flight_s, min_bat?, valid_for_s?, max_launches?}');
+        return;
+    }
+    fn_warnUnknownKeys(launch, LAUNCH_KEYS, lpath, warn);
+    if (role.start !== 'ground' || role.auto_launch !== true) {
+        err(lpath, `launch requires start:'ground' + auto_launch:true — auto_launch alone keeps the live approval only (P4B-09)`);
+    }
+    // D6 — a breach inside the envelope must stop the flight, never continue
+    const gf = fn_isObject(ctx.handlers) ? ctx.handlers.geofence : undefined;
+    if (gf !== 'rtl' && gf !== 'land') {
+        err(lpath, `a launch role needs handlers.geofence 'rtl' or 'land' (resolved '${typeof gf === 'string' ? gf : 'continue'}')`);
+    }
+    // sources — allow-listed provenance tokens
+    const spath = `${lpath}.sources`;
+    if (!Array.isArray(launch.sources) || launch.sources.length === 0) {
+        err(spath, `launch.sources must be a non-empty array (role names of this op, 'gcs', 'self')`);
+    } else {
+        for (let i = 0; i < launch.sources.length; ++i) {
+            const s: unknown = launch.sources[i];
+            const ipath = `${spath}[${i}]`;
+            if (typeof s !== 'string' || (!ctx.roleNames.has(s) && !LAUNCH_SOURCE_TOKENS.has(s))) {
+                err(ipath, `launch source ${JSON.stringify(s)} must be a role of this op, 'gcs' or 'self'`);
+            } else if (s === roleName) {
+                warn(ipath, `role '${roleName}' lists itself as a launch source — a sibling unit of the same role may trigger it`);
+            }
+        }
+    }
+    // missions — flight missions/templates of this role, never 'auto' approval
+    const mpath = `${lpath}.missions`;
+    const lib = fn_isObject(ctx.missionsLib) ? ctx.missionsLib : {};
+    if (!Array.isArray(launch.missions) || launch.missions.length === 0) {
+        err(mpath, `launch.missions must be a non-empty array of this role's flight missions/templates`);
+    } else {
+        for (let i = 0; i < launch.missions.length; ++i) {
+            const mid: unknown = launch.missions[i];
+            const ipath = `${mpath}[${i}]`;
+            if (typeof mid !== 'string' || lib[mid] === undefined) {
+                err(ipath, `launch mission ${JSON.stringify(mid)} is not a mission of role '${roleName}'`);
+                continue;
+            }
+            const m: unknown = lib[mid];
+            if (fn_isObject(m) && m.gen === undefined && fn_missionIsSensor(m)) {
+                err(ipath, `launch mission '${mid}' is a sensor mission — only flight missions/templates may launch`);
+            }
+            if (fn_isObject(m) && m.gen !== undefined) {
+                // ground-start resolves an absent approval to 'operator';
+                // only an explicit 'auto' can fail
+                if (fn_approvalIsAuto(m.approval)) {
+                    err(`${ipath}.approval`, `launch mission '${mid}' must have an approval of 'operator' or {auto_with_veto} — never 'auto'`);
+                }
+            }
+        }
+    }
+    // area — 'op.area' or an explicit convex polygon, bounded like op.area
+    const apath = `${lpath}.area`;
+    if (launch.area === 'op.area') {
+        if (ctx.opArea === undefined) {
+            err(apath, `launch.area 'op.area' needs a declared op area`);
+        }
+    } else if (Array.isArray(launch.area)) {
+        let ptsOk = launch.area.length >= 3 && launch.area.length <= 200;
+        if (!ptsOk) {
+            err(apath, `launch.area needs 3..200 points (got ${launch.area.length})`);
+        }
+        for (let i = 0; i < launch.area.length; ++i) {
+            if (!fn_isLatLngPt(launch.area[i])) {
+                err(`${apath}[${i}]`, 'a launch.area point must be [lat,lng] in range');
+                ptsOk = false;
+            }
+        }
+        if (ptsOk) {
+            const poly = launch.area as LatLng[];
+            if (!fn_isConvex(poly)) {
+                err(apath, 'launch.area must be a convex polygon');
+            } else if (fn_spanM(fn_polyToEnu(poly).pts) > GEO_MAX_REGION_M) {
+                err(apath, 'launch.area must be at most 20 km across');
+            } else if (ctx.opArea !== undefined) {
+                const { proj, pts } = fn_polyToEnu(ctx.opArea);
+                if (!poly.every((p) => fn_containsXySimple(pts, proj.toEnu(p)))) {
+                    warn(apath, `launch.area is not inside op.area — the launch fence and the op boundary disagree`);
+                }
+            }
+        }
+    } else {
+        err(apath, `launch.area must be 'op.area' or a polygon [[lat,lng],…] (3..200 pts)`);
+    }
+    // numeric ranges
+    const num = (key: string, lo: number, hi: number, req: boolean): void => {
+        const v: unknown = launch[key];
+        if (v === undefined) {
+            if (req) err(`${lpath}.${key}`, `launch.${key} is required (${lo}..${hi})`);
+            return;
+        }
+        if (!fn_isNum(v) || v < lo || v > hi) {
+            err(`${lpath}.${key}`, `launch.${key} must be a number ${lo}..${hi}`);
+        }
+    };
+    num('max_alt_m', 10, 500, true);
+    num('max_range_m', 50, 20000, true);
+    num('max_flight_s', 60, 7200, true);
+    num('valid_for_s', 60, 86400, false);
+    if (launch.min_bat !== undefined) {
+        if (!fn_isNum(launch.min_bat) || launch.min_bat < 20 || launch.min_bat > 100) {
+            err(`${lpath}.min_bat`, 'launch.min_bat must be a battery percent in 20..100');
+        } else if (ctx.launchMinBat !== undefined && launch.min_bat < ctx.launchMinBat) {
+            warn(`${lpath}.min_bat`, `launch.min_bat ${launch.min_bat} < params.launch_min_bat ${ctx.launchMinBat} — the vehicle uses the max of both`);
+        }
+    }
+    if (launch.max_launches !== undefined &&
+        (!fn_isInt(launch.max_launches) || launch.max_launches < 1 || launch.max_launches > 3)) {
+        err(`${lpath}.max_launches`, 'launch.max_launches must be an integer 1..3');
+    }
+    // the role's reserved layer must fit under the ceiling
+    if (fn_isNum(launch.max_alt_m) && typeof role.layer === 'number' && ctx.altLayers !== undefined) {
+        const layerAlt = ctx.altLayers.base + (role.layer as number) * ctx.altLayers.step;
+        if (layerAlt > (launch.max_alt_m as number)) {
+            err(`${lpath}.max_alt_m`, `the role's layer altitude ${layerAlt} m (base + layer·step) exceeds launch.max_alt_m ${launch.max_alt_m}`);
+        }
+    }
+}
+
 /**
  * P4B-01/P4B-07 — `p_layers` is op.alt_layers.count when declared; a role's
  * `layer` must be inside it. `p_usedLayers` carries one role's layers across
  * the roles loop so a claimed layer is reserved to one role.
  */
-function fn_validateRole(role: unknown, path: string, registry: CapRegistry,
-    p_layers: number | undefined, p_usedLayers: Set<number>, err: Sink, warn: Sink): void {
+function fn_validateRole(role: unknown, path: string, roleName: string, registry: CapRegistry,
+    p_layers: number | undefined, p_usedLayers: Set<number>,
+    p_lctx: RoleLaunchCtx, err: Sink, warn: Sink): void {
     if (!fn_isObject(role)) {
         err(path, 'role must be an object {count, vehicle?, requires?}');
         return;
@@ -2186,9 +2336,9 @@ function fn_validateRole(role: unknown, path: string, registry: CapRegistry,
         }
     }
     // P4B-01/P4B-07 — a static role has no flight lane: no start state,
-    // no auto_launch, no altitude layer.
+    // no auto_launch, no altitude layer, no launch envelope.
     if (role.vehicle === 'static') {
-        for (const key of ['start', 'auto_launch', 'layer']) {
+        for (const key of ['start', 'auto_launch', 'layer', 'launch']) {
             if (role[key] !== undefined) {
                 err(`${path}.${key}`, `'${key}' is not allowed on a static role — it has no flight lane`);
             }
@@ -2215,6 +2365,7 @@ function fn_validateRole(role: unknown, path: string, registry: CapRegistry,
             p_usedLayers.add(role.layer);
         }
     }
+    fn_validateRoleLaunch(role, roleName, path, p_lctx, err, warn);
 }
 
 /* ------------------------------------------------------------------ *
@@ -2562,6 +2713,18 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
         err('roles', 'roles must be an object {name: {count, vehicle?, requires?}}');
     }
     if (roles !== undefined) {
+        // P4F-04 — doc context the role's `launch` block resolves against.
+        const launchCtx: RoleLaunchCtx = {
+            roleNames: new Set(Object.keys(roles)),
+            missionsLib: undefined,
+            opArea: hasArea ? (doc.area as LatLng[]) : undefined,
+            handlers: doc.handlers,
+            launchMinBat: fn_isObject(doc.params) && fn_isNum(doc.params.launch_min_bat)
+                ? doc.params.launch_min_bat : undefined,
+            altLayers: fn_isObject(doc.alt_layers) && fn_isNum(doc.alt_layers.base)
+                    && fn_isNum(doc.alt_layers.step)
+                ? { base: doc.alt_layers.base, step: doc.alt_layers.step } : undefined,
+        };
         // P4B-07 — altitude layers are claimed: one role owns each layer.
         const usedLayers = new Set<number>();
         for (const name of Object.keys(roles)) {
@@ -2569,7 +2732,8 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
             if (!RE_ID.test(name)) {
                 err(rpath, `role name '${name}' must match ${RE_ID.source}`);
             }
-            fn_validateRole(roles[name], rpath, registry, altLayersCount, usedLayers, err, warn);
+            launchCtx.missionsLib = fn_isObject(doc.missions) ? doc.missions[name] : undefined;
+            fn_validateRole(roles[name], rpath, name, registry, altLayersCount, usedLayers, launchCtx, err, warn);
         }
     }
     // P4A-02 — role names + max bound counts for gate conditions
@@ -2699,9 +2863,19 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     if (fn_isObject(roleObj) && roleObj.vehicle === 'static') {
                         err(`${libPath}.${mid}.gen`, `role '${roleName}' is static — a template generates flight geometry it cannot run`);
                     }
+                    // P4F-04 — a template named in the role's launch.missions
+                    // launches inside the declared envelope: 'operator' or
+                    // {auto_with_veto} allowed (the grant gates it), 'auto' no.
+                    const inLaunchSet = fn_isObject(roleObj) && fn_isObject(roleObj.launch)
+                        && Array.isArray(roleObj.launch.missions)
+                        && roleObj.launch.missions.includes(mid);
+                    const apprOk = inLaunchSet
+                        ? m.approval === 'operator'
+                            || (fn_isObject(m.approval) && m.approval.auto_with_veto !== undefined)
+                        : m.approval === 'operator';
                     if (fn_isObject(roleObj) && roleObj.start === 'ground' && roleObj.auto_launch === true
-                        && m.approval !== undefined && m.approval !== 'operator') {
-                        err(`${libPath}.${mid}.approval`, `template '${mid}' launches a ground-started role — a launch approval must be 'operator' (never 'auto' or {auto_with_veto})`);
+                        && m.approval !== undefined && !apprOk) {
+                        err(`${libPath}.${mid}.approval`, `template '${mid}' launches a ground-started role — a launch approval must be 'operator'${inLaunchSet ? ' or {auto_with_veto}' : ''} (never 'auto'${inLaunchSet ? '' : ' or {auto_with_veto}'})`);
                     }
                 }
                 for (const ns of sensorNs) {

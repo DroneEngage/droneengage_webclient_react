@@ -1,0 +1,225 @@
+{
+  "schema": "de.package/2.3",
+  "op": "launch_envelope",
+  "op_hash": "sha256:d8d0d47bfad384c17cd9da4044d336310f01f3f6a9d484bb0b6f4e42a0ee2755",
+  "role": "amb",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [],
+  "missions": {},
+  "manifest": [],
+  "events": {},
+  "handlers": {
+    "geofence": "rtl"
+  },
+  "fleet": {
+    "roles": {
+      "searcher": {
+        "count": 1
+      },
+      "amb": {
+        "count": 1
+      }
+    },
+    "phases": [],
+    "event_ttl": {}
+  },
+  "templates": {
+    "deliver_med": {
+      "trigger": {
+        "type": "manual"
+      },
+      "priority": 0,
+      "precheck": [],
+      "approval": "operator",
+      "transit": false,
+      "gen": {
+        "type": "deliver",
+        "params": {
+          "to": [
+            -35.363,
+            149.165
+          ],
+          "transit_alt": 60,
+          "drop_alt": 8,
+          "hover_s": 150
+        }
+      },
+      "each_point": {
+        "actions": [
+          {
+            "on": "reached",
+            "do": "payload.release",
+            "approval": "operator"
+          }
+        ]
+      },
+      "post_items": [
+        {
+          "c": 19,
+          "ft": 3,
+          "mv": [
+            300,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "c": 20,
+          "ft": 2,
+          "mv": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "c": 17,
+          "ft": 3,
+          "mv": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "post_rows": [
+        {
+          "seq": 1,
+          "mission": "deliver_med",
+          "step": "end",
+          "kind": "end.hold"
+        },
+        {
+          "seq": 2,
+          "mission": "deliver_med",
+          "step": "end",
+          "kind": "end.contingency"
+        },
+        {
+          "seq": 3,
+          "mission": "deliver_med",
+          "step": "end",
+          "kind": "end.guard"
+        }
+      ],
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "area": [
+    [
+      -35.357872,
+      149.15973
+    ],
+    [
+      -35.357872,
+      149.170744
+    ],
+    [
+      -35.368652,
+      149.170744
+    ],
+    [
+      -35.368652,
+      149.15973
+    ]
+  ],
+  "alt_layers": {
+    "base": 40,
+    "step": 6,
+    "count": 4
+  },
+  "params": {
+    "launch_min_bat": 60,
+    "approval_timeout_s": 90,
+    "speed": 7
+  },
+  "role_start": "ground",
+  "auto_launch": true,
+  "role_layer": 1,
+  "launch": {
+    "envelope": {
+      "sources": [
+        "gcs",
+        "searcher"
+      ],
+      "missions": [
+        "deliver_med"
+      ],
+      "area": [
+        [
+          -35.357872,
+          149.15973
+        ],
+        [
+          -35.357872,
+          149.170744
+        ],
+        [
+          -35.368652,
+          149.170744
+        ],
+        [
+          -35.368652,
+          149.15973
+        ]
+      ],
+      "max_alt_m": 80,
+      "max_range_m": 3000,
+      "max_flight_s": 900,
+      "min_bat": 70,
+      "valid_for_s": 14400,
+      "max_launches": 1,
+      "speed_mps": 7
+    },
+    "envelope_hash": "sha256:abc59b346b4b5b2f83ae39d03a67a010809b7628f9be22023afa57529149f118"
+  },
+  "reserved_layers": [
+    1
+  ],
+  "fences": [
+    {
+      "0": {
+        "a": -35.357872,
+        "g": 149.15973
+      },
+      "1": {
+        "a": -35.357872,
+        "g": 149.170744
+      },
+      "2": {
+        "a": -35.368652,
+        "g": 149.170744
+      },
+      "3": {
+        "a": -35.368652,
+        "g": 149.15973
+      },
+      "n": "launch.amb",
+      "a": 1,
+      "o": 0,
+      "r": 0,
+      "t": 2,
+      "c": 4
+    }
+  ],
+  "hash": "sha256:127cb6a8ccc27ebe441a56465d10076706f49ab8b76ae7cda20e97631775e860"
+}

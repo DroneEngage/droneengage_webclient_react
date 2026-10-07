@@ -7,9 +7,12 @@
  */
 import {
     CDeploySession, fn_prepareMsg, fn_startMsg, fn_abortMsg, fn_statusMsg,
+    fn_authorizeMsg, fn_revokeLaunchMsg, fn_buildGrant, fn_sanitizeSession,
+    CLaunchGrantError,
     DEPLOY_PREPARE_TIMEOUT_MS, DEPLOY_START_IN_MS,
     type DeploySessionData,
 } from '../deploySession';
+import type { PkgLaunch } from '../../types';
 
 // jest injects describe/it/expect at runtime; no @types/jest is installed
 // and @jest/globals drags in the broken @types/node (see tsconfig "types": []).
@@ -203,5 +206,147 @@ describe('wire messages', () => {
             .toEqual({ a: 'abort', run: 'run-1', why: 'test' });
         expect(fn_statusMsg({ run: 'run-1' }))
             .toEqual({ a: 'status', run: 'run-1' });
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  P4F-04 — launch grants: builders, reducer folds, wire shapes       *
+ * ------------------------------------------------------------------ */
+
+const LAUNCH_PKG: { launch: PkgLaunch } = {
+    launch: {
+        envelope: {
+            sources: ['gcs'], missions: ['deliver_med'],
+            area: [[-35.36, 149.16], [-35.36, 149.17], [-35.37, 149.17]],
+            max_alt_m: 80, max_range_m: 3000, max_flight_s: 900,
+            min_bat: 70, valid_for_s: 14400, max_launches: 2, speed_mps: 5,
+        },
+        envelope_hash: 'sha256:env1',
+    },
+};
+
+function threw(fn: () => unknown): CLaunchGrantError | undefined {
+    try { fn(); } catch (e) {
+        return e instanceof CLaunchGrantError ? e : undefined;
+    }
+    return undefined;
+}
+
+describe('P4F-04 launch grants — builder', () => {
+    it('mints a grant bound to unit/role/envelope with bounds', () => {
+        const g = fn_buildGrant(LAUNCH_PKG, 'amb', 'U1', 'run-1',
+            { by: 'op@site', gcs: 'G1', id: 'gid-1' });
+        expect(g).toEqual({
+            id: 'gid-1', role: 'amb', party: 'U1',
+            envelope_hash: 'sha256:env1',
+            valid_for_s: 14400, max_launches: 2,
+            by: 'op@site', gcs: 'G1',
+        });
+    });
+
+    it('a package without launch rejects', () => {
+        expect(threw(() => fn_buildGrant({}, 'amb', 'U1', 'run-1',
+            { by: 'op', gcs: 'G1' }))?.code).toBe('no_envelope');
+    });
+
+    it('bounds above the envelope reject', () => {
+        expect(threw(() => fn_buildGrant(LAUNCH_PKG, 'amb', 'U1', 'run-1',
+            { validForS: 20000, by: 'op', gcs: 'G1' }))?.code).toBe('bounds');
+        expect(threw(() => fn_buildGrant(LAUNCH_PKG, 'amb', 'U1', 'run-1',
+            { maxLaunches: 3, by: 'op', gcs: 'G1' }))?.code).toBe('bounds');
+        // at the bound is fine
+        const g = fn_buildGrant(LAUNCH_PKG, 'amb', 'U1', 'run-1',
+            { validForS: 14400, maxLaunches: 2, by: 'op', gcs: 'G1' });
+        expect(g.valid_for_s).toBe(14400);
+    });
+
+    it('a minted id looks like a uuid when crypto is available', () => {
+        const g = fn_buildGrant(LAUNCH_PKG, 'amb', 'U1', 'run-1', { by: 'op', gcs: 'G1' });
+        expect(typeof g.id).toBe('string');
+        expect(g.id.length > 0).toBe(true);
+    });
+});
+
+describe('P4F-04 launch grants — wire shapes', () => {
+    it('authorize carries the frozen grant object', () => {
+        const g = fn_buildGrant(LAUNCH_PKG, 'amb', 'U1', 'run-1',
+            { by: 'op@site', gcs: 'G1', id: 'gid-1', validForS: 100, maxLaunches: 1 });
+        expect(fn_authorizeMsg({ run: 'run-1', grant: g })).toEqual({
+            a: 'authorize', run: 'run-1',
+            grant: {
+                id: 'gid-1', role: 'amb', party: 'U1',
+                envelope_hash: 'sha256:env1', valid_for_s: 100,
+                max_launches: 1, by: 'op@site', gcs: 'G1',
+            },
+        });
+    });
+
+    it('revoke_launch carries run + grant id', () => {
+        expect(fn_revokeLaunchMsg({ run: 'run-1', grantId: 'gid-1' }))
+            .toEqual({ a: 'revoke_launch', run: 'run-1', grant: 'gid-1' });
+    });
+});
+
+describe('P4F-04 launch grants — reducer', () => {
+    it('ready folds site_auto_launch + launch.envelope_hash', () => {
+        const s = mkSession([{ party: 'U1', role: 'amb' }]);
+        s.fn_noteReply('U1', {
+            a: 'ready', run: 'run-1', hash: 'sha256:pkg',
+            site_auto_launch: true,
+            launch: { has_envelope: true, envelope_hash: 'sha256:env1' },
+        });
+        const u = s.fn_unit('U1');
+        expect(u?.siteAutoLaunch).toBe(true);
+        expect(u?.launchEnvelopeHash).toBe('sha256:env1');
+    });
+
+    it('ready without launch fields leaves them undefined', () => {
+        const s = mkSession([{ party: 'U1', role: 'r' }]);
+        s.fn_noteReply('U1', { a: 'ready', run: 'run-1' });
+        const u = s.fn_unit('U1');
+        expect(u?.siteAutoLaunch).toBeUndefined();
+        expect(u?.launchEnvelopeHash).toBeUndefined();
+    });
+
+    it('grant replies fold every st with id/why/left_s/uses_left', () => {
+        const s = mkSession([{ party: 'U1', role: 'amb' }]);
+        s.fn_noteReply('U1', { a: 'grant', run: 'run-1', grant: 'g1', st: 'valid', left_s: 14400, uses_left: 2 });
+        expect(s.fn_unit('U1')?.grant).toEqual({ id: 'g1', st: 'valid', why: undefined, leftS: 14400, usesLeft: 2 });
+        s.fn_noteReply('U1', { a: 'grant', run: 'run-1', grant: 'g1', st: 'used', uses_left: 1 });
+        expect(s.fn_unit('U1')?.grant?.st).toBe('used');
+        s.fn_noteReply('U1', { a: 'grant', run: 'run-1', grant: 'g1', st: 'rejected', why: 'envelope mismatch' });
+        expect(s.fn_unit('U1')?.grant?.why).toBe('envelope mismatch');
+        s.fn_noteReply('U1', { a: 'grant', run: 'run-1', grant: 'g1', st: 'void', why: 'revoked' });
+        expect(s.fn_unit('U1')?.grant?.st).toBe('void');
+    });
+
+    it('a foreign-run grant is ignored; an unknown st is ignored', () => {
+        const s = mkSession([{ party: 'U1', role: 'amb' }]);
+        expect(s.fn_noteReply('U1', { a: 'grant', run: 'run-2', grant: 'g1', st: 'valid' })).toBe(false);
+        expect(s.fn_noteReply('U1', { a: 'grant', run: 'run-1', grant: 'g1', st: 'bogus' })).toBe(false);
+        expect(s.fn_unit('U1')?.grant).toBeUndefined();
+    });
+
+    it('status.launch folds into the grant state and none clears it', () => {
+        const s = mkSession([{ party: 'U1', role: 'amb' }]);
+        s.fn_noteReply('U1', {
+            a: 'status', run: 'run-1', st: 'READY',
+            launch: { grant: 'valid', id: 'g7', left_s: 1000, uses_left: 1 },
+        });
+        expect(s.fn_unit('U1')?.grant).toEqual({ id: 'g7', st: 'valid', why: undefined, leftS: 1000, usesLeft: 1 });
+        s.fn_noteReply('U1', { a: 'status', run: 'run-1', st: 'READY', launch: { grant: 'none' } });
+        expect(s.fn_unit('U1')?.grant).toBeUndefined();
+    });
+});
+
+describe('P4F-04 launch grants — never stored', () => {
+    it('fn_sanitizeSession strips grant state; the live data keeps it', () => {
+        const s = mkSession([{ party: 'U1', role: 'amb' }]);
+        s.fn_noteReply('U1', { a: 'grant', run: 'run-1', grant: 'g1', st: 'valid' });
+        const sanitized = fn_sanitizeSession(s.fn_data());
+        expect(s.fn_unit('U1')?.grant?.st).toBe('valid');          // live untouched
+        expect(sanitized.units[0].grant).toBeUndefined();          // persisted clean
+        expect(sanitized.units[0].party).toBe('U1');
+        expect(sanitized.run).toBe('run-1');
     });
 });

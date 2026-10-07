@@ -49,6 +49,7 @@ import {
 import { fn_opFenceAppliesToRole } from './js_op_fence.js';
 import {
     CDeploySession, fn_prepareMsg, fn_startMsg, fn_abortMsg, fn_statusMsg,
+    fn_sanitizeSession,
     DEPLOY_START_IN_MS,
 } from '../core/mission/deploy/deploySession';
 import {
@@ -772,7 +773,9 @@ class ClssOpDeploy {
         try {
             const data = {
                 binding: c_deploy.binding,
-                session: this.m_session ? this.m_session.fn_data() : null,
+                // P4F-04 — grants are never persisted; a restored unit's
+                // grant state comes back from the unit's replies only.
+                session: this.m_session ? fn_sanitizeSession(this.m_session.fn_data()) : null,
             };
             window.localStorage.setItem(C_PERSIST_KEY, JSON.stringify(data));
         } catch (e) { /* storage full/blocked - the deploy still works live */ }
@@ -860,6 +863,7 @@ class ClssOpDeploy {
                             u.why = 'restore pending';
                         }
                         u.armed = false;   // stale arm flags never survive a reload
+                        u.grant = undefined;   // P4F-04 — stored grants are never trusted
                     }
                     this.m_session = new CDeploySession(c_sess);
                     this.fn_setDeploy({

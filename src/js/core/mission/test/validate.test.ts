@@ -1760,3 +1760,246 @@ describe('P4B-09 approvals', () => {
         expect(res.errors).toEqual([]);
     });
 });
+
+/* ------------------------------------------------------------------ *
+ *  P4F-04 — the role launch envelope (unattended launch grant)        *
+ * ------------------------------------------------------------------ */
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function opLaunchRole(): any {
+    // a valid launch op: geofence 'rtl', op area, layers, an 'operator'
+    // template in launch.missions and a plain flight mission to reuse.
+    return {
+        fileType: 'de_operation',
+        schema: 'de.operation/2',
+        op: 'lg',
+        params: { launch_min_bat: 60, approval_timeout_s: 90 },
+        area: [
+            [-35.357872, 149.15973],
+            [-35.357872, 149.170744],
+            [-35.368652, 149.170744],
+            [-35.368652, 149.15973],
+        ],
+        alt_layers: { base: 40, step: 6, count: 4 },
+        roles: {
+            searcher: { count: 1, vehicle: 'copter' },
+            amb: {
+                count: 1, vehicle: 'copter', start: 'ground', auto_launch: true, layer: 1,
+                launch: {
+                    sources: ['gcs', 'searcher'],
+                    missions: ['deliver_med'],
+                    area: 'op.area',
+                    max_alt_m: 80, max_range_m: 3000, max_flight_s: 900,
+                    min_bat: 70, valid_for_s: 14400, max_launches: 1,
+                },
+            },
+        },
+        missions: {
+            searcher: {
+                hold_home: {
+                    trigger: 'op.start',
+                    steps: [{ id: 't', nav: 'takeoff', alt: 46 }],
+                    end: 'hold',
+                },
+            },
+            amb: {
+                deliver_med: {
+                    trigger: 'manual',
+                    gen: { type: 'deliver', params: { to: [30, 31], transit_alt: 60, drop_alt: 8, hover_s: 150 } },
+                    each_point: { actions: [{ on: 'reached', do: 'payload.release', approval: 'operator' }] },
+                    approval: 'operator',
+                    end: 'hold',
+                },
+            },
+        },
+        handlers: { geofence: 'rtl' },
+    };
+}
+
+describe('P4F-04 role launch envelope', () => {
+    it('accepts a valid launch role', () => {
+        const res = validateOperation(opLaunchRole());
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('launch is an object', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch = 'everything';
+        expectErrAt(validateOperation(op), 'roles.amb.launch');
+    });
+
+    it('launch requires start:ground + auto_launch:true', () => {
+        const op = opLaunchRole();
+        op.roles.amb.auto_launch = false;
+        expectErrAt(validateOperation(op), 'roles.amb.launch');
+        const op2 = opLaunchRole();
+        op2.roles.amb.start = 'air';
+        expectErrAt(validateOperation(op2), 'roles.amb.launch');
+    });
+
+    it('a static role may not declare launch', () => {
+        const op = opLaunchRole();
+        op.roles.amb.vehicle = 'static';
+        expectErrAt(validateOperation(op), 'roles.amb.launch');
+    });
+
+    it('an unknown launch key is a forward-compat warning', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.future_field = 1;
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expectWarnAt(res, 'roles.amb.launch.future_field');
+    });
+
+    it('sources must be a non-empty array', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.sources = [];
+        expectErrAt(validateOperation(op), 'roles.amb.launch.sources');
+    });
+
+    it('each source is a role of this op, gcs or self', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.sources = ['gcs', 'bogus_role'];
+        expectErrAt(validateOperation(op), 'roles.amb.launch.sources[1]');
+    });
+
+    it('a role listing itself as a source warns', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.sources = ['gcs', 'amb'];
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expectWarnAt(res, 'roles.amb.launch.sources[1]');
+    });
+
+    it('missions must be a non-empty array', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.missions = [];
+        expectErrAt(validateOperation(op), 'roles.amb.launch.missions');
+    });
+
+    it('each launch mission must be a mission of this role', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.missions = ['bogus'];
+        expectErrAt(validateOperation(op), 'roles.amb.launch.missions[0]');
+    });
+
+    it('a sensor mission cannot launch', () => {
+        const op = opLaunchRole();
+        op.missions.amb.watch_sdr = {
+            trigger: 'manual',
+            steps: [{ id: 's', do: 'sdr.scan', with: { f_start: 1, f_end: 2 } }],
+            end: 'hold',
+        };
+        op.roles.amb.launch.missions = ['watch_sdr'];
+        expectErrAt(validateOperation(op), 'roles.amb.launch.missions[0]');
+    });
+
+    it('a launch mission approval can never be auto', () => {
+        const op = opLaunchRole();
+        op.missions.amb.deliver_med.approval = 'auto';
+        expectErrAt(validateOperation(op), 'roles.amb.launch.missions[0].approval');
+    });
+
+    it('auto_with_veto is accepted on a launch.missions template', () => {
+        const op = opLaunchRole();
+        op.missions.amb.deliver_med.approval = { auto_with_veto: 30 };
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+    });
+
+    it('auto_with_veto stays rejected on a ground-role template NOT in launch.missions', () => {
+        const op = opLaunchRole();
+        op.missions.amb.side_trip = {
+            trigger: 'manual',
+            gen: { type: 'orbit', params: { center: [30, 31], r: 100, turns: 4, alt: 50 } },
+            approval: { auto_with_veto: 30 },
+            end: 'hold',
+        };
+        expectErrAt(validateOperation(op), 'missions.amb.side_trip.approval');
+    });
+
+    it('launch.area op.area needs a declared op area', () => {
+        const op = opLaunchRole();
+        delete op.area;
+        expectErrAt(validateOperation(op), 'roles.amb.launch.area');
+    });
+
+    it('launch.area must be convex', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.area = [
+            [-35.358, 149.160], [-35.366, 149.160], [-35.362, 149.163],
+            [-35.366, 149.170], [-35.358, 149.170],
+        ];
+        expectErrAt(validateOperation(op), 'roles.amb.launch.area');
+    });
+
+    it('launch.area needs 3..200 points', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.area = [[-35.36, 149.16], [-35.37, 149.17]];
+        expectErrAt(validateOperation(op), 'roles.amb.launch.area');
+    });
+
+    it('launch.area outside op.area warns', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.area = [
+            [-35.30, 149.10], [-35.30, 149.11], [-35.31, 149.11], [-35.31, 149.10],
+        ];
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expectWarnAt(res, 'roles.amb.launch.area');
+    });
+
+    it('the role layer altitude must fit under max_alt_m', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.max_alt_m = 44;   // layer 1 = 40 + 1*6 = 46
+        expectErrAt(validateOperation(op), 'roles.amb.launch.max_alt_m');
+    });
+
+    it('numeric ranges are enforced', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.max_alt_m = 600;
+        expectErrAt(validateOperation(op), 'roles.amb.launch.max_alt_m');
+        const op2 = opLaunchRole();
+        op2.roles.amb.launch.max_range_m = 10;
+        expectErrAt(validateOperation(op2), 'roles.amb.launch.max_range_m');
+        const op3 = opLaunchRole();
+        op3.roles.amb.launch.max_flight_s = 30;
+        expectErrAt(validateOperation(op3), 'roles.amb.launch.max_flight_s');
+        const op4 = opLaunchRole();
+        op4.roles.amb.launch.valid_for_s = 90000;
+        expectErrAt(validateOperation(op4), 'roles.amb.launch.valid_for_s');
+        const op5 = opLaunchRole();
+        op5.roles.amb.launch.max_launches = 4;
+        expectErrAt(validateOperation(op5), 'roles.amb.launch.max_launches');
+    });
+
+    it('required numerics must be present', () => {
+        const op = opLaunchRole();
+        delete op.roles.amb.launch.max_alt_m;
+        expectErrAt(validateOperation(op), 'roles.amb.launch.max_alt_m');
+    });
+
+    it('min_bat below params.launch_min_bat warns', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.min_bat = 50;    // < launch_min_bat 60
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expectWarnAt(res, 'roles.amb.launch.min_bat');
+    });
+
+    it('min_bat out of range is an error', () => {
+        const op = opLaunchRole();
+        op.roles.amb.launch.min_bat = 10;
+        expectErrAt(validateOperation(op), 'roles.amb.launch.min_bat');
+    });
+
+    it('a launch role needs handlers.geofence rtl or land (D6)', () => {
+        const op = opLaunchRole();
+        delete op.handlers.geofence;
+        expectErrAt(validateOperation(op), 'roles.amb.launch');
+        const op2 = opLaunchRole();
+        op2.handlers.geofence = 'continue';
+        expectErrAt(validateOperation(op2), 'roles.amb.launch');
+    });
+});

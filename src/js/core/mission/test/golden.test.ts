@@ -105,6 +105,9 @@ import sensor_expr_watch_pkg from './__golden__/sensor_expr_watch.pkg.json';
 // eslint-disable-next-line camelcase -- the P4B-10 SAR end-to-end golden
 import op_sar_forest_op from './__golden__/op_sar_forest.op.json';
 import op_sar_forest_pkg from './__golden__/op_sar_forest.pkg.json';
+// eslint-disable-next-line camelcase -- the P4F-04 launch-envelope golden
+import launch_envelope_op from './__golden__/launch_envelope.op.json';
+import launch_envelope_pkg from './__golden__/launch_envelope.pkg.json';
 
 // jest injects describe/it/expect at runtime; no @types/jest is installed.
 // process/__dirname/require are provided by jest's node sandbox.
@@ -194,6 +197,8 @@ describe('golden packages — compile', () => {
         { name: 'sensor_expr_watch', op: sensor_expr_watch_op, pkg: sensor_expr_watch_pkg },
         // P4B-10 — SAR end-to-end reference op (searcher-role package)
         { name: 'op_sar_forest', op: op_sar_forest_op, pkg: op_sar_forest_pkg },
+        // P4F-04 — launch-envelope package (launch block + launch fence)
+        { name: 'launch_envelope', op: launch_envelope_op, pkg: launch_envelope_pkg },
         // P4B-03A — pattern steps expanded at compile time
         { name: 'pattern_survey_convex', op: pattern_survey_convex_op, pkg: pattern_survey_convex_pkg },
         { name: 'pattern_survey_concave_terrain', op: pattern_survey_concave_terrain_op, pkg: pattern_survey_concave_terrain_pkg },

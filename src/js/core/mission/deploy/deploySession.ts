@@ -29,6 +29,16 @@ export type UnitPhase =
     | 'starting'  // START sent, awaiting {a:"started"}
     | 'started';  // answered {a:"started"}
 
+/** P4F-04 — the freshest grant state a unit reported for this run. */
+export interface LaunchGrantState {
+    id: string;
+    /** 'none' only from a status.launch fold; {a:"grant"} carries valid|void|used|rejected */
+    st: 'none' | 'valid' | 'void' | 'used' | 'rejected';
+    why?: string;
+    leftS?: number;
+    usesLeft?: number;
+}
+
 export interface DeployUnitState {
     party: string;
     role: string;
@@ -48,6 +58,12 @@ export interface DeployUnitState {
     armedStale?: boolean;
     /** false for static roles / sensor start missions / ground auto-launch (S12, P6-05) */
     needsArm: boolean;
+    /** P4F-04 — ready.site_auto_launch: the unit's own config gate */
+    siteAutoLaunch?: boolean;
+    /** P4F-04 — ready.launch.envelope_hash; the authorize gate compares it to pkg.launch */
+    launchEnvelopeHash?: string;
+    /** P4F-04 — the freshest grant fold ({a:"grant"} or status.launch) */
+    grant?: LaunchGrantState;
 }
 
 export interface DeploySessionData {
@@ -118,7 +134,10 @@ export class CDeploySession {
      * Fold one decoded 1094 payload from `party` into the session.
      * Returns true when it changed a unit's state.
      */
-    fn_noteReply(party: string, msg: { a?: string; run?: string; hash?: string; why?: string; st?: string; role?: string }): boolean {
+    fn_noteReply(party: string, msg: {
+        a?: string; run?: string; hash?: string; why?: string; st?: string; role?: string;
+        site_auto_launch?: boolean; launch?: unknown; grant?: string; left_s?: number; uses_left?: number;
+    }): boolean {
         if (msg === null || typeof msg !== 'object' || typeof msg.a !== 'string') return false;
         const u = this.fn_unit(party);
         if (u === undefined) return false;
@@ -128,6 +147,9 @@ export class CDeploySession {
                 if (msg.run !== this.m_s.run) return false;   // another run's reply
                 u.phase = 'ready';
                 u.hash = typeof msg.hash === 'string' ? msg.hash : undefined;
+                // P4F-04 — additive launch fields on the ready reply
+                u.siteAutoLaunch = typeof msg.site_auto_launch === 'boolean' ? msg.site_auto_launch : undefined;
+                u.launchEnvelopeHash = fn_readyEnvelopeHash(msg.launch);
                 u.why = undefined;
                 return true;
             case 'fail':
@@ -139,6 +161,19 @@ export class CDeploySession {
                 if (msg.run !== this.m_s.run) return false;
                 u.phase = 'started';
                 return true;
+            case 'grant':
+                // P4F-04 — grant state after authorize/revoke (and on every
+                // change): foreign run ignored, unknown st ignored.
+                if (msg.run !== this.m_s.run) return false;
+                if (typeof msg.grant !== 'string' || !fn_isGrantSt(msg.st)) return false;
+                u.grant = {
+                    id: msg.grant,
+                    st: msg.st,
+                    why: typeof msg.why === 'string' ? msg.why : undefined,
+                    leftS: typeof msg.left_s === 'number' ? msg.left_s : undefined,
+                    usesLeft: typeof msg.uses_left === 'number' ? msg.uses_left : undefined,
+                };
+                return true;
             case 'status':
                 // restore path: the reply carries the unit's own run, so a
                 // mismatch means this vehicle is not in our run
@@ -149,8 +184,27 @@ export class CDeploySession {
     }
 
     /** {a:"status"} -> rebuild a unit's phase after a GCS restart. */
-    private fn_noteStatus(u: DeployUnitState, msg: { run?: string; st?: string; hash?: string; role?: string }): boolean {
-        const before = `${u.phase}|${u.why ?? ''}`;
+    private fn_noteStatus(u: DeployUnitState, msg: { run?: string; st?: string; hash?: string; role?: string; launch?: unknown }): boolean {
+        const before = `${u.phase}|${u.why ?? ''}|${u.grant?.st ?? ''}`;
+        // P4F-04 — the additive status.launch block folds into the grant
+        // state ('none' clears any grant this run had).
+        const l = msg.launch;
+        if (l !== null && typeof l === 'object') {
+            const ls = l as { grant?: string; id?: string; why?: string; left_s?: number; uses_left?: number };
+            if (typeof ls.grant === 'string') {
+                if (ls.grant === 'none') {
+                    u.grant = undefined;
+                } else if (fn_isGrantSt(ls.grant) && typeof ls.id === 'string') {
+                    u.grant = {
+                        id: ls.id,
+                        st: ls.grant,
+                        why: typeof ls.why === 'string' ? ls.why : undefined,
+                        leftS: typeof ls.left_s === 'number' ? ls.left_s : undefined,
+                        usesLeft: typeof ls.uses_left === 'number' ? ls.uses_left : undefined,
+                    };
+                }
+            }
+        }
         if (msg.run !== this.m_s.run || msg.run === undefined || msg.run === '') {
             // the unit is not in our run (never prepared or aborted)
             if (u.phase !== 'pending' && u.phase !== 'sent') {
@@ -173,7 +227,7 @@ export class CDeploySession {
                 u.why = st !== '' ? `unit state ${st}` : 'not prepared';
             }
         }
-        return `${u.phase}|${u.why ?? ''}` !== before;
+        return `${u.phase}|${u.why ?? ''}|${u.grant?.st ?? ''}` !== before;
     }
 
     // ------------------------------------------------ START gate
@@ -282,4 +336,126 @@ export function fn_abortMsg(p: { run: string; why?: string }): Record<string, un
 /** {a:"status", run} */
 export function fn_statusMsg(p: { run: string }): Record<string, unknown> {
     return { a: 'status', run: p.run };
+}
+
+// ---------------------------------------------------------------------------
+// P4F-04 — launch grants (authorize / revoke / grant replies)
+// ---------------------------------------------------------------------------
+
+const GRANT_ST = new Set(['valid', 'void', 'used', 'rejected']);
+
+function fn_isGrantSt(v: unknown): v is LaunchGrantState['st'] {
+    return typeof v === 'string' && GRANT_ST.has(v);
+}
+
+/** ready.launch -> the unit's reported envelope hash (undefined when absent). */
+function fn_readyEnvelopeHash(launch: unknown): string | undefined {
+    if (launch === null || typeof launch !== 'object') return undefined;
+    const l = launch as { has_envelope?: boolean; envelope_hash?: string };
+    return l.has_envelope === true && typeof l.envelope_hash === 'string'
+        ? l.envelope_hash : undefined;
+}
+
+/** A grant a GCS sends on 1094 authorize — bound to one unit/run/envelope. */
+export interface LaunchGrant {
+    id: string;                 // uuid v4, fresh per authorize
+    role: string;
+    party: string;              // the bound unit
+    envelope_hash: string;      // == pkg.launch.envelope_hash
+    valid_for_s: number;
+    max_launches: number;
+    by: string;                 // operator display (not verified by the unit)
+    gcs: string;                // this GCS's party
+}
+
+/** typed failure from fn_buildGrant — the dialog shows `message`. */
+export class CLaunchGrantError extends Error {
+    code: 'no_envelope' | 'bounds';
+    constructor(code: 'no_envelope' | 'bounds', msg: string) {
+        super(msg);
+        this.code = code;
+    }
+}
+
+function fn_uuidV4(): string {
+    return (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `grant-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+}
+
+/**
+ * Mint a grant bound to `p_party` for `p_run`. Enforces the two bounds
+ * the envelope declares: valid_for_s <= envelope.valid_for_s and
+ * max_launches <= envelope.max_launches. Throws CLaunchGrantError when
+ * the package carries no launch block or a bound is exceeded; defaults
+ * a missing bound to the envelope value. `p_choice.id` overrides the
+ * minted id (tests).
+ */
+export function fn_buildGrant(p_pkg: { launch?: { envelope: {
+    valid_for_s: number; max_launches: number; }; envelope_hash: string } },
+    p_role: string, p_party: string, p_run: string,
+    p_choice: { validForS?: number; maxLaunches?: number; by: string; gcs: string; id?: string }): LaunchGrant {
+    void p_run;   // the run binds on the message, not inside the grant object
+    const launch = p_pkg.launch;
+    if (launch === undefined) {
+        throw new CLaunchGrantError('no_envelope', 'the package has no launch envelope — the role cannot be authorized');
+    }
+    const env = launch.envelope;
+    const validForS = p_choice.validForS ?? env.valid_for_s;
+    const maxLaunches = p_choice.maxLaunches ?? env.max_launches;
+    if (validForS > env.valid_for_s) {
+        throw new CLaunchGrantError('bounds', `valid_for_s ${validForS} exceeds the envelope's ${env.valid_for_s}`);
+    }
+    if (maxLaunches > env.max_launches) {
+        throw new CLaunchGrantError('bounds', `max_launches ${maxLaunches} exceeds the envelope's ${env.max_launches}`);
+    }
+    return {
+        id: p_choice.id ?? fn_uuidV4(),
+        role: p_role,
+        party: p_party,
+        envelope_hash: launch.envelope_hash,
+        valid_for_s: validForS,
+        max_launches: maxLaunches,
+        by: p_choice.by,
+        gcs: p_choice.gcs,
+    };
+}
+
+/** {a:"authorize", run, grant:{id, role, party, envelope_hash, valid_for_s, max_launches, by, gcs}} */
+export function fn_authorizeMsg(p: { run: string; grant: LaunchGrant }): Record<string, unknown> {
+    const g = p.grant;
+    return {
+        a: 'authorize', run: p.run,
+        grant: {
+            id: g.id, role: g.role, party: g.party,
+            envelope_hash: g.envelope_hash,
+            valid_for_s: g.valid_for_s,
+            max_launches: g.max_launches,
+            by: g.by, gcs: g.gcs,
+        },
+    };
+}
+
+/** {a:"revoke_launch", run, grant:"<id>"} */
+export function fn_revokeLaunchMsg(p: { run: string; grantId: string }): Record<string, unknown> {
+    return { a: 'revoke_launch', run: p.run, grant: p.grantId };
+}
+
+/**
+ * P4F-04 — the never-stored rule: a grant binds one unit/run/envelope
+ * and is never kept for later (not in localStorage, the cloud package
+ * store or the deploy restore blob). The persist path serializes the
+ * return of this; a restored unit's grant state is rebuilt from the
+ * unit's grant/status replies, never from storage.
+ */
+export function fn_sanitizeSession(p_data: DeploySessionData): DeploySessionData {
+    return {
+        ...p_data,
+        units: p_data.units.map((u) => {
+            if (u.grant === undefined) return u;
+            const clean = { ...u };
+            delete clean.grant;
+            return clean;
+        }),
+    };
 }
