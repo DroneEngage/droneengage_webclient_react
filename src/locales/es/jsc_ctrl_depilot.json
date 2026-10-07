@@ -11,5 +11,6 @@
   "change_altitude": "Cambiar Altitud",
   "stabilization": "Estabilización",
   "tracking": "Rastreo",
-  "mission_guided": "Misión guiada"
+  "mission_guided": "Misión guiada",
+  "mission_hold": "Retención de misión"
 }

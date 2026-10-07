@@ -18,6 +18,7 @@ import { fn_do_modal_confirmation } from '../../js/app/js_main.js';
 import { js_fleetRoster } from '../../js/fleet/js_fleetRoster.js';
 import { js_allocCoord } from '../../js/fleet/js_allocCoord.js';
 import { fn_fleetOpStatus } from '../../js/core/fleet/fleetOpStatus';
+import { fn_dePilotBlocksPlan } from '../../js/core/mission/dePilot';
 import { js_worldModel } from '../../js/fleet/js_worldModel.js';
 import { js_operation } from '../../js/plan/js_operation.js';
 import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadgets/jsc_ctrl_supervisor_mission_map.jsx';
@@ -96,8 +97,9 @@ class ClssCtrlSupervisor extends React.Component {
         const partyId = this.props.p_unit?.getPartyID();
         if (partyId) {
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_Supervisor', () => this.fn_update()));
-            // Resume gating follows DE-Pilot on/off live
+            // Resume gating follows DE-Pilot on/off + operation live
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_de_pilot_enabled', () => this.fn_update()));
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_de_pilot_operation', () => this.fn_update()));
         }
         // P4A-07: the Fleet table's age column ticks once a second
         this.m_fleetTick = setInterval(() => this.fn_update(), 1000);
@@ -370,8 +372,9 @@ class ClssCtrlSupervisor extends React.Component {
         const mstBadge = SV_MISSION_BADGE[sv.mst] || 'badge bg-secondary';
         const running = (st === 'RUNNING');
         // DE-Pilot flies the drone above the AP mode - the vehicle refuses a
-        // resume until the operator disables it
-        const dePilotOn = (unit.m_de_pilot_enabled === true);
+        // resume until the operator disables it. P4B-11: a mission hold
+        // (DO 5) is the plan's own pinned hold - resume stays available
+        const dePilotOn = fn_dePilotBlocksPlan(unit);
         const paused = (st === 'PAUSED');
         // a restored run is still re-syncing with the FC (P2-11) - no new run yet
         const resyncing = (sv.reason === 'resync');

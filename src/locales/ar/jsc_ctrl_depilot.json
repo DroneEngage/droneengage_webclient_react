@@ -11,5 +11,6 @@
   "change_altitude": "تغيير الارتفاع",
   "stabilization": "تثبيت",
   "tracking": "تتبع",
-  "mission_guided": "مهمة موجهة"
+  "mission_guided": "مهمة موجهة",
+  "mission_hold": "تعليق المهمة"
 }

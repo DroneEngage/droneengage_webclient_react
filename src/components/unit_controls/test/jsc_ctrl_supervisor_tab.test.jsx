@@ -190,6 +190,17 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(resume.disabled).toBe(true);
     });
 
+    // P4B-11: DE:true + DO:5 is the plan's own mission hold - the paused
+    // run still offers Resume (an operator op would disable it)
+    test('PAUSED with DE-Pilot mission hold (DO 5): Resume enabled', () => {
+        const unit = makeUnit({ ...V2, st: 'PAUSED', reason: 'pause' });
+        unit.m_de_pilot_enabled = true;
+        unit.m_de_pilot_operation = 5;   // CONST_DEPILOT_OP_MISSION_HOLD
+        act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
+        const resume = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Resume');
+        expect(resume.disabled).toBe(false);
+    });
+
     test('Map: asks for the plan and draws the reply through the R-WP renderer', () => {
         const unit = makeUnit({ ...V2, st: 'RUNNING', missions: ['wide_search', 'orbit_here'] });
         const sent = [];

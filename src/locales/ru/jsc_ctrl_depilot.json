@@ -11,5 +11,6 @@
   "change_altitude": "Изменить высоту",
   "stabilization": "Стабилизация",
   "tracking": "Слежение",
-  "mission_guided": "Миссия (guided)"
+  "mission_guided": "Миссия (guided)",
+  "mission_hold": "Удержание миссии"
 }

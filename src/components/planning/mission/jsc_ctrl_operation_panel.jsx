@@ -21,6 +21,7 @@ import '../../../js/plan/js_op_alloc_view.js'   // TASK-P4B-05 — draws assigne
 import { js_allocCoord } from '../../../js/fleet/js_allocCoord.js'
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js'
 import { fn_classFromAndruav, fn_isStaticUnit } from '../../../js/core/mission/vehicleClass'
+import { fn_dePilotBlocksPlan } from '../../../js/core/mission/dePilot'
 import { fn_missionIsSensor } from '../../../js/core/mission/validate'
 import {
     fn_checkParams, fn_registryFromStub, fn_registryFromUnitCaps,
@@ -1319,7 +1320,7 @@ export class ClssOperationPanel extends React.Component {
                     'The unit is in AUTO — the flight controller will reject the mission load. Switch it to another mode first.');
                 return;
             }
-            if (v_andruavUnit.m_de_pilot_enabled === true) {
+            if (fn_dePilotBlocksPlan(v_andruavUnit)) {
                 fn_do_modal_alert('Upload Package',
                     'DE-Pilot is flying the drone — disable DE-Pilot before loading a package.');
                 return;
