@@ -244,6 +244,23 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
     };
 }
 
+/**
+ * TASK-PF-01 — normalize a `ctx.registries` value for rules that need
+ * the raw advert (claim flags, resources): a live CapRegistry passes
+ * through, a serialized 1089 merged view becomes a unit registry.
+ */
+export function fn_registryEntry(
+    p_v: CapRegistry | UnitCapabilities | undefined,
+    p_unit?: string
+): CapRegistry | undefined {
+    if (p_v === undefined) return undefined;
+    if (typeof (p_v as CapRegistry).namespaces === 'function'
+        && typeof (p_v as CapRegistry).action === 'function') {
+        return p_v as CapRegistry;
+    }
+    return fn_registryFromUnitCaps(p_v as UnitCapabilities, p_unit);
+}
+
 /* ------------------------------------------------------------------ *
  *  fn_checkParams — action `with` against the advert's param schema    *
  * ------------------------------------------------------------------ */

@@ -24,6 +24,8 @@
 import { fn_eventGraph, fn_eventLiveness, type EventGraph } from './eventGraph';
 import { fn_missionIsSensor } from '../validate';
 import { fn_registerRule } from './registry';
+import { fn_registryEntry, type CapRegistry } from '../capRegistry';
+import type { CapAction, CapAdvert, UnitCapabilities } from '../capTypes';
 import type {
     Mission, Operation, Step,
 } from '../types';
@@ -89,15 +91,80 @@ function fn_missionDoIds(p_m: Mission): string[] {
     return ids;
 }
 
+/* ------------------------------------------------------------------ *
+ *  TASK-PF-01 — per-resource claim keys (de_comm svClaimKeys mirror)   *
+ * ------------------------------------------------------------------ */
+
+/** the canonical action name, resolving deprecated_alias (capCanonicalAction). */
+function fn_canonicalAction(p_advert: CapAdvert, p_act: string): string | undefined {
+    const actions = p_advert.actions;
+    if (actions === undefined || actions === null) return undefined;
+    if (Object.prototype.hasOwnProperty.call(actions, p_act)) return p_act;
+    for (const [name, a] of Object.entries(actions)) {
+        if (a?.deprecated_alias === p_act) return name;
+    }
+    return undefined;
+}
+
 /**
- * Indices of a largest subset of missions no two of which share a claimed
- * namespace (exact branch-and-bound; a role carries a handful of sensor
- * missions). Ties keep the lexicographically first index set.
+ * The claim keys a sensor mission holds — namespaces, or `<ns>.<action>`
+ * keys when the bound unit's advert flags every one of the mission's
+ * do/on_exit actions under that namespace `claim:"action"`. No
+ * registry, no advert, an unknown action or any unflagged action keeps
+ * the plain namespace claim (svClaimKeys mirror).
+ */
+export function fn_claimKeys(p_m: Mission, p_reg: CapRegistry | undefined): Set<string> {
+    const keys = new Set<string>();
+    const ids = fn_missionDoIds(p_m);
+    for (const ns of fn_missionClaims(p_m)) {
+        const advert = p_reg?.advertOf?.(ns);
+        const actions = advert?.actions as Record<string, CapAction> | undefined;
+        const acts = new Set<string>();
+        let nsWide = actions === undefined || actions === null;
+        if (!nsWide && actions !== undefined) {
+            for (const id of ids) {
+                if (!id.startsWith(`${ns}.`)) continue;
+                const canonical = fn_canonicalAction(advert as CapAdvert,
+                    id.slice(ns.length + 1));
+                const act = canonical !== undefined ? actions[canonical] : undefined;
+                if (act === undefined || act === null || act.claim !== 'action') {
+                    nsWide = true;
+                    break;
+                }
+                acts.add(canonical as string);
+            }
+        }
+        if (nsWide || acts.size === 0) keys.add(ns);
+        else acts.forEach((a) => keys.add(`${ns}.${a}`));
+    }
+    return keys;
+}
+
+/**
+ * Two claim-key sets contend when they share a key or one holds a
+ * namespace the other narrows under (`gpio` vs `gpio.led`) — the
+ * svClaimKeysConflict mirror. Two different `<ns>.<action>` keys never
+ * contend; for pure-namespace sets this reduces to shared membership.
+ */
+export function fn_claimKeysConflict(p_a: ReadonlySet<string>, p_b: ReadonlySet<string>): boolean {
+    for (const ka of p_a) {
+        for (const kb of p_b) {
+            if (ka === kb || kb.startsWith(`${ka}.`) || ka.startsWith(`${kb}.`)) return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Indices of a largest subset of missions no two of which hold a
+ * conflicting claim key (exact branch-and-bound; a role carries a
+ * handful of sensor missions). Ties keep the lexicographically first
+ * index set.
  */
 function fn_maxCompatible(p_list: { ns: Set<string> }[]): number[] {
     const n = p_list.length;
     const clash = (i: number, j: number): boolean =>
-        [...p_list[i].ns].some((x) => p_list[j].ns.has(x));
+        fn_claimKeysConflict(p_list[i].ns, p_list[j].ns);
     let best: number[] = [];
     const pick: number[] = [];
     const walk = (i: number): void => {
@@ -192,18 +259,31 @@ fn_registerRule({
             if (candidates.length <= 4) continue;
             // same-claim pairs cannot both hold the lane (the higher
             // priority suspends the other) — the most missions that CAN
-            // run together is the maximum set with no shared claim
-            const claims = candidates.map(([mid, m]) => ({
-                mid, ns: fn_missionClaims(m as Mission),
-            }));
-            const active = new Set(fn_maxCompatible(claims).map((i) => claims[i].mid));
-            if (active.size <= 4) continue;
+            // run together is the maximum set with no conflicting claim.
+            // TASK-PF-01: keys are per-resource when the bound unit's
+            // advert flags its actions claim:"action"; each bound unit's
+            // registry is checked and the worst concurrency warns.
+            const units = ctx.binding?.[role] ?? [];
+            const variants: (string | undefined)[] = units.length > 0 ? units : [undefined];
+            let worst = new Set<string>();
+            for (const u of variants) {
+                const reg = u !== undefined
+                    ? fn_registryEntry(
+                        (ctx.registries ?? {})[u] as CapRegistry | UnitCapabilities | undefined, u)
+                    : undefined;
+                const claims = candidates.map(([mid, m]) => ({
+                    mid, ns: fn_claimKeys(m as Mission, reg),
+                }));
+                const active = new Set(fn_maxCompatible(claims).map((i) => claims[i].mid));
+                if (active.size > worst.size) worst = active;
+            }
+            if (worst.size <= 4) continue;
             emit({
                 sev: 'warning', path: `missions.${role}`,
                 where: { role },
-                data: { missions: [...active].sort(), max: active.size },
-                msg: `role '${role}' can have ${active.size} sensor missions ` +
-                     `active at once (${[...active].sort().join(', ')}) — the ` +
+                data: { missions: [...worst].sort(), max: worst.size },
+                msg: `role '${role}' can have ${worst.size} sensor missions ` +
+                     `active at once (${[...worst].sort().join(', ')}) — the ` +
                      'sensor lane multiplexes at most four',
             });
         }

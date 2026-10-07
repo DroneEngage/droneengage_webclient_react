@@ -6,7 +6,7 @@
  */
 
 import {
-    fn_verifyOperation, fn_verifyPackage,
+    fn_verifyOperation, fn_verifyPackage, fn_registeredRules,
 } from '../verify/index';
 import { fn_registryFromUnitCaps } from '../capRegistry';
 import { fn_packageHash } from '../packageHash';
@@ -153,9 +153,13 @@ const U_GPIO = fn_registryFromUnitCaps(fn_unitCaps({
         actions: {
             write: { params: { pin: { type: ['string', 'int'] }, value: { type: 'int', min: 0 } } },
             read: { params: { pin: { type: ['string', 'int'] } } },
-            led: { params: { on: { type: 'bool' } } },
-            flash: { params: { on: { type: 'bool' } } },
-            servo: { params: { v: { type: 'number', min: 0, max: 1 } } },
+            // TASK-PF-01: per-pin actions scope their claim to the pin;
+            // 'torch' exercises alias resolution onto the led key
+            led: { params: { on: { type: 'bool' } }, claim: 'action', deprecated_alias: 'torch' },
+            flash: { params: { on: { type: 'bool' } }, claim: 'action' },
+            servo: { params: { v: { type: 'number', min: 0, max: 1 } }, claim: 'action' },
+            door: { params: { on: { type: 'bool' } }, claim: 'action' },
+            winch: { params: { v: { type: 'number' } }, claim: 'action' },
         },
         state: { led: {}, flash: {}, btn: {}, btn_low: {}, servo: {} },
         resources: { led: 'out', flash: 'out', btn: 'in', btn_low: 'in', servo: 'pwm' },
@@ -952,6 +956,80 @@ describe('TASK-P5-03 sensor-lane rules', () => {
             },
         });
         expect(RULE(fn_verifyOperation(operatorLive), 'SEN-002')).toHaveLength(1);
+    });
+
+    test('SEN-002 honours PF-01 per-resource claim keys', () => {
+        // per-pin do ids (gpio.led) are advert-known but not Phase-1-stub
+        // known, so the VER-000 gate would refuse the op — the rule is run
+        // directly, the same seam verify_wrap patches for gpio ops
+        const rule = fn_registeredRules().find((r) => r.id === 'SEN-002');
+        expect(rule !== undefined).toBe(true);
+        const sen002 = (op: unknown, ctx: Record<string, unknown> = {}): Finding[] => {
+            const out: Finding[] = [];
+            rule?.run(op as Operation, ctx as never, (f) => out.push({ ...f, rule: 'SEN-002' }));
+            return out;
+        };
+        const ctx = { binding: { u: ['u_gpio'] }, registries: { u_gpio: U_GPIO } };
+        const mk = (entries: [string, string][]): Record<string, unknown> => {
+            const lib: Record<string, unknown> = {};
+            for (const [mid, doId] of entries) {
+                lib[mid] = { trigger: 'op.start', end: 'hold',
+                    steps: [{ id: 'd', do: doId, timeout: 10 }] };
+            }
+            return lib;
+        };
+        // five missions on five different flagged pins — all five CAN run
+        const five = {
+            roles: { u: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            missions: {
+                u: mk([
+                    ['s1', 'gpio.led'], ['s2', 'gpio.flash'], ['s3', 'gpio.servo'],
+                    ['s4', 'gpio.door'], ['s5', 'gpio.winch'],
+                ]),
+            },
+        };
+        const f = sen002(five, ctx);
+        expect(f).toHaveLength(1);
+        expect((f[0].data?.missions as string[]).length).toBe(5);
+        // no registry -> namespace fallback, the five share 'gpio' -> silent
+        expect(sen002(five)).toHaveLength(0);
+        // five missions on the SAME pin -> only one holds gpio.led
+        const same = {
+            roles: { u: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            missions: {
+                u: mk([
+                    ['s1', 'gpio.led'], ['s2', 'gpio.led'], ['s3', 'gpio.led'],
+                    ['s4', 'gpio.led'], ['s5', 'gpio.led'],
+                ]),
+            },
+        };
+        expect(sen002(same, ctx)).toHaveLength(0);
+        // the led alias resolves to the same key: torch counts as led,
+        // leaving only four distinct pins co-active
+        const alias = {
+            roles: { u: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            missions: {
+                u: mk([
+                    ['s1', 'gpio.led'], ['s2', 'gpio.torch'], ['s3', 'gpio.flash'],
+                    ['s4', 'gpio.servo'], ['s5', 'gpio.door'],
+                ]),
+            },
+        };
+        expect(sen002(alias, ctx)).toHaveLength(0);
+        // gpio.write is namespace-wide: it clashes with every pin, so the
+        // largest set stays the five pins and 'write' is excluded
+        const mixed = {
+            roles: { u: { count: 1, vehicle: 'copter', requires: ['gpio'] } },
+            missions: {
+                u: mk([
+                    ['s1', 'gpio.led'], ['s2', 'gpio.flash'], ['s3', 'gpio.servo'],
+                    ['s4', 'gpio.door'], ['s5', 'gpio.winch'], ['s6', 'gpio.write'],
+                ]),
+            },
+        };
+        const fm = sen002(mixed, ctx);
+        expect(fm).toHaveLength(1);
+        expect(fm[0].data?.missions).toEqual(['s1', 's2', 's3', 's4', 's5']);
     });
 
     test('SEN-003: a repeat gate timeout under repeat_min_s warns', () => {

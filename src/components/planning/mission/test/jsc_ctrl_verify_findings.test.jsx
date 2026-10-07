@@ -82,16 +82,17 @@ describe('ClssVerifyFindings', () => {
         // on a flying op; CAP-001 checks the unbound role against the
         // stub (one info row); CAP-002..005 (P5-03) and END-001..004
         // (P5-05) each add one "not checked" info without binding/fleet
-        // ctx; the eight DYN rules (P5-06) add theirs without ctx.dynamic
+        // ctx; the eight DYN rules (P5-06) add theirs without ctx.dynamic;
+        // CAP-006/007 (B9) join the skipped set without binding ctx
         expect(view.querySelector('[data-role="count-warning"]').textContent).toContain('5');
-        expect(view.querySelector('[data-role="count-info"]').textContent).toContain('20');
-        // the 16 skipped rules (CAP-002..005, END-001..004, DYN-001..008 —
+        expect(view.querySelector('[data-role="count-info"]').textContent).toContain('22');
+        // the 18 skipped rules (CAP-002..007, END-001..004, DYN-001..008 —
         // missing binding/fleet/dynamic ctx) collapse into one summary row
         const rows = view.querySelectorAll('[data-role="finding-row"]');
         expect(rows.length).toBe(9);
         const skipped = view.querySelector('[data-role="skipped-checks"]');
         expect(skipped).not.toBeNull();
-        expect(skipped.textContent).toContain('16');
+        expect(skipped.textContent).toContain('18');
         expect(view.querySelector('[data-rule="SAF-010"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="LIV-002"]')).not.toBeNull();
         expect(view.querySelector('[data-rule="GEO-000"]')).not.toBeNull();

@@ -59,6 +59,13 @@ export interface CapAction {
     timeout_s?: number;
     /** the name this action had before a rename; still accepted */
     deprecated_alias?: string;
+    /**
+     * TASK-PF-01 — claim scope for the sensor lane: "action" marks an
+     * action that touches only its own resource (a per-pin gpio switch),
+     * so missions on different resources of one namespace may coexist.
+     * Absent / "ns" claims the whole namespace.
+     */
+    claim?: 'ns' | 'action';
 }
 
 /** Advertised event: fired as Sync_EventFire with `d` = `<ns>.<ev>`. */
