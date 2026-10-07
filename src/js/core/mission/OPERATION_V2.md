@@ -123,9 +123,10 @@ A `sys.*` (or `op.*`) name not in this list may still be *referenced*
 | `requires` | string[] | — | capability namespace ids (bind-time check, TASK-05 / Phase 3) |
 | `start` | `air` \| `ground` | — | **P4B-09** — default `air`; `ground` roles sit until a template activation launches them |
 | `auto_launch` | bool | — | **P4B-09** — `start:"ground"` only; the supervisor may launch after a launch approval |
+| `launch` | object | — | **P4F-04** — the unattended-launch envelope (Appendix J); needs `start:"ground"` + `auto_launch:true` |
 | `layer` | int ≥ 0 | — | **P4B-07** — reserved altitude-layer index (`< alt_layers.count`, unique per role) |
 
-A `static` role may not set `start`, `auto_launch` or `layer`.
+A `static` role may not set `start`, `auto_launch`, `launch` or `layer`.
 
 Role names match `^[a-z][a-z0-9_]*$`.
 
@@ -1472,3 +1473,73 @@ Per-role fences are a feasible follow-up — `roles` is already honoured
 end-to-end (schema, validator, compiler, deploy-matrix count and the
 op-panel roles badge). The missing piece is only a role checklist on the
 fence card fed from `js_operation.fn_roles()`.
+
+## Appendix J — Unattended launch (P4F-04)
+
+A `start:"ground"` + `auto_launch:true` role may declare a **`launch`
+envelope**: the bounds inside which a bound unit may take off and fly
+without a live operator in the loop. The compiler resolves the envelope
+into that role's package and hashes it (`launch.envelope_hash`); the
+operator then grants the unit permission for exactly that envelope with
+a 1094 `authorize`, and may withdraw it with `revoke_launch`. Without a
+grant, every launch still takes the normal live-approval path (P4B-09,
+unchanged).
+
+```jsonc
+"roles": { "ambulance": {
+  "vehicle": "copter", "start": "ground", "auto_launch": true,
+  "launch": {
+    "sources":      ["gcs", "searcher", "cam_scout", "sdr_scout"],
+                     // allow-listed provenance: role names of this op,
+                     // "gcs" (operator), "self" (this unit's own modules)
+    "missions":     ["deliver"],      // missions/templates it may launch into
+    "area":         "op.area",        // "op.area" | convex polygon [[lat,lng],…] (3..200 pts)
+    "max_alt_m":    80,               // 10..500, relative to home
+    "max_range_m":  3000,             // 50..20000, horizontal from home
+    "max_flight_s": 900,              // 60..7200, arm -> landing/RTL complete
+    "min_bat":      70,               // 20..100; default params.launch_min_bat, else 60
+    "valid_for_s":  14400,            // one grant's max validity, 60..86400 (default 14400)
+    "max_launches": 1                 // 1..3, default 1
+  } } }
+```
+
+| field | rule |
+|---|---|
+| `sources` | non-empty; each entry a role of this op, `gcs` or `self` (a self-listing warns — self-trigger by a sibling of the same role) |
+| `missions` | non-empty; each names a flight mission/template of this role (never `sensor`); a template's approval must not be `auto` |
+| `area` | must resolve; polygon convex, 3..200 pts, ≤ 20 km across; warns when not inside `op.area`; error when the role's layer altitude exceeds `max_alt_m` |
+| `min_bat` | warns below `params.launch_min_bat` (the vehicle uses the max of both) |
+| geofence | a `launch` role requires `handlers.geofence` of `rtl` or `land` (D6) |
+
+### The package
+
+`pkg.launch = {envelope, envelope_hash}` — `envelope` is the resolved
+block (area as an explicit polygon, defaults filled, plus `speed_mps` =
+`params.speed` else 5); `envelope_hash` =
+`"sha256:" + hex(SHA-256(canonicalJson(envelope)))`. The package `hash`
+covers the block, and the compiler adds a hard keep-inside polygon
+fence `launch.<role>` over the envelope area to the role's `fences`.
+Operations without `launch` compile byte-identically.
+
+### The grant (1094)
+
+```jsonc
+// GCS -> one unit, after it answered READY for this run (a re-authorize mints a fresh id)
+{a:"authorize", run, grant:{ id:"<uuid v4>", role, party:"<this unit>",
+                             envelope_hash:"sha256:…", valid_for_s:14400,
+                             max_launches:1, by:"<operator>", gcs:"<gcs party>" }}
+{a:"revoke_launch", run, grant:"<id>"}
+
+// unit -> GCS
+{a:"ready", run, hash, site_auto_launch:true|false,
+           launch:{has_envelope:true, envelope_hash:"sha256:…"}}
+{a:"grant", run, grant:"<id>", st:"valid"|"void"|"used"|"rejected",
+           why?, left_s?, uses_left?}
+```
+
+A grant is bound to one unit, one run and one envelope hash;
+`valid_for_s`/`max_launches` never exceed the envelope's. It is never
+stored by the GCS (no localStorage, package store or deploy restore) and
+never queued offline — the unit's replies rebuild the GCS view. `by` is
+display only; the unit records the authenticated 1094 sender as decider
+of record.
