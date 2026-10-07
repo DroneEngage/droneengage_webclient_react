@@ -893,6 +893,8 @@ export function fn_replayRun(p_model: ReplayModel, p_t_ms: number): RunState {
                 req: a.req, kind: a.kind as 'activate', mission: a.mission,
                 summary: a.summary, t_req: 0, left_s: 0, timeout_s: 0, policy: '',
             })),
+            // P4F-06 — replay has no grant channel yet; no launch view
+            launch: null,
             bus: null,
             fences: null,
             caps_ok: null,

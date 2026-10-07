@@ -813,6 +813,9 @@ function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult 
             wm: (p.wm !== null && typeof p.wm === 'object') ? p.wm : null,
             facts: (p.facts !== null && typeof p.facts === 'object') ? p.facts : null,
             ph_div: (p.ph_div !== null && typeof p.ph_div === 'object') ? p.ph_div : null,
+            // P4F-06 — the launch-grant block (grant state + standby
+            // preflight); absent while the role has no launch envelope
+            launch: (p.launch !== null && typeof p.launch === 'object') ? p.launch : null,
         } }],
         events: [{ name: js_event.EE_unitSupervisorUpdated, payload: unit }],
     };

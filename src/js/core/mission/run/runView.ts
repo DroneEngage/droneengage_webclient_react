@@ -20,6 +20,7 @@ import {
 import type {
     RunHistoryEntry, RunHistoryKind, RunState, RunUnit,
 } from './runStore';
+import type { LaunchStatusView } from '../deploy/launchAuth';
 import { fn_mapMissionColor } from '../workspace/mapProjection';
 
 /* ------------------------------------------------------------------ *
@@ -153,6 +154,8 @@ export interface RunCardRow {
     last_age_ms: number;            // newest of roster/status age
     sep: { party: string; h: number; v: number }[];
     approvals: number;
+    /** P4F-06: the unit's launch-grant view (null = no launch envelope). */
+    launch: LaunchStatusView | null;
     fences: number | null;
     caps_ok: boolean | null;
     wm_div: string[];
@@ -238,6 +241,7 @@ export function fn_cardRows(p_run: RunState, p_now_ms: number,
             last_age_ms: last_rx > 0 ? Math.max(0, p_now_ms - last_rx) : -1,
             sep: s.sep,
             approvals: s.approvals.length,
+            launch: s.launch,
             fences: s.fences,
             caps_ok: s.caps_ok,
             wm_div: s.wm_div,

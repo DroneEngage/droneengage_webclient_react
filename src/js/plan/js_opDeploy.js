@@ -49,9 +49,11 @@ import {
 import { fn_opFenceAppliesToRole } from './js_op_fence.js';
 import {
     CDeploySession, fn_prepareMsg, fn_startMsg, fn_abortMsg, fn_statusMsg,
-    fn_sanitizeSession,
+    fn_sanitizeSession, fn_buildGrant, fn_authorizeMsg, fn_revokeLaunchMsg,
     DEPLOY_START_IN_MS,
 } from '../core/mission/deploy/deploySession';
+import { fn_launchView } from '../core/mission/deploy/launchAuth';
+import { js_andruavAuth } from '../protocol/auth/js_andruav_auth.js';
 import {
     fn_deployWizardInitial, fn_deployRestore, fn_deployPrepared,
     fn_deployStarted, fn_deployAllStarted,
@@ -67,6 +69,13 @@ const C_TICK_MS = 1000;
 const C_STATUS_INTERVAL_MS = 60000;
 /** P4A-09 — an arm report older than this does not count as armed. */
 const C_ARMED_STALE_MS = 5000;
+/** P4F-06 — authorize resend: every 3 s, at most 3 sends (the card then
+ *  reports 'no answer'). */
+const C_GRANT_RESEND_MS = 3000;
+const C_GRANT_SENDS_MAX = 3;
+/** P4F-06 — revoke resends until the unit reports void/used; bounded so
+ *  a dead unit does not spin the loop forever. */
+const C_REVOKE_SENDS_MAX = 10;
 
 function fn_newRunId() {
     return (typeof crypto !== 'undefined' && crypto.randomUUID)
@@ -84,6 +93,10 @@ class ClssOpDeploy {
         this.m_archived = false; // cloud archive already done for this run
         this.m_lastStatusAt = 0; // last {a:"status"} renewal send
         this.m_startAborted = false;  // L1: abort already sent for this run
+        // P4F-06 — in-flight authorize/revoke resend loops (never persisted)
+        this.m_grantPending = new Map();  // party -> {kind, sends, exhausted, timer}
+        // P4F-06 — the unit whose envelope is previewed on the map (null = none)
+        this.m_launchPreview = null;
         // store watch: op swap -> abort a stale run; deploy change -> persist
         this.m_lastOp = undefined;
         this.m_lastDeploy = undefined;
@@ -111,6 +124,7 @@ class ClssOpDeploy {
                     this.fn_sendAbort('operation changed');
                     this.m_session = null;
                     this.m_archived = false;
+                    this.fn_grantClearAll();
                 }
             }
             this.fn_restore();
@@ -250,6 +264,7 @@ class ClssOpDeploy {
             this.m_session = null;
             this.m_archived = false;
             this.m_startAborted = false;
+            this.fn_grantClearAll();
         }
         js_opVerify.fn_clearAcks();      // a changed binding clears acks (P6-05)
         const c_op = c_state.op;
@@ -435,6 +450,7 @@ class ClssOpDeploy {
             this.m_session = null;
             this.m_archived = false;
             this.m_startAborted = false;
+            this.fn_grantClearAll();
         }
 
         const compiled = this.fn_compileAll();
@@ -626,6 +642,7 @@ class ClssOpDeploy {
             this.fn_sendAbort(p_why ?? (c_res.run !== '' ? c_res.run : 'operator'));
             this.m_session = null;
         }
+        this.fn_grantClearAll();
         this.m_compile = null;
         this.m_archived = false;
         this.m_startAborted = false;
@@ -646,6 +663,195 @@ class ClssOpDeploy {
         }
     }
 
+    // ------------------------------------------------ P4F-06 launch grants
+
+    /** this GCS's party id (the grant's `gcs` field). */
+    fn_ownGcs() {
+        const c_ws = js_session.fn_getAndruavWS();
+        return (c_ws !== null && c_ws !== undefined && typeof c_ws.partyID === 'string')
+            ? c_ws.partyID : 'gcs';
+    }
+
+    /** the operator display name (the grant's `by` — display only). */
+    fn_ownName() {
+        return (typeof js_andruavAuth.m_username === 'string' && js_andruavAuth.m_username !== '')
+            ? js_andruavAuth.m_username : this.fn_ownGcs();
+    }
+
+    /** the role's compiled package `launch` block (parsed), or null. */
+    fn_roleLaunchJson(p_role) {
+        const c_pkg = this.m_session?.fn_data().packages[p_role];
+        if (c_pkg === undefined || typeof c_pkg.pkg !== 'string') return null;
+        try {
+            const c_j = JSON.parse(c_pkg.pkg);
+            return (c_j !== null && typeof c_j === 'object' && c_j.launch !== null
+                && typeof c_j.launch === 'object') ? c_j.launch : null;
+        } catch (e) { return null; }
+    }
+
+    /** session units whose role package carries a launch envelope. */
+    fn_launchUnits() {
+        if (this.m_session === null) return [];
+        return this.m_session.fn_units().filter(
+            (u) => this.fn_roleLaunchJson(u.role) !== null);
+    }
+
+    /**
+     * The normalized grant view for a unit (spec §2): the 1087
+     * sv.launch block is authoritative, the session's 1094 grant fold is
+     * the fallback. Null while nothing was ever reported.
+     */
+    fn_launchView(p_party) {
+        const c_u = this.m_session?.fn_unit(p_party);
+        const c_sv = js_session.fn_getAndruavUnitList()
+            ?.fn_getUnit(p_party)?.m_Supervisor;
+        return fn_launchView(c_sv?.launch, c_u?.grant ?? null);
+    }
+
+    /** authorize/revoke resend loop entry for a party (null = none). */
+    fn_launchPending(p_party) {
+        const e = this.m_grantPending.get(p_party);
+        return (e === undefined) ? null : { kind: e.kind, sends: e.sends, exhausted: e.exhausted };
+    }
+
+    /** stop a party's resend loop (a matching reply arrived / teardown). */
+    fn_grantClear(p_party) {
+        const e = this.m_grantPending.get(p_party);
+        if (e !== undefined && e.timer !== null) clearTimeout(e.timer);
+        this.m_grantPending.delete(p_party);
+    }
+
+    fn_grantClearAll() {
+        for (const e of this.m_grantPending.values()) {
+            if (e.timer !== null) clearTimeout(e.timer);
+        }
+        this.m_grantPending.clear();
+    }
+
+    /** the fold's grant id matches ours (a status fold carries only the
+     *  id8 prefix — accept either direction). */
+    fn_grantIdMatch(p_a, p_b) {
+        return typeof p_a === 'string' && typeof p_b === 'string'
+            && p_a !== '' && p_b !== ''
+            && (p_a === p_b || p_a.startsWith(p_b) || p_b.startsWith(p_a));
+    }
+
+    /**
+     * Send `p_msg` (authorize or revoke_launch) to `p_party` now and
+     * resend every C_GRANT_RESEND_MS until a grant reply for `p_grantId`
+     * resolves the entry or the send budget is spent. `p_satisfied`
+     * decides whether a fresh grant fold ends the loop (fn_noteReply
+     * calls it).
+     */
+    fn_grantSend(p_party, p_kind, p_msg, p_grantId, p_satisfied) {
+        this.fn_grantClear(p_party);
+        const c_max = (p_kind === 'revoke') ? C_REVOKE_SENDS_MAX : C_GRANT_SENDS_MAX;
+        const entry = { kind: p_kind, sends: 0, exhausted: false, timer: null,
+            grantId: p_grantId };
+        this.m_grantPending.set(p_party, entry);
+        const fn_step = () => {
+            if (this.m_session === null) { this.m_grantPending.delete(p_party); return; }
+            const c_u = this.m_session.fn_unit(p_party);
+            if (c_u !== undefined && c_u.grant !== undefined
+                && this.fn_grantIdMatch(c_u.grant.id, p_grantId)
+                && p_satisfied(c_u.grant) === true) {
+                this.m_grantPending.delete(p_party);
+                js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+                return;
+            }
+            entry.sends += 1;
+            entry.timer = null;
+            AndruavClientFacade.API_sendOpControl(p_party, p_msg);
+            if (entry.sends >= c_max) {
+                entry.exhausted = true;
+            } else {
+                entry.timer = setTimeout(fn_step, C_GRANT_RESEND_MS);
+            }
+            js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+        };
+        fn_step();
+    }
+
+    /**
+     * Authorize an unattended launch on `p_party` (P4F-06): mint the
+     * grant bound to this run/envelope, journal the OPERATOR line and
+     * resend until the unit answers. `p_choice` = {validForS?}.
+     */
+    fn_authorizeLaunch(p_party, p_choice) {
+        if (this.m_session === null) return { ok: false, error: 'no deploy session' };
+        const c_u = this.m_session.fn_unit(p_party);
+        if (c_u === undefined) return { ok: false, error: 'unit is not in this run' };
+        const c_launch = this.fn_roleLaunchJson(c_u.role);
+        if (c_launch === null) return { ok: false, error: 'role has no launch envelope' };
+        let c_grant;
+        try {
+            c_grant = fn_buildGrant({ launch: c_launch }, c_u.role, p_party,
+                this.m_session.fn_run(), {
+                    validForS: p_choice?.validForS,
+                    by: this.fn_ownName(), gcs: this.fn_ownGcs(),
+                });
+        } catch (e) {
+            return { ok: false, error: e?.message ?? 'grant build failed' };
+        }
+        js_gcsJournal.fn_noteOperator(this.m_session.fn_run(),
+            `authorize launch ${p_party} grant=${c_grant.id.slice(0, 8)}`
+            + ` valid=${c_grant.valid_for_s} uses=${c_grant.max_launches} by=${c_grant.by}`);
+        this.fn_grantSend(p_party, 'authorize',
+            fn_authorizeMsg({ run: this.m_session.fn_run(), grant: c_grant }),
+            c_grant.id,
+            (g) => g !== undefined && (g.st === 'valid' || g.st === 'rejected'));
+        return { ok: true, grant: c_grant };
+    }
+
+    /**
+     * Revoke the unit's launch grant. `p_run`/`p_grantId` may come from
+     * the card's 1087 view (the wire carries the id8 prefix; the unit
+     * accepts it) — the session's fold is the fallback. Resends until
+     * the unit reports void/used (bounded by C_REVOKE_SENDS_MAX).
+     */
+    fn_revokeLaunch(p_party, p_run, p_grantId) {
+        const c_run = (typeof p_run === 'string' && p_run !== '')
+            ? p_run : this.m_session?.fn_run();
+        if (c_run === undefined || c_run === '') return { ok: false, error: 'no run' };
+        const c_grantId = (typeof p_grantId === 'string' && p_grantId !== '')
+            ? p_grantId : this.m_session?.fn_unit(p_party)?.grant?.id;
+        if (typeof c_grantId !== 'string' || c_grantId === '') {
+            return { ok: false, error: 'no grant to revoke' };
+        }
+        js_gcsJournal.fn_noteOperator(c_run,
+            `revoke launch ${p_party} grant=${c_grantId.slice(0, 8)}`);
+        this.fn_grantSend(p_party, 'revoke',
+            fn_revokeLaunchMsg({ run: c_run, grantId: c_grantId }),
+            c_grantId,
+            (g) => g !== undefined && (g.st === 'void' || g.st === 'used' || g.st === 'rejected'));
+        return { ok: true };
+    }
+
+    /** the map preview of one card's envelope (null clears it). */
+    fn_launchPreview(p_party) {
+        const c_next = (typeof p_party === 'string' && p_party !== '') ? p_party : null;
+        if (c_next === this.m_launchPreview) return;
+        this.m_launchPreview = c_next;
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    /** the preview's drawable data: envelope polygon + unit position. */
+    fn_launchPreviewData() {
+        if (this.m_launchPreview === null || this.m_session === null) return null;
+        const c_u = this.m_session.fn_unit(this.m_launchPreview);
+        if (c_u === undefined) return null;
+        const c_launch = this.fn_roleLaunchJson(c_u.role);
+        const c_area = c_launch?.envelope?.area;
+        if (!Array.isArray(c_area) || c_area.length < 3) return null;
+        const c_unitPos = js_fleetRoster.fn_entryForParty(this.m_launchPreview)?.position;
+        return {
+            party: this.m_launchPreview,
+            points: c_area,
+            unitPos: (Array.isArray(c_unitPos) && c_unitPos.length >= 2)
+                ? c_unitPos : undefined,
+        };
+    }
+
     // ------------------------------------------------------------ replies
 
     /** __opControl pseudo-event from runtime.js: {unit, senderID, entry} */
@@ -654,7 +860,24 @@ class ClssOpDeploy {
         if (this.m_session === null) return;
         const party = p_data.unit?.getPartyID?.() ?? p_data.senderID;
         if (typeof party !== 'string') return;
+        const c_grantPending = this.m_grantPending.get(party);
         if (this.m_session.fn_noteReply(party, p_data.entry)) {
+            // P4F-06 — a {a:"grant"} reply resolves the resend loop when
+            // the new fold satisfies it (authorize: valid|rejected;
+            // revoke: void|used|rejected)
+            if (c_grantPending !== undefined && p_data.entry?.a === 'grant') {
+                const c_st = this.m_session.fn_unit(party)?.grant?.st;
+                if (!this.fn_grantIdMatch(this.m_session.fn_unit(party)?.grant?.id,
+                        c_grantPending.grantId)) {
+                    // a reply about another grant — the loop keeps its budget
+                } else if (c_grantPending.kind === 'authorize'
+                        && (c_st === 'valid' || c_st === 'rejected')) {
+                    this.fn_grantClear(party);
+                } else if (c_grantPending.kind === 'revoke'
+                        && (c_st === 'void' || c_st === 'used' || c_st === 'rejected')) {
+                    this.fn_grantClear(party);
+                }
+            }
             this.fn_checkStartBroken();
             if (this.m_session.fn_allStarted()
                 && this.fn_deploy().step !== 'run') {
@@ -718,6 +941,7 @@ class ClssOpDeploy {
     fn_reset() {
         if (this.m_session !== null) this.fn_sendAbort('new deploy');
         this.m_session = null;
+        this.fn_grantClearAll();
         this.m_compile = null;
         this.m_archived = false;
         this.m_startAborted = false;

@@ -23,8 +23,12 @@ import React from 'react';
 import i18n from '../../../js/i18n.js';
 import { fn_cardRows } from '../../../js/core/mission/run/runView';
 import { fn_roleVehicle, fn_rolePackage, fn_airframeFor, fn_estimateRemaining } from '../../../js/core/mission/verify/estimate';
+import {
+    fn_launchBadge, fn_fmtGrantLeft, fn_launchReauthOffered,
+} from '../../../js/core/mission/deploy/launchAuth';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opVerify } from '../../../js/plan/js_opVerify.js';
+import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_operatorActions } from '../../../js/fleet/js_operatorActions.js';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { quad_icon, planes_icon, rover_icon } from '../../../js/config/assets.js';
@@ -279,6 +283,18 @@ class ClssRunCard extends React.Component {
                             title={fn_T('runCardTqTip', 'fleet clock quality (0 none, 1 holdover, 2 synced)')}>
                             tq {c.clock_quality}
                         </span>)}
+                    {/* P4F-06 — the launch-grant badge (absent while the
+                        role has no launch envelope) */}
+                    {(() => {
+                        const c_badge = fn_launchBadge(c.launch);
+                        return (c_badge !== null && (
+                            <span className={`badge ${c_badge.cls}`} data-role="run-card-launch"
+                                title={fn_T('runCardLaunchTip', 'unattended-launch grant state')}>
+                                {fn_T('runCardLaunch', 'launch')} {c_badge.st}
+                                {c.launch?.st === 'valid' && c.launch.leftS !== undefined
+                                    && ` · ${fn_fmtGrantLeft(c.launch.leftS)}`}
+                            </span>));
+                    })()}
                     {c.altitude_layer !== null && (
                         <span className="badge bg-dark border border-info text-info"
                             data-role="run-card-layer">L{c.altitude_layer}</span>)}
@@ -373,6 +389,40 @@ class ClssRunCard extends React.Component {
                                             {fn_T('runActGo', 'go')}
                                         </button>
                                     </span>)}
+                                {/* P4F-06 — launch grant: revoke a live grant, re-authorize a
+                                    dead one (re-auth needs the deploy session to mint the grant) */}
+                                {c.launch !== null && c.launch?.st === 'valid' && (
+                                    <button type="button"
+                                        className="btn btn-sm btn-outline-danger py-0 px-1"
+                                        style={{ fontSize: '11px' }}
+                                        data-role="run-card-launch-revoke"
+                                        title={fn_T('runActLaunchRevokeTip', 'void the unattended-launch grant on the unit')}
+                                        onClick={() => fn_cardAction(c,
+                                            fn_T('runActLaunchRevoke', 'revoke launch'),
+                                            true,
+                                            () => js_opDeploy.fn_revokeLaunch(
+                                                c.party_id, c.run_id, c.launch.id))}>
+                                        {fn_T('runActLaunchRevoke', 'revoke launch')}
+                                    </button>)}
+                                {(() => {
+                                    const c_hasEnv = js_opDeploy.fn_launchUnits()
+                                        .some((lu) => lu.party === c.party_id);
+                                    const c_offer = fn_launchReauthOffered(c.launch, c_hasEnv)
+                                        && c.launch !== null && c.launch.st !== 'none'
+                                        && c.launch.st !== 'valid';
+                                    return (c_offer === true && (
+                                        <button type="button"
+                                            className="btn btn-sm btn-outline-success py-0 px-1"
+                                            style={{ fontSize: '11px' }}
+                                            data-role="run-card-launch-reauth"
+                                            title={fn_T('runActLaunchReauthTip', 'mint a fresh grant (validity = envelope default)')}
+                                            onClick={() => fn_cardAction(c,
+                                                fn_T('runActLaunchReauth', 're-authorize launch'),
+                                                true,
+                                                () => js_opDeploy.fn_authorizeLaunch(c.party_id, {}))}>
+                                            {fn_T('runActLaunchReauth', 're-authorize')}
+                                        </button>));
+                                })()}
                                 <button type="button"
                                     className="btn btn-sm btn-outline-danger py-0 px-1"
                                     style={{ fontSize: '11px' }}

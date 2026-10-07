@@ -18,7 +18,9 @@
  *   prepare per-role package summary (hash/size/schema/fences) + the
  *           sent/READY/FAIL/armed/clock matrix with per-unit Retry
  *   start   per-role start-mission pickers, arm exemptions, fleet-clock
- *           quality + countdown, typed confirm before START
+ *           quality + countdown, typed confirm before START; the P4F-06
+ *           launch-authorization cards sit here too (one per unit whose
+ *           role package carries a launch envelope)
  *   run     every unit answered 'started' — the workspace jumps to Run
  *
  * ABORT is always visible (P4A-09): it sends {a:"abort"} to the run's
@@ -38,6 +40,12 @@ import {
     fn_deployNextStep, fn_deployBack, fn_deployGoto, fn_deployStepIndex,
     DEPLOY_STEPS,
 } from '../../../js/core/mission/deploy/deployWizard';
+import {
+    fn_launchCard, fn_launchBadge, fn_launchValidityOptions,
+    fn_launchDefaultValidity, fn_fmtGrantLeft, fn_launchReauthOffered,
+} from '../../../js/core/mission/deploy/launchAuth';
+import { fn_summarizeEnvelope } from '../../../js/core/mission/launch';
+import '../../../js/plan/js_launchEnvelopeView.js';   // P4F-06 — the envelope map overlay
 import i18n from '../../../js/i18n.js';
 
 const PHASE_BADGE = {
@@ -54,9 +62,24 @@ const STEP_LABEL = {
     start: 'stepStart', run: 'stepRun',
 };
 
-function fn_T(p_key, p_default) {
-    return i18n.t(p_key, { ns: 'opDeploy', defaultValue: p_default ?? p_key });
+function fn_T(p_key, p_default, p_opts) {
+    return i18n.t(p_key, { ns: 'opDeploy', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
 }
+
+/** P4F-06 — fn_summarizeEnvelope's dotted keys -> flat opDeploy keys
+ *  (i18next resolves '.' as a nested path). */
+const C_SUM_KEY = {
+    'launch.sum.missions': 'launchSumMissions',
+    'launch.sum.sources': 'launchSumSources',
+    'launch.sum.area': 'launchSumArea',
+    'launch.sum.max_alt': 'launchSumMaxAlt',
+    'launch.sum.max_range': 'launchSumMaxRange',
+    'launch.sum.max_flight': 'launchSumMaxFlight',
+    'launch.sum.min_bat': 'launchSumMinBat',
+    'launch.sum.valid_for': 'launchSumValidFor',
+    'launch.sum.max_launches': 'launchSumMaxLaunches',
+    'launch.sum.speed': 'launchSumSpeed',
+};
 
 /** roster clock quality -> label ('—' when the unit never rosters). */
 function fn_clockBadge(p_v) {
@@ -101,6 +124,8 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
     const [, fn_repaint] = useReducer((x) => x + 1, 0);
     const [m_startMissions, setStartMissions] = useState({});
     const [m_stepErrors, setStepErrors] = useState([]);
+    /** P4F-06 — per-party authorize-card inputs {typed, validS, mapOn}. */
+    const [m_launchForm, setLaunchForm] = useState({});
     const m_prevStep = useRef(c_deploy.step);
 
     // a GCS reload restores the persisted wizard record once the SAME
@@ -189,8 +214,18 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
         const c_fc = js_fleetClock.fn_nowFleet();
         const c_unsynced = c_fc.tq === 0;
         const c_sessionNow = js_opDeploy.fn_session();
-        const c_lines = (c_sessionNow === null) ? ''
+        let c_lines = (c_sessionNow === null) ? ''
             : '\n' + c_sessionNow.fn_units().map((u) => `${u.role}: ${u.party}`).join('\n');
+        // P4F-06 — the START confirmation lists each launch-capable
+        // unit's grant so a missing/expired authorization is on screen
+        for (const u of js_opDeploy.fn_launchUnits()) {
+            const c_view = js_opDeploy.fn_launchView(u.party);
+            const c_txt = (c_view !== null && c_view.st === 'valid')
+                ? fn_T('launchGrantValid', 'grant valid ({{left}} left)',
+                    { left: fn_fmtGrantLeft(c_view.leftS) })
+                : fn_T('launchGrantNone', 'no launch grant — the unit waits for a live approval');
+            c_lines += `\n${u.party}: ${c_txt}`;
+        }
         fn_do_modal_confirmation(
             fn_T('confirmStartTitle', 'Start fleet'),
             fn_T('confirmStartBody', 'Start the fleet run now? (t_start = now_fleet + 5 s)')
@@ -445,6 +480,171 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
         for (const v of c_vehicles) c_byParty[v.party] = v;
         const c_msLeft = (c_session !== null && typeof c_session.fn_data().tStart === 'number' && c_session.fn_data().tStart > 0)
             ? Math.max(0, c_session.fn_data().tStart - c_fc.ms) : null;
+
+        /**
+         * P4F-06 — one authorize card per unit whose role package carries
+         * a launch envelope: the plain-language envelope, the site's
+         * auto-launch switch, the unit's reported envelope hash, the
+         * standby preflight, a validity pick, the typed unit-name
+         * confirmation and Authorize/Revoke. Sends go through
+         * js_opDeploy (resend + journal); nothing grant-shaped is kept.
+         */
+        const fn_renderLaunchCards = () => {
+            const c_units = js_opDeploy.fn_launchUnits();
+            if (c_units.length === 0) return null;
+            return (
+                <div className="mb-2" data-role="launch-cards">
+                    <strong>{fn_T('launchTitle', 'Launch authorization')}</strong>
+                    <div className="small text-muted mb-1" data-role="launch-tip">
+                        {fn_T('launchTip', 'a grant lets a READY unit launch unattended inside its envelope — bounded, revocable, never stored')}
+                    </div>
+                    {c_units.map((u) => {
+                        const c_launch = js_opDeploy.fn_roleLaunchJson(u.role);
+                        const c_env = (c_launch !== null && c_launch.envelope !== null
+                            && typeof c_launch.envelope === 'object') ? c_launch.envelope : null;
+                        if (c_env === null) return null;
+                        const c_view = js_opDeploy.fn_launchView(u.party);
+                        const c_pending = js_opDeploy.fn_launchPending(u.party);
+                        const c_form = m_launchForm[u.party] ?? {};
+                        const c_name = c_byParty[u.party]?.name ?? u.party;
+                        const c_card = fn_launchCard({
+                            name: c_name,
+                            hasEnvelope: true,
+                            pkgEnvelopeHash: c_launch.envelope_hash,
+                            siteAutoLaunch: u.siteAutoLaunch,
+                            unitEnvelopeHash: u.launchEnvelopeHash,
+                            typed: c_form.typed ?? '',
+                            pendingSends: (c_pending?.kind === 'authorize') ? c_pending.sends : 0,
+                            noAnswer: c_pending?.kind === 'authorize' && c_pending.exhausted === true,
+                            view: c_view,
+                        });
+                        const c_badge = fn_launchBadge(c_view);
+                        const c_validOpts = fn_launchValidityOptions(c_env.valid_for_s);
+                        const c_validS = c_form.validS ?? fn_launchDefaultValidity(c_env.valid_for_s);
+                        const c_mapOn = c_form.mapOn === true;
+                        const c_reauth = c_view !== null
+                            && (c_view.st === 'void' || c_view.st === 'rejected' || c_view.st === 'used');
+                        return (
+                            <div key={u.party} className="card border-secondary p-2 mb-1"
+                                data-role="launch-card" data-party={u.party}>
+                                <div className="d-flex align-items-center gap-1">
+                                    <strong className="me-1" data-role="launch-unit">{c_name}</strong>
+                                    <span className="badge bg-secondary">{u.role}</span>
+                                    {c_badge !== null && (
+                                        <span className={`badge ${c_badge.cls}`} data-role="launch-state">
+                                            {c_badge.st}
+                                            {c_view?.st === 'valid' && ` · ${fn_fmtGrantLeft(c_view.leftS)}`}
+                                        </span>)}
+                                    <button type="button"
+                                        className={`btn btn-sm ms-auto py-0 px-1 ${c_mapOn ? 'btn-info' : 'btn-outline-info'}`}
+                                        data-role="launch-map"
+                                        aria-pressed={c_mapOn}
+                                        title={fn_T('launchMapTip', 'draw the launch envelope on the map')}
+                                        onClick={() => {
+                                            const c_on = c_mapOn !== true;
+                                            js_opDeploy.fn_launchPreview(c_on ? u.party : null);
+                                            setLaunchForm({ ...m_launchForm,
+                                                [u.party]: { ...c_form, mapOn: c_on } });
+                                        }}>
+                                        {fn_T('launchMap', 'map')}
+                                    </button>
+                                </div>
+                                <div className="small text-muted mt-1" data-role="launch-summary">
+                                    {fn_summarizeEnvelope(c_env).map((ln) => (
+                                        <div key={ln.key}>
+                                            {fn_T(C_SUM_KEY[ln.key] ?? ln.key, C_SUM_KEY[ln.key] ?? ln.key, ln.params)}
+                                        </div>))}
+                                </div>
+                                {c_view?.ready === false && (
+                                    <div className="small text-warning" data-role="launch-not-ready">
+                                        {fn_T('launchNotReady', 'preflight not ready')}
+                                        {(c_view.reasons ?? []).length > 0 && `: ${c_view.reasons.join(', ')}`}
+                                    </div>)}
+                                {c_card.block === 'site_off' && (
+                                    <div className="small text-warning" data-role="launch-site-off">
+                                        {fn_T('launchSiteOff', 'the unit’s auto-launch switch is off — it will not launch unattended')}
+                                    </div>)}
+                                {c_card.block === 'hash_mismatch' && (
+                                    <div className="small text-danger" data-role="launch-hash-mismatch">
+                                        {fn_T('launchHashMismatch', 'the unit reports a different launch envelope — re-PREPARE')}
+                                    </div>)}
+                                {c_pending?.kind === 'authorize' && c_pending.exhausted !== true && (
+                                    <div className="small text-info" data-role="launch-sending">
+                                        {fn_T('launchSending', 'authorizing… ({{n}}/3)', { n: c_pending.sends })}
+                                    </div>)}
+                                {c_card.state === 'no_answer' && (
+                                    <div className="small text-warning" data-role="launch-no-answer">
+                                        {fn_T('launchNoAnswer', 'no answer — check the unit and retry')}
+                                    </div>)}
+                                {c_view?.st === 'rejected' && (
+                                    <div className="small text-danger" data-role="launch-rejected">
+                                        {fn_T('launchRejected', 'the unit refused the grant')}
+                                        {c_view.why !== undefined ? `: ${c_view.why}` : ''}
+                                    </div>)}
+                                <div className="d-flex align-items-center gap-1 mt-1 flex-wrap">
+                                    <label className="small text-muted mb-0" htmlFor={`launch-valid-${u.party}`}>
+                                        {fn_T('launchValidFor', 'valid for')}
+                                    </label>
+                                    <select id={`launch-valid-${u.party}`}
+                                        className="form-select form-select-sm w-auto py-0"
+                                        data-role="launch-validity"
+                                        value={c_validS}
+                                        onChange={(e) => setLaunchForm({ ...m_launchForm,
+                                            [u.party]: { ...c_form, validS: Number(e.target.value) } })}>
+                                        {c_validOpts.map((o) => (
+                                            <option key={o.s} value={o.s}>
+                                                {fn_fmtGrantLeft(o.s)}{o.max === true ? ` ${fn_T('launchMaxTag', '(max)')}` : ''}
+                                            </option>))}
+                                    </select>
+                                    <input type="text"
+                                        className="form-control form-control-sm w-auto py-0"
+                                        style={{ maxWidth: '140px' }}
+                                        data-role="launch-confirm"
+                                        aria-label={fn_T('launchTypeTip', 'type the unit name to authorize')}
+                                        placeholder={c_name}
+                                        value={c_form.typed ?? ''}
+                                        onChange={(e) => setLaunchForm({ ...m_launchForm,
+                                            [u.party]: { ...c_form, typed: e.target.value } })} />
+                                    <button type="button" className="btn btn-sm btn-success py-0 px-1"
+                                        data-role="launch-authorize"
+                                        disabled={c_card.canAuthorize !== true}
+                                        onClick={() => {
+                                            const c_res = js_opDeploy.fn_authorizeLaunch(u.party, { validForS: c_validS });
+                                            if (c_res.ok !== true) {
+                                                setStepErrors([{ path: '', message: c_res.error ?? 'authorize failed' }]);
+                                            }
+                                        }}>
+                                        {c_reauth ? fn_T('launchReauthorize', 'Re-authorize')
+                                            : fn_T('launchAuthorize', 'Authorize')}
+                                    </button>
+                                    {c_view?.st === 'valid' && (
+                                        <button type="button" className="btn btn-sm btn-outline-danger py-0 px-1"
+                                            data-role="launch-revoke"
+                                            onClick={() => fn_do_modal_confirmation(
+                                                fn_T('launchRevokeTitle', 'Revoke launch grant'),
+                                                fn_T('launchRevokeBody', 'Revoke the unattended-launch grant on {{name}}?', { name: c_name }),
+                                                (p_ok) => {
+                                                    if (p_ok === true) {
+                                                        js_opDeploy.fn_revokeLaunch(u.party, undefined, c_view.id);
+                                                    }
+                                                },
+                                                fn_T('launchRevokeBtn', 'Revoke'))}>
+                                            {fn_T('launchRevokeBtn', 'Revoke')}
+                                        </button>)}
+                                    {c_pending?.kind === 'revoke' && (
+                                        <span className="small text-info" data-role="launch-revoking">
+                                            {fn_T('launchRevoking', 'revoking…')}
+                                        </span>)}
+                                </div>
+                                <div className="small text-muted" data-role="launch-type-hint">
+                                    {fn_T('launchTypeHint', 'type {{name}} to authorize', { name: c_name })}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            );
+        };
         return (
             <div data-role="step-start">
                 <strong>{fn_T('startTitle', 'Start')}</strong>
@@ -489,6 +689,7 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                         </div>
                     );
                 })}
+                {fn_renderLaunchCards()}
                 {c_msLeft !== null && c_msLeft > 0 && (
                     <div className="alert alert-info py-1 small" data-role="start-countdown">
                         {fn_T('countdown', 'starting in')} {Math.ceil(c_msLeft / 1000)} s
@@ -545,6 +746,8 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
             <EventBridge eventName={js_event.EE_opVerifyUpdated} onEvent={() => fn_repaint()} />
             <EventBridge eventName={js_event.EE_unitUpdated} onEvent={() => { js_opDeploy.fn_syncArmed(); fn_repaint(); }} />
             <EventBridge eventName={js_event.EE_fleetRosterUpdated} onEvent={() => fn_repaint()} />
+            {/* P4F-06 — the 1087 launch block refreshes the grant badges */}
+            <EventBridge eventName={js_event.EE_unitSupervisorUpdated} onEvent={() => fn_repaint()} />
 
             {/* step pills — clicks may only go backwards (goto clamps) */}
             <ul className="nav nav-pills mb-2" data-role="deploy-steps">

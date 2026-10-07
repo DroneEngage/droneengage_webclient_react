@@ -444,6 +444,19 @@ export interface SupervisorStatusPayload {
     };
     /** P4A-08 W9 — the unit's world model: {n, det, dg, div:[party…]}. */
     wm?: { n?: number; det?: number; dg?: string; div?: string[] };
+    /** P4F-05 — the launch-grant block (grant state + standby preflight);
+     *  absent while the loaded role has no launch envelope */
+    launch?: {
+        grant?: string;             // 'none' | 'valid' | 'void' | 'used'
+        id?: string;                // grant id8 prefix (wire broadcasts the prefix only)
+        left_s?: number;            // grant seconds left (unit's clock)
+        uses_left?: number;
+        why?: string;               // void reason
+        ready?: boolean;            // standby preflight result
+        reasons?: string[];         // standby preflight blockers
+        age_s?: number;             // age of the standby preflight report
+        last_refusal?: string;      // last LAUNCH_REFUSED summary
+    };
     /** P4F-02 — sticky evidence counters {n, bytes}. */
     facts?: { n?: number; bytes?: number };
     /** P4A-11 — phase-majority disagreement detail {maj}. */

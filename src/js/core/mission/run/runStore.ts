@@ -26,6 +26,7 @@ import type {
     RosterPayload,
 } from '../../protocol/messages';
 import type { WmTarget } from '../worldModel';
+import { fn_launchView, type LaunchStatusView } from '../deploy/launchAuth';
 
 /** README rule 5 — the impure wrapper flushes no faster than this. */
 export const RUN_FLUSH_MS = 200;
@@ -101,6 +102,9 @@ export interface RunUnitStatus {
     sensors: SupervisorSensorStatus[];   // sv.sensors
     sep: { party: string; h: number; v: number }[];        // sv.sep
     approvals: SupervisorApproval[];                      // sv.approvals
+    /** P4F-06: the decoded 1087 launch block (grant + standby preflight);
+     *  null while the loaded role has no launch envelope. */
+    launch: LaunchStatusView | null;
     bus: SupervisorStatusPayload['bus'] | null;           // sv.bus
     fences: number | null;          // sv.fences
     caps_ok: boolean | null;        // sv.caps_ok
@@ -215,6 +219,7 @@ function fn_statusInit(): RunUnitStatus {
         pause: null, reason: null, fc_mode: null, error: null,
         supervisor_unix_s: null, phase_id: null, operation_ended: false,
         sensors: [], sep: [], approvals: [],
+        launch: null,
         bus: null, fences: null, caps_ok: null, wm_div: [],
         status_rx_ms: 0, status_fleet_ms: null,
     };
@@ -360,6 +365,9 @@ export class CRunStore {
         s.sensors = Array.isArray(p_sv.sensors) ? p_sv.sensors : [];
         s.sep = Array.isArray(p_sv.sep) ? p_sv.sep : [];
         s.approvals = Array.isArray(p_sv.approvals) ? p_sv.approvals : [];
+        // P4F-06 — the launch block keeps wire keys in p_sv; decode to
+        // the normalized view (null while the role has no envelope)
+        s.launch = fn_launchView(p_sv.launch, null);
         s.bus = (p_sv.bus !== null && typeof p_sv.bus === 'object') ? p_sv.bus : null;
         s.fences = (typeof p_sv.fences === 'number') ? p_sv.fences : null;
         s.caps_ok = (typeof p_sv.caps_ok === 'boolean') ? p_sv.caps_ok : null;

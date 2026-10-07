@@ -17,7 +17,11 @@
  */
 import { CRunStore, RUN_FLUSH_MS } from '../core/mission/run/runStore';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../core/mission/vehicleClass';
+import { fn_launchView } from '../core/mission/deploy/launchAuth';
+import { fn_launchAlerts } from '../core/mission/run/launchAlerts';
 import { js_fleetClock } from './js_fleetClock.js';
+import { js_speak } from '../js_speak.js';
+import { js_gcsJournal } from './js_gcsJournal.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 
@@ -28,6 +32,8 @@ class CRunStoreLive {
         this.m_listeners = new Set();
         this.m_snapshot = { v: 0 };
         this.m_flush_timer = null;
+        /** P4F-06 — party -> last decoded launch view (the alert diff). */
+        this.m_launchPrev = new Map();
         js_eventEmitter.fn_subscribe(js_event.EE_unitSupervisorUpdated, this,
             (p_unit) => this.fn_noteStatus(p_unit));
         js_eventEmitter.fn_subscribe(js_event.EE_worldModelChanged, this,
@@ -76,6 +82,32 @@ class CRunStoreLive {
         this.fn_markChanged(this.m_store.fn_noteStatus(
             p_unit.getPartyID(), c_sv, Date.now(), this.fn_fleetNow(),
             p_unit.m_unitName, this.fn_unitClass(p_unit)));
+        this.fn_launchAlertDiff(p_unit, c_sv);
+    }
+
+    /**
+     * P4F-06 — diff this unit's decoded launch block against the last one
+     * and raise the unattended-launch / refusal alerts (voice + a LAUNCH
+     * journal line; the refusal also pages the existing approval queue).
+     */
+    fn_launchAlertDiff(p_unit, p_sv) {
+        const c_party = p_unit.getPartyID();
+        const c_next = fn_launchView(p_sv.launch, null);
+        const c_prev = this.m_launchPrev.get(c_party);
+        this.m_launchPrev.set(c_party, c_next);
+        const c_alerts = fn_launchAlerts(
+            new Map([[c_party, c_prev]]), new Map([[c_party, c_next]]));
+        if (c_alerts.length === 0) return;
+        const c_name = (typeof p_unit.m_unitName === 'string' && p_unit.m_unitName !== '')
+            ? p_unit.m_unitName : c_party;
+        const c_run = (typeof p_sv.run === 'string' && p_sv.run !== '') ? p_sv.run : null;
+        for (const a of c_alerts) {
+            const c_text = (a.kind === 'launched')
+                ? `${c_name} launched unattended`
+                : `${c_name} launch refused${a.detail !== undefined ? `: ${a.detail}` : ''}`;
+            js_speak.fn_speak(c_text);
+            if (c_run !== null) js_gcsJournal.fn_push(c_run, 'LAUNCH', c_text);
+        }
     }
 
     /**
@@ -138,7 +170,7 @@ class CRunStoreLive {
     fn_unit(p_run, p_party) { return this.m_store.fn_unit(p_run, p_party); }
     fn_runOfParty(p_party) { return this.m_store.fn_runOfParty(p_party); }
     fn_store() { return this.m_store; }
-    fn_clear() { this.m_store.fn_clear(); }
+    fn_clear() { this.m_store.fn_clear(); this.m_launchPrev.clear(); }
 }
 
 export const js_runStore = new CRunStoreLive();

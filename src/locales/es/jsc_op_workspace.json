@@ -364,5 +364,11 @@
     "tplPolyDrawTip": "draw the polygon on the map",
     "tplPolyAreaTip": "use the operation area polygon",
     "tplPreviewMap": "Preview on map",
-    "tplPreviewMapTip": "ghost the instantiated template on the map — nothing is committed yet"
+    "tplPreviewMapTip": "ghost the instantiated template on the map — nothing is committed yet",
+    "runCardLaunch": "launch",
+    "runCardLaunchTip": "unattended-launch grant state",
+    "runActLaunchRevoke": "revoke launch",
+    "runActLaunchRevokeTip": "void the unattended-launch grant on the unit",
+    "runActLaunchReauth": "re-authorize",
+    "runActLaunchReauthTip": "mint a fresh grant (validity = envelope default)"
 }
