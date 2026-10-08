@@ -30,6 +30,7 @@ import ClssGCSChat from '../components/jsc_gcs_chat.jsx';
 import ClssNewsDisplay from '../components/jsc_news_display.jsx';
 import ClssNewsWrite from '../components/jsc_news_write.jsx';
 import { ClssApprovalQueue } from '../components/approvals/jsc_approval_queue.jsx';
+import { ClssRunView } from '../components/planning/workspace/jsc_run_view.jsx';
 import DialogHost from '../components/DialogHost.jsx';
 import MapPopupHost from '../components/popups/MapPopupHost.jsx';
 import { fn_on_ready } from '../js/app/js_main.js';
@@ -152,6 +153,15 @@ const Home = () => {
 
             <div id="news_display_container" className="news-display-container">
               <ClssNewsDisplay />
+            </div>
+
+            <div id="run_view_float" className="css_ontop run-view-float bg-body border rounded"
+              style={{ display: layout.showRun ? 'block' : 'none' }}>
+              <button type="button" className="btn btn-sm btn-outline-secondary run-view-close"
+                title="close" onClick={() => js_layout.fn_showRun()}>
+                ✕
+              </button>
+              <ClssRunView p_active={layout.showRun === true} />
             </div>
             <ClssNewsWrite />
             <ClssApprovalQueue />

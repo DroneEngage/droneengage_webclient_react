@@ -35,9 +35,9 @@ class CRunStoreLive {
         /** P4F-06 — party -> last decoded launch view (the alert diff). */
         this.m_launchPrev = new Map();
         js_eventEmitter.fn_subscribe(js_event.EE_unitSupervisorUpdated, this,
-            (p_unit) => this.fn_noteStatus(p_unit));
+            (_me, p_unit) => this.fn_noteStatus(p_unit));
         js_eventEmitter.fn_subscribe(js_event.EE_worldModelChanged, this,
-            (p_data) => this.fn_onWorld(p_data));
+            (_me, p_data) => this.fn_onWorld(p_data));
     }
 
     /** fleet ms of "now", null while the clock never synced (tq 0). */

@@ -30,6 +30,7 @@ import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_operatorActions } from '../../../js/fleet/js_operatorActions.js';
+import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { quad_icon, planes_icon, rover_icon } from '../../../js/config/assets.js';
 
@@ -297,7 +298,7 @@ class ClssRunCard extends React.Component {
                     })()}
                     {c.altitude_layer !== null && (
                         <span className="badge bg-dark border border-info text-info"
-                            data-role="run-card-layer">L{c.altitude_layer}</span>)}
+                            data-role="run-card-layer">{js_fleetRoster.fn_layerText(c.altitude_layer)}</span>)}
                     {c.last_age_ms >= 0 && (
                         <span className="text-muted" data-role="run-card-age"
                             title={fn_T('runCardAgeTip', 'seconds since the last report')}>

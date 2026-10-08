@@ -18,5 +18,9 @@
   "map3d": {
     "label": "Vista 3D",
     "title": "Mostrar vista de mapa 3D"
+  },
+  "run": {
+    "label": "EJECUCIÓN",
+    "title": "Mostrar el monitor de ejecución"
   }
 }

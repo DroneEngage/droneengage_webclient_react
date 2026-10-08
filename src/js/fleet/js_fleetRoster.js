@@ -11,6 +11,7 @@ import { CFleetRoster } from '../core/fleet/fleetRoster';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import * as js_session from '../state/session.js';
+import { js_operation } from '../plan/js_operation.js';
 
 class CFleetRosterStore {
 
@@ -40,6 +41,24 @@ class CFleetRosterStore {
      *  label reads the altitude layer from it (P4B-07). */
     fn_entryForParty(p_party) {
         return this.m_roster.fn_entryForParty(p_party, Date.now());
+    }
+
+    /**
+     * P4B-07 — roster `al` as display text, shared by the fleet table and
+     * the run cards: -2 ground, -1 a non-allocated mission, >=0 the layer
+     * index plus its altitude when the loaded op declares alt_layers
+     * (layer_alt = base + i*step, rel frame). '' when none is reported.
+     */
+    fn_layerText(p_layer) {
+        if (typeof p_layer !== 'number') return '';
+        if (p_layer === -2) return 'gnd';
+        if (p_layer < 0) return '—';
+        const layers = js_operation.m_operation?.alt_layers;
+        if (layers !== null && layers !== undefined &&
+            typeof layers.base === 'number' && typeof layers.step === 'number') {
+            return `L${p_layer} ${layers.base + p_layer * layers.step}m`;
+        }
+        return `L${p_layer}`;
     }
 
     /** party id -> display name via the unit list (falls back to the id) */

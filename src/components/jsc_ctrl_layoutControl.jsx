@@ -1,6 +1,6 @@
 import React from 'react';
 import { withTranslation } from 'react-i18next';
-import { fn_showMap, fn_showMap3D, fn_showVideoMainTab, fn_showControl } from '../js/app/js_main.js';
+import { fn_showMap, fn_showMap3D, fn_showVideoMainTab, fn_showControl, fn_showRun } from '../js/app/js_main.js';
 import { CONST_FEATURE } from '../js/config/js_siteConfig.js';
 import { useLayout } from '../js/hooks/useLayout.js';
 
@@ -44,6 +44,15 @@ function ClssCtrlLayout({ showMap3D, t }) {
                 onClick={(e) => fn_showVideoMainTab()}
             >
                 <strong>{t('ctrlLayout:camera.label')}</strong>
+            </button>
+            <button
+                type="button"
+                id="btn_showRun"
+                className={`btn btn-info btn-sm  bi bi-kanban btn_bi_fixer ${layout.btn.run ? '' : 'd-none'} ${layout.showRun ? ' active ' : ''}`}
+                title={t('ctrlLayout:run.title')}
+                onClick={(e) => fn_showRun()}
+            >
+                <strong>{t('ctrlLayout:run.label')}</strong>
             </button>
             <button
                 type="button"

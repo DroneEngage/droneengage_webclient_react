@@ -31,7 +31,7 @@ class CRunJournal {
         this.m_listeners = new Set();
         this.m_snapshot = { v: 0 };
         js_eventEmitter.fn_subscribe(js_event.EE_unitSupervisorJournal, this,
-            (p_data) => this.fn_onPage(p_data));
+            (_me, p_data) => this.fn_onPage(p_data));
     }
 
     fn_key(p_party, p_run) { return p_party + '|' + p_run; }

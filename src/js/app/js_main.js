@@ -578,6 +578,11 @@ export function fn_showVideoMainTab() {
 }
 
 
+export function fn_showRun() {
+	js_layout.fn_showRun();
+}
+
+
 export function fn_applyControl(v_small_mode) {
 	let v_display_mode = js_localStorage.fn_getDisplayMode();
 

@@ -174,7 +174,7 @@ class ClssPatternLayer {
         this.m_selVertex = null;
         /** handle keys mid-drag — refresh leaves them alone until dragend. */
         this.m_dragging = new Set();
-        this.f_onShapeCreated = (layer) => this.fn_onShapeCreated(layer);
+        this.f_onShapeCreated = (_me, layer) => this.fn_onShapeCreated(layer);
         this.f_onKey = (e) => this.fn_onKey(e);
         js_eventEmitter.fn_subscribe(js_event.EE_opMapShapeCreated, this, this.f_onShapeCreated);
     }

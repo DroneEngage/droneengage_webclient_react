@@ -340,6 +340,8 @@
     "runTgtDismiss": "dismiss",
     "runTgtConfirmMsg": "send the decision to the fleet",
     "runLogTitle": "event log",
+    "runLogOpen": "event log",
+    "runLogOpenTip": "open the run event log in a floating panel",
     "runLogUnit": "unit",
     "runLogUnitAll": "all units",
     "runLogRole": "role",

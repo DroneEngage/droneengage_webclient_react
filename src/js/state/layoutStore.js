@@ -25,6 +25,7 @@
  *     showMap2d:   boolean,           // #div_map_view visible
  *     showMap3d:   boolean,           // #div_map3d_view shown
  *     showVideo:   boolean,           // #div_video_control visible
+ *     showRun:     boolean,           // #run_view_float overlay visible
  *     showSettings:boolean,           // settings card inside #andruavUnits_in visible
  *     btn:         { map, map3d, video },         // toolbar button visibility
  *     activeTab:   string,
@@ -65,7 +66,7 @@ const COL_12 = 'col-12';
  * @property {boolean} fixed
  * @property {boolean} float
  * @property {boolean} scroll
- * @property {{map:boolean,map3d:boolean,video:boolean}} btn
+ * @property {{map:boolean,map3d:boolean,video:boolean,run:boolean}} btn
  */
 const PROFILES = {
 	classical: {
@@ -75,7 +76,7 @@ const PROFILES = {
 		fixed: false,
 		float: false,
 		scroll: true,
-		btn: { map: true, map3d: true, video: true },
+		btn: { map: true, map3d: true, video: true, run: true },
 	},
 	mapCamera: {
 		row1: { visible: true, col: COL_12 },
@@ -84,7 +85,7 @@ const PROFILES = {
 		fixed: false,
 		float: false,
 		scroll: false,
-		btn: { map: false, map3d: true, video: true },
+		btn: { map: false, map3d: true, video: true, run: true },
 	},
 	mapCameraFloat: {
 		row1: { visible: true, col: COL_12 },
@@ -93,7 +94,7 @@ const PROFILES = {
 		fixed: false,
 		float: true,
 		scroll: false,
-		btn: { map: false, map3d: true, video: true },
+		btn: { map: false, map3d: true, video: true, run: true },
 	},
 	fixedList: {
 		row1: { visible: true, col: COL_12 },
@@ -102,7 +103,7 @@ const PROFILES = {
 		fixed: true,
 		float: false,
 		scroll: false,
-		btn: { map: false, map3d: false, video: false },
+		btn: { map: false, map3d: false, video: false, run: false },
 	},
 	vehicleCard: {
 		row1: { visible: false, col: '' },
@@ -111,7 +112,7 @@ const PROFILES = {
 		fixed: false,
 		float: false,
 		scroll: false,
-		btn: { map: false, map3d: false, video: false },
+		btn: { map: false, map3d: false, video: false, run: false },
 	},
 	allViews: {
 		row1: { visible: true, col: COL_8_4 },
@@ -120,7 +121,7 @@ const PROFILES = {
 		fixed: false,
 		float: true,
 		scroll: true,
-		btn: { map: true, map3d: true, video: true },
+		btn: { map: true, map3d: true, video: true, run: true },
 	},
 };
 
@@ -160,8 +161,9 @@ class CLayoutStore {
 			showMap2d: true,
 			showMap3d: false,
 			showVideo: true,
+			showRun: false,
 			showSettings: true,
-			btn: { map: true, map3d: true, video: true },
+			btn: { map: true, map3d: true, video: true, run: true },
 			activeTab: js_session.fn_getCurrentTabStatus() || 'unknown',
 		};
 	}
@@ -190,6 +192,7 @@ class CLayoutStore {
 			showMap2d: this.m_state.showMap2d,
 			showMap3d: this.m_state.showMap3d,
 			showVideo: this.m_state.showVideo,
+			showRun: this.m_state.showRun,
 			showSettings: this.m_state.showSettings,
 			btn: { ...this.m_state.btn },
 			activeTab: this.m_state.activeTab,
@@ -281,6 +284,17 @@ class CLayoutStore {
 			map3d: true,
 			video: false,
 		};
+		this._fn_emit();
+	}
+
+	/**
+	 * Toggle the run overlay (#run_view_float — the collective Run view
+	 * floating over the map, like the unit array floats of forms 3/4).
+	 * It is an overlay, not a display pane: the map stays mounted and
+	 * live underneath.
+	 */
+	fn_showRun() {
+		this.m_state.showRun = this.m_state.showRun !== true;
 		this._fn_emit();
 	}
 

@@ -57,9 +57,9 @@ class CReplayCollect {
         this.m_snapshot = { v: 0 };
 
         js_eventEmitter.fn_subscribe(js_event.EE_Mission_Loaded, this,
-            (p) => this.fn_onLoaded(p));
+            (_me, p) => this.fn_onLoaded(p));
         js_eventEmitter.fn_subscribe(js_event.EE_Mission_Saved, this,
-            (p) => this.fn_onSaved(p));
+            (_me, p) => this.fn_onSaved(p));
         js_runJournal.fn_subscribe(() => this.fn_onJournalTick());
     }
 

@@ -18,5 +18,9 @@
   "map3d": {
     "label": "Vue 3D",
     "title": "Afficher la carte 3D"
+  },
+  "run": {
+    "label": "RUN",
+    "title": "Afficher le moniteur d'exécution"
   }
 }

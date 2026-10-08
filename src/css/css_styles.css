@@ -1630,3 +1630,32 @@ body.theme-vapor .alert-danger {
   line-height: 1.4;
 }
 
+/* the run event log floats (draggable) instead of docking at the bottom
+   of the Run view so the cards keep the full tab height */
+.run-eventlog-float {
+  position: fixed;
+  top: 90px;
+  right: 16px;
+  width: min(780px, 92vw);
+  z-index: 1005;
+}
+
+/* the collective Run view floats over the map area like the unit array
+   floats of forms 3/4 — the map stays mounted underneath */
+.run-view-float {
+  position: fixed;
+  top: 64px;
+  left: 10px;
+  right: 10px;
+  bottom: 56px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.run-view-close {
+  position: sticky;
+  top: 4px;
+  float: right;
+  z-index: 1;
+}
+

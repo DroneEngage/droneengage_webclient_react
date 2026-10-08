@@ -18,6 +18,7 @@
  * release on tab switch/unmount.
  */
 import React from 'react';
+import Draggable from 'react-draggable';
 
 import i18n from '../../../js/i18n.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
@@ -41,6 +42,7 @@ export class ClssRunView extends React.Component {
         this.state = {
             m_pick: '',     // operator override: '' = the deploy/active run
             m_update: 0,    // store/clock refresh token
+            m_log: false,   // the event log floats open only on demand
         };
         this.m_flag_mounted = false;
         this.m_unsubRun = null;
@@ -128,13 +130,39 @@ export class ClssRunView extends React.Component {
                     </p>)}
                 {c_run !== null && (
                     <React.Fragment>
+                        <div className="d-flex justify-content-end mb-1" data-role="run-toolbar">
+                            <button type="button"
+                                className="btn btn-sm btn-outline-secondary py-0 px-2"
+                                data-role="run-log-open"
+                                title={fn_T('runLogOpenTip', 'open the run event log in a floating panel')}
+                                onClick={() => this.setState({ m_log: true })}>
+                                {fn_T('runLogOpen', 'event log')}
+                            </button>
+                        </div>
                         <ClssRunBanner p_run={c_run} />
                         <ClssRunSectors p_run={c_run} />
                         <ClssRunTargets p_run={c_run} />
                         <ClssRunTimeline p_run={c_run} />
                         <ClssRunCards p_run={c_run} />
-                        <ClssRunEventLog p_run={c_run} />
                     </React.Fragment>)}
+                {this.state.m_log === true && c_run !== null && (
+                    <Draggable handle=".js-draggable-handle">
+                        <div className="card run-eventlog-float txt-theme-aware"
+                            data-role="run-eventlog-float">
+                            <div className="card-header d-flex align-items-center py-1 px-2 js-draggable-handle">
+                                <span className="fw-bold">{fn_T('runLogTitle', 'event log')}</span>
+                                <button type="button"
+                                    className="btn btn-outline-secondary btn-sm ms-auto py-0"
+                                    data-role="run-log-close"
+                                    onClick={() => this.setState({ m_log: false })}>
+                                    ✕
+                                </button>
+                            </div>
+                            <div className="card-body p-1">
+                                <ClssRunEventLog p_run={c_run} />
+                            </div>
+                        </div>
+                    </Draggable>)}
             </div>
         );
     }

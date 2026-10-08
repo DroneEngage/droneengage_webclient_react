@@ -41,7 +41,7 @@ class CWorldTargetLayer {
         if (this.m_subscribed === true) return;
         this.m_subscribed = true;
         js_eventEmitter.fn_subscribe(js_event.EE_worldModelChanged, this,
-            (p_data) => this.fn_onChanged(p_data));
+            (_me, p_data) => this.fn_onChanged(p_data));
         // the map re-inits on a 2D/3D switch - rebuild the marks
         js_eventEmitter.fn_subscribe(js_event.EE_mapViewChanged, this,
             () => this.fn_redraw());

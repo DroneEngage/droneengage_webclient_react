@@ -153,8 +153,8 @@ export class ClssOpMapEditor {
 
         this.f_onContextMenu = (e) => this.fn_onMapContextMenu(e);
         this.f_onStore = () => this.fn_refresh();
-        this.f_onCase = (e) => this.fn_applyCase(e);
-        this.f_onShapeCreated = (layer) => this.fn_onShapeCreated(layer);
+        this.f_onCase = (_me, e) => this.fn_applyCase(e);
+        this.f_onShapeCreated = (_me, layer) => this.fn_onShapeCreated(layer);
         this.f_onUnit = () => this.fn_refresh();
         this.f_onVerify = () => this.fn_refresh();
         this.f_onMapMission = () => this.fn_refresh();

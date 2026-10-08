@@ -23,7 +23,6 @@ import { js_allocCoord } from '../../js/fleet/js_allocCoord.js';
 import { fn_fleetOpStatus } from '../../js/core/fleet/fleetOpStatus';
 import { fn_dePilotBlocksPlan } from '../../js/core/mission/dePilot';
 import { js_worldModel } from '../../js/fleet/js_worldModel.js';
-import { js_operation } from '../../js/plan/js_operation.js';
 import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadgets/jsc_ctrl_supervisor_mission_map.jsx';
 
 // A page request that never gets its 1088 reply ends the download silently.
@@ -60,24 +59,6 @@ const SV_SENSOR_BADGE = {
     SUSPENDED:   'badge bg-warning text-dark',
     WAIT_REPEAT: 'badge bg-info text-dark',
 };
-
-/**
- * P4B-07 — the peer's roster `al` as display text: -2 ground, -1 a
- * non-allocated mission, >=0 the layer index plus its altitude when the
- * loaded op declares alt_layers (layer_alt = base + i*step, rel frame).
- */
-function fn_fleetLayerText(p_entry) {
-    const layer = p_entry.altitude_layer;
-    if (typeof layer !== 'number') return '';
-    if (layer === -2) return 'gnd';
-    if (layer < 0) return '—';
-    const layers = js_operation.m_operation?.alt_layers;
-    if (layers !== null && layers !== undefined &&
-        typeof layers.base === 'number' && typeof layers.step === 'number') {
-        return `L${layer} ${layers.base + layer * layers.step}m`;
-    }
-    return `L${layer}`;
-}
 
 class ClssCtrlSupervisor extends React.Component {
     constructor(props) {
@@ -313,7 +294,7 @@ class ClssCtrlSupervisor extends React.Component {
                                                 title={t('fleetMissionMap')}
                                                 onClick={() => this.fn_fleetMissionToggle(e)}>{e.mission_id}</span>
                                             : ''}</td>
-                                        <td data-role="fleet-layer">{fn_fleetLayerText(e)}</td>
+                                        <td data-role="fleet-layer">{js_fleetRoster.fn_layerText(e.altitude_layer)}</td>
                                         <td>{e.battery_pct >= 0 ? e.battery_pct + '%' : '—'}</td>
                                         <td>{e.clock_quality}</td>
                                         <td>{Math.round(e.age_ms / 1000)}s</td>
@@ -536,43 +517,45 @@ class ClssCtrlSupervisor extends React.Component {
                 {sv.fcmode &&
                     <div className="mb-1 text-muted">{t('fcmode')}: {sv.fcmode}</div>}
 
-                <div className="d-flex flex-wrap align-items-center">
-                    <button type="button" className="btn btn-success btn-sm me-1 mb-1"
-                        disabled={!startable}
-                        title={t('startTitle')}
-                        onClick={() => this.fn_svActionConfirmed(t('confirmStartTitle'), t('confirmStartMsg'), 'start')}>
-                        {t('start')}
-                    </button>
-                    <button type="button" className="btn btn-warning btn-sm me-1 mb-1"
-                        disabled={!running}
-                        title={t('pauseTitle')}
-                        onClick={() => this.fn_svAction('pause')}>
-                        {t('pause')}
-                    </button>
-                    <button type="button" className="btn btn-warning btn-sm me-1 mb-1"
-                        disabled={!paused || dePilotOn}
-                        title={dePilotOn ? t('resumeDePilotTitle') : t('resumeTitle')}
-                        onClick={() => this.fn_svActionConfirmed(t('confirmResumeTitle'), t('confirmResumeMsg'), 'resume')}>
-                        {t('resume')}
-                    </button>
-                    <button type="button" className="btn btn-danger btn-sm me-1 mb-1"
-                        disabled={!(running || paused)}
-                        title={t('stopTitle')}
-                        onClick={() => this.fn_svActionConfirmed(t('confirmStopTitle'), t('confirmStopMsg'), 'stop')}>
-                        {t('stop')}
-                    </button>
-                    <button type="button" className="btn btn-outline-danger btn-sm me-1 mb-1"
-                        disabled={!canClear}
-                        title={t('clearTitle')}
-                        onClick={() => this.fn_svActionConfirmed(t('confirmClearTitle'), t('confirmClearMsg'), 'clear')}>
-                        {t('clear')}
-                    </button>
-                    <button type="button" className="btn btn-outline-primary btn-sm me-1 mb-1"
-                        disabled={this.state.m_downloading}
-                        title={t('journalTitle')}
-                        onClick={() => this.fn_downloadJournal()}>
-                        {this.state.m_downloading ? t('downloading') : t('journal')}
-                    </button>
+                <div className="col-12 al_l ctrldiv">
+                    <div className="btn-group w-100 d-flex flex-wrap css_ctrlbtn_rail">
+                        <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-success"
+                            disabled={!startable}
+                            title={t('startTitle')}
+                            onClick={() => this.fn_svActionConfirmed(t('confirmStartTitle'), t('confirmStartMsg'), 'start')}>
+                            {t('start')}
+                        </button>
+                        <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-warning"
+                            disabled={!running}
+                            title={t('pauseTitle')}
+                            onClick={() => this.fn_svAction('pause')}>
+                            {t('pause')}
+                        </button>
+                        <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-warning"
+                            disabled={!paused || dePilotOn}
+                            title={dePilotOn ? t('resumeDePilotTitle') : t('resumeTitle')}
+                            onClick={() => this.fn_svActionConfirmed(t('confirmResumeTitle'), t('confirmResumeMsg'), 'resume')}>
+                            {t('resume')}
+                        </button>
+                        <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-danger"
+                            disabled={!(running || paused)}
+                            title={t('stopTitle')}
+                            onClick={() => this.fn_svActionConfirmed(t('confirmStopTitle'), t('confirmStopMsg'), 'stop')}>
+                            {t('stop')}
+                        </button>
+                        <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-outline-danger"
+                            disabled={!canClear}
+                            title={t('clearTitle')}
+                            onClick={() => this.fn_svActionConfirmed(t('confirmClearTitle'), t('confirmClearMsg'), 'clear')}>
+                            {t('clear')}
+                        </button>
+                        <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-outline-primary"
+                            disabled={this.state.m_downloading}
+                            title={t('journalTitle')}
+                            onClick={() => this.fn_downloadJournal()}>
+                            {this.state.m_downloading ? t('downloading') : t('journal')}
+                        </button>
+                    </div>
                 </div>
 
                 <div className="d-flex flex-wrap align-items-center mb-1">
