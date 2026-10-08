@@ -23,6 +23,7 @@ import { js_allocCoord } from '../../js/fleet/js_allocCoord.js';
 import { fn_fleetOpStatus } from '../../js/core/fleet/fleetOpStatus';
 import { fn_dePilotBlocksPlan } from '../../js/core/mission/dePilot';
 import { js_worldModel } from '../../js/fleet/js_worldModel.js';
+import { js_operatorActions } from '../../js/fleet/js_operatorActions.js';
 import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadgets/jsc_ctrl_supervisor_mission_map.jsx';
 
 // A page request that never gets its 1088 reply ends the download silently.
@@ -128,6 +129,27 @@ class ClssCtrlSupervisor extends React.Component {
         }, undefined, 'bg-danger txt-theme-aware');
     }
 
+    /**
+     * 1094 {a:"abort", run, why} to THIS unit only - it unbinds from the
+     * run while the rest of the fleet keeps running (the run banner's
+     * abort targets every unit of the run).
+     */
+    fn_abortUnit() {
+        const unit = this.props.p_unit;
+        const run = unit.m_Supervisor?.run;
+        if (typeof run !== 'string' || run === '') return;
+        js_operatorActions.fn_abortRun(run, [unit.getPartyID()], 'operator');
+    }
+
+    fn_abortUnitConfirmed() {
+        const { t } = this.props;
+        const me = this;
+        fn_do_modal_confirmation(t('confirmAbortTitle'), t('confirmAbortMsg'), function (p_approved) {
+            if (p_approved !== true) return;
+            me.fn_abortUnit();
+        }, undefined, 'bg-danger txt-theme-aware');
+    }
+
     // ------------------------------------------------------------------
     // journal download — request page 0; each EE_unitSupervisorJournal
     // event drives the next page until more:false, then the .log is saved.
@@ -216,10 +238,16 @@ class ClssCtrlSupervisor extends React.Component {
         // roster rows plus the viewed unit's own 1087 report (sv.ph /
         // sv.oend). Nothing hides the table on op end - it stays until the
         // roster rows expire or the operator clears them.
+        const alivePeers = peers.filter((e) => e.state === 'alive');
         const opStatus = fn_fleetOpStatus(
-            peers.filter((e) => e.state === 'alive'),
+            alivePeers,
             { party_id: this.props.p_unit.getPartyID(), phase_id: sv.ph, operation_ended: sv.oend === true });
-        const showStatus = (opStatus.phase !== null) || opStatus.diverged || opStatus.ended;
+        // run-banner parity: an alive peer off the majority phase flags
+        // divergence too - fn_fleetOpStatus alone flags only the viewed unit
+        const phaseDiverged = opStatus.diverged === true || (opStatus.phase !== null &&
+            alivePeers.some((e) => typeof e.phase_id === 'string' &&
+                e.phase_id !== '' && e.phase_id !== opStatus.phase));
+        const showStatus = (opStatus.phase !== null) || phaseDiverged || opStatus.ended;
         if (peers.length === 0 && showStatus !== true) return null;
         // P4A-08: flag a peer whose world-model table diverges - as this
         // vehicle reports it (1087 wm.div: vehicle vs vehicle, > 10 s) and
@@ -238,12 +266,12 @@ class ClssCtrlSupervisor extends React.Component {
         const sepOf = (party) => (party === selfParty ? sepHits[0] : sepHits.find((h) => h?.party === party));
         return (
             <div className="mb-1" data-role="fleet">
-                {(opStatus.phase !== null || opStatus.diverged) &&
+                {(opStatus.phase !== null || phaseDiverged) &&
                     <div className="mb-1" data-role="op-phase">
                         <span className="text-muted">{t('opPhase')}:</span>
                         {opStatus.phase !== null &&
-                            <span className={'ms-1 badge ' + (opStatus.diverged ? 'bg-warning text-dark' : 'bg-info text-dark')}>{opStatus.phase}</span>}
-                        {opStatus.diverged &&
+                            <span className={'ms-1 badge ' + (phaseDiverged ? 'bg-warning text-dark' : 'bg-info text-dark')}>{opStatus.phase}</span>}
+                        {phaseDiverged &&
                             <span className="text-warning ms-1" title={t('opPhaseDiverged')}>⚠</span>}
                     </div>}
                 {opStatus.ended &&
@@ -542,6 +570,12 @@ class ClssCtrlSupervisor extends React.Component {
                             title={t('stopTitle')}
                             onClick={() => this.fn_svActionConfirmed(t('confirmStopTitle'), t('confirmStopMsg'), 'stop')}>
                             {t('stop')}
+                        </button>
+                        <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-outline-warning"
+                            disabled={typeof sv.run !== 'string' || sv.run === ''}
+                            title={t('abortTitle')}
+                            onClick={() => this.fn_abortUnitConfirmed()}>
+                            {t('abort')}
                         </button>
                         <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-outline-danger"
                             disabled={!canClear}

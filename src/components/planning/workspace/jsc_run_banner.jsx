@@ -183,6 +183,7 @@ export class ClssRunBanner extends React.Component {
                                     className="btn btn-sm btn-outline-warning py-0 px-1"
                                     style={{ fontSize: '11px' }}
                                     data-role="run-op-fire"
+                                    title={fn_T('runOpFireTip', 'emit the event — units waiting on it proceed')}
                                     disabled={m_fireEvent === ''}
                                     onClick={() => this.fn_fire(c_run)}>
                                     {fn_T('runOpFire', 'fire')}
@@ -192,6 +193,7 @@ export class ClssRunBanner extends React.Component {
                             className="btn btn-sm btn-outline-danger py-0 px-1"
                             style={{ fontSize: '11px' }}
                             data-role="run-op-abort"
+                            title={fn_T('runOpAbortTip', 'abort the run on every unit')}
                             onClick={() => this.setState({ m_abortOpen: !m_abortOpen, m_abortText: '' })}>
                             {fn_T('runOpAbort', 'abort')}
                         </button>
@@ -211,6 +213,7 @@ export class ClssRunBanner extends React.Component {
                             className="btn btn-sm btn-danger py-0 px-1"
                             style={{ fontSize: '11px' }}
                             data-role="run-op-abort-go"
+                            title={fn_T('runOpAbortGoTip', 'confirm — end the run on every unit')}
                             disabled={m_abortText !== 'ABORT'}
                             onClick={() => this.fn_abort(c_run)}>
                             {fn_T('runOpAbortGo', 'abort')}
@@ -219,6 +222,7 @@ export class ClssRunBanner extends React.Component {
                             className="btn btn-sm btn-outline-secondary py-0 px-1"
                             style={{ fontSize: '11px' }}
                             data-role="run-op-abort-cancel"
+                            title={fn_T('runOpCancelTip', 'close without aborting')}
                             onClick={() => this.setState({ m_abortOpen: false })}>
                             {fn_T('runOpCancel', 'cancel')}
                         </button>

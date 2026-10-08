@@ -31,7 +31,8 @@ import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_operatorActions } from '../../../js/fleet/js_operatorActions.js';
 import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
-import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
+import * as js_session from '../../../js/state/session.js';
+import { fn_do_modal_confirmation, getVehicleIcon } from '../../../js/app/js_main.js';
 import { quad_icon, planes_icon, rover_icon } from '../../../js/config/assets.js';
 
 const CONST_STATIC_ICON = '/images/antenna.png';
@@ -56,14 +57,24 @@ const C_SENSOR_BADGE = {
     WAIT_REPEAT: 'badge bg-info text-dark',
 };
 
-/** the card's class icon — the palette arrays of config/assets.js. */
-function fn_cardIcon(p_card, p_index) {
+/** the card's icon — the unit's own marker via getVehicleIcon (the same
+ *  source the unit list uses, so the icon follows the unit, not the card
+ *  position). A roster-only peer absent from the unit list falls back to
+ *  a stable per-party pick of the class palette. */
+function fn_cardIcon(p_card) {
+    const c_list = js_session.fn_getAndruavUnitList();
+    const c_unit = (c_list !== null && c_list !== undefined &&
+        typeof c_list.fn_getUnit === 'function') ? c_list.fn_getUnit(p_card.party_id) : null;
+    if (c_unit !== null && c_unit !== undefined) return getVehicleIcon(c_unit);
     if (p_card.is_static === true) return CONST_STATIC_ICON;
+    let c_hash = 0;
+    const c_id = p_card.party_id ?? '';
+    for (let i = 0; i < c_id.length; ++i) c_hash = ((c_hash * 31) + c_id.charCodeAt(i)) >>> 0;
     switch (p_card.vehicle_class) {
-        case 'plane': return planes_icon[p_index % planes_icon.length];
-        case 'rover': return rover_icon[p_index % rover_icon.length];
+        case 'plane': return planes_icon[c_hash % planes_icon.length];
+        case 'rover': return rover_icon[c_hash % rover_icon.length];
         case 'copter':
-        default: return quad_icon[p_index % quad_icon.length];
+        default: return quad_icon[c_hash % quad_icon.length];
     }
 }
 
@@ -154,8 +165,8 @@ export class ClssRunCards extends React.Component {
         const c_replay = (typeof this.props.p_now === 'number');
         return (
             <div className="d-flex flex-wrap gap-2" data-role="run-cards">
-                {c_rows.map((c, i) => (
-                    <ClssRunCard key={c.party_id} p_card={c} p_index={i}
+                {c_rows.map((c) => (
+                    <ClssRunCard key={c.party_id} p_card={c}
                         p_replay={c_replay} />))}
             </div>
         );
@@ -195,7 +206,7 @@ class ClssRunCard extends React.Component {
                 style={{ minWidth: 220, maxWidth: 260, fontSize: '12px' }}>
                 {/* header: icon + name + role + state badge */}
                 <div className="d-flex align-items-center gap-1" data-role="run-card-head">
-                    <img src={fn_cardIcon(c, this.props.p_index)} alt=""
+                    <img src={fn_cardIcon(c)} alt=""
                         width="24" height="24" />
                     <div className="text-truncate flex-grow-1">
                         <strong className="txt-theme-aware" data-role="run-card-name">{c.name}</strong>
@@ -246,6 +257,7 @@ class ClssRunCard extends React.Component {
                                         style={{ fontSize: '9px', lineHeight: 1.2 }}
                                         data-role="run-card-sensor-stop"
                                         title={fn_T('runActSensorStopTip', 'end this sensor slot (on_exit runs)')}
+                                        aria-label={fn_T('runActSensorStopTip', 'end this sensor slot (on_exit runs)')}
                                         onClick={() => fn_cardAction(c,
                                             `${fn_T('runActSensorStop', 'stop sensor')} ${s.mission}`,
                                             true,
@@ -326,6 +338,7 @@ class ClssRunCard extends React.Component {
                             className="btn btn-sm btn-outline-secondary w-100 py-0"
                             style={{ fontSize: '11px' }}
                             data-role="run-card-actions-toggle"
+                            title={fn_T('runActionsTip', 'show/hide the operator actions for this unit')}
                             onClick={() => this.setState({ m_actions: !m_actions })}>
                             {fn_T('runActions', 'actions')} {m_actions ? '▾' : '▸'}
                         </button>
@@ -337,6 +350,7 @@ class ClssRunCard extends React.Component {
                                         className="btn btn-sm btn-outline-warning py-0 px-1"
                                         style={{ fontSize: '11px' }}
                                         data-role="run-card-pause"
+                                        title={fn_T('runActPauseTip', 'pause the nav mission — the unit holds position')}
                                         disabled={c.engine_state !== 'RUNNING'}
                                         onClick={() => fn_cardAction(c, fn_T('runActPause', 'pause'),
                                             false,
@@ -348,6 +362,7 @@ class ClssRunCard extends React.Component {
                                         className="btn btn-sm btn-outline-success py-0 px-1"
                                         style={{ fontSize: '11px' }}
                                         data-role="run-card-resume"
+                                        title={fn_T('runActResumeTip', 'resume the paused nav mission')}
                                         onClick={() => fn_cardAction(c, fn_T('runActResume', 'resume'),
                                             true,
                                             () => js_operatorActions.fn_resume(c.party_id, c.run_id))}>
@@ -381,6 +396,7 @@ class ClssRunCard extends React.Component {
                                             className="btn btn-sm btn-outline-primary py-0 px-1"
                                             style={{ fontSize: '11px' }}
                                             data-role="run-card-activate"
+                                            title={fn_T('runActActivateTip', 'activate the picked mission on this unit')}
                                             disabled={m_actMid === ''}
                                             onClick={() => fn_cardAction(c,
                                                 `${fn_T('runActActivate', 'activate')} ${m_actMid}`,

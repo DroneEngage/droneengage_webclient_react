@@ -45,6 +45,7 @@ export class ClssRunView extends React.Component {
             m_log: false,   // the event log floats open only on demand
         };
         this.m_flag_mounted = false;
+        this.m_logRef = React.createRef();      // Draggable's nodeRef (React 19 — no findDOMNode)
         this.m_unsubRun = null;
         this.m_unsubOp = null;
         this.m_timer = null;                    // 1 s age refresh
@@ -146,14 +147,16 @@ export class ClssRunView extends React.Component {
                         <ClssRunCards p_run={c_run} />
                     </React.Fragment>)}
                 {this.state.m_log === true && c_run !== null && (
-                    <Draggable handle=".js-draggable-handle">
-                        <div className="card run-eventlog-float txt-theme-aware"
+                    <Draggable nodeRef={this.m_logRef} handle=".js-draggable-handle">
+                        <div ref={this.m_logRef} className="card run-eventlog-float txt-theme-aware"
                             data-role="run-eventlog-float">
                             <div className="card-header d-flex align-items-center py-1 px-2 js-draggable-handle">
                                 <span className="fw-bold">{fn_T('runLogTitle', 'event log')}</span>
                                 <button type="button"
                                     className="btn btn-outline-secondary btn-sm ms-auto py-0"
                                     data-role="run-log-close"
+                                    title={fn_T('runLogCloseTip', 'close the event log')}
+                                    aria-label={fn_T('runLogCloseTip', 'close the event log')}
                                     onClick={() => this.setState({ m_log: false })}>
                                     ✕
                                 </button>

@@ -21,7 +21,7 @@ import {
 } from '../../../js/core/mission/run/runView';
 import { fn_runElapsedText } from './jsc_run_banner.jsx';
 
-const C_ROW_H = 22;         // nav lane height
+const C_ROW_H = 30;         // nav lane height (badge+name line + role line)
 const C_SUBROW_H = 14;      // sensor lane height
 const C_LABEL_W = 140;      // name/role column
 const C_AXIS_H = 18;        // tick strip height
@@ -253,7 +253,7 @@ export class ClssRunTimeline extends React.Component {
             c_items.push({ row: r, y: c_height, h });
             c_height += h;
         }
-        const c_viewH = 320;
+        const c_viewH = 420;
         const c_visible = c_items.filter(
             (it) => it.y + it.h >= m_scroll && it.y <= m_scroll + c_viewH);
 
@@ -396,8 +396,8 @@ class ClssRunTimelineRow extends React.Component {
 
         return (
             <div data-role="run-tl-row" data-party={c_row.party_id}
-                className={c_row.peer_state === 'lost' ? 'bg-danger-subtle'
-                    : (c_row.peer_state === 'stale' ? 'bg-warning-subtle' : '')}
+                className={'mt-2 ms-1' + (c_row.peer_state === 'lost' ? ' bg-danger-subtle'
+                    : (c_row.peer_state === 'stale' ? ' bg-warning-subtle' : ''))}
                 style={{
                     position: 'absolute', left: 0, top: this.props.p_it.y,
                     height: this.props.p_it.h, width: '100%',
@@ -407,7 +407,7 @@ class ClssRunTimelineRow extends React.Component {
                 {/* name column */}
                 <div className="text-truncate" style={{
                     position: 'absolute', left: 0, top: 0, width: C_LABEL_W,
-                    fontSize: '12px', paddingLeft: 4,
+                    fontSize: '12px', paddingLeft: 4, lineHeight: 1.2,
                 }} title={`${c_row.name} — ${c_row.role}`}>
                     <span className={'badge me-1 ' + (c_row.engine_state === 'FAULT' ? 'bg-danger'
                         : (c_row.engine_state === 'RUNNING' ? 'bg-success' : 'bg-secondary'))}

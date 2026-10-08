@@ -327,14 +327,23 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
             return container;
         }
 
-        test('majority phase is shown; agreeing viewed unit -> no warning', () => {
+        test('majority phase is shown; all agreeing -> no warning', () => {
             renderFleet({ ...V2, st: 'RUNNING', ph: 'localize' },
-                [PEER('u1', { phase_id: 'localize' }), PEER('u2', { phase_id: 'localize' }), PEER('u3', { phase_id: 'search' })]);
+                [PEER('u1', { phase_id: 'localize' }), PEER('u2', { phase_id: 'localize' }), PEER('u3', { phase_id: 'localize' })]);
             const banner = container.querySelector('[data-role="op-phase"]');
             expect(banner).not.toBeNull();
             expect(banner.textContent).toContain('localize');
             expect(banner.querySelector('.text-warning')).toBeNull();
             expect(container.querySelector('[data-role="op-ended"]')).toBeNull();
+        });
+
+        test('a peer off the majority warns even when the viewed unit agrees', () => {
+            renderFleet({ ...V2, st: 'RUNNING', ph: 'localize' },
+                [PEER('u1', { phase_id: 'localize' }), PEER('u2', { phase_id: 'localize' }), PEER('u3', { phase_id: 'search' })]);
+            const banner = container.querySelector('[data-role="op-phase"]');
+            expect(banner).not.toBeNull();
+            expect(banner.textContent).toContain('localize');
+            expect(banner.querySelector('.text-warning')).not.toBeNull();
         });
 
         test('viewed unit differing from the majority shows the warning', () => {
