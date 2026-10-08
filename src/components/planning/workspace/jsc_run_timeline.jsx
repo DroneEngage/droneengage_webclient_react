@@ -200,19 +200,23 @@ export class ClssRunTimeline extends React.Component {
 
     fn_t1(c_extent, c_now) {
         if (this.state.m_view !== null) return this.state.m_view.t1;
-        return this.fn_replay() ? (c_extent?.t1 ?? c_now.t_ms) : c_now.t_ms;
+        const now = c_now ?? this.fn_now();
+        const extent = c_extent ?? this.fn_extent(this.props.p_run);
+        return this.fn_replay() ? (extent?.t1 ?? now.t_ms) : now.t_ms;
     }
 
     fn_t0(c_extent, c_now) {
         if (this.state.m_view !== null) return this.state.m_view.t0;
-        const c_t1 = this.fn_t1(c_extent, c_now);
+        const now = c_now ?? this.fn_now();
+        const extent = c_extent ?? this.fn_extent(this.props.p_run);
+        const c_t1 = this.fn_t1(extent, now);
         if (this.fn_replay() === true) {
-            return Math.min((c_extent !== null) ? c_extent.t0 : c_t1 - C_DEFAULT_SPAN_MS,
+            return Math.min((extent !== null) ? extent.t0 : c_t1 - C_DEFAULT_SPAN_MS,
                             c_t1 - C_MIN_SPAN_MS);
         }
-        return Math.max(0, ((c_extent !== null)
-            ? Math.min(c_extent.t0, c_now.t_ms - C_DEFAULT_SPAN_MS)
-            : c_now.t_ms - C_DEFAULT_SPAN_MS));
+        return Math.max(0, ((extent !== null)
+            ? Math.min(extent.t0, now.t_ms - C_DEFAULT_SPAN_MS)
+            : now.t_ms - C_DEFAULT_SPAN_MS));
     }
 
     fn_span() {
