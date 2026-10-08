@@ -31,6 +31,7 @@
  * tab can mount a docked copy next to the floating one.
  */
 import React from 'react';
+import Draggable from 'react-draggable';
 import { withTranslation } from 'react-i18next';
 
 import { EVENTS as js_event } from '../../js/events/js_eventList.js';
@@ -77,6 +78,7 @@ class ClssApprovalQueue extends React.Component {
         this.m_own_keys = false;
         this.m_tick = null;
         this.m_imgs = {};        // row key -> {url, req, party, at}
+        this.m_panelRef = React.createRef();
         this.key = Math.random().toString();
         this.fn_onKey = this.fn_onKey.bind(this);
     }
@@ -406,17 +408,12 @@ class ClssApprovalQueue extends React.Component {
         // Run tab — the same store's rows would render twice otherwise
         const hidden = (docked !== true) && (g_dockedActive === true);
         const sel = Math.min(this.state.m_sel, Math.max(0, rows.length - 1));
-        return (
-            <div className={docked ? 'approval-queue-docked' : 'approval-queue-container'}
-                data-role="approval-queue">
-                <EventBridge eventName={js_event.EE_approvalQueueUpdated} onEvent={() => this.fn_update()} />
-                <EventBridge eventName={js_event.EE_stillImagesChanged} onEvent={() => this.fn_onImagesChanged()} />
-                {(hidden === true || (rows.length === 0 && resolved.length === 0))
-                    // P6-07 — keep the shell mounted so keys/events stay
-                    // alive; an empty queue takes no space in either mode
-                    ? null
-                    : <div className="card approval-queue-panel txt-theme-aware">
-                        <div className="card-header d-flex align-items-center py-1 px-2">
+        // P6-07 — keep the shell mounted so keys/events stay
+        // alive; an empty queue takes no space in either mode
+        const panel = (hidden === true || (rows.length === 0 && resolved.length === 0))
+            ? null
+            : <div className="card approval-queue-panel txt-theme-aware" ref={this.m_panelRef}>
+                        <div className="card-header d-flex align-items-center py-1 px-2 js-draggable-handle">
                             {rows.length > 0 &&
                                 <span className="badge bg-danger me-2">{rows.length}</span>}
                             <span className="fw-bold">{t('title')}</span>
@@ -489,7 +486,23 @@ class ClssApprovalQueue extends React.Component {
                                         </span>
                                     </li>))}
                             </ul>}
-                    </div>}
+                    </div>;
+        return (
+            <div className={docked ? 'approval-queue-docked' : 'approval-queue-container'}
+                data-role="approval-queue">
+                <EventBridge eventName={js_event.EE_approvalQueueUpdated} onEvent={() => this.fn_update()} />
+                <EventBridge eventName={js_event.EE_stillImagesChanged} onEvent={() => this.fn_onImagesChanged()} />
+                {(panel === null || docked === true)
+                    // the docked copy is a sticky inline strip - no drag
+                    ? panel
+                    // the floating copy drags by its header; the card (not
+                    // the container) carries the Draggable so its translate
+                    // never fights the container's centring transform
+                    : <Draggable nodeRef={this.m_panelRef}
+                        handle=".js-draggable-handle"
+                        cancel="button, input, textarea, select, option, a">
+                        {panel}
+                    </Draggable>}
             </div>
         );
     }
