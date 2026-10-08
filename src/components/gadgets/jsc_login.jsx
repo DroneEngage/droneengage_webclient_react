@@ -115,6 +115,31 @@ class ClssLoginControl extends React.Component {
       }
     }
 
+    // Deep links into a specific server (e.g. a running sim session):
+    //   ?authserver=host[:port]  -> send the /w/wl login to that authenticator
+    //   ?server=host[:port]      -> skip the HTTP login; connect straight to
+    //                               the comm server (local_server_enabled /
+    //                               fake server accept a bare de_auth frame)
+    // Either implies the WebConnector plugin is not part of this session.
+    if (queryParams.authserver !== undefined || queryParams.server !== undefined) {
+      const fn_hostPort = (v) => {
+        const s = String(v).split('://').pop();
+        const i = s.lastIndexOf(':');
+        return i > 0 ? [s.slice(0, i), s.slice(i + 1)] : [s, null];
+      };
+      js_localStorage.fn_setWebConnectorEnabled(false);
+      if (this.chkUsePluginRef.current) this.chkUsePluginRef.current.checked = false;
+      this.setState({ use_plugin: false });
+      if (queryParams.authserver !== undefined) {
+        const [h, p] = fn_hostPort(queryParams.authserver);
+        js_andruavAuth.fn_setAuthServer(h, p);
+      }
+      if (queryParams.server !== undefined) {
+        const [h, p] = fn_hostPort(queryParams.server);
+        js_andruavAuth.fn_setDirectServer(h, p);
+      }
+    }
+
     if (queryParams.connect !== undefined) {
       this.clickConnect(null);
     }

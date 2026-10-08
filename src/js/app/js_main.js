@@ -3648,6 +3648,14 @@ async function fn_login(p_email, p_access_code) {
 		// note that js_andruavAuth retries internally
 		return;
 	}
+	// A direct-connect login (?server=) dispatches EE_Auth_Logined
+	// synchronously during mount - possibly before fn_on_ready() has
+	// subscribed fn_connectWebSocket, so the ws connect never ran. A
+	// handled login leaves the socket object created; a missed one leaves
+	// it null/undefined - kick the connect here in that case only.
+	if (js_andruav_ws.AndruavClientWS.ws == null) {
+		fn_connectWebSocket(this);
+	}
 }
 
 // eslint-disable-next-line no-unused-vars

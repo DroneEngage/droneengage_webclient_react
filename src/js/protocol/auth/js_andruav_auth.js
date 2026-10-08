@@ -60,6 +60,7 @@ class CAndruavAuth {
         this._m_logined = false;
         this._m_team_id = null;   // TeamID (aid) from login reply — for team admin
         this._m_is_admin = false;  // isadmin flag from login reply — for team admin
+        this.m_direct_server = null; // {ip, port} - ?server=host:port deep link: no HTTP login
         this.C_ERR_SUCCESS_DISPLAY_MESSAGE = 1001; // Legacy error code
 
         this.#m_accessCodeInProgress = false;
@@ -332,6 +333,32 @@ class CAndruavAuth {
         this.m_retry_login = p_enable;
     }
 
+    /**
+     * Overrides the auth server endpoint for this session — e.g. a sim's
+     * spawned authenticator reached via the ?authserver=host[:port]
+     * deep-link param.
+     * @param {string} p_ip - auth server host
+     * @param {string|number} [p_port] - auth server port (unchanged if omitted)
+     */
+    fn_setAuthServer(p_ip, p_port) {
+        if (p_ip) this.m_auth_ip = p_ip;
+        if (p_port) this._m_auth_port = p_port;
+        this._m_auth_ports = this._m_auth_port;
+    }
+
+    /**
+     * Points the client straight at a comm server that needs no HTTP login —
+     * a sim fake server or a real server in local_server_enabled mode, via
+     * the ?server=host[:port] deep-link param. fn_do_loginAccount then
+     * short-circuits into a locally fabricated session and the websocket
+     * connects with a bare de_auth frame.
+     * @param {string} p_ip - comm server host
+     * @param {string|number} p_port - comm server port
+     */
+    fn_setDirectServer(p_ip, p_port) {
+        this.m_direct_server = { ip: p_ip, port: p_port };
+    }
+
 
     /**
      * Validates an email address.
@@ -394,6 +421,27 @@ class CAndruavAuth {
      */
     async fn_do_loginAccount(p_userName, p_accessCode) {
         js_eventEmitter.fn_dispatch(js_event.EE_Auth_Login_In_Progress, null);
+
+        if (this.m_direct_server) {
+            // Direct-connect mode (?server=host:port): the target comm
+            // server accepts a bare de_auth frame (sim fake server or
+            // local_server_enabled), so no /w/wl login exists - fabricate
+            // a full-permission session and let the EE_Auth_Logined path
+            // open the websocket.
+            this._m_logined = true;
+            this._m_session_ID = 'direct';
+            this._m_party_ID = null;
+            this.m_server_ip = this.m_direct_server.ip;
+            this.m_server_port = this.m_direct_server.port;
+            this.server_AuthKey = 'direct';
+            this.m_username = p_userName;
+            this._m_permissions_ = 'D1G1T3R4V5C6';
+            this._m_perm = 0xffffffff;
+            this._m_team_id = null;
+            this._m_is_admin = true;
+            js_eventEmitter.fn_dispatch(js_event.EE_Auth_Logined, { direct: true });
+            return true;
+        }
 
         try {
             const lsPluginEnabled = js_localStorage.fn_getWebConnectorEnabled();
@@ -987,6 +1035,24 @@ class CAndruavAuth {
             js_eventEmitter.fn_dispatch(js_event.EE_Auth_Logout_Completed, {
                 e: ERROR_CODES.NO_SESSION,
                 em: 'No active session to logout',
+            });
+            return;
+        }
+
+        if (this.m_direct_server) {
+            // Direct-connect mode: the fabricated session was never
+            // registered with an auth server - just clear it locally.
+            this._m_logined = false;
+            this._m_session_ID = null;
+            this.m_username = '';
+            this.m_accesscode = '';
+            this._m_permissions_ = '';
+            this._m_perm = 0;
+            this._m_team_id = null;
+            this._m_is_admin = false;
+            js_eventEmitter.fn_dispatch(js_event.EE_Auth_Logout_Completed, {
+                e: js_andruavMessages.CONST_ERROR_NON,
+                em: 'Logout successful',
             });
             return;
         }
