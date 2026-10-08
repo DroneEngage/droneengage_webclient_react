@@ -37,7 +37,9 @@ export const CONST_MAP3D_MODEL_TO_ICON_ZOOM_THRESHOLD = 8;
 // js_map3d.js recomputes this manually on every 'zoom' event: scale
 // is multiplied by 2^(referenceZoom - currentZoom) * exponent, the
 // same meters-per-pixel relationship tiles use.
-export const CONST_MAP3D_MODEL_SCALE = [1, 1, 1];
+// Base scale is 0.4 so the user-facing multiplier is rebased: a
+// displayed 1.0x renders the model at the size 0.4x used to.
+export const CONST_MAP3D_MODEL_SCALE = [0.4, 0.4, 0.4];
 export const CONST_MAP3D_MODEL_SCALE_REFERENCE_ZOOM = 22;
 // Pixel-constant compensation exponent. Mapbox model-scale is in
 // real-world meters; each zoom level halves meters-per-pixel, so to
