@@ -7,9 +7,10 @@
  * API_supervisorAction; the 1088 reply is converted by
  * fn_planItemsToWayPoints and drawn through the same R-WP renderer.
  *
- * Buttons: Show (draw the picked mission on the map), Hide (remove the
- * drawing from the map only) and Unload (remove the WHOLE operation
- * package - every mission - from the drone: supervisor action 'clear').
+ * Buttons: a single bi-map toggle (draw the picked mission on the map;
+ * press again to remove the drawing when it is the mission shown) and
+ * Unload (remove the WHOLE operation package - every mission - from the
+ * drone: supervisor action 'clear').
  *
  * Renders nothing when the unit has no v2 supervisor loaded.
  *
@@ -109,6 +110,18 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
         }
     }
 
+    /**
+     * The map button is a toggle: it hides when the picker's target is
+     * what is drawn ('' on the picker = the active mission), otherwise
+     * it draws the picked mission - replacing whatever the map holds.
+     */
+    fn_mapToggleHides() {
+        const shown = this.state.m_mapShown;
+        if (shown === null || shown === undefined) return false;
+        const picked = this.state.m_mapMission;
+        return picked === '' ? shown.active === true : shown.mission === picked;
+    }
+
     /** Empty wps makes EVT_msgFromUnit_WayPoints delete the unit's drawn
      *  mission markers/polygons/polylines on the 2D and 3D maps. */
     fn_clearPlanFromMap() {
@@ -152,15 +165,12 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
                     <option value="">{t('mapActive')}</option>
                     {missions.map((m) => <option key={'map_' + m} value={m}>{m}</option>)}
                 </select>
-                <button type="button" className="btn btn-outline-info btn-sm me-1 mb-1"
-                    title={t('mapTitle')}
-                    onClick={() => this.fn_showPlanOnMap()}>
-                    {t('map')}
-                </button>
-                <button type="button" data-role="map-clear" className="btn btn-outline-danger btn-sm me-1 mb-1"
-                    title={t('mapClearTitle')}
-                    onClick={() => this.fn_clearPlanFromMap()}>
-                    {t('mapClear')}
+                <button type="button" data-role="map-toggle"
+                    className={'btn btn-outline-info btn-sm me-1 mb-1' + (this.state.m_mapShown !== null ? ' active' : '')}
+                    aria-pressed={this.state.m_mapShown !== null}
+                    title={this.fn_mapToggleHides() ? t('mapClearTitle') : t('mapTitle')}
+                    onClick={() => (this.fn_mapToggleHides() ? this.fn_clearPlanFromMap() : this.fn_showPlanOnMap())}>
+                    <i className="bi bi-map"></i>
                 </button>
                 {this.props.p_showUnload !== false &&
                     <button type="button" data-role="map-unload" className="btn btn-outline-danger btn-sm me-1 mb-1"

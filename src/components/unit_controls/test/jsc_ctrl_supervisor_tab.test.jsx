@@ -211,10 +211,10 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         js_eventEmitter.fn_subscribe(js_event.EE_msgFromUnit_WayPoints, sub, (_me, d) => drawn.push(d));
         act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
 
-        // pick a mission and press Map
+        // pick a mission and press the map toggle
         const mapSel = container.querySelector('select[data-role="map"]');
         act(() => { mapSel.value = 'orbit_here'; mapSel.dispatchEvent(new Event('change', { bubbles: true })); });
-        const mapBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Show');
+        const mapBtn = container.querySelector('button[data-role="map-toggle"]');
         act(() => { mapBtn.click(); });
         expect(sent.find((c) => c.a === 'plan')).toEqual({ a: 'plan', x: { mission: 'orbit_here' } });
 
@@ -232,10 +232,10 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(drawn[0].wps.map((w) => w.m_Sequence)).toEqual([11]);
         expect(container.textContent).toContain('on map: orbit_here (event:person.candidate)');
 
-        // Clear dispatches an empty wps payload (the R-WP renderer deletes
-        // the unit's drawn mission) and drops the status line.
-        const clearBtn = container.querySelector('button[data-role="map-clear"]');
-        act(() => { clearBtn.click(); });
+        // pressing the toggle again on the shown mission dispatches an
+        // empty wps payload (the R-WP renderer deletes the unit's drawn
+        // mission) and drops the status line.
+        act(() => { mapBtn.click(); });
         expect(drawn).toHaveLength(2);
         expect(drawn[1].unit).toBe(unit);
         expect(drawn[1].wps).toEqual([]);
@@ -265,7 +265,7 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(typeof fn_do_modal_confirmation).toBe('function');
     });
 
-    test('mission map gadget: Show / Hide / Unload - Unload removes the whole package', () => {
+    test('mission map gadget: map toggle / Unload - Unload removes the whole package', () => {
         const { ClssCtrlSupervisorMissionMap } = require('../../gadgets/jsc_ctrl_supervisor_mission_map.jsx');
         const sent = [];
         const spyFacade = jest.spyOn(js_session, 'fn_getAndruavFacade')
@@ -276,8 +276,7 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
 
         let unit = makeUnit({ ...V2, st: 'READY', missions: ['main'] });
         act(() => { root.render(<ClssCtrlSupervisorMissionMap p_unit={unit} />); });
-        expect(byText('Show')).toBeDefined();
-        expect(byText('Hide')).toBeDefined();
+        expect(container.querySelector('button[data-role="map-toggle"]')).not.toBeNull();
         act(() => { byText('Unload').click(); });
         expect(sent).toContainEqual({ a: 'clear', x: undefined });
 
