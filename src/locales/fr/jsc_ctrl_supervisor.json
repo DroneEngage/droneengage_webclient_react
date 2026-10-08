@@ -68,6 +68,8 @@
   "fleetTq": "tq",
   "fleetWmDiverged": "modèle du monde divergent",
   "fleetAge": "âge",
+  "fleetGotoUnit": "aller à l'unité sur la carte",
+  "fleetMissionMap": "afficher/masquer cette mission sur la carte",
   "opPhase": "phase",
   "opPhaseDiverged": "phases divergentes",
   "opEnded": "opération terminée",

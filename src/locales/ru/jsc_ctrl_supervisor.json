@@ -68,6 +68,8 @@
   "fleetTq": "tq",
   "fleetWmDiverged": "расхождение модели мира",
   "fleetAge": "возраст",
+  "fleetGotoUnit": "перейти к аппарату на карте",
+  "fleetMissionMap": "показать/скрыть эту миссию на карте",
   "opPhase": "фаза",
   "opPhaseDiverged": "расхождение фазы",
   "opEnded": "операция завершена",

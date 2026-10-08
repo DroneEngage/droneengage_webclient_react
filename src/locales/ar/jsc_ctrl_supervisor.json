@@ -68,6 +68,8 @@
   "fleetTq": "tq",
   "fleetWmDiverged": "تباين نموذج العالم",
   "fleetAge": "العمر",
+  "fleetGotoUnit": "الذهاب إلى الوحدة على الخريطة",
+  "fleetMissionMap": "إظهار/إخفاء هذه المهمة على الخريطة",
   "opPhase": "المرحلة",
   "opPhaseDiverged": "تباين المرحلة",
   "opEnded": "انتهت العملية",
