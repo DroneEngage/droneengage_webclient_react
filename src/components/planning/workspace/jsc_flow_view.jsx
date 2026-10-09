@@ -28,6 +28,17 @@
  * parks the previous document and refuses every doc-mutating action
  * while it is up. The banner shows run/op_hash and exits back to the
  * parked document. A missing snapshot reports 'not archived'.
+ *
+ * TASK-SG-08 — the run overlay: while the shown plan's op_hash matches
+ * the live run (SG-03 run-bound view or the workspace document itself)
+ * or the loaded replay model, fn_runOverlay folds the RunGraph onto the
+ * OpGraph this view renders — mission blocks carry per-state instance
+ * counts (current = pulsing, never reached = dim), fired trigger
+ * arrows highlight with a firing count, wait ports that never fired on
+ * a reached mission darken, runtime nodes with no static match list in
+ * the divergence strip on the right, and clicking a block opens the
+ * per-unit instance list in the side panel. The replay cursor is the
+ * same one the timeline scrubs (js_replayStore.fn_t).
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -39,11 +50,16 @@ import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_runStore } from '../../../js/fleet/js_runStore.js';
+import { js_replayStore } from '../../../js/fleet/js_replayStore.js';
 import { useRunStore } from '../../../js/hooks/useRunStore.js';
+import { useReplayStore } from '../../../js/hooks/useReplayStore.js';
 import { useEventSubscription } from '../../../js/hooks/useEventSubscription.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { fn_opHash } from '../../../js/core/mission/packageHash';
 import { fn_opsnapMissionId, fn_shortHash } from '../../../js/core/mission/replay/collect';
+import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
+import { CRunGraphBuilder } from '../../../js/core/mission/graph/runGraph';
+import { fn_runOverlay, fn_overlayEdgeKey } from '../../../js/core/mission/graph/overlay';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import {
     fn_flowLayout, fn_flowRemoveConsumer, fn_flowGateInsert, fn_flowNewMission,
@@ -69,6 +85,26 @@ const C_ARROW_COLOR = {
     dead: '#ef5350',
 };
 const C_CYCLE_COLOR = '#ef5350';
+/** SG-08 — a trigger edge the run actually fired. */
+const C_FIRED_COLOR = '#ffd54f';
+
+/** SG-08 — run-state -> badge class (blocks, ports, instance rows). */
+const C_STATE_BADGE = {
+    active: 'badge bg-success',
+    done: 'badge bg-secondary',
+    faulted: 'badge bg-danger',
+    preempted: 'badge bg-warning text-dark',
+    timeout: 'badge bg-warning text-dark',
+};
+
+/** '2 active · 1 done · 1 faulted' — the per-state counts line. */
+function fn_countsText(p_counts) {
+    const c_out = ['active', 'done', 'faulted', 'preempted', 'timeout']
+        .filter((k) => (p_counts[k] ?? 0) > 0)
+        .map((k) => `${p_counts[k]} ${k}`)
+        .join(' · ');
+    return c_out !== '' ? c_out : fn_T('flowRunNone', 'none');
+}
 
 /** dataTransfer mime types for the two drag kinds. */
 const C_DRAG_PORT = 'application/x-de-flow-port';
@@ -133,7 +169,8 @@ export function ClssFlowView(p_props) {
 
     /* ---------------- TASK-SG-03 — the running-plan offer ---------------- */
 
-    useRunStore();   // re-render on run changes (snapshot token unused here)
+    const c_runTick = useRunStore();   // SG-08 — each flush re-folds the overlay
+    useReplayStore();   // SG-08 — re-render on replay cursor/collect changes
     const c_activeRun = (() => {
         const c_runId = js_runStore.fn_activeRun();
         return (c_runId !== null) ? js_runStore.fn_run(c_runId) : null;
@@ -229,6 +266,111 @@ export function ClssFlowView(p_props) {
         window.addEventListener('resize', fn_measure);
         return () => window.removeEventListener('resize', fn_measure);
     }, [c_layout, m_open, m_opOpen]);
+
+    /* ---------------- TASK-SG-08 — the run overlay ---------------- */
+
+    // the overlay paints only the plan actually shown (op_hash match):
+    // the live run-bound view, the workspace document the live run is
+    // flying, or the loaded replay model — replay wins so its cursor
+    // drives the paint
+    const c_replayModel = js_replayStore.fn_model();
+    const c_replayT = js_replayStore.fn_t();
+    const c_replayBound = c_replayModel !== null
+        && c_replayModel.operation_hash !== ''
+        && c_replayModel.operation_hash === c_wsHash;
+    const c_liveBound = c_replayBound !== true
+        && c_activeRun !== null && c_runHash !== ''
+        && c_runHash === c_wsHash;
+
+    const c_opGraph = useMemo(() => {
+        if (c_op === null || (c_replayBound !== true && c_liveBound !== true)) {
+            return null;
+        }
+        try { return fn_opGraph(c_op); } catch (e) { return null; }
+    }, [c_op, c_replayBound, c_liveBound]);
+
+    /** live builds stay incremental — the builder appends per flush. */
+    const m_liveGraphRef = useRef({ run: '', hash: '', builder: null });
+    const c_runGraph = useMemo(() => {
+        if (c_opGraph === null) return null;
+        if (c_replayBound === true && c_replayModel !== null) {
+            const c_b = new CRunGraphBuilder(c_opGraph);
+            c_b.fn_noteModel(c_replayModel);
+            return c_b.fn_graph();
+        }
+        if (c_liveBound === true && c_activeRun !== null) {
+            const c_runState = js_runStore.fn_run(c_activeRun.run_id);
+            if (c_runState === null || c_runState === undefined) return null;
+            let c_slot = m_liveGraphRef.current;
+            if (c_slot.run !== c_activeRun.run_id || c_slot.hash !== c_wsHash
+                || c_slot.builder === null) {
+                c_slot = {
+                    run: c_activeRun.run_id, hash: c_wsHash,
+                    builder: new CRunGraphBuilder(c_opGraph),
+                };
+                m_liveGraphRef.current = c_slot;
+            }
+            // append-only: re-noting the same RunState is a no-op
+            c_slot.builder.fn_noteRun(c_runState);
+            return c_slot.builder.fn_graph();
+        }
+        return null;
+        // c_runTick intentionally re-runs the fold on each flush
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [c_opGraph, c_replayBound, c_replayModel, c_liveBound, c_activeRun,
+        c_wsHash, c_runTick]);
+
+    const c_overlay = useMemo(
+        () => (c_opGraph !== null && c_runGraph !== null)
+            ? fn_runOverlay(c_opGraph, c_runGraph,
+                c_replayBound === true ? c_replayT : undefined)
+            : null,
+        [c_opGraph, c_runGraph, c_replayBound, c_replayT]);
+
+    /** overlay node of one block's static mission node (null-safe). */
+    const fn_blockOverlay = (p_block) => (c_overlay !== null
+        ? (c_overlay.nodes[`${p_block.role}/${p_block.mission}`] ?? null)
+        : null);
+
+    /** static edge key of a rendered arrow (null when not a wait edge). */
+    const fn_arrowEdgeKey = (p_arrow) => {
+        if (p_arrow.toKind === 'trigger') {
+            return fn_overlayEdgeKey(
+                `${p_arrow.fromRole}/${p_arrow.fromMission}/${p_arrow.fromStep}`,
+                `${p_arrow.toRole}/${p_arrow.toMission}`, p_arrow.event);
+        }
+        if (p_arrow.toKind === 'gate' || p_arrow.toKind === 'branch') {
+            return fn_overlayEdgeKey(
+                `${p_arrow.fromRole}/${p_arrow.fromMission}/${p_arrow.fromStep}`,
+                `${p_arrow.toRole}/${p_arrow.toMission}/${p_arrow.consumer?.stepId ?? ''}`,
+                p_arrow.event);
+        }
+        return null;   // enter_on / end docks have no runtime counterpart
+    };
+
+    /** port paint: {reached, fired} from the overlay (null when off). */
+    const fn_portOverlay = (p_port, p_block) => {
+        if (c_overlay === null) return null;
+        const c_mid = `${p_block.role}/${p_block.mission}`;
+        if (p_port.dir === 'out') {
+            return {
+                reached: p_port.steps.some((s) =>
+                    c_overlay.nodes[`${c_mid}/${s}`]?.reached === true),
+                fired: 0,
+            };
+        }
+        let c_fired = 0;
+        let c_reached = false;
+        for (const c of (p_port.consumers ?? [])) {
+            const c_nid = (c.kind === 'trigger' || c.stepId === undefined)
+                ? c_mid : `${c_mid}/${c.stepId}`;
+            const c_n = c_overlay.nodes[c_nid];
+            if (c_n === undefined || c_n === null) continue;
+            if (c_n.reached === true) c_reached = true;
+            c_fired += c_n.fired_in[p_port.event] ?? 0;
+        }
+        return { reached: c_reached, fired: c_fired };
+    };
 
     /* ---------------- shared edit plumbing ---------------- */
 
@@ -430,16 +572,30 @@ export function ClssFlowView(p_props) {
     const fn_renderPort = (p_port, p_block) => {
         const c_dead = p_port.liveness === 'dead';
         const c_cycle = c_layout?.arrows.some((a) => a.event === p_port.event && a.inCycle === true);
+        const c_ovPort = fn_portOverlay(p_port, p_block);
+        const c_ovMission = fn_blockOverlay(p_block);
+        // SG-08: a wait that never fired on a reached mission — the
+        // "branch not taken" paint — darkens; fired waits light up
+        const c_darkened = c_ovPort !== null && c_ovPort.fired === 0
+            && c_ovPort.reached !== true && c_ovMission?.reached === true;
+        const c_lit = c_ovPort !== null
+            && (c_ovPort.fired > 0 || (p_port.dir === 'out' && c_ovPort.reached === true));
         return (
             <span key={p_port.id} data-port-id={p_port.id} data-event={p_port.event}
                 data-dir={p_port.dir} draggable={p_port.dir === 'out' && c_readOnly !== true}
+                data-fired={c_ovPort !== null ? c_ovPort.fired : undefined}
                 className={'badge me-1 mb-1 ' + (p_port.dir === 'out' ? 'bg-secondary' : 'bg-dark border border-secondary')
-                    + (c_dead ? ' text-danger' : ' txt-theme-aware')}
+                    + (c_dead ? ' text-danger' : ' txt-theme-aware')
+                    + (c_lit === true ? ' border border-info' : '')
+                    + (c_darkened === true ? ' opacity-50' : '')}
                 title={(p_port.dir === 'out'
                     ? `${fn_T('flowEmitTip', 'emits')} ${p_port.event} (${p_port.steps.join(', ')})`
                     : `${p_port.event}${p_port.sources.length > 0 ? ' ← ' + p_port.sources.join(', ') : ''}`)
                     + (c_dead ? ' — ' + fn_T('flowDeadTip', 'dead — no producer can ever fire this event') : '')
-                    + (c_cycle === true ? ' — ' + fn_T('flowCycleTip', 'deadlock cycle') : '')}
+                    + (c_cycle === true ? ' — ' + fn_T('flowCycleTip', 'deadlock cycle') : '')
+                    + (c_ovPort !== null && c_ovPort.fired > 0
+                        ? ` — ${fn_T('flowFiredTip', 'fired')} ×${c_ovPort.fired}` : '')
+                    + (c_darkened === true ? ' — ' + fn_T('flowNotTakenTip', 'not taken') : '')}
                 onMouseEnter={() => setHover(p_port.event)}
                 onMouseLeave={() => setHover(null)}
                 onDragStart={(e) => {
@@ -537,16 +693,35 @@ export function ClssFlowView(p_props) {
         const c_selected = c_sel.role === p_block.role && c_sel.mission === p_block.mission;
         const c_find = fn_blockFindings(p_block.role, p_block.mission);
         const c_ends = p_block.kind === 'sensor' ? C_END_SENSOR : C_END_FLIGHT;
+        const c_ovNode = fn_blockOverlay(p_block);
+        // SG-08: overlay on + never reached -> dim; still running -> pulse
+        const c_dim = c_overlay !== null && c_ovNode !== null
+            && c_ovNode.reached !== true;
         return (
             <div key={p_block.path} data-role="flow-block"
                 data-lane={p_laneIdx} data-row={p_rowIdx} data-idx={p_cellIdx}
                 data-mission={p_block.mission}
+                data-run={c_ovNode !== null
+                    ? (c_ovNode.current === true ? 'current'
+                        : c_ovNode.reached === true ? 'reached' : 'dim')
+                    : undefined}
                 className={'border rounded p-1 mb-1 ' + (c_selected ? 'border-info' : 'border-secondary')
-                    + (p_block.activation === undefined ? ' opacity-75' : '')}
-                style={{ fontSize: '12px', background: 'rgba(0,0,0,0.15)' }}
+                    + (p_block.activation === undefined ? ' opacity-75' : '')
+                    + (c_dim === true ? ' opacity-50' : '')}
+                style={{
+                    fontSize: '12px', background: 'rgba(0,0,0,0.15)',
+                    ...(c_ovNode !== null && c_ovNode.current === true
+                        ? { animation: 'deFlowPulse 1.2s ease-in-out infinite' } : {}),
+                }}
                 tabIndex={0} role="button"
                 draggable={c_readOnly !== true}
-                onClick={() => fn_select({ role: p_block.role, mission: p_block.mission })}
+                onClick={() => {
+                    fn_select({ role: p_block.role, mission: p_block.mission });
+                    // SG-08 — click a static node = its per-unit instance list
+                    if (c_ovNode !== null && c_ovNode.reached === true) {
+                        setOpen({ role: p_block.role, mission: p_block.mission });
+                    }
+                }}
                 onDoubleClick={() => fn_openBlock(p_block)}
                 onKeyDown={(e) => fn_onBlockKey(e, p_block, p_laneIdx, p_rowIdx)}
                 onDragStart={(e) => {
@@ -562,6 +737,12 @@ export function ClssFlowView(p_props) {
                         : p_block.kind === 'sensor' ? 'bg-info text-dark' : 'bg-purple text-light')}
                         style={p_block.kind === 'template' ? { background: '#6f42c1' } : undefined}
                         data-role="block-kind">{p_block.kind}</span>
+                    {c_ovNode !== null && c_ovNode.reached === true && (
+                        <span className={'badge ' + (c_ovNode.current === true
+                                ? 'bg-success' : 'bg-secondary')}
+                            data-role="block-run"
+                            title={fn_countsText(c_ovNode.counts)}>
+                            {fn_countsText(c_ovNode.counts)}</span>)}
                     {p_block.hasAllocate === true && (
                         <span className="badge bg-warning text-dark" data-role="block-alloc"
                             title="partitioned allocation (P4B)">alloc</span>)}
@@ -987,7 +1168,15 @@ export function ClssFlowView(p_props) {
                     title={fn_T('flowSearchTip', 'filter missions and events')}
                     value={m_search}
                     onChange={(e) => setSearch(e.target.value)} />
+                {c_overlay !== null && (
+                    <span className="text-muted" data-role="flow-run-overlay"
+                        title={fn_T('flowOverlayTip', 'painted with the observed run')}>
+                        {c_replayBound === true
+                            ? fn_T('flowOverlayReplay', 'replay @ cursor')
+                            : fn_T('flowOverlayLive', 'live run')}</span>)}
             </div>
+            {c_overlay !== null && (
+                <style>{'@keyframes deFlowPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }'}</style>)}
 
             {/* SG-03 — the read-only running-plan banner */}
             {c_view !== null && (
@@ -1126,6 +1315,11 @@ export function ClssFlowView(p_props) {
                                 orient="auto" markerUnits="strokeWidth">
                                 <path d="M0,0 L8,4 L0,8 z" fill={C_CYCLE_COLOR} />
                             </marker>
+                            <marker id="flow-head-fired"
+                                markerWidth="8" markerHeight="8" refX="7" refY="4"
+                                orient="auto" markerUnits="strokeWidth">
+                                <path d="M0,0 L8,4 L0,8 z" fill={C_FIRED_COLOR} />
+                            </marker>
                         </defs>
                         {c_layout.arrows.map((a) => {
                             const p1 = m_geom[a.fromPort];
@@ -1134,16 +1328,30 @@ export function ClssFlowView(p_props) {
                             const c_dx = Math.max(40, Math.abs(p2.x - p1.x) / 2);
                             const c_d = `M ${p1.x} ${p1.y} C ${p1.x + c_dx} ${p1.y}, ${p2.x - c_dx} ${p2.y}, ${p2.x} ${p2.y}`;
                             const c_col = a.inCycle ? C_CYCLE_COLOR : C_ARROW_COLOR[a.liveness];
+                            // SG-08 — the static trigger edge's firing count
+                            const c_firedKey = (c_overlay !== null) ? fn_arrowEdgeKey(a) : null;
+                            const c_fired = (c_firedKey !== null)
+                                ? (c_overlay.fired[c_firedKey] ?? 0) : 0;
                             const c_hover = m_hover === null || m_hover === a.event;
                             return (
                                 <g key={a.id} data-role="flow-arrow" data-event={a.event}
                                     data-kind={a.toKind}
                                     data-cycle={a.inCycle === true ? 'true' : undefined}
+                                    data-fired={c_fired > 0 ? c_fired : undefined}
                                     opacity={c_hover ? 1 : 0.2}>
-                                    <path d={c_d} fill="none" stroke={c_col}
-                                        strokeWidth={a.inCycle ? 2.2 : (m_hover === a.event ? 2.5 : 1.4)}
+                                    <path d={c_d} fill="none"
+                                        stroke={c_fired > 0 ? C_FIRED_COLOR : c_col}
+                                        strokeWidth={a.inCycle ? 2.2
+                                            : (c_fired > 0 ? 2.5 : (m_hover === a.event ? 2.5 : 1.4))}
                                         strokeDasharray={a.liveness === 'dead' ? '5 4' : (a.inCycle ? '7 3' : undefined)}
-                                        markerEnd={`url(#flow-head-${a.inCycle ? 'cycle' : a.liveness})`} />
+                                        markerEnd={`url(#flow-head-${a.inCycle ? 'cycle' : (c_fired > 0 ? 'fired' : a.liveness)})`} />
+                                    {c_fired > 0 && (
+                                        <text x={(p1.x + p2.x) / 2} y={(p1.y + p2.y) / 2 - 4}
+                                            data-role="flow-arrow-count"
+                                            textAnchor="middle" fontSize="10" fill={C_FIRED_COLOR}
+                                            style={{ paintOrder: 'stroke', stroke: '#000', strokeWidth: 3 }}>
+                                            {`×${c_fired}`}
+                                        </text>)}
                                     <path d={c_d} fill="none" stroke="transparent" strokeWidth="10"
                                         style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
                                         onMouseEnter={() => setHover(a.event)}
@@ -1151,6 +1359,7 @@ export function ClssFlowView(p_props) {
                                         onClick={() => fn_onArrowClick(a)}>
                                         <title>{`${a.event} → ${a.toLabel}`
                                             + (a.liveness === 'dead' ? ` — ${fn_T('flowDeadTip', 'dead')}` : ` (${a.liveness})`)
+                                            + (c_fired > 0 ? ` — ${fn_T('flowFiredTip', 'fired')} ×${c_fired}` : '')
                                             + (a.cycleMsg !== undefined ? ` — ${a.cycleMsg}` : '')}</title>
                                     </path>
                                 </g>
@@ -1213,11 +1422,42 @@ export function ClssFlowView(p_props) {
                         </div>
                         {/* P6-03B — the pattern panel mounts only when the
                          *  shared selection names a step of THIS mission. */}
+                        {c_overlay !== null && (
+                            <ClssFlowInstances
+                                p_node={c_overlay.nodes[`${m_open.role}/${m_open.mission}`] ?? null}
+                                p_run={c_runGraph} />)}
                         {(c_state.selection?.role === m_open.role
                             && c_state.selection?.mission === m_open.mission) && (
                             <ClssPatternPanel />)}
                         <ClssFlowSteps role={m_open.role} mission={m_open.mission} op={c_op}
                             p_ro={c_readOnly} />
+                    </div>)}
+
+                {/* SG-08 — runtime nodes with no static match */}
+                {c_overlay !== null && c_overlay.divergence.length > 0 && (
+                    <div className="border border-warning rounded p-1 ms-2"
+                        data-role="flow-divergence"
+                        style={{
+                            minWidth: '180px', maxWidth: '280px',
+                            fontSize: '11px', alignSelf: 'flex-start',
+                        }}>
+                        <div className="text-warning mb-1" data-role="flow-divergence-head">
+                            {fn_T('flowDivergence', 'off-plan · {{count}}',
+                                { count: c_overlay.divergence.length })}
+                        </div>
+                        {c_overlay.divergence.map((d) => (
+                            <div key={d.id} data-role="flow-divergence-item"
+                                className="d-flex align-items-center gap-1 mb-1"
+                                title={d.id}>
+                                <span className={C_STATE_BADGE[d.state] ?? 'badge bg-secondary'}
+                                    data-role="flow-divergence-state">{d.state}</span>
+                                <span className="txt-theme-aware text-truncate">
+                                    {d.unit !== '' ? `${d.unit} ` : ''}
+                                    {d.label !== '' ? d.label : d.id}
+                                </span>
+                                <span className="badge bg-dark border border-secondary ms-auto">
+                                    {d.kind}</span>
+                            </div>))}
                     </div>)}
             </div>
 
@@ -1269,6 +1509,86 @@ function OpPhaseAdder(p_props) {
                 data-role="op-phase-add" disabled={m_name.trim() === ''}
                 onClick={() => { p_props.onAdd(m_name.trim()); setName(''); }}>
                 {fn_T('flowAdd', 'add')}</button>
+        </div>
+    );
+}
+
+/**
+ * TASK-SG-08 — the per-unit instance list of a static mission node
+ * (overlay): one row per runtime activation (unit · #act · state ·
+ * span), expanding to the dynamic nodes it opened — step children are
+ * the run nodes id'd '<instance>/<step>'.
+ */
+function ClssFlowInstances(p_props) {
+    const [m_exp, setExp] = useState(() => new Set());
+    const c_node = p_props.p_node;
+    const c_run = p_props.p_run;
+    if (c_node === null || c_node === undefined || c_node.reached !== true
+        || c_run === null || c_run === undefined) return null;
+
+    const fn_toggle = (p_id) => setExp((p_set) => {
+        const c_next = new Set(p_set);
+        if (c_next.has(p_id)) c_next.delete(p_id);
+        else c_next.add(p_id);
+        return c_next;
+    });
+
+    const fn_span = (p_n) => {
+        if (p_n.t_close === null || p_n.t_close === undefined) return '…';
+        const c_ms = p_n.t_close - p_n.t_open;
+        return `${Math.round(c_ms / 100) / 10}s`;
+    };
+
+    return (
+        <div className="border border-secondary rounded p-1 mb-1"
+            data-role="flow-instances" style={{ fontSize: '11px' }}>
+            <div className="text-muted mb-1" data-role="flow-instances-head">
+                {fn_T('flowInstances', 'instances ({{count}})',
+                    { count: c_node.instances.length })}
+                {' — '}{fn_countsText(c_node.counts)}
+            </div>
+            {c_node.instances.map((id) => {
+                const n = c_run.nodes[id];
+                if (n === undefined || n === null) return null;
+                const c_kids = Object.keys(c_run.nodes)
+                    .filter((k) => k.startsWith(`${id}/`)).sort();
+                const c_open = m_exp.has(id);
+                return (
+                    <div key={id} data-role="flow-inst" data-inst={id} className="mb-1">
+                        <div className="d-flex align-items-center gap-1"
+                            data-role="flow-inst-row" role="button" tabIndex={0}
+                            title={id}
+                            onClick={() => fn_toggle(id)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') fn_toggle(id); }}>
+                            <span className="text-muted">
+                                {c_kids.length > 0 ? (c_open ? '▾' : '▸') : '·'}</span>
+                            <span className="txt-theme-aware">
+                                {n.unit}{n.act !== undefined ? `#${n.act}` : ''}</span>
+                            <span className={C_STATE_BADGE[n.state] ?? 'badge bg-secondary'}
+                                data-role="flow-inst-state">{n.state}</span>
+                            <span className="text-muted">{fn_span(n)}</span>
+                        </div>
+                        {c_open === true && (
+                            <div className="ms-3 border-start border-secondary ps-1"
+                                data-role="flow-inst-kids">
+                                {c_kids.map((k) => {
+                                    const kn = c_run.nodes[k];
+                                    if (kn === undefined || kn === null) return null;
+                                    return (
+                                        <div key={k} data-role="flow-inst-kid"
+                                            className="d-flex align-items-center gap-1"
+                                            title={k}>
+                                            <span className={C_STATE_BADGE[kn.state] ?? 'badge bg-secondary'}
+                                                data-role="flow-inst-kid-state">{kn.state}</span>
+                                            <span className="txt-theme-aware text-truncate">
+                                                {kn.step ?? kn.event ?? kn.label ?? k}</span>
+                                        </div>);
+                                })}
+                                {c_kids.length === 0 && (
+                                    <span className="text-muted">—</span>)}
+                            </div>)}
+                    </div>);
+            })}
         </div>
     );
 }
