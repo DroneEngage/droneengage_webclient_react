@@ -20,6 +20,7 @@ import {
     fn_timelineRows, fn_timelineExtent,
 } from '../../../js/core/mission/run/runView';
 import { fn_runElapsedText } from './jsc_run_banner.jsx';
+import { C_ENGINE_ICON } from './jsc_run_cards.jsx';
 
 const C_ROW_H = 30;         // nav lane height (badge+name line + role line)
 const C_SUBROW_H = 14;      // sensor lane height
@@ -397,7 +398,7 @@ class ClssRunTimelineRow extends React.Component {
         return (
             <div data-role="run-tl-row" data-party={c_row.party_id}
                 className={'mt-2 ms-1' + (c_row.peer_state === 'lost' ? ' bg-danger-subtle'
-                    : (c_row.peer_state === 'stale' ? ' bg-warning-subtle' : ''))}
+                    : (c_row.peer_state === 'stale' ? ' text-dark bg-warning' : ''))}
                 style={{
                     position: 'absolute', left: 0, top: this.props.p_it.y,
                     height: this.props.p_it.h, width: '100%',
@@ -411,9 +412,11 @@ class ClssRunTimelineRow extends React.Component {
                 }} title={`${c_row.name} — ${c_row.role}`}>
                     <span className={'badge me-1 ' + (c_row.engine_state === 'FAULT' ? 'bg-danger'
                         : (c_row.engine_state === 'RUNNING' ? 'bg-success' : 'bg-secondary'))}
-                        style={{ fontSize: '9px' }}>{c_row.engine_state || '?'}</span>
+                        style={{ fontSize: '9px' }} title={c_row.engine_state || '—'}>
+                        <i className={'bi ' + (C_ENGINE_ICON[c_row.engine_state] ?? 'bi-question-circle')} /></span>
                     {c_row.name}
-                    <div className="text-muted" style={{ fontSize: '10px' }}>{c_row.role}</div>
+                    <div className={c_row.peer_state === 'stale' ? 'text-dark' : 'text-muted'}
+                        style={{ fontSize: '10px' }}>{c_row.role}</div>
                 </div>
                 {/* nav bars */}
                 {c_row.bars.map((b, i) => (

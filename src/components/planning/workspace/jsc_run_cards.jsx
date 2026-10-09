@@ -43,18 +43,36 @@ function fn_T(p_key, p_default, p_opts) {
 
 const C_ENGINE_BADGE = {
     NO_PACKAGE: 'badge bg-secondary',
-    READY:      'badge bg-info text-dark',
-    RUNNING:    'badge bg-success',
+    READY:      'badge bg-success',
+    RUNNING:    'badge bg-primary text-white',
     PAUSED:     'badge bg-warning text-dark',
-    COMPLETED:  'badge bg-primary',
-    STOPPED:    'badge bg-secondary',
+    COMPLETED:  'badge bg-secondary',
+    STOPPED:    'badge bg-danger',
     FAULT:      'badge bg-danger',
 };
 
+/** the badge carries a bi icon; the state name moves to the title —
+ *  shared with the run timeline's row badge */
+export const C_ENGINE_ICON = {
+    NO_PACKAGE: 'bi-dash-circle',
+    READY:      'bi-flag',
+    RUNNING:    'bi-play-circle',
+    PAUSED:     'bi-pause-circle',
+    COMPLETED:  'bi-check-circle',
+    STOPPED:    'bi-stop-circle',
+    FAULT:      'bi-exclamation-triangle',
+};
+
 const C_SENSOR_BADGE = {
-    RUNNING:     'badge bg-success',
+    RUNNING:     'badge bg-primary',
     SUSPENDED:   'badge bg-warning text-dark',
     WAIT_REPEAT: 'badge bg-info text-dark',
+};
+
+const C_SENSOR_ICON = {
+    RUNNING:     'bi-play-circle',
+    SUSPENDED:   'bi-pause-circle',
+    WAIT_REPEAT: 'bi-arrow-repeat',
 };
 
 /** the card's icon — the unit's own marker via getVehicleIcon (the same
@@ -215,7 +233,8 @@ class ClssRunCard extends React.Component {
                     </div>
                     {c.engine_state !== '' &&
                         <span className={C_ENGINE_BADGE[c.engine_state] ?? 'badge bg-secondary'}
-                            data-role="run-card-state">{c.engine_state}</span>}
+                            data-role="run-card-state" title={c.engine_state}>
+                            <i className={'bi ' + (C_ENGINE_ICON[c.engine_state] ?? 'bi-question-circle')} /></span>}
                 </div>
 
                 {/* mission / step / wait / stack */}
@@ -246,7 +265,8 @@ class ClssRunCard extends React.Component {
                             <div key={s.mission} className="d-flex align-items-center gap-1"
                                 data-role="run-card-sensor">
                                 <span className={C_SENSOR_BADGE[s.state] ?? 'badge bg-secondary'}
-                                    style={{ fontSize: '9px' }}>{s.state}</span>
+                                    style={{ fontSize: '9px' }} title={s.state}>
+                                    <i className={'bi ' + (C_SENSOR_ICON[s.state] ?? 'bi-question-circle')} /></span>
                                 <span className="txt-theme-aware">{s.mission}</span>
                                 {s.step !== '' && <span className="text-muted">· {s.step}</span>}
                                 {s.left_s !== null &&
