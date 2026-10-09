@@ -1,7 +1,9 @@
 /**
  * TASK-09 — js_operation: singleton holding the current de.operation/2
- * document for the planning page's v2 panel. Non-React, no DOM/map/session
- * imports — testable in Jest like the v1 codec.
+ * document for the planning page's v2 panel. Non-React, no DOM/map
+ * imports — testable in Jest like the v1 codec. The one impure seam is
+ * the TASK-SG-02 artifact write (fn_archiveOpArtifacts), which only
+ * reads the session facade and quietly no-ops when it is absent.
  *
  * TASK-P6-01 — the document itself now lives in the op store
  * (core/mission/workspace/opStore.ts, decision U1); this class is the
@@ -28,6 +30,9 @@ import { compileOperation } from '../core/mission/compile';
 import { fn_exportPlanV1 } from '../core/mission/exportV1';
 import { fn_importPlanV1 } from '../core/mission/importV1';
 import { js_opStore } from '../core/mission/workspace/opStore';
+import { fn_opGraph, OPGRAPH_SCHEMA } from '../core/mission/graph/opGraph';
+import { fn_opHash } from '../core/mission/packageHash';
+import * as js_session from '../state/session.js';
 import { EVENTS as js_event } from '../events/js_eventList.js'
 import { js_eventEmitter } from '../events/js_eventEmitter.js'
 
@@ -38,12 +43,17 @@ const RESERVED_MISSION_ID = schema.$defs.reservedMissionTarget.const;
 class ClssOperation {
     m_compileResult = null;  // last CompileResult | null
     m_loadResult = null;     // last load/import result {ok, errors, warnings}
+    // TASK-SG-02 — artifact dedup state (see fn_archiveOpArtifacts)
+    m_opArtifactsSent = {};  // opHash -> {graphPkgs: true|false|null, snap: boolean}
+    m_opGraphListRq = {};    // listing rq -> pending graph-row decision
 
     constructor() {
         // the last op the store broadcast — only an op-identity change is
         // an "operation updated" (selection/checks changes are not)
         this.m_lastStoreOp = js_opStore.fn_getSnapshot().op;
         js_opStore.fn_subscribe(() => this.fn_onStoreChanged());
+        js_eventEmitter.fn_subscribe(js_event.EE_Mission_Loaded, this,
+            (_me, p) => this.fn_onOpGraphListReply(p));
     }
 
     /**
@@ -110,6 +120,130 @@ class ClssOperation {
     fn_roles() {
         if (this.m_operation === null) return [];
         return Object.keys(this.m_operation.roles ?? {});
+    }
+
+    /**
+     * TASK-SG-02 — persist the op-level story-graph artifacts alongside a
+     * cloud save (p_opts.run unset) or a deploy archive (p_opts.run set):
+     *
+     *   'de_opgraph'   — fn_opGraph output, meta {op, op_hash, schema}.
+     *                    Pass p_opts.packages (role -> compiled {pkg:
+     *                    wireString}) at deploy so the graph carries seq
+     *                    ranges; those rows are marked meta.pkgs so a
+     *                    later topology-only save never downgrades them.
+     *   'de_operation' — p_opts.run only: the exact document that flew,
+     *                    meta {op, op_hash, run} — one row per op version.
+     *
+     * Dedup is by op_hash: the deterministic row ids ('sg-graph-<hex>' /
+     * 'sg-op-<hex>') give the storage server a same-account upsert
+     * target — a second save or deploy updates the one row, never adds
+     * another. The graph write additionally passes an rq-correlated
+     * metadata listing (fn_onOpGraphListReply) so an existing row for
+     * the hash is skipped outright, and per-session state
+     * (m_opArtifactsSent) drops repeat requests without even listing.
+     *
+     * Best effort — returns false when no facade is reachable
+     * (offline/test), the doc fails to hash, or the doc does not hash
+     * to p_opts.opHash (a deploy pins its artifacts to the run's hash).
+     * @param {{op:object, opHash?:string, run?:string,
+     *          packages?:object}} p_opts
+     */
+    fn_archiveOpArtifacts(p_opts) {
+        const c_facade = js_session.fn_getAndruavFacade?.();
+        if (c_facade === null || c_facade === undefined
+            || typeof c_facade.API_saveMission !== 'function') return false;
+        const c_op = (p_opts !== null && typeof p_opts === 'object') ? p_opts.op : null;
+        if (c_op === null || c_op === undefined) return false;
+        let c_opHash = null;
+        try { c_opHash = fn_opHash(c_op); } catch (e) { c_opHash = null; }
+        if (c_opHash === null) return false;
+        if (typeof p_opts.opHash === 'string' && p_opts.opHash !== c_opHash) return false;
+
+        const c_hex = c_opHash.replace(/^sha256:/, '');
+        const c_run = (typeof p_opts.run === 'string' && p_opts.run !== '') ? p_opts.run : null;
+        const c_prev = this.m_opArtifactsSent[c_opHash]
+            ?? (this.m_opArtifactsSent[c_opHash] = { graphPkgs: null, snap: false });
+
+        // the run snapshot — the exact document that flew, once per
+        // op version per session; the deterministic id still keeps the
+        // row unique across sessions (a redeploy just refreshes meta.run)
+        if (c_run !== null && c_prev.snap !== true) {
+            c_facade.API_saveMission('_general_', `sg-op-${c_hex}`,
+                `${c_op.op} snapshot`, c_op,
+                { kind: 'de_operation',
+                  meta: { op: c_op.op, op_hash: c_opHash, run: c_run } });
+            c_prev.snap = true;
+        }
+
+        // the graph — a deploy passes the compiled packages so the graph
+        // carries seq ranges (meta.pkgs marks that richer form)
+        const c_pkgs = {};
+        let c_hasPkgs = false;
+        for (const [c_role, c_pkg] of Object.entries(p_opts.packages ?? {})) {
+            const c_wire = typeof c_pkg === 'string' ? c_pkg : c_pkg?.pkg;
+            if (typeof c_wire !== 'string') continue;
+            try { c_pkgs[c_role] = JSON.parse(c_wire); c_hasPkgs = true; }
+            catch (e) { /* a bad package row just loses its seq range */ }
+        }
+
+        // equal-or-poorer graph already sent this session — nothing to do
+        if (c_prev.graphPkgs !== null
+            && (c_prev.graphPkgs === true || c_hasPkgs === false)) return true;
+        if (typeof c_facade.API_listMissions !== 'function') return false;
+        // bound the pending set — an unanswered listing would linger
+        const c_rqKeys = Object.keys(this.m_opGraphListRq);
+        if (c_rqKeys.length >= 16) delete this.m_opGraphListRq[c_rqKeys[0]];
+        const c_rq = `sgg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        this.m_opGraphListRq[c_rq] = {
+            op: c_op, opHash: c_opHash, hex: c_hex,
+            packages: c_hasPkgs ? c_pkgs : null,
+        };
+        c_facade.API_listMissions({ kind: 'de_opgraph', rq: c_rq });
+        return true;
+    }
+
+    /**
+     * EE_Mission_Loaded reply for a pending artifact check: skip the
+     * write when a row with the same op_hash already exists — unless the
+     * stored graph is topology-only and the new one carries seq ranges
+     * (the deploy form upgrades it in place under the same row id).
+     */
+    fn_onOpGraphListReply(p_payload) {
+        const c_rq = p_payload !== null && typeof p_payload === 'object' ? p_payload.rq : null;
+        const c_pending = (typeof c_rq === 'string') ? this.m_opGraphListRq[c_rq] : undefined;
+        if (c_pending === undefined) return;
+        delete this.m_opGraphListRq[c_rq];
+        const c_prev = this.m_opArtifactsSent[c_pending.opHash]
+            ?? (this.m_opArtifactsSent[c_pending.opHash] = { graphPkgs: null, snap: false });
+        // a same-session write may have landed while this listing flew
+        if (c_prev.graphPkgs !== null
+            && (c_prev.graphPkgs === true || c_pending.packages === null)) return;
+
+        const c_rows = Array.isArray(p_payload.missions) ? p_payload.missions : [];
+        const c_existing = c_rows.find((r) =>
+            r !== null && typeof r === 'object' && r.meta?.op_hash === c_pending.opHash);
+        if (c_existing !== undefined
+            && (c_pending.packages === null || c_existing.meta?.pkgs === true)) {
+            // stored row already covers this fidelity — skip the write
+            c_prev.graphPkgs = c_existing.meta?.pkgs === true;
+            return;
+        }
+
+        const c_facade = js_session.fn_getAndruavFacade?.();
+        if (c_facade === null || c_facade === undefined
+            || typeof c_facade.API_saveMission !== 'function') return;
+        let c_graph = null;
+        try {
+            c_graph = fn_opGraph(c_pending.op, c_pending.packages ?? undefined);
+        } catch (e) { c_graph = null; }
+        if (c_graph === null) return;
+        c_facade.API_saveMission('_general_', `sg-graph-${c_pending.hex}`,
+            `${c_pending.op.op} graph`, c_graph,
+            { kind: 'de_opgraph',
+              meta: { op: c_pending.op.op, op_hash: c_pending.opHash,
+                      schema: OPGRAPH_SCHEMA,
+                      ...(c_pending.packages !== null ? { pkgs: true } : {}) } });
+        c_prev.graphPkgs = c_pending.packages !== null;
     }
 
     /**

@@ -1014,6 +1014,9 @@ export class ClssOperationPanel extends React.Component {
             meta: { op: c_op.op, roles: js_operation.fn_roles(), op_hash: c_opHash },
             rq: this.m_cloudSaveRq,
         });
+        // TASK-SG-02 — the story graph persists beside the save
+        // (topology-only form; dedup by op_hash inside)
+        js_operation.fn_archiveOpArtifacts({ op: c_op });
     }
 
     /**

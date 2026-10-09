@@ -24,6 +24,8 @@ import { fn_parseJournalLine } from '../run/runView';
 
 export const REPLAY_JOURNAL_KIND = 'de_journal';
 export const REPLAY_PACKAGE_KIND = 'de_package';
+/** TASK-SG-02 — the static op story graph, one row per op_hash. */
+export const REPLAY_OPGRAPH_KIND = 'de_opgraph';
 /** the GCS's own journal uploads under this synthetic unit id. */
 export const REPLAY_GCS_UNIT = 'gcs';
 
@@ -197,6 +199,18 @@ export function fn_unitsFromPackageRows(p_rows: readonly ReplayRow[],
         });
     }
     return [...by_unit.values()];
+}
+
+/** the de_opgraph listing row for an op_hash, or null — rows are
+ *  newest-first, so a duplicate hash reports the freshest graph. The
+ *  caller loads the document with the row's missionId. */
+export function fn_opgraphForHash(p_rows: readonly ReplayRow[],
+    p_op_hash: string): ReplayRow | null {
+    for (const r of p_rows) {
+        if (r === null || r === undefined || r.kind !== REPLAY_OPGRAPH_KIND) continue;
+        if (r.meta?.op_hash === p_op_hash) return r;
+    }
+    return null;
 }
 
 /** a journal listing row -> its unit id (meta.unit wins — unitId is the

@@ -932,6 +932,18 @@ class ClssOpDeploy {
                           ...(js_opVerify.fn_ackKeys().length > 0
                               ? { ack: js_opVerify.fn_ackKeys() } : {}) } });
         }
+        // TASK-SG-02 — the op-level artifacts ride the same archive pass:
+        // the static story graph (one de_opgraph row per op_hash, seq
+        // ranges from the compiled packages) and a de_operation snapshot
+        // of the exact document that flew. The live op is only written
+        // when it still hashes to the run's opHash — rule A keeps that
+        // true while a run is live; a mismatch quietly skips the write.
+        js_operation.fn_archiveOpArtifacts({
+            op: js_operation.m_operation,
+            opHash: d.opHash,
+            run: d.run,
+            packages: d.packages,
+        });
         this.m_archived = true;
     }
 

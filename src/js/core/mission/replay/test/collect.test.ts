@@ -4,11 +4,12 @@
  * package-row -> unit roster, and loaded-row -> journal doc extraction.
  */
 import {
-    REPLAY_JOURNAL_KIND, REPLAY_PACKAGE_KIND,
+    REPLAY_JOURNAL_KIND, REPLAY_PACKAGE_KIND, REPLAY_OPGRAPH_KIND,
     fn_journalName, fn_journalMeta, fn_journalDoc,
     fn_journalExtent, fn_journalTq,
     fn_rowRun, fn_rowsForRun, fn_runsInRows,
     fn_unitsFromPackageRows, fn_journalRowUnit, fn_journalDocFromRow,
+    fn_opgraphForHash,
 } from '../collect';
 
 // jest injects describe/test/expect at runtime; no @types/jest is installed
@@ -135,5 +136,29 @@ describe('listing filters', () => {
         expect(fn_journalDocFromRow({ data: { unit: 'u1' } })).toBeNull();
         expect(fn_journalDocFromRow(null)).toBeNull();
         expect(fn_journalDocFromRow({ data: 'string' })).toBeNull();
+    });
+});
+
+describe('TASK-SG-02 — fn_opgraphForHash', () => {
+    const ROWS = [
+        // a de_operation snapshot row shares the hash but is a different kind
+        { missionId: 's1', kind: 'de_operation', unitId: '_general_',
+          meta: { op: 'sar', op_hash: 'sha256:g1', run: 'r1' } },
+        { missionId: 'g1', kind: REPLAY_OPGRAPH_KIND, unitId: '_general_',
+          meta: { op: 'sar', op_hash: 'sha256:g1', schema: 'de.opgraph/1' } },
+        { missionId: 'g2', kind: REPLAY_OPGRAPH_KIND, unitId: '_general_',
+          meta: { op: 'sar', op_hash: 'sha256:g2', schema: 'de.opgraph/1', pkgs: true } },
+        { missionId: 'g3', kind: REPLAY_OPGRAPH_KIND, unitId: '_general_' },  // no meta
+        { missionId: 'm6', kind: 'de_plan', unitId: 'u1', meta: { op_hash: 'sha256:g1' } },
+    ];
+
+    test('finds the de_opgraph row whose meta.op_hash matches', () => {
+        expect(fn_opgraphForHash(ROWS, 'sha256:g1')!.missionId).toBe('g1');
+        expect(fn_opgraphForHash(ROWS, 'sha256:g2')!.meta!.pkgs).toBe(true);
+    });
+
+    test('returns null for an unknown hash, ignores other kinds and meta-less rows', () => {
+        expect(fn_opgraphForHash(ROWS, 'sha256:none')).toBeNull();
+        expect(fn_opgraphForHash([], 'sha256:g1')).toBeNull();
     });
 });

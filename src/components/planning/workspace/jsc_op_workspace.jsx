@@ -110,6 +110,9 @@ export function ClssOpWorkspace() {
             meta: { op: c_op2.op, roles: js_operation.fn_roles(), op_hash: c_opHash },
             rq: m_cloudSaveRq.current,
         });
+        // TASK-SG-02 — the story graph persists beside the save
+        // (topology-only form; dedup by op_hash inside)
+        js_operation.fn_archiveOpArtifacts({ op: c_op2 });
     }, []);
 
     /**
