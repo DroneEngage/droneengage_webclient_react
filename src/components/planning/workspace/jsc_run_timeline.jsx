@@ -131,6 +131,18 @@ export class ClssRunTimeline extends React.Component {
         this.fn_zoom(e.deltaY > 0 ? 1.25 : 0.8, c_frac);
     }
 
+    /** double-click on a lane: zoom in one step (like '+') around the
+     *  clicked time. Clicks on the name column are not lane clicks. */
+    fn_onDblClick(e) {
+        if (this.props.p_run === null) return;
+        if (e.target.closest && e.target.closest('button')) return;
+        const c_rect = e.currentTarget.getBoundingClientRect();
+        const c_frac = (e.clientX - c_rect.left - C_LABEL_W) /
+            Math.max(1, c_rect.width - C_LABEL_W);
+        if (c_frac < 0 || c_frac > 1) return;
+        this.fn_zoom(0.66, c_frac);
+    }
+
     fn_onDragStart(e) {
         if (e.target.closest && e.target.closest('button')) return;
         const c_t0 = this.fn_t0();
@@ -316,6 +328,7 @@ export class ClssRunTimeline extends React.Component {
                     style={{ height: c_viewH + C_AXIS_H, overflowY: 'auto', position: 'relative' }}
                     onScroll={(e) => this.setState({ m_scroll: e.currentTarget.scrollTop })}
                     onWheel={(e) => this.fn_onWheel(e)}
+                    onDoubleClick={(e) => this.fn_onDblClick(e)}
                     onMouseDown={(e) => this.fn_onDragStart(e)}
                     onMouseMove={(e) => this.fn_onDragMove(e)}
                     onMouseUp={(e) => this.fn_onDragEnd(e)}
