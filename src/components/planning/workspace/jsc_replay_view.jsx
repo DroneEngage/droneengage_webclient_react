@@ -195,6 +195,9 @@ export function ClssReplayView(p_props) {
                             <span className="txt-theme-aware">{u.name || u.party}</span>
                             {u.lines !== null && u.lines !== undefined &&
                                 <span className="text-muted">{u.lines.length}L</span>}
+                            {u.state === 'error' && u.error !== undefined &&
+                                <span className="text-danger" style={{ fontSize: '10px' }}
+                                    data-role="replay-unit-error">{u.error}</span>}
                             {(u.state === 'missing' || u.state === 'error') &&
                                 u.party !== 'gcs' && (
                                 <button type="button"

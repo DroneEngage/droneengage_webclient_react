@@ -829,9 +829,27 @@ function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult 
 // ---------------------------------------------------------------------------
 function reduceSupervisorJournal(unit: CAndruavUnit, msg: Message): ReduceResult {
     const p = msg.payload as SupervisorJournalPayload;
+    // TASK-SG-10 — an {a:"journals"} reply is the retained-run listing;
+    // it rides the same event but never touches the page buffer
+    if (Array.isArray(p.journals)) {
+        return {
+            patches: [],
+            events: [{ name: js_event.EE_unitSupervisorJournal,
+                       payload: { unit, journals: p.journals } }],
+        };
+    }
     const prev = unit.m_SupervisorJournal;
     const lines = Array.isArray(p.lines) ? p.lines : [];
     const from = typeof p.from === 'number' ? p.from : 0;
+    // TASK-SG-10 — an {a:"journal", run} miss answers {run, err}
+    // ("not_retained") instead of a page; the buffer stays untouched
+    if (typeof p.err === 'string' && p.err !== '') {
+        return {
+            patches: [],
+            events: [{ name: js_event.EE_unitSupervisorJournal,
+                       payload: { unit, page: { run: p.run, from, lines, more: false, err: p.err } } }],
+        };
+    }
     const continued = prev !== null && prev.run === p.run && from === prev.next;
     const buffer = {
         run: p.run ?? null,

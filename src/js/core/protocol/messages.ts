@@ -478,10 +478,25 @@ export interface SupervisorPlan {
 
 /** CONST_TYPE_AndruavMessage_DE_Supervisor_Journal (1088) — one paged reply. */
 export interface SupervisorJournalPayload {
-    run: string;                // run id these lines belong to
-    from: number;               // index of the first line in this page
-    lines: string[];            // formatted journal lines
-    more: boolean;              // true while more pages remain
+    run?: string;               // run id these lines belong to
+    from?: number;              // index of the first line in this page
+    lines?: string[];           // formatted journal lines
+    more?: boolean;             // true while more pages remain
+    /** TASK-SG-10 — an {a:"journal", run} for a pruned/unknown run
+     *  answers {run, err:"not_retained"} instead of a page. */
+    err?: string;
+    /** TASK-SG-10 — an {a:"journals"} reply is the unit's retained-run
+     *  listing (run id, byte size, first/last line unix_ms), newest
+     *  first; no page fields are set then. */
+    journals?: SupervisorJournalEntry[];
+}
+
+/** TASK-SG-10 — one entry of the 1088 {a:"journals"} reply. */
+export interface SupervisorJournalEntry {
+    run: string;                // retained run id
+    size: number;               // journal file size in bytes
+    t0: number;                 // first line's unix_ms (-1 unreadable)
+    t1: number;                 // last line's unix_ms
 }
 
 /**

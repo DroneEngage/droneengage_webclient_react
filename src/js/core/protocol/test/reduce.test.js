@@ -950,6 +950,34 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
         expect(p3.patches[0].value).toEqual(
             { run: 'r2', next: 1, lines: ['x0'], more: false });
     });
+
+    test('DE_Supervisor_Journal: SG-10 {a:"journals"} listing rides the event, no patch', () => {
+        const unit = makeUnit();
+        unit.m_SupervisorJournal = { run: 'r1', next: 2, lines: ['l0', 'l1'], more: false };
+        const entries = [
+            { run: 'r2', size: 1234, t0: 1000, t1: 2000 },
+            { run: 'r1', size: 500, t0: 500, t1: 900 },
+        ];
+        const res = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Journal, 'uav-1',
+            { journals: entries }), 1));
+        expect(res.patches).toEqual([]);    // the page buffer stays untouched
+        expect(res.events[0].name).toBe(js_event.EE_unitSupervisorJournal);
+        expect(res.events[0].payload.journals).toEqual(entries);
+        expect(res.events[0].payload.page).toBeUndefined();
+    });
+
+    test('DE_Supervisor_Journal: SG-10 err reply ends the fetch, no patch', () => {
+        const unit = makeUnit();
+        const res = fn_reduce(unit, fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Journal, 'uav-1',
+            { run: 'r-old', err: 'not_retained' }), 1));
+        expect(res.patches).toEqual([]);    // the page buffer stays untouched
+        expect(res.events[0].name).toBe(js_event.EE_unitSupervisorJournal);
+        expect(res.events[0].payload.page.err).toBe('not_retained');
+        expect(res.events[0].payload.page.run).toBe('r-old');
+        expect(res.events[0].payload.page.more).toBe(false);
+    });
 });
 
 describe('TASK-P3-02 unit capabilities (1089)', () => {

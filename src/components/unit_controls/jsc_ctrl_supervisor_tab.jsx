@@ -175,6 +175,13 @@ class ClssCtrlSupervisor extends React.Component {
         if (s_journalOwners.get(partyId) !== this || this.m_dl === null) return; // someone else's download
 
         const page = data.page;
+        if (page === null || page === undefined) return;    // SG-10: an {a:'journals'} listing reply
+        // SG-10 — the unit answered err (e.g. 'not_retained') instead of a page
+        if (typeof page.err === 'string' && page.err !== '') {
+            console.warn('supervisor journal download: ' + page.err);
+            this.fn_journalDone();
+            return;
+        }
         this.m_dl.lines = this.m_dl.lines.concat(page.lines);
         clearTimeout(this.m_dl.timer);
 

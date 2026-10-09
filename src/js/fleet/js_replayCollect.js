@@ -18,7 +18,16 @@
  *   pending -> downloading -> ready -> uploading -> uploaded
  *           -> missing   (unit offline — retryable via fn_retry)
  *           -> cloud     (journal came from a de_journal row)
- *           -> error     (page timeout / save refused)
+ *           -> error     (page timeout / save refused /
+ *                         'journal not retained' — SG-10)
+ *
+ * TASK-SG-10: the journal request carries the run id, so a unit that
+ * kept the run's journal file (new de_comm) serves it even after a
+ * newer run started; a unit that pruned it answers 'not_retained'.
+ * While collecting for a non-live run the unit is also asked for its
+ * {a:'journals'} retained-run listing so a returned drone can be
+ * asked for its past runs — an old unit simply never replies and the
+ * download resolves by page or timeout exactly as before.
  *
  * Replies correlate by rq exactly like js_templates. Listeners repaint
  * on a useSyncExternalStore snapshot.
@@ -171,20 +180,17 @@ class CReplayCollect {
                 u.source = '';
                 continue;
             }
-            // 1088 only serves the unit's CURRENT journal — an older
-            // run can never come back over the wire; it has to come
-            // from the cloud rows
+            // TASK-SG-10 — a non-live run is still collectable: the
+            // request carries the run id and a new unit pages its
+            // retained file; the {a:'journals'} listing settles a
+            // unit that no longer keeps it before the page timeout
             const sv = unit.m_Supervisor;
             const live_run = (sv !== null && sv !== undefined &&
                 typeof sv.run === 'string') ? sv.run : '';
-            if (live_run !== '' && live_run !== p_run) {
-                u.state = 'missing';
-                u.source = '';
-                u.error = 'journal is for another run';
-                continue;
-            }
             u.state = 'downloading';
+            u.error = undefined;
             js_runJournal.fn_request(u.party, p_run);
+            if (live_run !== p_run) js_runJournal.fn_requestList(u.party);
             // a cached page resolves on the next bump; a unit the journal
             // cache already holds for another run still fetches — the
             // (party, run) key keeps them apart
@@ -206,13 +212,14 @@ class CReplayCollect {
         const unit = list !== null && list !== undefined ? list.fn_getUnit(p_party) : null;
         const sv = (unit !== null && unit !== undefined) ? unit.m_Supervisor : null;
         const live_run = (sv !== null && typeof sv.run === 'string') ? sv.run : '';
-        if (unit === null || unit === undefined || unit.m_IsShutdown === true ||
-            (live_run !== '' && live_run !== p_run)) {
+        if (unit === null || unit === undefined || unit.m_IsShutdown === true) {
             u.state = 'missing';
         } else {
             u.state = 'downloading';
             u.error = undefined;
             js_runJournal.fn_request(p_party, p_run);   // error pages re-ask
+            // SG-10 — refresh the retained-run listing for a non-live run
+            if (live_run !== p_run) js_runJournal.fn_requestList(p_party);
         }
         this.fn_bump();
     }
@@ -238,8 +245,24 @@ class CReplayCollect {
                     }
                 } else if (st === 'error') {
                     u.state = 'error';
-                    u.error = 'download failed';
+                    u.error = js_runJournal.fn_error(u.party, run) ?? 'download failed';
                     changed = true;
+                } else {
+                    // SG-10 — the unit's retained-run listing settles a
+                    // download early: a run it no longer keeps (and that
+                    // isn't live) is 'journal not retained'
+                    const entries = js_runJournal.fn_journals(u.party);
+                    if (entries !== null &&
+                        entries.find((e) => e.run === run) === undefined) {
+                        const unit = js_session.fn_getAndruavUnitList?.()?.fn_getUnit(u.party);
+                        const sv = (unit !== null && unit !== undefined) ? unit.m_Supervisor : null;
+                        const live_run = (sv !== null && typeof sv.run === 'string') ? sv.run : '';
+                        if (live_run !== run) {
+                            u.state = 'error';
+                            u.error = 'journal not retained';
+                            changed = true;
+                        }
+                    }
                 }
             }
         }
