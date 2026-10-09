@@ -19,8 +19,17 @@
  * Double-click/Enter opens the step list side panel (sensor missions
  * reuse ClssSensorMissionEditor); 'Map' jumps to the Map tab with the
  * shared selection.
+ *
+ * TASK-SG-03 — the run-bound read-only view: when the run store has an
+ * active run whose operation_hash differs from (or replaces) what the
+ * workspace holds, the empty state / a warning strip offers "load its
+ * plan" — the archived de_operation snapshot fetched straight by hash
+ * (fn_opsnapMissionId) opens through the opStore's viewRun action, which
+ * parks the previous document and refuses every doc-mutating action
+ * while it is up. The banner shows run/op_hash and exits back to the
+ * parked document. A missing snapshot reports 'not archived'.
  */
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import i18n from '../../../js/i18n.js';
 import * as js_session from '../../../js/state/session.js';
@@ -29,6 +38,12 @@ import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
+import { js_runStore } from '../../../js/fleet/js_runStore.js';
+import { useRunStore } from '../../../js/hooks/useRunStore.js';
+import { useEventSubscription } from '../../../js/hooks/useEventSubscription.js';
+import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
+import { fn_opHash } from '../../../js/core/mission/packageHash';
+import { fn_opsnapMissionId, fn_shortHash } from '../../../js/core/mission/replay/collect';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import {
     fn_flowLayout, fn_flowRemoveConsumer, fn_flowGateInsert, fn_flowNewMission,
@@ -41,7 +56,7 @@ import opSchema from '../../../js/core/mission/operation.v2.schema.json';
 import { ClssSensorMissionEditor } from '../mission/jsc_ctrl_sensor_mission_editor.jsx';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 import { ClssSaveTemplateDialog } from './jsc_template_save_dialog.jsx';
-import { fn_missionEventDecls } from '../../../js/plan/js_templates.js';
+import { fn_missionEventDecls, fn_rowPayload } from '../../../js/plan/js_templates.js';
 
 const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
 const c_selectCls = 'form-select form-select-sm w-auto txt-theme-aware bg-dark';
@@ -115,6 +130,66 @@ export function ClssFlowView(p_props) {
     const [m_diag, setDiag] = useState([]);
     const [m_geom, setGeom] = useState({});
     const m_gridRef = useRef(null);
+
+    /* ---------------- TASK-SG-03 — the running-plan offer ---------------- */
+
+    useRunStore();   // re-render on run changes (snapshot token unused here)
+    const c_activeRun = (() => {
+        const c_runId = js_runStore.fn_activeRun();
+        return (c_runId !== null) ? js_runStore.fn_run(c_runId) : null;
+    })();
+    const c_runHash = (typeof c_activeRun?.operation_hash === 'string') ? c_activeRun.operation_hash : '';
+    const c_view = c_state.view;                  // OpRunView | null — run-bound read-only mode
+    const c_wsHash = useMemo(() => {
+        try { return (c_op !== null) ? fn_opHash(c_op) : ''; } catch (e) { return ''; }
+    }, [c_op]);
+    // the live run's plan is not what the workspace shows — offer the load
+    const c_runOffer = c_runHash !== '' && c_view === null
+        && (c_op === null || c_wsHash !== c_runHash);
+    const c_readOnly = c_view !== null;
+
+    const m_runLoadRef = useRef(null);                      // {rq, run, op_hash} | null
+    const [m_runLoadMsg, setRunLoadMsg] = useState(null);   // 'loading' | 'missing' | 'offline'
+
+    // a different run clears a stale load status + pending correlation
+    useEffect(() => {
+        setRunLoadMsg(null);
+        m_runLoadRef.current = null;
+    }, [c_runHash]);
+
+    // the snapshot row reply — rq-correlated (fn_rowPayload, same as templates)
+    useEventSubscription(js_event.EE_Mission_Loaded, (p_payload) => {
+        const c_pend = m_runLoadRef.current;
+        if (c_pend === null) return;
+        const c_row = fn_rowPayload(p_payload, c_pend.rq);
+        if (c_row === null) return;                         // not our request
+        m_runLoadRef.current = null;
+        if (c_row.error !== undefined || c_row.doc === null || c_row.doc === undefined) {
+            setRunLoadMsg('missing');
+            return;
+        }
+        const c_res = js_opStore.fn_dispatch({
+            type: 'viewRun', op: c_row.doc,
+            run: c_pend.run, op_hash: c_pend.op_hash,
+            missionId: c_row.missionId,
+        });
+        setRunLoadMsg(c_res.ok === true ? null : 'missing');
+    });
+
+    /** fetch the archived de_operation snapshot of the active run by hash. */
+    const fn_loadRunPlan = useCallback(() => {
+        if (c_activeRun === null || c_runHash === '') return;
+        const c_facade = js_session.fn_getAndruavFacade?.();
+        if (c_facade === null || c_facade === undefined
+            || typeof c_facade.API_loadMission !== 'function') {
+            setRunLoadMsg('offline');
+            return;
+        }
+        const c_rq = 'sgv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+        m_runLoadRef.current = { rq: c_rq, run: c_activeRun.run_id, op_hash: c_runHash };
+        setRunLoadMsg('loading');
+        c_facade.API_loadMission('_general_', fn_opsnapMissionId(c_runHash), { rq: c_rq });
+    }, [c_activeRun, c_runHash]);
 
     const c_hasTemplates = opSchema?.$defs?.genSpec !== undefined;
 
@@ -204,6 +279,8 @@ export function ClssFlowView(p_props) {
 
     /** delete an arrow: confirm, then remove the consumer's wait term. */
     const fn_onArrowClick = useCallback((p_arrow) => {
+        // SG-03 — read the live snapshot: the run view refuses edits
+        if (js_opStore.fn_getSnapshot().view !== null) return;
         if (c_op === null || p_arrow.consumer === undefined) return;
         const c_arrow = p_arrow;
         fn_do_modal_confirmation(
@@ -220,6 +297,7 @@ export function ClssFlowView(p_props) {
 
     /** drop a port on a block -> the wiring popup (trigger or gate). */
     const fn_onBlockDrop = useCallback((p_e, p_block) => {
+        if (js_opStore.fn_getSnapshot().view !== null) return;   // SG-03 read-only
         if (p_e.dataTransfer.types.includes(C_DRAG_PORT) !== true) return;
         p_e.preventDefault();
         p_e.stopPropagation();
@@ -256,6 +334,7 @@ export function ClssFlowView(p_props) {
 
     /** drag a block onto a phase row -> membership follows (phases hold mission ids). */
     const fn_onRowDrop = useCallback((p_e, p_phase) => {
+        if (js_opStore.fn_getSnapshot().view !== null) return;   // SG-03 read-only
         if (p_e.dataTransfer.types.includes(C_DRAG_MISSION) !== true) return;
         p_e.preventDefault();
         let c_data = null;
@@ -353,7 +432,7 @@ export function ClssFlowView(p_props) {
         const c_cycle = c_layout?.arrows.some((a) => a.event === p_port.event && a.inCycle === true);
         return (
             <span key={p_port.id} data-port-id={p_port.id} data-event={p_port.event}
-                data-dir={p_port.dir} draggable={p_port.dir === 'out'}
+                data-dir={p_port.dir} draggable={p_port.dir === 'out' && c_readOnly !== true}
                 className={'badge me-1 mb-1 ' + (p_port.dir === 'out' ? 'bg-secondary' : 'bg-dark border border-secondary')
                     + (c_dead ? ' text-danger' : ' txt-theme-aware')}
                 title={(p_port.dir === 'out'
@@ -382,6 +461,7 @@ export function ClssFlowView(p_props) {
             <React.Fragment>
                 <select className={c_selectCls} data-role="trigger" style={{ fontSize: '11px' }}
                     title={fn_T('flowTrigger', 'trigger')}
+                    disabled={c_readOnly}
                     value={p_block.triggerType}
                     onChange={(e) => {
                         const t = e.target.value;
@@ -407,6 +487,7 @@ export function ClssFlowView(p_props) {
                 {p_block.triggerType === 'event' && (
                     <select className={c_selectCls} data-role="trigger-event" style={{ fontSize: '11px' }}
                         title={fn_T('flowEventPickTip', 'event: declared, module, sys.* or op.*')}
+                        disabled={c_readOnly}
                         value={p_block.triggerEvent ?? ''}
                         onChange={(e) => fn_dispatch({
                             type: 'updateMission', role: p_block.role, id: p_block.mission,
@@ -421,6 +502,7 @@ export function ClssFlowView(p_props) {
                         <button type="button"
                             className={'btn btn-sm py-0 ' + (p_block.triggerWhen !== undefined ? 'btn-info' : 'btn-outline-secondary')}
                             data-role="trigger-when"
+                            disabled={c_readOnly}
                             // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
                             title={fn_T('flowWhenTip', 'when — a ${…} condition on the trigger event; empty clears')}
                             onClick={() => {
@@ -434,6 +516,7 @@ export function ClssFlowView(p_props) {
                             }}>when{p_block.triggerWhen !== undefined ? ' ✓' : ''}</button>
                         <select className={c_selectCls} data-role="trigger-once-per" style={{ fontSize: '11px' }}
                             title={fn_T('flowOncePerTip', 'once per target | event | run; empty clears')}
+                            disabled={c_readOnly}
                             value={p_block.triggerOncePer ?? ''}
                             onChange={(e) => fn_dispatch({
                                 type: 'updateMission', role: p_block.role, id: p_block.mission,
@@ -462,7 +545,7 @@ export function ClssFlowView(p_props) {
                     + (p_block.activation === undefined ? ' opacity-75' : '')}
                 style={{ fontSize: '12px', background: 'rgba(0,0,0,0.15)' }}
                 tabIndex={0} role="button"
-                draggable
+                draggable={c_readOnly !== true}
                 onClick={() => fn_select({ role: p_block.role, mission: p_block.mission })}
                 onDoubleClick={() => fn_openBlock(p_block)}
                 onKeyDown={(e) => fn_onBlockKey(e, p_block, p_laneIdx, p_rowIdx)}
@@ -485,6 +568,7 @@ export function ClssFlowView(p_props) {
                     {p_block.approval !== undefined && (
                         <select className={c_selectCls} data-role="block-approval" style={{ fontSize: '11px' }}
                             title={fn_T('flowApprovalTip', 'activation approval')}
+                            disabled={c_readOnly}
                             value={typeof p_block.approval === 'string' ? p_block.approval : 'veto'}
                             onChange={(e) => {
                                 const v = e.target.value;
@@ -508,6 +592,7 @@ export function ClssFlowView(p_props) {
                     {p_block.end !== undefined && (
                         <select className={c_selectCls} data-role="block-end" style={{ fontSize: '11px' }}
                             title={fn_T('flowEndTip', 'what the supervisor does when the mission completes')}
+                            disabled={c_readOnly}
                             value={p_block.end}
                             onChange={(e) => fn_dispatch({
                                 type: 'updateMission', role: p_block.role, id: p_block.mission,
@@ -544,12 +629,14 @@ export function ClssFlowView(p_props) {
                     <span className="ms-auto" />
                     <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                         data-role="block-up" title={fn_T('flowMoveTip', 'move in document order')}
+                        disabled={c_readOnly}
                         onClick={(e) => {
                             e.stopPropagation();
                             fn_dispatch({ type: 'moveMission', role: p_block.role, id: p_block.mission, dir: -1 });
                         }}>↑</button>
                     <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                         data-role="block-down" title={fn_T('flowMoveTip', 'move in document order')}
+                        disabled={c_readOnly}
                         onClick={(e) => {
                             e.stopPropagation();
                             fn_dispatch({ type: 'moveMission', role: p_block.role, id: p_block.mission, dir: 1 });
@@ -565,6 +652,7 @@ export function ClssFlowView(p_props) {
                         }}>⤴</button>
                     <button type="button" className="btn btn-outline-danger btn-sm py-0"
                         data-role="block-del" title={fn_T('flowDeleteMissionTip', 'remove this mission')}
+                        disabled={c_readOnly}
                         onClick={(e) => { e.stopPropagation(); fn_deleteMission(p_block.role, p_block.mission); }}>✕</button>
                 </div>
                 <div className="d-flex flex-wrap align-items-center gap-1 mt-1">
@@ -572,6 +660,7 @@ export function ClssFlowView(p_props) {
                     <input type="number" step="1" className={c_inputCls} style={{ width: '56px' }}
                         key={'bp' + p_block.path + p_block.priority}
                         data-role="block-priority" defaultValue={p_block.priority}
+                        disabled={c_readOnly}
                         title={fn_T('flowPriorityTip', 'priority — a higher-priority mission can interrupt a lower one')}
                         onBlur={(e) => {
                             const v = e.target.value;
@@ -652,7 +741,8 @@ export function ClssFlowView(p_props) {
                     {(m_opOpen ? '▾ ' : '▸ ') + fn_T('flowOpPanel', 'Operation')}
                 </button>
                 {m_opOpen === true && (
-                    <div className="d-flex flex-wrap gap-3" style={{ fontSize: '12px' }}>
+                    <fieldset className="d-flex flex-wrap gap-3" disabled={c_readOnly}
+                        style={{ fontSize: '12px', border: 0, padding: 0, margin: 0, minWidth: 0 }}>
                         <div data-role="op-events">
                             <strong className="txt-theme-aware">{fn_T('flowEvents', 'Events')}</strong>
                             {Object.entries(c_events).map(([name, d]) => (
@@ -840,17 +930,47 @@ export function ClssFlowView(p_props) {
                                     </div>);
                             })}
                         </div>
-                    </div>)}
+                    </fieldset>)}
             </div>
         );
     };
 
     /* ---------------- main render ---------------- */
 
+    const c_runLabel = (c_activeRun !== null && typeof c_activeRun.operation_name === 'string'
+        && c_activeRun.operation_name !== '')
+        ? c_activeRun.operation_name : (c_activeRun?.run_id ?? '').slice(0, 8);
+
+    // shared bits of the run offer: the fetch button + the status line
+    const c_loadBtn = (
+        <button type="button" className="btn btn-sm btn-outline-info py-0 px-1"
+            data-role="flow-load-run"
+            disabled={m_runLoadMsg === 'loading'}
+            onClick={fn_loadRunPlan}>
+            {m_runLoadMsg === 'loading'
+                ? fn_T('flowRunLoading', 'loading…')
+                : fn_T('flowLoadRunPlan', 'load its plan')}</button>
+    );
+    const c_loadMsg = (m_runLoadMsg === 'missing')
+        ? <span className="text-warning" data-role="flow-run-missing">
+            {fn_T('flowRunMissing', 'plan for op_hash {{hash}} not archived',
+                { hash: fn_shortHash(c_runHash) })}</span>
+        : (m_runLoadMsg === 'offline')
+            ? <span className="text-warning" data-role="flow-run-offline">
+                {fn_T('flowRunOffline', 'offline — cannot reach the archive')}</span>
+            : null;
+
     if (c_op === null || c_layout === null) {
         return (
             <div className="text-muted css_margin_top_small" data-role="flow-view">
-                {fn_T('flowNoOp', 'no operation loaded — load or import one on the Map tab')}
+                {c_runOffer === true ? (
+                    <span data-role="flow-run-offer">
+                        {fn_T('flowRunActive', 'Run {{op}} is active', { op: c_runLabel })}{' — '}
+                        {c_loadBtn}{' '}{c_loadMsg}
+                    </span>
+                ) : (
+                    fn_T('flowNoOp', 'no operation loaded — load or import one on the Map tab')
+                )}
             </div>
         );
     }
@@ -868,6 +988,32 @@ export function ClssFlowView(p_props) {
                     value={m_search}
                     onChange={(e) => setSearch(e.target.value)} />
             </div>
+
+            {/* SG-03 — the read-only running-plan banner */}
+            {c_view !== null && (
+                <div className="alert alert-secondary d-flex align-items-center gap-2 py-1 px-2 mb-1"
+                    data-role="flow-runview">
+                    <span className="badge bg-info text-dark">{fn_T('flowRunViewBadge', 'read-only')}</span>
+                    <span className="txt-theme-aware">
+                        {fn_T('flowRunView', 'running plan · op_hash {{hash}} · run {{run}}',
+                            { hash: fn_shortHash(c_view.op_hash), run: c_view.run.slice(0, 8) })}
+                    </span>
+                    <button type="button" className="btn btn-sm btn-outline-secondary py-0 px-1 ms-auto"
+                        data-role="flow-runview-exit"
+                        title={fn_T('flowRunViewExitTip', 'restore the previous workspace document')}
+                        onClick={() => js_opStore.fn_dispatch({ type: 'exitRunView' })}>
+                        {fn_T('flowRunViewExit', 'exit')}</button>
+                </div>)}
+            {/* a live run whose plan differs from what the workspace shows */}
+            {c_runOffer === true && c_op !== null && (
+                <div className="alert alert-warning d-flex align-items-center gap-2 py-1 px-2 mb-1"
+                    data-role="flow-run-mismatch">
+                    <span className="txt-theme-aware">
+                        {fn_T('flowRunMismatch', 'Run {{op}} is active (op_hash {{hash}}) — the workspace holds a different plan',
+                            { op: c_runLabel, hash: fn_shortHash(c_runHash) })}
+                    </span>
+                    {c_loadBtn}{' '}{c_loadMsg}
+                </div>)}
 
             {m_diag.length > 0 && (
                 <div className="text-danger mb-1" style={{ fontSize: '12px' }} data-role="flow-diag">
@@ -921,6 +1067,7 @@ export function ClssFlowView(p_props) {
                                             <div data-role="lane-add">
                                                 <button type="button" className="btn btn-outline-primary btn-sm"
                                                     data-role="add-mission"
+                                                    disabled={c_readOnly}
                                                     title={fn_T('flowAddMission', '+ mission')}
                                                     onClick={() => {
                                                         setPalette(m_palette === lane.role ? null : lane.role);
@@ -1069,7 +1216,8 @@ export function ClssFlowView(p_props) {
                         {(c_state.selection?.role === m_open.role
                             && c_state.selection?.mission === m_open.mission) && (
                             <ClssPatternPanel />)}
-                        <ClssFlowSteps role={m_open.role} mission={m_open.mission} op={c_op} />
+                        <ClssFlowSteps role={m_open.role} mission={m_open.mission} op={c_op}
+                            p_ro={c_readOnly} />
                     </div>)}
             </div>
 
@@ -1185,13 +1333,13 @@ function ClssFlowSteps(p_props) {
                     <span className="text-muted" title={JSON.stringify(s)}>{fn_stepSummary(s)}</span>
                     <span className="ms-auto" />
                     <button type="button" className="btn btn-outline-secondary btn-sm py-0"
-                        data-role="step-up" disabled={i === 0}
+                        data-role="step-up" disabled={i === 0 || p_props.p_ro === true}
                         onClick={() => js_operation.fn_moveStep(p_props.role, p_props.mission, i, -1)}>↑</button>
                     <button type="button" className="btn btn-outline-secondary btn-sm py-0"
-                        data-role="step-down" disabled={i === c_steps.length - 1}
+                        data-role="step-down" disabled={i === c_steps.length - 1 || p_props.p_ro === true}
                         onClick={() => js_operation.fn_moveStep(p_props.role, p_props.mission, i, 1)}>↓</button>
                     <button type="button" className="btn btn-outline-danger btn-sm py-0"
-                        data-role="step-del"
+                        data-role="step-del" disabled={p_props.p_ro === true}
                         onClick={() => js_operation.fn_removeStep(p_props.role, p_props.mission, i)}>✕</button>
                 </div>))}
             <div className="text-muted" data-role="flow-steps-note">

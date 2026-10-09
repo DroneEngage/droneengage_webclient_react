@@ -32,6 +32,7 @@ import { fn_importPlanV1 } from '../core/mission/importV1';
 import { js_opStore } from '../core/mission/workspace/opStore';
 import { fn_opGraph, OPGRAPH_SCHEMA } from '../core/mission/graph/opGraph';
 import { fn_opHash } from '../core/mission/packageHash';
+import { fn_opsnapMissionId, fn_opgraphMissionId } from '../core/mission/replay/collect';
 import * as js_session from '../state/session.js';
 import { EVENTS as js_event } from '../events/js_eventList.js'
 import { js_eventEmitter } from '../events/js_eventEmitter.js'
@@ -134,8 +135,8 @@ class ClssOperation {
      *   'de_operation' — p_opts.run only: the exact document that flew,
      *                    meta {op, op_hash, run} — one row per op version.
      *
-     * Dedup is by op_hash: the deterministic row ids ('sg-graph-<hex>' /
-     * 'sg-op-<hex>') give the storage server a same-account upsert
+     * Dedup is by op_hash: the deterministic row ids (fn_opsnapMissionId /
+     * fn_opgraphMissionId in collect.ts) give the storage server a same-account upsert
      * target — a second save or deploy updates the one row, never adds
      * another. The graph write additionally passes an rq-correlated
      * metadata listing (fn_onOpGraphListReply) so an existing row for
@@ -159,7 +160,6 @@ class ClssOperation {
         if (c_opHash === null) return false;
         if (typeof p_opts.opHash === 'string' && p_opts.opHash !== c_opHash) return false;
 
-        const c_hex = c_opHash.replace(/^sha256:/, '');
         const c_run = (typeof p_opts.run === 'string' && p_opts.run !== '') ? p_opts.run : null;
         const c_prev = this.m_opArtifactsSent[c_opHash]
             ?? (this.m_opArtifactsSent[c_opHash] = { graphPkgs: null, snap: false });
@@ -168,7 +168,7 @@ class ClssOperation {
         // op version per session; the deterministic id still keeps the
         // row unique across sessions (a redeploy just refreshes meta.run)
         if (c_run !== null && c_prev.snap !== true) {
-            c_facade.API_saveMission('_general_', `sg-op-${c_hex}`,
+            c_facade.API_saveMission('_general_', fn_opsnapMissionId(c_opHash),
                 `${c_op.op} snapshot`, c_op,
                 { kind: 'de_operation',
                   meta: { op: c_op.op, op_hash: c_opHash, run: c_run } });
@@ -195,7 +195,7 @@ class ClssOperation {
         if (c_rqKeys.length >= 16) delete this.m_opGraphListRq[c_rqKeys[0]];
         const c_rq = `sgg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
         this.m_opGraphListRq[c_rq] = {
-            op: c_op, opHash: c_opHash, hex: c_hex,
+            op: c_op, opHash: c_opHash, graphId: fn_opgraphMissionId(c_opHash),
             packages: c_hasPkgs ? c_pkgs : null,
         };
         c_facade.API_listMissions({ kind: 'de_opgraph', rq: c_rq });
@@ -237,7 +237,7 @@ class ClssOperation {
             c_graph = fn_opGraph(c_pending.op, c_pending.packages ?? undefined);
         } catch (e) { c_graph = null; }
         if (c_graph === null) return;
-        c_facade.API_saveMission('_general_', `sg-graph-${c_pending.hex}`,
+        c_facade.API_saveMission('_general_', c_pending.graphId,
             `${c_pending.op.op} graph`, c_graph,
             { kind: 'de_opgraph',
               meta: { op: c_pending.op.op, op_hash: c_pending.opHash,

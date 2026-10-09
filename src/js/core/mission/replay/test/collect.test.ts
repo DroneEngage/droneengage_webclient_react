@@ -9,7 +9,7 @@ import {
     fn_journalExtent, fn_journalTq,
     fn_rowRun, fn_rowsForRun, fn_runsInRows,
     fn_unitsFromPackageRows, fn_journalRowUnit, fn_journalDocFromRow,
-    fn_opgraphForHash,
+    fn_opgraphForHash, fn_opsnapMissionId, fn_opgraphMissionId, fn_shortHash,
 } from '../collect';
 
 // jest injects describe/test/expect at runtime; no @types/jest is installed
@@ -160,5 +160,19 @@ describe('TASK-SG-02 — fn_opgraphForHash', () => {
     test('returns null for an unknown hash, ignores other kinds and meta-less rows', () => {
         expect(fn_opgraphForHash(ROWS, 'sha256:none')).toBeNull();
         expect(fn_opgraphForHash([], 'sha256:g1')).toBeNull();
+    });
+});
+
+describe('TASK-SG-02/03 — deterministic artifact ids + the hash short form', () => {
+    test('the snapshot/graph ids derive from op_hash — one row per op version', () => {
+        expect(fn_opsnapMissionId('sha256:abc123def456')).toBe('sg-op-abc123def456');
+        expect(fn_opgraphMissionId('sha256:abc123def456')).toBe('sg-graph-abc123def456');
+        // a bare hash (no prefix) also works
+        expect(fn_opsnapMissionId('abc123')).toBe('sg-op-abc123');
+    });
+
+    test('fn_shortHash strips the prefix and keeps 8 chars', () => {
+        expect(fn_shortHash('sha256:abcdef0123456789')).toBe('abcdef01');
+        expect(fn_shortHash('xyz')).toBe('xyz');
     });
 });

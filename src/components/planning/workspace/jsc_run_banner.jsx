@@ -20,6 +20,8 @@ import { fn_runBanner } from '../../../js/core/mission/run/runView';
 import { js_fleetClock } from '../../../js/fleet/js_fleetClock.js';
 import { js_operatorActions } from '../../../js/fleet/js_operatorActions.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
+import { fn_opHash } from '../../../js/core/mission/packageHash';
+import { fn_shortHash } from '../../../js/core/mission/replay/collect';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 
 function fn_T(p_key, p_default, p_opts) {
@@ -73,6 +75,18 @@ export class ClssRunBanner extends React.Component {
                     c_run.run_id, m_fireEvent, {},
                     m_fireTarget !== '' ? m_fireTarget : undefined);
             });
+    }
+
+    /**
+     * TASK-SG-03 — the workspace document's hash differs from the running
+     * op's hash. "Nothing loaded" counts as a mismatch — the Flow tab
+     * then offers to load the archived snapshot by that hash.
+     */
+    fn_opMismatch(p_runHash) {
+        const st = js_opStore.fn_getSnapshot();
+        const op = (st !== null && st !== undefined) ? st.op : null;
+        if (op === null || op === undefined) return true;
+        try { return fn_opHash(op) !== p_runHash; } catch (e) { return true; }
     }
 
     /** the typed-ABORT abort: 1094 {a:"abort"} to every run unit. */
@@ -129,6 +143,19 @@ export class ClssRunBanner extends React.Component {
 
                 {c_banner.ended === true &&
                     <span className="badge bg-secondary" data-role="run-ended">{fn_T('runEnded', 'OP_END')}</span>}
+
+                {/* SG-03 — the running op_hash (short form) + a chip when the
+                    workspace holds a different (or no) plan */}
+                {typeof c_run.operation_hash === 'string' && c_run.operation_hash !== '' && (
+                    <span className="d-inline-flex align-items-center gap-1" data-role="run-ophash">
+                        <span className="text-muted">{fn_T('runOpHash', 'op_hash')}:</span>
+                        <code className="txt-theme-aware" data-role="run-ophash-short"
+                            title={c_run.operation_hash}>{fn_shortHash(c_run.operation_hash)}</code>
+                        {c_replay !== true && this.fn_opMismatch(c_run.operation_hash) === true && (
+                            <span className="badge bg-warning text-dark" data-role="run-ophash-mismatch"
+                                title={fn_T('runOpHashMismatchTip', 'the workspace holds a different plan — the Flow tab can load the running one')}>
+                                {fn_T('runOpHashMismatch', 'plan mismatch')}</span>)}
+                    </span>)}
 
                 {/* live counts */}
                 <span className="d-inline-flex align-items-center gap-1" data-role="run-counts">

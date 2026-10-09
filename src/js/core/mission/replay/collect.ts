@@ -204,6 +204,24 @@ export function fn_unitsFromPackageRows(p_rows: readonly ReplayRow[],
 /** the de_opgraph listing row for an op_hash, or null — rows are
  *  newest-first, so a duplicate hash reports the freshest graph. The
  *  caller loads the document with the row's missionId. */
+/**
+ * TASK-SG-02/03 — the deterministic row ids the artifact writes use:
+ * one row per op_hash so a reader can load the snapshot (or graph)
+ * straight by hash with API_loadMission, no listing needed.
+ */
+export function fn_opsnapMissionId(p_op_hash: string): string {
+    return 'sg-op-' + p_op_hash.replace(/^sha256:/, '');
+}
+
+export function fn_opgraphMissionId(p_op_hash: string): string {
+    return 'sg-graph-' + p_op_hash.replace(/^sha256:/, '');
+}
+
+/** op_hash display short form — 'sha256:abcdef…' -> 'abcdef12'. */
+export function fn_shortHash(p_op_hash: string): string {
+    return p_op_hash.replace(/^sha256:/, '').slice(0, 8);
+}
+
 export function fn_opgraphForHash(p_rows: readonly ReplayRow[],
     p_op_hash: string): ReplayRow | null {
     for (const r of p_rows) {

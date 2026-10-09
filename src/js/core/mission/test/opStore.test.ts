@@ -7,7 +7,7 @@
  * untouched subtrees keep their identity (structural sharing).
  */
 
-import { ClssOpStore } from '../workspace/opStore';
+import { ClssOpStore, type OpAction } from '../workspace/opStore';
 import { fn_opHash } from '../packageHash';
 import type { Operation, Mission, Step, Phase, OpFence } from '../types';
 
@@ -563,5 +563,133 @@ describe('opStore — the deploy slice (P6-05)', () => {
         expect(s.deploy.binding).toEqual({});
         expect(s.deploy.step).toBe('bind');
         expect(s.deploy.run).toBe('');
+    });
+});
+
+describe('opStore — the run view (SG-03)', () => {
+    const OP_RUN = { ...OP_MAIN, op: 'running_op' } as unknown as Operation;
+
+    test('viewRun swaps in the snapshot — clean, no undo step, view bound', () => {
+        const store = fn_newStore();
+        const res = store.fn_dispatch({
+            type: 'viewRun', op: OP_RUN, run: 'r-9',
+            op_hash: fn_opHash(OP_RUN), missionId: 'sg-op-x',
+        });
+        expect(res.ok).toBe(true);
+        const s = store.fn_getSnapshot();
+        expect(s.op?.op).toBe('running_op');
+        expect(s.dirty).toBe(false);
+        expect(s.history.past).toHaveLength(0);
+        expect(s.view).not.toBe(null);
+        expect(s.view?.run).toBe('r-9');
+        expect(s.view?.op_hash).toBe(fn_opHash(OP_RUN));
+        expect(s.view?.missionId).toBe('sg-op-x');
+        expect(s.file.name).toBeUndefined();
+    });
+
+    test('every doc-mutating action is refused while the view is up', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({
+            type: 'viewRun', op: OP_RUN, run: 'r-9', op_hash: fn_opHash(OP_RUN),
+        });
+        const c_before = store.fn_getSnapshot();
+        const refused = [
+            { type: 'newFromTemplate', name: 'x' },
+            { type: 'commit', op: OP_RUN },
+            { type: 'setRoleField', role: 'solo', field: 'count', value: 3 },
+            { type: 'addMission', role: 'solo', id: 'm2', mission: MISSION_EXTRA },
+            { type: 'updateMission', role: 'solo', id: 'main', changes: { priority: 2 } },
+            { type: 'moveMission', role: 'solo', id: 'main', dir: 1 },
+            { type: 'setMissionPhase', mission: 'main', phase: 'p1' },
+            { type: 'setEnd', end: null },
+            { type: 'setHandler', key: 'comm_lost', action: 'rtl' },
+            { type: 'moveStep', role: 'solo', mission: 'main', index: 0, dir: 1 },
+            { type: 'addStep', role: 'solo', mission: 'main', step: MISSION_EXTRA.steps?.[0] },
+            { type: 'deleteStep', role: 'solo', mission: 'main', index: 0 },
+            { type: 'updateStep', role: 'solo', mission: 'main', index: 0, patch: { alt: 5 } },
+            { type: 'setEvent', name: 'e.x', changes: {} },
+            { type: 'setPhase', phase: { id: 'p1', missions: [] } },
+            { type: 'setArea', area: [[1, 2], [3, 4], [5, 6]] },
+            { type: 'setFence', fence: FENCE_POLY },
+            { type: 'undo' },
+            { type: 'redo' },
+            { type: 'markSaved', file: {} },
+        ] as unknown as OpAction[];
+        for (const a of refused) {
+            const res = store.fn_dispatch(a);
+            expect(res.ok).toBe(false);
+        }
+        // nothing moved — same state object, still clean, view still up
+        expect(store.fn_getSnapshot()).toBe(c_before);
+        expect(store.fn_getSnapshot().dirty).toBe(false);
+    });
+
+    test('view actions pass through: select / setFile / setChecks / setDeploy', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({
+            type: 'viewRun', op: OP_RUN, run: 'r-9', op_hash: fn_opHash(OP_RUN),
+        });
+        store.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'main' } });
+        store.fn_dispatch({ type: 'setFile', file: { cloud_id: 'mid-1' } });
+        store.fn_dispatch({
+            type: 'setChecks',
+            checks: { errors: [], warnings: [], findings: [] } as never,
+        });
+        store.fn_dispatch({ type: 'setDeploy', deploy: { binding: { solo: ['U1'] } } });
+        const s = store.fn_getSnapshot();
+        expect(s.selection.mission).toBe('main');
+        expect(s.file.cloud_id).toBe('mid-1');
+        expect(s.deploy.binding).toEqual({ solo: ['U1'] });
+        expect(s.dirty).toBe(false);
+    });
+
+    test('exitRunView restores the parked doc — unsaved edits survive', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'setRoleField', role: 'solo', field: 'count', value: 3 });
+        store.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'main' } });
+        const c_parked = store.fn_getSnapshot();
+        store.fn_dispatch({
+            type: 'viewRun', op: OP_RUN, run: 'r-9', op_hash: fn_opHash(OP_RUN),
+        });
+        expect(store.fn_getSnapshot().op?.op).toBe('running_op');
+        const res = store.fn_dispatch({ type: 'exitRunView' });
+        expect(res.ok).toBe(true);
+        const s = store.fn_getSnapshot();
+        expect(s.view).toBe(null);
+        expect(s.op).toBe(c_parked.op);
+        expect(s.dirty).toBe(true);                     // the unsaved edit survived
+        expect(s.file.name).toBe('test.deop');
+        expect(s.selection).toEqual({ role: 'solo', mission: 'main' });
+    });
+
+    test('a nested viewRun still exits to the FIRST parked document', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'viewRun', op: OP_RUN, run: 'r-1', op_hash: 'h1' });
+        const other = { ...OP_MAIN, op: 'other_op' } as unknown as Operation;
+        store.fn_dispatch({ type: 'viewRun', op: other, run: 'r-2', op_hash: 'h2' });
+        expect(store.fn_getSnapshot().op?.op).toBe('other_op');
+        store.fn_dispatch({ type: 'exitRunView' });
+        const s = store.fn_getSnapshot();
+        expect(s.op?.op).toBe('store_test');
+        expect(s.file.name).toBe('test.deop');
+    });
+
+    test('a real load exits the view; exitRunView on a normal doc is a no-op', () => {
+        const store = fn_newStore();
+        store.fn_dispatch({ type: 'viewRun', op: OP_RUN, run: 'r-9', op_hash: 'h' });
+        store.fn_dispatch({ type: 'load', op: OP_MAIN });
+        expect(store.fn_getSnapshot().view).toBe(null);
+        const res = store.fn_dispatch({ type: 'exitRunView' });
+        expect(res.changed).toBe(false);
+    });
+
+    test('viewRun refuses an invalid doc — the workspace is untouched', () => {
+        const store = fn_newStore();
+        const c_before = store.fn_getSnapshot();
+        const bad = { ...OP_MAIN, schema: 'de.operation/WRONG' } as unknown as Operation;
+        const res = store.fn_dispatch({ type: 'viewRun', op: bad, run: 'r', op_hash: 'h' });
+        expect(res.ok).toBe(false);
+        expect(store.fn_getSnapshot()).toBe(c_before);
+        expect(store.fn_getSnapshot().view).toBe(null);
     });
 });

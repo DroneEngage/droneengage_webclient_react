@@ -103,6 +103,28 @@ export interface OpDeployState extends DeployWizardState {
     binding: RoleBinding;
 }
 
+/**
+ * TASK-SG-03 — the run-bound read-only view: `op` holds the archived
+ * de_operation snapshot of the running op while `view` describes the
+ * binding. `prev` parks the workspace document the view replaced (it
+ * may carry unsaved edits) — exitRunView restores it untouched.
+ * A second viewRun keeps the first parked doc: the outer document is
+ * always the one restored.
+ */
+export interface OpRunView {
+    run: string;
+    op_hash: string;
+    /** the snapshot row id the document was loaded from. */
+    missionId?: string;
+    prev: {
+        op: Operation | null;
+        file: OpFileRef;
+        dirty: boolean;
+        selection: OpSelection;
+        deploy: OpDeployState;
+    };
+}
+
 export interface OpStoreState {
     op: Operation | null;
     file: OpFileRef;
@@ -111,6 +133,8 @@ export interface OpStoreState {
     history: { past: OpHistoryEntry[]; future: OpHistoryEntry[] };
     checks: OpChecks;
     deploy: OpDeployState;
+    /** non-null while the store shows the read-only running plan. */
+    view: OpRunView | null;
 }
 
 /* ------------------------------------------------------------------ *
@@ -187,6 +211,15 @@ export type OpAction =
     | { type: 'redo' }
     /** a save (file or cloud) confirmed: clears dirty, patches the file ref. */
     | { type: 'markSaved'; file?: OpFilePatch }
+    /**
+     * TASK-SG-03 — open the running op's archived snapshot read-only:
+     * the current document (possibly unsaved) parks under view.prev and
+     * exitRunView restores it. The doc validates like any load; not an
+     * undo step, never dirty.
+     */
+    | { type: 'viewRun'; op: Operation; run: string; op_hash: string; missionId?: string }
+    /** leave the run view — restores the parked document + file + dirty. */
+    | { type: 'exitRunView' }
     /** patch the file ref without touching dirty (source/cloud id updates). */
     | { type: 'setFile'; file: OpFilePatch }
     /** store the latest live-check output (js_opChecks) — never undo, never dirty. */
@@ -225,8 +258,25 @@ function fn_initialState(): OpStoreState {
         history: { past: [], future: [] },
         checks: { errors: [], warnings: [], findings: [] },
         deploy: fn_initialDeploy(),
+        view: null,
     };
 }
+
+/**
+ * TASK-SG-03 — actions that must not fire while the read-only run view
+ * is up. Everything doc-mutating (plus undo/redo, a new doc from a
+ * template and markSaved — a stray save reply must not re-point the
+ * clean marker at the snapshot) is refused; load/reset exit the view,
+ * viewRun/exitRunView manage it, and the non-document actions (select,
+ * setChecks, setDeploy, setFile) pass through.
+ */
+const C_RUN_VIEW_BLOCKED = new Set<OpAction['type']>([
+    'newFromTemplate', 'commit', 'setRoleField', 'addMission',
+    'updateMission', 'moveMission', 'setMissionPhase', 'setEnd',
+    'setHandler', 'moveStep', 'addStep', 'deleteStep', 'updateStep',
+    'setEvent', 'setPhase', 'setArea', 'setFence',
+    'undo', 'redo', 'markSaved',
+]);
 
 /** apply a file patch: undefined keeps, null clears, a value writes. */
 function fn_mergeFile(p_file: OpFileRef, p_patch: OpFilePatch | undefined): OpFileRef {
@@ -781,6 +831,12 @@ export class ClssOpStore {
     /* ------------------------- dispatch ---------------------------- */
 
     fn_dispatch(p_action: OpAction): OpDispatchResult {
+        // TASK-SG-03 — the run view is read-only at the store level, so
+        // a stray gesture (Flow controls, the side panel editors, an
+        // in-flight save reply) can never mark the snapshot dirty.
+        if (this.m_state.view !== null && C_RUN_VIEW_BLOCKED.has(p_action.type)) {
+            return fn_failAt('', 'the running plan view is read-only');
+        }
         switch (p_action.type) {
             case 'load': {
                 const c_op = p_action.op ?? null;
@@ -819,6 +875,70 @@ export class ClssOpStore {
                     history: { past: [], future: [] },
                     checks: { errors: [], warnings: [], findings: [] },
                     deploy: c_deploy,
+                    // a real load exits the run view — the parked doc is
+                    // dropped, the user chose a different document
+                    view: null,
+                };
+                this.fn_emit();
+                return fn_ok(true);
+            }
+            case 'viewRun': {
+                const v = validateOperation(p_action.op);
+                if (v.ok !== true || v.operation === undefined) {
+                    return fn_fail(v.errors, v.warnings);
+                }
+                const c_stored = v.operation;
+                this.m_group = { key: undefined, t: 0 };
+                // a nested viewRun keeps the FIRST parked doc — exit must
+                // always land back on the real workspace document
+                const c_prev = this.m_state.view?.prev ?? {
+                    op: this.m_state.op,
+                    file: this.m_state.file,
+                    dirty: this.m_state.dirty,
+                    selection: this.m_state.selection,
+                    deploy: this.m_state.deploy,
+                };
+                let c_deploy = fn_initialDeploy();
+                if (this.m_state.deploy.opHash !== '') {
+                    try {
+                        // a view of the prepared op keeps the binding —
+                        // the lane chips then show the live assignment
+                        if (fn_opHash(c_stored) === this.m_state.deploy.opHash) {
+                            c_deploy = this.m_state.deploy;
+                        }
+                    } catch (e) { /* a hashing hiccup never blocks a view */ }
+                }
+                this.m_state = {
+                    ...this.m_state,
+                    op: c_stored,
+                    file: {},
+                    view: {
+                        run: p_action.run, op_hash: p_action.op_hash,
+                        missionId: p_action.missionId, prev: c_prev,
+                    },
+                    selection: {},
+                    dirty: false,
+                    history: { past: [], future: [] },
+                    checks: { errors: [], warnings: [], findings: [] },
+                    deploy: c_deploy,
+                };
+                this.fn_emit();
+                return fn_ok(true);
+            }
+            case 'exitRunView': {
+                const c_view = this.m_state.view;
+                if (c_view === null) return fn_ok(false);
+                this.m_group = { key: undefined, t: 0 };
+                this.m_state = {
+                    ...this.m_state,
+                    op: c_view.prev.op,
+                    file: c_view.prev.file,
+                    view: null,
+                    selection: c_view.prev.selection,
+                    dirty: c_view.prev.dirty,
+                    history: { past: [], future: [] },
+                    checks: { errors: [], warnings: [], findings: [] },
+                    deploy: c_view.prev.deploy,
                 };
                 this.fn_emit();
                 return fn_ok(true);

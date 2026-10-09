@@ -17,8 +17,16 @@ import '../../../../js/i18n.js';
 import { ClssFlowView } from '../jsc_flow_view.jsx';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_operation } from '../../../../js/plan/js_operation.js';
+import { js_runStore } from '../../../../js/fleet/js_runStore.js';
+import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
+import { EVENTS as js_event } from '../../../../js/events/js_eventList.js';
+import { fn_opHash } from '../../../../js/core/mission/packageHash';
 import { fn_do_modal_confirmation } from '../../../../js/app/js_main.js';
 import sensor_sdr_mast from '../../../../js/core/mission/test/__golden__/sensor_sdr_mast.op.json';
+
+// the run-load test drives a facade through this mutable — the mock
+// factory references it lazily (jest hoists the mock above `let`)
+let mockFacade = null;
 
 jest.mock('../../../../js/app/js_main.js', () => ({
     fn_do_modal_alert: jest.fn(),
@@ -32,7 +40,7 @@ jest.mock('../../../../js/app/js_main.js', () => ({
 jest.mock('../../../../js/state/session.js', () => ({
     // plain fns — CRA's resetMocks:true strips jest.fn factory impls
     fn_getAndruavUnitList: () => null,
-    fn_getAndruavFacade: () => null,
+    fn_getAndruavFacade: () => mockFacade,
 }));
 jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
     js_opDeploy: {
@@ -144,10 +152,26 @@ afterEach(() => {
         while (m_roots.length > 0) m_roots.pop().unmount();
         js_operation.fn_clear();
         js_opStore.fn_dispatch({ type: 'reset' });
+        js_runStore.fn_clear();
+        js_runStore.fn_flush();
     });
     document.body.innerHTML = '';
     fn_do_modal_confirmation.mockClear();
+    mockFacade = null;
 });
+
+/** seed a live run so fn_activeRun() returns it — SG-03 test feed. */
+function fn_seedRun(p_hash, p_op) {
+    act(() => {
+        js_runStore.fn_clear();
+        js_runStore.fn_noteRoster({
+            senderID: 'UAV_1',
+            entry: { v: 1, src: 'UAV_1', run: 'run-42', op: p_op, oh: p_hash },
+            receivedAt: Date.now(),
+        });
+        js_runStore.fn_flush();
+    });
+}
 
 describe('ClssFlowView', () => {
     test('no op -> the empty-state hint', () => {
@@ -370,5 +394,98 @@ describe('ClssFlowView', () => {
         expect(fn_do_modal_confirmation).toHaveBeenCalled();
         const m = js_opStore.fn_getSnapshot().op.missions.scout.report;
         expect(m.trigger).toBe('manual');
+    });
+});
+
+describe('ClssFlowView — the running plan (SG-03)', () => {
+    const c_runHash = fn_opHash(OP_FLOW);
+
+    test('a live run with an empty workspace offers "load its plan"', () => {
+        fn_seedRun(c_runHash, 'flow_test');
+        const { view } = renderFlow();
+        const offer = view.querySelector('[data-role="flow-run-offer"]');
+        expect(offer).not.toBeNull();
+        expect(offer.textContent).toContain('flow_test');
+        expect(offer.querySelector('[data-role="flow-load-run"]')).not.toBeNull();
+        // no run -> the original Map-tab hint stays (covered above)
+    });
+
+    test('the offer fetches the snapshot by hash and opens it read-only', () => {
+        mockFacade = { API_loadMission: jest.fn() };
+        fn_seedRun(c_runHash, 'flow_test');
+        const { view } = renderFlow();
+        act(() => { view.querySelector('[data-role="flow-load-run"]').click(); });
+        expect(mockFacade.API_loadMission).toHaveBeenCalledWith(
+            '_general_', 'sg-op-' + c_runHash.slice(7), { rq: expect.any(String) });
+        const c_rq = mockFacade.API_loadMission.mock.calls[0][2].rq;
+        act(() => {
+            js_eventEmitter.fn_dispatch(js_event.EE_Mission_Loaded, {
+                rq: c_rq,
+                mission: { missionId: 'sg-op-' + c_runHash.slice(7), name: 'x', data: OP_FLOW },
+            });
+        });
+        // lanes render + the run-bound banner
+        expect(fn_blocks(view).length).toBeGreaterThan(0);
+        const banner = view.querySelector('[data-role="flow-runview"]');
+        expect(banner).not.toBeNull();
+        expect(banner.textContent).toContain('read-only');
+        expect(banner.textContent).toContain(c_runHash.slice(7, 15));
+        // the store is clean and gestures are refused
+        expect(js_opStore.fn_getSnapshot().dirty).toBe(false);
+        expect(js_opStore.fn_getSnapshot().view).not.toBeNull();
+        const sel = fn_block(view, 'report').querySelector('[data-role="trigger"]');
+        expect(sel.disabled).toBe(true);
+        const res = js_opStore.fn_dispatch({
+            type: 'updateMission', role: 'scout', id: 'report',
+            changes: { trigger: 'manual' },
+        });
+        expect(res.ok).toBe(false);
+        expect(js_opStore.fn_getSnapshot().op.missions.scout.report.trigger)
+            .not.toBe('manual');
+        // exit restores the (empty) workspace
+        act(() => { view.querySelector('[data-role="flow-runview-exit"]').click(); });
+        expect(js_opStore.fn_getSnapshot().view).toBeNull();
+    });
+
+    test('no archived snapshot -> "not archived", not the Map-tab hint', () => {
+        mockFacade = { API_loadMission: jest.fn() };
+        fn_seedRun(c_runHash, 'flow_test');
+        const { view } = renderFlow();
+        act(() => { view.querySelector('[data-role="flow-load-run"]').click(); });
+        const c_rq = mockFacade.API_loadMission.mock.calls[0][2].rq;
+        act(() => {
+            js_eventEmitter.fn_dispatch(js_event.EE_Mission_Loaded, {
+                rq: c_rq, s: 'ERROR:no such mission',
+            });
+        });
+        const missing = view.querySelector('[data-role="flow-run-missing"]');
+        expect(missing).not.toBeNull();
+        expect(missing.textContent).toContain('not archived');
+        expect(missing.textContent).toContain(c_runHash.slice(7, 15));
+        expect(view.querySelector('[data-role="flow-view"]').textContent)
+            .not.toContain('load or import one on the Map tab');
+    });
+
+    test('a different op loaded -> the mismatch strip; offline -> the offline note', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        // a run whose hash differs from the loaded doc
+        fn_seedRun('sha256:0000ffff0000ffff', 'other_op');
+        const strip = view.querySelector('[data-role="flow-run-mismatch"]');
+        expect(strip).not.toBeNull();
+        expect(strip.textContent).toContain('0000ffff');
+        // no facade -> the click reports offline rather than hanging
+        act(() => { strip.querySelector('[data-role="flow-load-run"]').click(); });
+        expect(view.querySelector('[data-role="flow-run-offline"]')).not.toBeNull();
+    });
+
+    test('workspace already showing the running op -> no offer, no strip', () => {
+        const { view } = renderFlow();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_seedRun(c_runHash, 'flow_test');
+        // the run flush re-renders: hashes match — nothing extra shows
+        expect(view.querySelector('[data-role="flow-run-offer"]')).toBeNull();
+        expect(view.querySelector('[data-role="flow-run-mismatch"]')).toBeNull();
+        expect(view.querySelector('[data-role="flow-runview"]')).toBeNull();
     });
 });
