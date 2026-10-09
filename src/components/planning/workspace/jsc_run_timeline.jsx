@@ -9,6 +9,15 @@
  *
  * Hover over a row asks js_runJournal for the unit's 1088 journal
  * (paged, cached) and shows the lines nearest the hovered time.
+ *
+ * TASK-SG-07 — the RunGraph (SG-06) rides the same lanes: an
+ * incremental CRunGraphBuilder folds the shown RunState (or the
+ * p_model ReplayModel) into the runtime story graph, 'fired' edges
+ * draw as arrows between unit lanes at their fleet times (dashed when
+ * inferred, grey stubs for placeholder ends), 'switch' edges draw as
+ * diamond markers, and the ClssRunStory panel under the timeline lists
+ * the graph as beats — a click seeks the replay cursor / flashes the
+ * unit's lane.
  */
 import React from 'react';
 
@@ -16,11 +25,17 @@ import i18n from '../../../js/i18n.js';
 import { js_fleetClock } from '../../../js/fleet/js_fleetClock.js';
 import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
 import { js_runJournal } from '../../../js/fleet/js_runJournal.js';
+import { js_opStore } from '../../../js/core/mission/workspace/opStore';
+import {
+    CRunGraphBuilder, fn_runGraphAt,
+} from '../../../js/core/mission/graph/runGraph';
+import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
 import {
     fn_timelineRows, fn_timelineExtent,
 } from '../../../js/core/mission/run/runView';
 import { fn_runElapsedText } from './jsc_run_banner.jsx';
 import { C_ENGINE_ICON } from './jsc_run_cards.jsx';
+import { ClssRunStory, fn_storyEdges } from './jsc_run_story.jsx';
 
 const C_ROW_H = 30;         // nav lane height (badge+name line + role line)
 const C_SUBROW_H = 14;      // sensor lane height
@@ -28,6 +43,9 @@ const C_LABEL_W = 140;      // name/role column
 const C_AXIS_H = 18;        // tick strip height
 const C_DEFAULT_SPAN_MS = 10 * 60 * 1000;
 const C_MIN_SPAN_MS = 10 * 1000;
+const C_FLASH_MS = 1400;    // lane flash after a story-beat click
+
+let C_svgSeq = 0;           // unique svg marker ids per instance
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
@@ -64,11 +82,17 @@ export class ClssRunTimeline extends React.Component {
             m_hover: null,  // {x, y, party, t_ms}
             m_scroll: 0,
             m_update: 0,    // the journal cache's re-render token
+            m_flash: null,  // {party, n} — the lane a story beat flashed
         };
         this.m_flag_mounted = false;
         this.m_unsubJournal = null;
         this.m_drag = null;                     // {x0, t0, t1}
         this.m_areaRef = React.createRef();
+        this.m_flashTimer = null;
+        this.m_rowIndex = new Map();            // party_id -> {y, h}
+        this.m_svgId = `run-tl-edge-${++C_svgSeq}`;
+        this.m_opg = null;                      // {op, graph} — memoized
+        this.m_g = null;                        // {key, builder, sig, full}
         this.fn_update = this.fn_update.bind(this);
     }
 
@@ -85,6 +109,10 @@ export class ClssRunTimeline extends React.Component {
             this.m_unsubJournal();
             this.m_unsubJournal = null;
         }
+        if (this.m_flashTimer !== null) {
+            clearTimeout(this.m_flashTimer);
+            this.m_flashTimer = null;
+        }
     }
 
     fn_update() {
@@ -94,6 +122,86 @@ export class ClssRunTimeline extends React.Component {
 
     fn_journal() {
         return this.props.p_journal ?? js_runJournal;
+    }
+
+    /* ----------------------- TASK-SG-07 run graph ------------------- */
+
+    /** the loaded op's static graph (candidates for grey beats); null
+     *  when no op is loaded — the builder works without it. */
+    fn_opGraphRef() {
+        const st = js_opStore.fn_getSnapshot();
+        const c_op = (st !== null && st !== undefined) ? st.op : null;
+        if (this.m_opg === null || this.m_opg.op !== c_op) {
+            let c_graph = null;
+            if (c_op !== null) {
+                try { c_graph = fn_opGraph(c_op); } catch { c_graph = null; }
+            }
+            this.m_opg = { op: c_op, graph: c_graph };
+        }
+        return this.m_opg.graph;
+    }
+
+    /**
+     * The RunGraph over the shown run: an append-only
+     * CRunGraphBuilder fed incrementally — fn_noteRun for the live
+     * RunState (and for the replay projection when no model rides the
+     * p_model prop), fn_noteModel once when a ReplayModel is passed.
+     * Returns {full, view} — 'full' feeds the story beats, 'view' the
+     * arrows (the t <= cursor slice in replay mode).
+     */
+    fn_runGraphView(p_run, p_now_ms) {
+        if (p_run === null) return null;
+        const c_op = this.fn_opGraphRef();
+        const c_model = this.props.p_model ?? null;
+        const c_g = this.m_g;
+        if (c_g === null || c_g.key.run !== p_run.run_id ||
+            c_g.key.model !== c_model || c_g.key.op !== c_op) {
+            this.m_g = {
+                key: { run: p_run.run_id, model: c_model, op: c_op },
+                builder: new CRunGraphBuilder(c_op),
+                sig: '', full: null,
+            };
+        }
+        const g = this.m_g;
+        let c_sig;
+        if (c_model !== null) {
+            g.builder.fn_noteModel(c_model);
+            c_sig = 'model';
+        } else {
+            g.builder.fn_noteRun(p_run);
+            let c_hist = 0;
+            for (const u of p_run.units.values()) c_hist += u.history.length;
+            c_sig = `${c_hist}:${p_run.events.length}`;
+        }
+        if (g.full === null || g.sig !== c_sig) {
+            g.full = g.builder.fn_graph();
+            g.sig = c_sig;
+        }
+        if (this.fn_replay() === true) {
+            return { full: g.full, view: fn_runGraphAt(g.full, p_now_ms) };
+        }
+        return { full: g.full, view: g.full };
+    }
+
+    /** a story-beat click: flash the unit's lane and bring it onscreen. */
+    fn_flashUnit(p_party) {
+        const c_it = this.m_rowIndex.get(p_party);
+        const c_area = this.m_areaRef.current;
+        if (c_it !== undefined && c_area !== null && c_area !== undefined) {
+            if (c_it.y < c_area.scrollTop ||
+                c_it.y + c_it.h > c_area.scrollTop + c_area.clientHeight) {
+                c_area.scrollTop = Math.max(0, c_it.y - 40);
+            }
+        }
+        const c_prev = this.state.m_flash;
+        this.setState({
+            m_flash: { party: p_party, n: (c_prev?.n ?? 0) + 1 },
+        });
+        if (this.m_flashTimer !== null) clearTimeout(this.m_flashTimer);
+        this.m_flashTimer = setTimeout(() => {
+            this.m_flashTimer = null;
+            if (this.m_flag_mounted === true) this.setState({ m_flash: null });
+        }, C_FLASH_MS);
     }
 
     /* ------------------------- window controls ----------------------- */
@@ -251,7 +359,7 @@ export class ClssRunTimeline extends React.Component {
         const c_t0 = this.fn_t0(c_extent, c_now);
         const c_span = Math.max(C_MIN_SPAN_MS, c_t1 - c_t0);
         const c_following = this.state.m_view === null && c_replay !== true;
-        const { m_hover, m_scroll } = this.state;
+        const { m_hover, m_scroll, m_flash } = this.state;
 
         const c_rows = (c_run !== null)
             ? fn_timelineRows(c_run, c_now.t_ms, c_t0, c_t0 + c_span, c_now.t_ms)
@@ -272,6 +380,23 @@ export class ClssRunTimeline extends React.Component {
 
         const c_areaW = this.m_areaRef.current?.clientWidth ?? 800;
 
+        // TASK-SG-07: the run graph — the story beats sit under the
+        // timeline; 'fired' edges draw as arrows between the lanes,
+        // 'switch' edges as lane markers (fn_storyEdges' geometry)
+        const c_rg = this.fn_runGraphView(c_run, c_now.t_ms);
+        const c_laneY = new Map();
+        const c_rowIndex = new Map();
+        for (const it of c_items) {
+            c_laneY.set(it.row.party_id, it.y + Math.round(C_ROW_H / 2));
+            c_rowIndex.set(it.row.party_id, { y: it.y, h: it.h });
+        }
+        this.m_rowIndex = c_rowIndex;
+        const c_xf = (t) => C_LABEL_W + ((t - c_t0) / c_span) *
+            Math.max(1, c_areaW - C_LABEL_W);
+        const c_edges = (c_rg !== null)
+            ? fn_storyEdges(c_rg.view, c_laneY, c_xf, c_t0, c_t0 + c_span)
+            : [];
+
         const c_ticks = [];
         const n = 6;
         for (let i = 0; i <= n; ++i) {
@@ -285,6 +410,7 @@ export class ClssRunTimeline extends React.Component {
             ? c_journal.fn_state(m_hover.party, c_run.run_id) : 'idle';
 
         return (
+            <React.Fragment>
             <div className="border rounded mb-2" data-role="run-timeline"
                 data-journal-v={js_runJournal.fn_getSnapshot().v}
                 style={{ position: 'relative' }}>
@@ -349,13 +475,59 @@ export class ClssRunTimeline extends React.Component {
                     </div>
                     <div style={{ height: c_height, position: 'relative' }}>
                         {c_visible.map((it) => (
-                            <ClssRunTimelineRow key={it.row.party_id}
+                            <ClssRunTimelineRow
+                                key={it.row.party_id +
+                                    ((m_flash !== null && m_flash.party === it.row.party_id)
+                                        ? `/f${m_flash.n}` : '')}
                                 p_it={it} p_run={c_run}
                                 p_t0={c_t0} p_span={c_span}
                                 p_areaW={c_areaW}
                                 p_onHover={(e, r) => this.fn_onHover(e, r)}
                                 p_journal={c_journal}
-                                p_now={c_now.t_ms} />))}
+                                p_now={c_now.t_ms}
+                                p_flash={m_flash !== null &&
+                                    m_flash.party === it.row.party_id} />))}
+                        {/* SG-07: causal edges between the lanes */}
+                        {c_edges.length > 0 && (
+                            <svg data-role="run-tl-edges"
+                                width={c_areaW} height={c_height}
+                                style={{
+                                    position: 'absolute', left: 0, top: 0,
+                                    zIndex: 1, pointerEvents: 'none',
+                                }}>
+                                <defs>
+                                    <marker id={`${this.m_svgId}-h`}
+                                        markerWidth="7" markerHeight="7"
+                                        refX="6" refY="3.5" orient="auto">
+                                        <path d="M0,0 L7,3.5 L0,7 z" fill="#ffd43b" />
+                                    </marker>
+                                    <marker id={`${this.m_svgId}-hg`}
+                                        markerWidth="7" markerHeight="7"
+                                        refX="6" refY="3.5" orient="auto">
+                                        <path d="M0,0 L7,3.5 L0,7 z" fill="#adb5bd" />
+                                    </marker>
+                                </defs>
+                                {c_edges.map((a, i) => (a.kind === 'marker') ? (
+                                    <path key={i} data-role="run-tl-edge-switch"
+                                        d={`M${a.x - 4},${a.y} L${a.x},${a.y - 4} ` +
+                                            `L${a.x + 4},${a.y} L${a.x},${a.y + 4} z`}
+                                        fill="#f783ac" stroke="rgba(0,0,0,.4)"
+                                        strokeWidth="0.5">
+                                        <title>{a.title}</title>
+                                    </path>
+                                ) : (
+                                    <line key={i} data-role="run-tl-edge"
+                                        data-kind={a.kind}
+                                        x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2}
+                                        stroke={a.grey === true ? '#adb5bd' : '#ffd43b'}
+                                        strokeWidth="1.4" opacity="0.9"
+                                        strokeDasharray={a.dashed === true ? '5 3' : undefined}
+                                        markerEnd={a.grey === true
+                                            ? `url(#${this.m_svgId}-hg)`
+                                            : `url(#${this.m_svgId}-h)`}>
+                                        <title>{a.title}</title>
+                                    </line>))}
+                            </svg>)}
                         {/* the replay cursor line */}
                         {c_replay === true &&
                             c_now.t_ms >= c_t0 && c_now.t_ms <= c_t0 + c_span && (
@@ -393,6 +565,13 @@ export class ClssRunTimeline extends React.Component {
                         </div>)}
                 </div>
             </div>
+            {/* SG-07: the run graph's narrative beats — seeks the replay
+                cursor (p_onSeek) and flashes lanes (fn_flashUnit) */}
+            <ClssRunStory
+                p_graph={(c_rg !== null) ? c_rg.full : null}
+                p_onSeek={this.props.p_onSeek}
+                p_onFlashUnit={(p) => this.fn_flashUnit(p)} />
+            </React.Fragment>
         );
     }
 }
@@ -411,7 +590,8 @@ class ClssRunTimelineRow extends React.Component {
         return (
             <div data-role="run-tl-row" data-party={c_row.party_id}
                 className={'mt-2 ms-1' + (c_row.peer_state === 'lost' ? ' bg-danger-subtle'
-                    : (c_row.peer_state === 'stale' ? ' text-dark bg-warning' : ''))}
+                    : (c_row.peer_state === 'stale' ? ' text-dark bg-warning' : '')) +
+                    (this.props.p_flash === true ? ' run-tl-flash' : '')}
                 style={{
                     position: 'absolute', left: 0, top: this.props.p_it.y,
                     height: this.props.p_it.h, width: '100%',
