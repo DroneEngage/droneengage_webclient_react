@@ -137,6 +137,58 @@ describe('fn_foldUnit', () => {
         expect(w_gone).toBeNull();
     });
 
+    test('SG-05: release lines carry the cause envelope id/src; old lines still parse', () => {
+        const { stamped, clock } = fn_stampJournal('u1', [
+            `${T0} RUNNING m 3 NOTE parked`,
+            `${T0 + 100} RUNNING m 3 GATE_RELEASE gate g1 released by drop.ready id=env-drop-9 src=uav_2`,
+            `${T0 + 200} RUNNING m 4 NOTE parked`,
+            `${T0 + 300} RUNNING m 4 GATE_RELEASE gate g2 released by drop.ready`,
+            `${T0 + 400} RUNNING m 5 BRANCH branch b1 -> mission track (found.it) id=env-f-1 src=uav_9`,
+            `${T0 + 500} RUNNING m 6 PREEMPT preempted m resume_seq=2 by hi (ev.hi id=env-hi-7 src=uav_4)`,
+        ]);
+        const f = fn_foldUnit('u1', stamped, clock);
+        const gates = f.history.filter((h) => h.kind === 'gate' && h.gate === 'release');
+        // new format: the exact firing envelope rides the entry
+        expect(gates[0].cause_id).toBe('env-drop-9');
+        expect(gates[0].cause_src).toBe('uav_2');
+        expect(gates[0].event).toBe('drop.ready');   // tokens stripped off the cause
+        expect(gates[0].text).toBe('gate g1 released by drop.ready');
+        // the old format keeps parsing with the cause fields undefined
+        expect(gates[1].cause_id).toBeUndefined();
+        expect(gates[1].cause_src).toBeUndefined();
+        expect(gates[1].event).toBe('drop.ready');
+        // a branch line carries the cause the same way
+        const br = gates.find((g) => g.step === 'b1');
+        expect(br!.cause_id).toBe('env-f-1');
+        expect(br!.cause_src).toBe('uav_9');
+        // the folded status mirrors the 1087 'rel' block (newest release)
+        const fr = fn_frameAt(f, T0 + 450)!.s.release;
+        expect(fr).not.toBeNull();
+        expect(fr!.st).toBe('b1');
+        expect(fr!.by).toContain('found.it');
+        expect(fr!.id).toBe('env-f-1');
+        // a preempt line lands as an event entry naming the winner's envelope
+        const pre = f.history.filter((h) => h.cause_id === 'env-hi-7');
+        expect(pre.length).toBe(1);
+        expect(pre[0].cause_src).toBe('uav_4');
+    });
+
+    test('SG-05: sensor-lane releases carry the cause envelope too', () => {
+        const { stamped, clock } = fn_stampJournal('u1', [
+            `${T0} RUNNING m 1 NOTE S: sig activated (act 1, by ev.k id=env-t-1 src=uav_3)`,
+            `${T0 + 100} RUNNING m 1 GATE_RELEASE S: sig gate g released by ev.x id=env-s-2 src=uav_7`,
+        ]);
+        const f = fn_foldUnit('u1', stamped, clock);
+        const sens = f.history.filter((h) => h.kind === 'sensor');
+        expect(sens[0].cause_id).toBe('env-t-1');
+        expect(sens[0].cause_src).toBe('uav_3');
+        expect(sens[1].cause_id).toBe('env-s-2');
+        expect(sens[1].cause_src).toBe('uav_7');
+        const rel = fn_frameAt(f, T0 + 200)!.s.release;
+        expect(rel!.by).toBe('ev.x');
+        expect(rel!.id).toBe('env-s-2');
+    });
+
     test('gate timeout + branch close the hold too', () => {
         const { stamped, clock } = fn_stampJournal('u1', [
             `${T0} RUNNING m 4 NOTE parked`,

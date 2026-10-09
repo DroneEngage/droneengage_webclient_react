@@ -363,6 +363,20 @@ export interface SupervisorWait {
 }
 
 /**
+ * TASK-SG-05 — the exact cause of the last gate/branch release (1087
+ * `rel`). `id`/`src` are the firing envelope's 1090 uuid + source party;
+ * '' on legacy/local paths and for cond/time_at/arrive_at causes. The
+ * field is absent until the first release of the run.
+ */
+export interface SupervisorRelease {
+    st: string;                 // released step id
+    by: string;                 // cause token (event/fact name, 'cond', …)
+    id: string;                 // cause envelope uuid
+    src: string;                // cause source party
+    t: number;                  // fleet ms of the release
+}
+
+/**
  * One active sensor-mission slot on the sensor lane (SU-02). No FC items —
  * the supervisor walks the mission's own step cursor.
  */
@@ -411,6 +425,7 @@ export interface SupervisorStatusPayload {
     seq?: number;               // current FC seq
     stack?: SupervisorStackFrame[]; // preemption stack (innermost last)
     wait?: SupervisorWait;      // set while holding at a gate/branch
+    rel?: SupervisorRelease;    // SG-05: the last release's exact cause
     paged?: boolean;            // paged mode (per-segment FC uploads)
     pause?: string;             // pause reason (e.g. 'pilot:loiter')
     reason?: string;            // generic reason text (mirrors pause)

@@ -19,6 +19,7 @@
 
 import type {
     SupervisorApproval,
+    SupervisorRelease,
     SupervisorSensorStatus,
     SupervisorStackFrame,
     SupervisorStatusPayload,
@@ -69,6 +70,11 @@ export interface RunHistoryEntry {
     pause?: string;
     /** state entries carry the new engine state. */
     state?: string;
+    /** SG-05: the cause envelope's 1090 uuid (gate releases, mission
+     *  switches) — absent on legacy journal lines and cond/time causes. */
+    cause_id?: string;
+    /** SG-05: the cause envelope's source party. */
+    cause_src?: string;
 }
 
 export type RunHistoryKind =
@@ -91,6 +97,8 @@ export interface RunUnitStatus {
     seq: number | null;             // sv.seq
     stack: { mission_id: string; resume_seq: number }[];  // sv.stack {mis,seq}
     wait: SupervisorWait | null;    // sv.wait
+    /** SG-05: the last gate/branch release's exact cause (sv.rel). */
+    release: SupervisorRelease | null;
     paged: boolean;                 // sv.paged
     pause: string | null;           // sv.pause
     reason: string | null;          // sv.reason
@@ -216,6 +224,7 @@ function fn_statusInit(): RunUnitStatus {
         operation_name: null, role: null, missions: [],
         run_id: null, mission_id: null, mission_state: null,
         step_id: null, seq: null, stack: [], wait: null, paged: false,
+        release: null,
         pause: null, reason: null, fc_mode: null, error: null,
         supervisor_unix_s: null, phase_id: null, operation_ended: false,
         sensors: [], sep: [], approvals: [],
@@ -354,6 +363,8 @@ export class CRunStore {
             }))
             : [];
         s.wait = (p_sv.wait !== null && typeof p_sv.wait === 'object') ? p_sv.wait : null;
+        s.release = (p_sv.rel !== null && typeof p_sv.rel === 'object' &&
+            typeof p_sv.rel.st === 'string') ? p_sv.rel : null;
         s.paged = p_sv.paged === true;
         s.pause = fn_str(p_sv.pause);
         s.reason = fn_str(p_sv.reason);
@@ -414,11 +425,26 @@ export class CRunStore {
                     mission: s.mission_id ?? undefined,
                 }, t_ms, clock);
             } else {
-                this.fn_push(run, unit, {
-                    kind: 'gate', gate: 'release',
-                    text: `gate released`,
-                    mission: s.mission_id ?? undefined,
-                }, t_ms, clock);
+                // SG-05: the 1087 'rel' block names the release's exact
+                // cause when its step is the one whose hold just closed
+                const rel = s.release;
+                const held_step = prev.wait_key!.split('|')[0];
+                if (rel !== null && rel.st === held_step) {
+                    this.fn_push(run, unit, {
+                        kind: 'gate', gate: 'release',
+                        text: `gate ${rel.st} released by ${rel.by}`,
+                        step: rel.st, event: rel.by,
+                        cause_id: (rel.id !== '') ? rel.id : undefined,
+                        cause_src: (rel.src !== '') ? rel.src : undefined,
+                        mission: s.mission_id ?? undefined,
+                    }, t_ms, clock);
+                } else {
+                    this.fn_push(run, unit, {
+                        kind: 'gate', gate: 'release',
+                        text: `gate released`,
+                        mission: s.mission_id ?? undefined,
+                    }, t_ms, clock);
+                }
             }
         }
         if (prev.pause !== s.pause) {

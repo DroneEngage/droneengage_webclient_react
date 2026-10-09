@@ -92,6 +92,32 @@ describe('CRunStore — status intake + history', () => {
         expect(kinds).toEqual(['open', 'release']);
     });
 
+    test('SG-05: a 1087 release block (rel) lands the exact cause on the entry', () => {
+        const s = new CRunStore();
+        s.fn_noteStatus(PARTY, fn_status({}), 1000, 5_000_000);
+        s.fn_noteStatus(PARTY, fn_status({ wait: { step: 'g', event: 'drop.ready', since: 2 } }), 1100, 5_000_100);
+        s.fn_noteStatus(PARTY, fn_status({
+            rel: { st: 'g', by: 'drop.ready', id: 'env-9', src: 'uav_2', t: 5_000_400 },
+        }), 1500, 5_000_500);
+        const u = s.fn_unit(RUN, PARTY)!;
+        const rel = u.history.filter((e) => e.kind === 'gate' && e.gate === 'release');
+        expect(rel.length).toBe(1);
+        expect(rel[0].cause_id).toBe('env-9');
+        expect(rel[0].cause_src).toBe('uav_2');
+        expect(rel[0].text).toBe('gate g released by drop.ready');
+        expect(u.status.release).not.toBeNull();
+        expect(u.status.release!.id).toBe('env-9');
+        // a rel naming a different step than the closed hold falls back
+        s.fn_noteStatus(PARTY, fn_status({ wait: { step: 'h', event: 'ev.x', since: 0 } }), 1600, 5_000_600);
+        s.fn_noteStatus(PARTY, fn_status({
+            rel: { st: 'zz', by: 'other.ev', id: 'e0', src: 'uav_9', t: 5_000_700 },
+        }), 1700, 5_000_700);
+        const last = u.history[u.history.length - 1];
+        expect(last.kind).toBe('gate');
+        expect(last.gate).toBe('release');
+        expect(last.cause_id).toBe(undefined);
+    });
+
     test('pause + fault + approvals + sep land as entries', () => {
         const s = new CRunStore();
         s.fn_noteStatus(PARTY, fn_status({}), 1000, 5_000_000);
