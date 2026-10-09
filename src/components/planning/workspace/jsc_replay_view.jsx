@@ -23,6 +23,8 @@ import { js_replayStore } from '../../../js/fleet/js_replayStore.js';
 import { js_replayMapLayer } from '../../../js/fleet/js_replayMapLayer.js';
 import { fn_replayRun } from '../../../js/core/mission/replay/merge';
 import { fn_buildReport } from '../../../js/core/mission/replay/report';
+import { fn_runGraphReplay } from '../../../js/core/mission/graph/runGraph';
+import { fn_runGraphCompleteness } from '../../../js/core/mission/graph/completeness';
 import { ClssRunBanner, fn_runElapsedText } from './jsc_run_banner.jsx';
 import { ClssRunTimeline } from './jsc_run_timeline.jsx';
 import { ClssRunCards } from './jsc_run_cards.jsx';
@@ -81,7 +83,7 @@ function fn_replayJournalProvider(p_model) {
 
 export function ClssReplayView(p_props) {
     useReplayStore();
-    useReplayCollect();
+    const c_collect = useReplayCollect();
     const c_live = useRunStore();
 
     const c_run = js_replayStore.fn_run();
@@ -99,6 +101,29 @@ export function ClssReplayView(p_props) {
         [c_model, c_t]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const c_journal = useMemo(() => fn_replayJournalProvider(c_model), [c_model]);
+
+    // SG-11 — the run graph + its completeness: the stored merged/live
+    // de_rungraph snapshot wins over the journal rebuild, the count
+    // diffs against the live row when it is in hand
+    const c_roster = c_units.map((u) => ({ unit: u.party, role: u.role ?? '' }));
+    const c_missingJ = c_units
+        .filter((u) => u.lines === null || u.lines === undefined)
+        .map((u) => u.party);
+    const c_graphInfo = useMemo(() => {
+        if (c_model === null || c_run === '') return null;
+        const c_pref = js_replayCollect.fn_runGraph(c_run);
+        const c_graph = (c_pref !== null) ? c_pref.graph
+            : fn_runGraphReplay(c_model, js_replayCollect.fn_opGraphFor(c_run));
+        const c_liveGraph = js_replayCollect.fn_runGraphRow(c_run, 'live');
+        return {
+            graph: c_graph,
+            completeness: fn_runGraphCompleteness(c_graph, {
+                live: (c_liveGraph !== null) ? c_liveGraph.graph : null,
+                roster: c_roster,
+                missing: c_missingJ,
+            }),
+        };
+    }, [c_model, c_run, c_collect.v]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // run picker choices: live runs ∪ collect jobs ∪ cloud ∪ GCS journal
     const c_runChoices = useMemo(() => {
@@ -128,7 +153,16 @@ export function ClssReplayView(p_props) {
 
     const fn_onReport = () => {
         if (c_model === null) return;
-        const c_html = fn_buildReport(c_model);
+        const c_html = fn_buildReport(c_model, {
+            op_graph: js_replayCollect.fn_opGraphFor(c_run),
+            run_graph: (c_graphInfo !== null) ? c_graphInfo.graph : null,
+            live_graph: (() => {
+                const c_row = js_replayCollect.fn_runGraphRow(c_run, 'live');
+                return (c_row !== null) ? c_row.graph : null;
+            })(),
+            roster: c_roster,
+            missing: c_missingJ,
+        });
         const c_name = `debrief_${c_model.operation_name || 'op'}_${c_model.run.slice(0, 8)}.html`;
         js_helpers.fn_saveAs(c_html, c_name, 'text/html;charset=utf-8');
     };
@@ -271,10 +305,30 @@ export function ClssReplayView(p_props) {
                             data-role="replay-warning" style={{ fontSize: '12px' }}>
                             ⚠ {w}
                         </div>))}
+                    {/* SG-11 — run-graph completeness: resolved of total
+                        placeholders, remaining greys' missing journals */}
+                    {c_graphInfo !== null && c_graphInfo.completeness.total > 0 && (
+                        <div className="text-muted mb-1" style={{ fontSize: '12px' }}
+                            data-role="replay-graph-completeness">
+                            {fn_T('replayGraphResolved',
+                                '{{resolved}} of {{total}} placeholders resolved',
+                                { resolved: c_graphInfo.completeness.resolved,
+                                  total: c_graphInfo.completeness.total })}
+                            {c_graphInfo.completeness.remaining > 0 && (
+                                <span className="text-warning"
+                                    data-role="replay-graph-missing">
+                                    {' — '}{fn_T('replayGraphAwaiting', 'awaiting journal of')}{' '}
+                                    {[...new Set(c_graphInfo.completeness.gaps
+                                        .flatMap((g) => (g.missing.length > 0)
+                                            ? g.missing : g.units))]
+                                        .sort().join(', ')}
+                                </span>)}
+                        </div>)}
 
                     <ClssRunBanner p_run={c_proj} p_now={c_t} />
                     <ClssRunTimeline p_run={c_proj} p_now={c_t}
                         p_journal={c_journal}
+                        p_model={c_model}
                         p_onSeek={(t) => js_replayStore.fn_seek(t)} />
                     <ClssRunCards p_run={c_proj} p_now={c_t} />
 

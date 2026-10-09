@@ -25,6 +25,7 @@ import i18n from '../../../js/i18n.js';
 import { js_fleetClock } from '../../../js/fleet/js_fleetClock.js';
 import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
 import { js_runJournal } from '../../../js/fleet/js_runJournal.js';
+import { js_replayCollect } from '../../../js/fleet/js_replayCollect.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import {
     CRunGraphBuilder, fn_runGraphAt,
@@ -153,6 +154,18 @@ export class ClssRunTimeline extends React.Component {
         if (p_run === null) return null;
         const c_op = this.fn_opGraphRef();
         const c_model = this.props.p_model ?? null;
+        // SG-11 — a stored de_rungraph snapshot beats the rebuild:
+        // merged first (it resolves the placeholders the live feed
+        // could not), then the live row
+        if (c_model !== null) {
+            const c_snap = js_replayCollect.fn_runGraph(p_run.run_id);
+            if (c_snap !== null) {
+                const c_full = c_snap.graph;
+                return (this.fn_replay() === true)
+                    ? { full: c_full, view: fn_runGraphAt(c_full, p_now_ms) }
+                    : { full: c_full, view: c_full };
+            }
+        }
         const c_g = this.m_g;
         if (c_g === null || c_g.key.run !== p_run.run_id ||
             c_g.key.model !== c_model || c_g.key.op !== c_op) {

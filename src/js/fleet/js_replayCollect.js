@@ -29,6 +29,14 @@
  * asked for its past runs — an old unit simply never replies and the
  * download resolves by page or timeout exactly as before.
  *
+ * TASK-SG-11: once a run's collection settles (no unit still pending/
+ * downloading/loading/uploading) the held journals are merged and
+ * folded into a RunGraph that is written as a 'merged' de_rungraph
+ * row (meta {run, op_hash, variant, sources, missing}) — the debrief
+ * then shows how many placeholders the merge resolved. Reads prefer
+ * the merged snapshot, then the live one, then a rebuild: stored rows
+ * load lazily by their deterministic missionIds.
+ *
  * Replies correlate by rq exactly like js_templates. Listeners repaint
  * on a useSyncExternalStore snapshot.
  */
@@ -39,6 +47,7 @@ import { js_runJournal } from './js_runJournal.js';
 import { js_gcsJournal } from './js_gcsJournal.js';
 import { js_runStore } from './js_runStore.js';
 import { js_opDeploy } from '../plan/js_opDeploy.js';
+import { js_operation } from '../plan/js_operation.js';
 import { js_stillImageStore } from '../storage/js_stillImageStore.js';
 import {
     REPLAY_JOURNAL_KIND, REPLAY_PACKAGE_KIND, REPLAY_GCS_UNIT,
@@ -47,10 +56,23 @@ import {
     fn_journalRowUnit, fn_journalDocFromRow,
 } from '../core/mission/replay/collect';
 import { fn_mergeReplay } from '../core/mission/replay/merge';
+import { fn_opHash } from '../core/mission/packageHash';
+import { fn_opGraph } from '../core/mission/graph/opGraph';
+import { fn_runGraphReplay } from '../core/mission/graph/runGraph';
+import {
+    RUNGRAPH_KIND, fn_rungraphMissionId, fn_runGraphFromRow,
+} from '../core/mission/graph/completeness';
 
 function fn_rq() {
     return 'rp' + Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
+
+/** SG-11 — collection states that still move; a merged snapshot waits
+ *  for all of them to settle. 'pending' counts as open so a collect
+ *  loop mid-registration never writes a half-roster graph. */
+const C_COLLECT_OPEN = {
+    pending: true, downloading: true, loading: true, uploading: true,
+};
 
 class CReplayCollect {
 
@@ -58,9 +80,13 @@ class CReplayCollect {
         /** run -> job: {phase, op, op_hash, units: Map<party, unitSt>} */
         this.m_jobs = {};
         /** missionId -> unit party, for rows loaded from the cloud. */
-        this.m_rq = {};               // rq -> {kind:'list'|'load'|'save', run, unit}
+        this.m_rq = {};               // rq -> {kind:'list'|'load'|'save'|'loadgraph'|'savegraph', run, unit}
         this.m_journal_rows = [];     // last de_journal listing
         this.m_package_rows = [];     // last de_package listing
+        /** SG-11 — run -> {merged, live} de_rungraph slots: undefined =
+         *  not asked, 'loading' = load in flight, null = absent/error,
+         *  else {variant, graph, sources, missing}. */
+        this.m_rungraphs = {};
         this.m_list_error = null;
         this.m_listeners = new Set();
         this.m_snapshot = { v: 0 };
@@ -73,6 +99,11 @@ class CReplayCollect {
     }
 
     fn_bump() {
+        // SG-11 — a settled collection writes its merged de_rungraph
+        // row before the repaint (best-effort: never breaks collection)
+        for (const run of Object.keys(this.m_jobs)) {
+            try { this.fn_maybeMergedGraph(run); } catch (e) { /* best-effort */ }
+        }
         this.m_snapshot = { v: this.m_snapshot.v + 1 };
         for (const fn of this.m_listeners) fn();
     }
@@ -403,6 +434,13 @@ class CReplayCollect {
             u.state = 'loading';
             ++asked;
         }
+        // units with no de_journal row settle as 'missing' — expected
+        // but not archived
+        for (const u of j.units.values()) {
+            if (u.state === 'pending') { u.state = 'missing'; u.source = ''; }
+        }
+        // SG-11 — a stored merged/live rungraph beats the journal rebuild
+        this.fn_runGraph(p_run);
         this.fn_bump();
         return asked;
     }
@@ -420,6 +458,10 @@ class CReplayCollect {
             if (tag.kind === 'load') {
                 const u = this.m_jobs[tag.run]?.units.get(tag.unit);
                 if (u !== undefined) { u.state = 'error'; u.error = p_data.s; }
+            }
+            if (tag.kind === 'loadgraph') {
+                const rec = this.m_rungraphs[tag.run];
+                if (rec !== undefined) rec[tag.variant] = null;
             }
             this.fn_bump();
             return;
@@ -451,6 +493,24 @@ class CReplayCollect {
             } else {
                 u.state = 'error';
                 u.error = 'bad journal row';
+            }
+            this.fn_bump();
+        }
+
+        if (tag.kind === 'loadgraph') {
+            const rec = this.m_rungraphs[tag.run];
+            if (rec === undefined) return;
+            const parsed = fn_runGraphFromRow(p_data.mission ?? p_data);
+            if (parsed !== null) {
+                const meta = parsed.meta;
+                rec[tag.variant] = {
+                    variant: tag.variant,
+                    graph: parsed.graph,
+                    sources: Array.isArray(meta.sources) ? meta.sources : [],
+                    missing: Array.isArray(meta.missing) ? meta.missing : [],
+                };
+            } else {
+                rec[tag.variant] = null;
             }
             this.fn_bump();
         }
@@ -501,6 +561,151 @@ class CReplayCollect {
         const model = fn_mergeReplay(sources, p_run, j.op);
         model.operation_hash = j.op_hash;
         return model;
+    }
+
+    /* ------------------------------------------- SG-11 run graph */
+
+    /**
+     * The loaded op's static graph when it is the run's op (op_hash
+     * match — the same guard js_runStore uses for the live builder),
+     * else null. Grey candidates/tmpl resolve against it.
+     */
+    fn_opGraphFor(p_run) {
+        const j = this.fn_job(p_run, false);
+        const hash = (j !== undefined && typeof j.op_hash === 'string')
+            ? j.op_hash : '';
+        if (hash === '') return null;
+        const c_op = js_operation.m_operation;
+        if (c_op === null || c_op === undefined) return null;
+        try {
+            if (fn_opHash(c_op) !== hash) return null;
+            return fn_opGraph(c_op);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /** {sources, missing} of a job — the meta lists the merged row
+     *  carries: units whose journal contributed vs expected-but-absent. */
+    fn_journalSets(p_j) {
+        const sources = [];
+        const missing = [];
+        for (const u of p_j.units.values()) {
+            if (u.lines !== null && u.lines !== undefined &&
+                u.lines.length > 0) {
+                sources.push(u.party);
+            } else {
+                missing.push(u.party);
+            }
+        }
+        sources.sort();
+        missing.sort();
+        return { sources, missing };
+    }
+
+    /**
+     * Once the collection settles, fold the held journals into the
+     * merged RunGraph and write it as the 'merged' de_rungraph row —
+     * one deterministic missionId per run, so a re-collect that found
+     * more journals upserts rather than duplicates. The write is
+     * best-effort: a refused/offline save never breaks collection.
+     */
+    fn_maybeMergedGraph(p_run) {
+        const j = this.m_jobs[p_run];
+        if (j === undefined || j.units.size === 0) return;
+        const sig_parts = [];
+        for (const u of j.units.values()) {
+            if (C_COLLECT_OPEN[u.state] === true) return;
+            sig_parts.push(`${u.party}:${u.state}:` +
+                `${u.lines !== null && u.lines !== undefined ? u.lines.length : 0}`);
+        }
+        sig_parts.sort();
+        const sig = sig_parts.join('|');
+        if (j.graph_sig === sig) return;
+        const model = this.fn_model(p_run);
+        if (model === null) return;      // no journal lines — nothing to fold
+        const graph = fn_runGraphReplay(model, this.fn_opGraphFor(p_run));
+        j.graph_sig = sig;
+        const sets = this.fn_journalSets(j);
+        const rec = this.fn_graphRec(p_run);
+        rec.merged = {
+            variant: 'merged', graph,
+            sources: sets.sources, missing: sets.missing,
+        };
+        const facade = js_session.fn_getAndruavFacade?.();
+        if (facade === null || facade === undefined ||
+            typeof facade.API_saveMission !== 'function') return;
+        const short = p_run.length > 8 ? p_run.slice(0, 8) : p_run;
+        const rq = fn_rq();
+        this.m_rq[rq] = { kind: 'savegraph', run: p_run };
+        facade.API_saveMission('_general_',
+            fn_rungraphMissionId(p_run, 'merged'),
+            `${j.op !== '' ? j.op : 'op'} ${short} merged rungraph`,
+            graph,
+            {
+                kind: RUNGRAPH_KIND,
+                meta: {
+                    run: p_run,
+                    op_hash: j.op_hash,
+                    variant: 'merged',
+                    sources: sets.sources,
+                    missing: sets.missing,
+                },
+                rq,
+            });
+    }
+
+    /* ------------------------------------------- SG-11 graph reads */
+
+    fn_graphRec(p_run) {
+        let rec = this.m_rungraphs[p_run];
+        if (rec === undefined) {
+            rec = { merged: undefined, live: undefined };
+            this.m_rungraphs[p_run] = rec;
+        }
+        return rec;
+    }
+
+    /** ask storage for one variant's row once (deterministic missionId). */
+    fn_askRunGraph(p_run, p_variant, p_rec) {
+        const facade = js_session.fn_getAndruavFacade?.();
+        if (facade === null || facade === undefined ||
+            typeof facade.API_loadMission !== 'function') {
+            p_rec[p_variant] = null;
+            return;
+        }
+        p_rec[p_variant] = 'loading';
+        const rq = fn_rq();
+        this.m_rq[rq] = {
+            kind: 'loadgraph', run: p_run, variant: p_variant,
+        };
+        facade.API_loadMission('_general_',
+            fn_rungraphMissionId(p_run, p_variant), { rq });
+    }
+
+    /**
+     * One stored snapshot: {variant, graph, sources, missing} when the
+     * row is in hand, null while loading/absent — the absent variant's
+     * load is kicked once (its reply repaints).
+     */
+    fn_runGraphRow(p_run, p_variant) {
+        if (typeof p_run !== 'string' || p_run === '') return null;
+        const rec = this.fn_graphRec(p_run);
+        const slot = rec[p_variant];
+        if (slot === undefined) this.fn_askRunGraph(p_run, p_variant, rec);
+        return (slot !== undefined && slot !== null && slot !== 'loading')
+            ? slot : null;
+    }
+
+    /**
+     * The replay's preferred RunGraph for a run: the 'merged' snapshot
+     * first, then 'live'; null while neither row is in hand — the
+     * caller rebuilds from the journals meanwhile (and re-reads once
+     * the load lands).
+     */
+    fn_runGraph(p_run) {
+        return this.fn_runGraphRow(p_run, 'merged') ??
+            this.fn_runGraphRow(p_run, 'live');
     }
 
     /** run ids a collection job exists for (picked or cloud-loaded). */

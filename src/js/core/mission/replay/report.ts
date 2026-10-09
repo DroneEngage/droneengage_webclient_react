@@ -18,6 +18,9 @@ import {
     type RunGraph, type RunGraphEdge, type RunGraphNode,
 } from '../graph/runGraph';
 import { fn_runGraphMermaid } from '../graph/mermaid';
+import {
+    fn_runGraphCompleteness, type RunGraphCompleteness,
+} from '../graph/completeness';
 import type { OpGraph } from '../graph/opGraph';
 
 export interface ReportOptions {
@@ -28,6 +31,16 @@ export interface ReportOptions {
     /** the static op graph — the Story section's run graph resolves
      *  tmpl links and grey candidates against it when supplied. */
     op_graph?: OpGraph | null;
+    /** SG-11 — the preferred run graph (a 'merged'/'live' de_rungraph
+     *  snapshot); the journals are rebuilt when absent. */
+    run_graph?: RunGraph | null;
+    /** SG-11 — the 'live' snapshot the shown graph is diffed against
+     *  for the Story completeness count. */
+    live_graph?: RunGraph | null;
+    /** SG-11 — the unit -> role roster for grey-node attribution. */
+    roster?: { unit: string; role: string }[];
+    /** SG-11 — units whose journals never arrived. */
+    missing?: string[];
 }
 
 function esc(p_s: string): string {
@@ -190,15 +203,36 @@ function fn_storyBeats(p_graph: RunGraph): string[] {
     return items.map((i) => i.text);
 }
 
-/** the '## Story' markdown block — beats list + fenced mermaid. */
+/** the '## Story' markdown block — beats list + the SG-11 completeness
+ *  count + fenced mermaid. */
 function fn_storyMarkdown(p_graph: RunGraph,
-    p_op: OpGraph | null | undefined): string {
+    p_op: OpGraph | null | undefined,
+    p_comp?: RunGraphCompleteness | null): string {
     const beats = fn_storyBeats(p_graph);
     const lines = ['## Story', ''];
     if (beats.length === 0) {
         lines.push('- (empty run graph)');
     } else {
         for (const b of beats) lines.push(`- ${b}`);
+    }
+    if (p_comp !== undefined && p_comp !== null) {
+        lines.push('');
+        if (p_comp.total > 0) {
+            lines.push(`Completeness: ${p_comp.resolved} of ` +
+                `${p_comp.total} placeholders resolved`);
+        } else {
+            lines.push('Completeness: fully observed — no placeholders');
+        }
+        for (const g of p_comp.gaps) {
+            const cands = g.candidates.filter((c) => c !== '?').join(',');
+            const who = g.missing.length > 0
+                ? `awaiting journal of ${g.missing.join(', ')}`
+                : (g.units.length > 0
+                    ? `expected from ${g.units.join(', ')}`
+                    : 'unattributable');
+            lines.push(`- ${g.node}${g.event !== '' ? ` ${g.event}` : ''}` +
+                `${cands !== '' ? ` (candidates ${cands})` : ''} — ${who}`);
+        }
     }
     lines.push('', '```mermaid', fn_runGraphMermaid(p_op, p_graph).trimEnd(),
         '```');
@@ -248,8 +282,21 @@ export function fn_buildReport(p_model: ReplayModel, p_opts?: ReportOptions): st
 
     const unitHistories = p_model.units.map((u) => fn_unitHistory(u, t0)).join('\n');
 
-    const c_runGraph = fn_runGraphReplay(p_model, p_opts?.op_graph ?? null);
-    const c_story = fn_storyMarkdown(c_runGraph, p_opts?.op_graph ?? null);
+    // SG-11 — a stored snapshot (merged > live) beats the journal
+    // rebuild; completeness diffs it against the 'live' snapshot when
+    // one is supplied, else counts the greys still open
+    const c_runGraph = (p_opts?.run_graph !== undefined &&
+        p_opts?.run_graph !== null)
+        ? p_opts.run_graph
+        : fn_runGraphReplay(p_model, p_opts?.op_graph ?? null);
+    const c_comp = fn_runGraphCompleteness(c_runGraph, {
+        live: p_opts?.live_graph ?? null,
+        roster: p_opts?.roster ??
+            p_model.units.map((u) => ({ unit: u.unit, role: u.role })),
+        missing: p_opts?.missing ?? [],
+    });
+    const c_story = fn_storyMarkdown(c_runGraph,
+        p_opts?.op_graph ?? null, c_comp);
 
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">

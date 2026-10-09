@@ -51,8 +51,9 @@ import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_runStore } from '../../../js/fleet/js_runStore.js';
 import { js_replayStore } from '../../../js/fleet/js_replayStore.js';
+import { js_replayCollect } from '../../../js/fleet/js_replayCollect.js';
 import { useRunStore } from '../../../js/hooks/useRunStore.js';
-import { useReplayStore } from '../../../js/hooks/useReplayStore.js';
+import { useReplayStore, useReplayCollect } from '../../../js/hooks/useReplayStore.js';
 import { useEventSubscription } from '../../../js/hooks/useEventSubscription.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { fn_opHash } from '../../../js/core/mission/packageHash';
@@ -171,6 +172,7 @@ export function ClssFlowView(p_props) {
 
     const c_runTick = useRunStore();   // SG-08 — each flush re-folds the overlay
     useReplayStore();   // SG-08 — re-render on replay cursor/collect changes
+    const c_collectTick = useReplayCollect();   // SG-11 — a landed snapshot re-runs the graph pick
     const c_activeRun = (() => {
         const c_runId = js_runStore.fn_activeRun();
         return (c_runId !== null) ? js_runStore.fn_run(c_runId) : null;
@@ -294,6 +296,10 @@ export function ClssFlowView(p_props) {
     const c_runGraph = useMemo(() => {
         if (c_opGraph === null) return null;
         if (c_replayBound === true && c_replayModel !== null) {
+            // SG-11 — a stored de_rungraph snapshot beats the rebuild:
+            // merged first, then live
+            const c_snap = js_replayCollect.fn_runGraph(c_replayModel.run);
+            if (c_snap !== null) return c_snap.graph;
             const c_b = new CRunGraphBuilder(c_opGraph);
             c_b.fn_noteModel(c_replayModel);
             return c_b.fn_graph();
@@ -315,10 +321,11 @@ export function ClssFlowView(p_props) {
             return c_slot.builder.fn_graph();
         }
         return null;
-        // c_runTick intentionally re-runs the fold on each flush
+        // c_runTick intentionally re-runs the fold on each flush;
+        // c_collectTick re-picks the snapshot when a row lands
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [c_opGraph, c_replayBound, c_replayModel, c_liveBound, c_activeRun,
-        c_wsHash, c_runTick]);
+        c_wsHash, c_runTick, c_collectTick]);
 
     const c_overlay = useMemo(
         () => (c_opGraph !== null && c_runGraph !== null)
