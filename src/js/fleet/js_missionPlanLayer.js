@@ -13,8 +13,9 @@
  * mission drawn from a run card shows as drawn in the supervisor fleet
  * table too, and either control can hide it.
  *
- * Outstanding requests are keyed by the asked unit: the 1088 reply
- * carries no request id, so the source party is the only match.
+ * Outstanding requests are kept per asked unit, in ask order: the 1088
+ * reply carries no request id, so the source party plus the reply's
+ * plan.mission are the only match.
  */
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
@@ -25,7 +26,7 @@ import * as js_session from '../state/session.js';
 class CMissionPlanLayer {
 
     constructor() {
-        this.m_pending = new Map();    // srcParty -> {drawParty, mission, fallbackUnit}
+        this.m_pending = new Map();    // srcParty -> [{drawParty, mission, fallbackUnit}] in ask order
         this.m_drawn = new Map();      // drawParty -> {mission, trigger, active, unit}
         this.m_listeners = new Set();  // host components re-render on change
         this.m_subscribed = false;
@@ -93,13 +94,26 @@ class CMissionPlanLayer {
         const c_facade = js_session.fn_getAndruavFacade();
         if (c_facade === null || c_facade === undefined) return false;
         this.fn_init();
-        this.m_pending.set(p_unit.getPartyID(), {
-            drawParty: p_drawParty ?? p_unit.getPartyID(),
-            mission: (typeof p_mission === 'string') ? p_mission : '',
-            fallbackUnit: p_fallbackUnit ?? null,
-        });
+        const c_src = p_unit.getPartyID();
+        const c_drawParty = p_drawParty ?? c_src;
+        const c_mission = (typeof p_mission === 'string') ? p_mission : '';
+        let c_list = this.m_pending.get(c_src);
+        if (c_list === undefined) {
+            c_list = [];
+            this.m_pending.set(c_src, c_list);
+        }
+        // a re-ask for the same mission refreshes the entry so the
+        // duplicate reply is ignored instead of consuming an
+        // unrelated request
+        for (let i = c_list.length - 1; i >= 0; --i) {
+            if (c_list[i].drawParty === c_drawParty && c_list[i].mission === c_mission) {
+                c_list.splice(i, 1);
+            }
+        }
+        c_list.push({ drawParty: c_drawParty, mission: c_mission,
+            fallbackUnit: p_fallbackUnit ?? null });
         c_facade.API_supervisorAction(p_unit, 'plan',
-            (typeof p_mission === 'string' && p_mission !== '') ? { mission: p_mission } : undefined);
+            (c_mission !== '') ? { mission: c_mission } : undefined);
         return true;
     }
 
@@ -153,8 +167,11 @@ class CMissionPlanLayer {
     }
 
     fn_dropPendingForDraw(p_drawParty) {
-        for (const [c_src, c_pending] of this.m_pending) {
-            if (c_pending.drawParty === p_drawParty) this.m_pending.delete(c_src);
+        for (const [c_src, c_list] of this.m_pending) {
+            for (let i = c_list.length - 1; i >= 0; --i) {
+                if (c_list[i].drawParty === p_drawParty) c_list.splice(i, 1);
+            }
+            if (c_list.length === 0) this.m_pending.delete(c_src);
         }
     }
 
@@ -162,12 +179,28 @@ class CMissionPlanLayer {
     fn_onPlanReply(p_data) {
         if (p_data === null || p_data === undefined ||
             p_data.unit === null || p_data.unit === undefined) return;
-        const c_pending = this.m_pending.get(p_data.unit.getPartyID());
-        if (c_pending === undefined) return;   // nobody asked, or another unit's request
-        this.m_pending.delete(p_data.unit.getPartyID());
+        const c_src = p_data.unit.getPartyID();
+        const c_list = this.m_pending.get(c_src);
+        if (c_list === undefined || c_list.length === 0) return;
+        const c_plan = p_data.plan ?? {};
+        // the reply names the mission it answers — match the oldest ask
+        // with that name (replies come back in ask order); an
+        // unattributable reply only resolves an active-mission ('') ask,
+        // and a malformed one just kills the oldest request
+        let c_idx = -1;
+        if (typeof c_plan.mission === 'string' && c_plan.mission !== '') {
+            c_idx = c_list.findIndex((e) => e.mission === c_plan.mission);
+        }
+        if (c_idx === -1) c_idx = c_list.findIndex((e) => e.mission === '');
+        if (c_idx === -1) {
+            if (typeof c_plan.mission === 'string' && c_plan.mission !== '') return;
+            c_idx = 0;
+        }
+        const c_pending = c_list.splice(c_idx, 1)[0];
+        if (c_list.length === 0) this.m_pending.delete(c_src);
+        if (p_data.plan === null || p_data.plan === undefined) return;
         const c_peer = this.fn_peerUnit(c_pending.drawParty, c_pending.fallbackUnit);
         if (c_peer === null || c_peer === undefined) return;
-        const c_plan = p_data.plan ?? {};
         const c_wps = fn_planItemsToWayPoints(c_plan.items);
         js_eventEmitter.fn_dispatch(js_event.EE_msgFromUnit_WayPoints,
             fn_waypointsEvent(c_peer, c_wps, true));
