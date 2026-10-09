@@ -10,7 +10,7 @@ import 'jquery-knob/dist/jquery.knob.min.js';
 
 import { fn_ensureVendorCSS, VENDOR_CSS } from '../js/config/js_vendor_css.js';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation, withTranslation } from 'react-i18next';
 
 
@@ -36,20 +36,102 @@ import MapPopupHost from '../components/popups/MapPopupHost.jsx';
 import { fn_on_ready } from '../js/app/js_main.js';
 import { js_layout } from '../js/state/layoutStore.js';
 import { useLayout } from '../js/hooks/useLayout.js';
+import { js_leafletmap } from '../js/maps/js_leafletmap.js';
+import { js_map3d } from '../js/maps/js_map3d.js';
 
 fn_ensureVendorCSS(VENDOR_CSS.leaflet.id, VENDOR_CSS.leaflet.href);
+
+// the map/panel split — dragged by #row_split, remembered per browser.
+// Only meaningful at >=992px where css_mainbody is a side-by-side flex
+// row; below that the rows stack and the splitter is hidden by CSS.
+const C_PANEL_PERCENT_KEY = 'de.home.panelPercent';
+const C_PANEL_MIN_PERCENT = 15;
+const C_PANEL_MAX_PERCENT = 70;
+const C_PANEL_DEFAULT_PERCENT = 33.3333;
+
+function fn_readPanelPercent() {
+  try {
+    const v = parseFloat(window.localStorage.getItem(C_PANEL_PERCENT_KEY));
+    if (Number.isFinite(v)) {
+      return Math.min(C_PANEL_MAX_PERCENT, Math.max(C_PANEL_MIN_PERCENT, v));
+    }
+  } catch (e) { /* storage unavailable */ }
+  return C_PANEL_DEFAULT_PERCENT;
+}
+
+function fn_writePanelPercent(p_percent) {
+  try {
+    window.localStorage.setItem(C_PANEL_PERCENT_KEY, String(p_percent));
+  } catch (e) { /* storage unavailable — the split simply isn't kept */ }
+}
 
 const Home = () => {
   useTranslation('home'); // Use home namespace
   const layout = useLayout();
   const [isRow2Collapsed, setIsRow2Collapsed] = useState(false);
   const [isMetricSystem, setIsMetricSystem] = useState(js_preferences.fn_getUseMetricSystem());
+  const [panelPercent, setPanelPercent] = useState(fn_readPanelPercent);
+  const mainBodyRef = useRef(null);
 
   // Layout profile derived from the store's displayMode + smallMode.
   // This replaces the seven fn_activate* jQuery functions: the same
   // row visibility, column classes, and list visibility they imposed
   // are now expressed as React-driven CSS.
   const profile = js_layout.fn_getProfile();
+
+  // inline widths only while the rows sit side-by-side (>=992px);
+  // the stacked layout keeps its media-query sizing
+  const [isWide, setIsWide] = useState(
+    () => window.matchMedia('(min-width: 992px)').matches);
+  useEffect(() => {
+    const c_mq = window.matchMedia('(min-width: 992px)');
+    const fn_onChange = (e) => setIsWide(e.matches === true);
+    if (c_mq.addEventListener !== undefined) c_mq.addEventListener('change', fn_onChange);
+    else c_mq.addListener(fn_onChange);
+    return () => {
+      if (c_mq.removeEventListener !== undefined) c_mq.removeEventListener('change', fn_onChange);
+      else c_mq.removeListener(fn_onChange);
+    };
+  }, []);
+
+  // the splitter only exists in layouts that show both rows side-by-side
+  // (classical / allViews); single-row modes keep their column classes
+  const c_split = isWide === true && profile.row1.visible === true && profile.row2.visible === true;
+
+  /**
+   * Drag #row_split: the panel (row_2) takes the space from the pointer
+   * to the right edge of mainBody, clamped to a sane range. Persisted
+   * on release; the maps are told to relayout during the drag.
+   */
+  const fn_onSplitterDown = (e) => {
+    e.preventDefault();
+    const c_body = mainBodyRef.current;
+    if (c_body === null || c_body === undefined) return;
+    const c_rect = c_body.getBoundingClientRect();
+    let v_last = panelPercent;
+    const c_grip = e.currentTarget;
+    c_grip.setPointerCapture?.(e.pointerId);
+    const fn_move = (ev) => {
+      v_last = Math.min(C_PANEL_MAX_PERCENT,
+        Math.max(C_PANEL_MIN_PERCENT, ((c_rect.right - ev.clientX) / c_rect.width) * 100));
+      setPanelPercent(v_last);
+      js_leafletmap.m_Map?.invalidateSize?.();
+      js_map3d.fn_resize();
+    };
+    const fn_up = () => {
+      try { c_grip.releasePointerCapture?.(e.pointerId); }
+      catch (e2) { /* capture already gone (pointercancel) */ }
+      c_grip.removeEventListener('pointermove', fn_move);
+      c_grip.removeEventListener('pointerup', fn_up);
+      c_grip.removeEventListener('pointercancel', fn_up);
+      fn_writePanelPercent(v_last);
+      js_leafletmap.m_Map?.invalidateSize?.();
+      js_map3d.fn_resize();
+    };
+    c_grip.addEventListener('pointermove', fn_move);
+    c_grip.addEventListener('pointerup', fn_up);
+    c_grip.addEventListener('pointercancel', fn_up);
+  };
 
   // Scroll to row_2 for display modes that had scroll behaviour
   // (classical and allViews in the old fn_activate* functions).
@@ -107,8 +189,9 @@ const Home = () => {
     <div>
       <ClssHeaderControl />
 
-      <div id="mainBody" className="row css_mainbody">
-        <div id="row_1" className={profile.row1.visible ? profile.row1.col : 'd-none'}>
+      <div id="mainBody" className="row css_mainbody" ref={mainBodyRef}>
+        <div id="row_1" className={profile.row1.visible ? profile.row1.col : 'd-none'}
+          style={c_split ? { flex: '1 1 0', minWidth: 0, maxWidth: 'none' } : undefined}>
           <div id="row_1_1" className="row margin_zero">
             <div id="displays" className="container-fluid text-center">
               <div className="monitorview" id="message_notification" style={{ display: 'none' }}>
@@ -173,7 +256,13 @@ const Home = () => {
           <MapPopupHost />
         </div>
 
-        <div id="row_2" className={profile.row2.visible ? `${profile.row2.col} ${isRow2Collapsed ? 'collapsed-right' : ''}` : 'd-none'}>
+        {profile.row1.visible === true && profile.row2.visible === true &&
+          <div id="row_split" className="css_row_splitter" role="separator"
+            aria-orientation="vertical" data-role="home-splitter"
+            title="drag to resize the panel"
+            onPointerDown={fn_onSplitterDown} />}
+        <div id="row_2" className={profile.row2.visible ? `${profile.row2.col} ${isRow2Collapsed ? 'collapsed-right' : ''}` : 'd-none'}
+          style={c_split ? { flex: `0 0 ${panelPercent}%`, maxWidth: `${panelPercent}%` } : undefined}>
           <div id="andruavUnits" className="col-sm-12 padding_zero" style={{ display: isRow2Collapsed ? 'none' : 'block' }}>
             <div id="andruavUnits_in" className="">
               <div id="div_global_settings" style={{ display: layout.showSettings ? 'block' : 'none' }}>
