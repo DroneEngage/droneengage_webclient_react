@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="640" viewBox="0 0 980 640" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <rect x="0" y="0" width="980" height="640" fill="#1b1e21" rx="6"/>
+  <text x="20" y="30" fill="#dee2e6" font-size="16" font-weight="bold">Run timeline — status &amp; colour legend</text>
+  <text x="20" y="48" fill="#adb5bd" font-size="11">jsc_run_timeline.jsx · colours below are the exact values the component renders</text>
+
+  <!-- ======================= ENGINE BADGE ======================= -->
+  <text x="20" y="80" fill="#6c757d" font-size="11" font-weight="bold" letter-spacing="1">ENGINE BADGE (next to unit name)</text>
+
+  <rect x="20" y="90" width="90" height="20" rx="10" fill="#198754"/>
+  <text x="65" y="104" fill="#fff" font-size="11" text-anchor="middle">RUNNING</text>
+  <text x="120" y="104" fill="#adb5bd" font-size="11">engine executing a mission</text>
+
+  <rect x="20" y="116" width="90" height="20" rx="10" fill="#dc3545"/>
+  <text x="65" y="130" fill="#fff" font-size="11" text-anchor="middle">FAULT</text>
+  <text x="120" y="130" fill="#adb5bd" font-size="11">engine faulted — card ranks first in attention order</text>
+
+  <rect x="20" y="142" width="90" height="20" rx="10" fill="#6c757d"/>
+  <text x="65" y="156" fill="#fff" font-size="11" text-anchor="middle">READY</text>
+  <text x="120" y="156" fill="#adb5bd" font-size="11">all other states (READY · PAUSED · COMPLETED · STOPPED · NO_PACKAGE) or no 1087 yet</text>
+
+  <!-- ======================= ROW BACKGROUND ======================= -->
+  <text x="430" y="80" fill="#6c757d" font-size="11" font-weight="bold" letter-spacing="1">ROW BACKGROUND (peer link state)</text>
+
+  <rect x="430" y="90" width="120" height="20" rx="3" fill="#1b1e21" stroke="#495057" stroke-width="1"/>
+  <text x="490" y="104" fill="#dee2e6" font-size="11" text-anchor="middle">alive</text>
+  <text x="560" y="104" fill="#adb5bd" font-size="11">roster heartbeat fresh</text>
+
+  <rect x="430" y="116" width="120" height="20" rx="3" fill="#ffc107"/>
+  <text x="490" y="130" fill="#000" font-size="11" text-anchor="middle">stale</text>
+  <text x="560" y="130" fill="#adb5bd" font-size="11">heartbeat overdue, or status-only unit</text>
+
+  <rect x="430" y="142" width="120" height="20" rx="3" fill="#842029" fill-opacity="0.55"/>
+  <text x="490" y="156" fill="#f8d7da" font-size="11" text-anchor="middle">lost</text>
+  <text x="560" y="156" fill="#adb5bd" font-size="11">no roster heartbeat (bg-danger-subtle)</text>
+
+  <!-- ======================= NAV-LANE BARS ======================= -->
+  <text x="20" y="195" fill="#6c757d" font-size="11" font-weight="bold" letter-spacing="1">NAV-LANE BARS (time spans)</text>
+
+  <rect x="20" y="205" width="220" height="16" rx="2" fill="#e91e63" fill-opacity="0.85"/>
+  <text x="250" y="217" fill="#adb5bd" font-size="11">mission — still open (running now, opacity .85)</text>
+
+  <rect x="20" y="228" width="180" height="16" rx="2" fill="#e91e63" fill-opacity="0.65"/>
+  <text x="250" y="240" fill="#adb5bd" font-size="11">mission — finished (opacity .65); colour = hash(role.mission) into MAP_MISSION_COLORS</text>
+
+  <rect x="20" y="251" width="140" height="16" rx="2" fill="#f0ad4e" fill-opacity="0.45" stroke="#6c757d" stroke-width="1"/>
+  <text x="250" y="263" fill="#adb5bd" font-size="11">gate hold #f0ad4e — engine waiting on an event</text>
+
+  <rect x="20" y="274" width="140" height="16" rx="2" fill="#8a6dbb" fill-opacity="0.45" stroke="#6c757d" stroke-width="1"/>
+  <text x="250" y="286" fill="#adb5bd" font-size="11">pause span #8a6dbb — engine paused (label = reason)</text>
+
+  <!-- ======================= SENSOR LANE ======================= -->
+  <text x="560" y="195" fill="#6c757d" font-size="11" font-weight="bold" letter-spacing="1">SENSOR SUB-ROW</text>
+  <rect x="560" y="205" width="200" height="10" rx="2" fill="#03a9f4" fill-opacity="0.5" stroke="#ffffff" stroke-opacity="0.4" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="560" y="232" fill="#adb5bd" font-size="11">sensor-mission span — same mission palette,</text>
+  <text x="560" y="246" fill="#adb5bd" font-size="11">opacity .5 + dashed white border;</text>
+  <text x="560" y="260" fill="#adb5bd" font-size="11">lane exists only when the unit carries sensor missions</text>
+
+  <!-- ======================= MARKS ======================= -->
+  <text x="20" y="320" fill="#6c757d" font-size="11" font-weight="bold" letter-spacing="1">MARKS (instant dots on the nav lane — hover for text)</text>
+
+  <!-- row 1 of marks -->
+  <circle cx="40" cy="345" r="4" fill="#ff5252"/>
+  <text x="52" y="349" fill="#dee2e6" font-size="11">fault #ff5252</text>
+
+  <circle cx="170" cy="345" r="4" fill="#ff1744"/>
+  <text x="182" y="349" fill="#dee2e6" font-size="11">sep #ff1744 (separation alert)</text>
+
+  <circle cx="390" cy="345" r="4" fill="#ffa94d"/>
+  <text x="402" y="349" fill="#dee2e6" font-size="11">approval #ffa94d</text>
+
+  <circle cx="540" cy="345" r="3" fill="#4dabf7"/>
+  <text x="551" y="349" fill="#dee2e6" font-size="11">event #4dabf7 (1090 emitted — also in event log)</text>
+
+  <!-- row 2 of marks -->
+  <circle cx="40" cy="375" r="3" fill="#8a6dbb"/>
+  <text x="52" y="379" fill="#dee2e6" font-size="11">pause #8a6dbb (pause/resume edge)</text>
+
+  <circle cx="280" cy="375" r="3" fill="#adb5bd"/>
+  <text x="292" y="379" fill="#dee2e6" font-size="11">state #adb5bd (FAULT/STOPPED/COMPLETED only)</text>
+
+  <circle cx="620" cy="375" r="2.5" fill="#868e96"/>
+  <text x="631" y="379" fill="#dee2e6" font-size="11">step #868e96 (mission step change)</text>
+
+  <!-- ======================= JOURNAL LANE ======================= -->
+  <text x="20" y="420" fill="#6c757d" font-size="11" font-weight="bold" letter-spacing="1">JOURNAL LANE (bottom strip of each row)</text>
+  <rect x="20" y="432" width="5" height="3" fill="#e599f7"/>
+  <rect x="30" y="432" width="5" height="3" fill="#e599f7"/>
+  <rect x="45" y="432" width="5" height="3" fill="#e599f7"/>
+  <rect x="52" y="432" width="5" height="3" fill="#e599f7"/>
+  <rect x="70" y="432" width="5" height="3" fill="#e599f7"/>
+  <text x="90" y="438" fill="#adb5bd" font-size="11">#e599f7 — one tick per fetched 1088 journal line (CLOCK lines skipped);</text>
+  <text x="90" y="452" fill="#adb5bd" font-size="11">tick density = journal activity; absent until the journal pages in</text>
+
+  <!-- ======================= CHROME ======================= -->
+  <text x="500" y="420" fill="#6c757d" font-size="11" font-weight="bold" letter-spacing="1">CHROME / INDICATORS</text>
+
+  <rect x="500" y="430" width="2" height="24" fill="#0dcaf0"/>
+  <text x="512" y="444" fill="#adb5bd" font-size="11">replay cursor (--bs-info) — replay mode only</text>
+
+  <rect x="500" y="462" width="66" height="18" rx="4" fill="#0dcaf0"/>
+  <text x="533" y="475" fill="#000" font-size="11" text-anchor="middle">follow now</text>
+  <text x="576" y="475" fill="#adb5bd" font-size="11">highlighted = right edge pinned to fleet now</text>
+
+  <rect x="500" y="488" width="70" height="16" rx="8" fill="#6c757d"/>
+  <text x="535" y="500" fill="#fff" font-size="10" text-anchor="middle">local clock</text>
+  <text x="580" y="500" fill="#adb5bd" font-size="11">tq = 0 — axis shows local receive ms, not fleet ms</text>
+
+  <!-- ======================= MISSION PALETTE ======================= -->
+  <text x="20" y="490" fill="#6c757d" font-size="11" font-weight="bold" letter-spacing="1">MISSION PALETTE (MAP_MISSION_COLORS — same on the map)</text>
+  <g>
+    <rect x="20"  y="500" width="30" height="14" rx="2" fill="#00bcd4"/>
+    <rect x="56"  y="500" width="30" height="14" rx="2" fill="#ff9800"/>
+    <rect x="92"  y="500" width="30" height="14" rx="2" fill="#8bc34a"/>
+    <rect x="128" y="500" width="30" height="14" rx="2" fill="#e91e63"/>
+    <rect x="164" y="500" width="30" height="14" rx="2" fill="#9c27b0"/>
+    <rect x="200" y="500" width="30" height="14" rx="2" fill="#ffee58"/>
+    <rect x="236" y="500" width="30" height="14" rx="2" fill="#03a9f4"/>
+    <rect x="272" y="500" width="30" height="14" rx="2" fill="#66bb6a"/>
+    <rect x="308" y="500" width="30" height="14" rx="2" fill="#ff7043"/>
+    <rect x="344" y="500" width="30" height="14" rx="2" fill="#b0bec5"/>
+  </g>
+  <text x="20" y="530" fill="#adb5bd" font-size="11">picked by hash(role.mission) — a mission keeps its colour across reloads, units, and the map editor</text>
+
+  <!-- ======================= READING TIP ======================= -->
+  <rect x="20" y="556" width="940" height="66" rx="4" fill="#212529" stroke="#343a40"/>
+  <text x="32" y="578" fill="#dee2e6" font-size="12" font-weight="bold">At a glance</text>
+  <text x="32" y="595" fill="#adb5bd" font-size="11">green badge + bright mission bar = healthy running unit · yellow row = comms stale · red row/badge/dot = lost/fault ·</text>
+  <text x="32" y="609" fill="#adb5bd" font-size="11">amber span = holding at a gate · purple span = paused · dashed lane = live sensor mission · magenta ticks = journal lines</text>
+</svg>
