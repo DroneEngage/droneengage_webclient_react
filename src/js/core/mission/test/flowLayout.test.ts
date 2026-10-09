@@ -571,3 +571,53 @@ describe('flow golden — Flow-built == file-loaded', () => {
         expect(fn_canonicalJson(c_pkgR2.package)).toBe(fn_canonicalJson(c_pkgR1.package));
     });
 });
+
+/* ------------------------------------------------------------------ *
+ *  TASK-SG-01 — graph-backed semantics                                  *
+ *  fn_flowLayout now projects fn_opGraph's topology: every arrow must   *
+ *  resolve to a real port on a visible block (or a phase/end dock),     *
+ *  and the layout stays deterministic over every built-in template.     *
+ * ------------------------------------------------------------------ */
+
+describe('flowLayout — graph-backed semantics over built-ins', () => {
+    const { fn_builtinTemplates } = require('../library/builtins') as typeof import('../library/builtins');
+    const { fn_insertMissionTemplate, fn_newOperationFromTemplate } =
+        require('../library/library') as typeof import('../library/library');
+    const { fn_verifyOperation } = require('../verify/index') as typeof import('../verify/index');
+
+    for (const b of fn_builtinTemplates()) {
+        it(`${b.tpl.id}: every arrow endpoint resolves`, () => {
+            const r = b.tpl.kind === 'operation'
+                ? fn_newOperationFromTemplate(b.tpl)
+                : fn_insertMissionTemplate(null, b.tpl);
+            expect(r.ok).toBe(true);
+            const op = r.op as Operation;
+            const lay = fn_flowLayout(op, { findings: fn_verifyOperation(op) });
+            const c_in = new Set<string>();
+            const c_out = new Set<string>();
+            for (const lane of lay.lanes) {
+                for (const cell of lane.cells) {
+                    for (const blk of cell.blocks) {
+                        for (const p of blk.inPorts) c_in.add(p.id);
+                        for (const p of blk.outPorts) c_out.add(p.id);
+                    }
+                }
+            }
+            const c_docks = new Set<string>();
+            for (const row of lay.rows) {
+                if (row.phase !== null && row.enter_on !== undefined) {
+                    c_docks.add(fn_flowPortPhase(row.phase, row.enter_on));
+                }
+            }
+            for (const a of lay.arrows) {
+                expect(c_out.has(a.fromPort)).toBe(true);
+                const c_toOk = a.toKind === 'end' ? a.toPort === fn_flowPortEnd(a.event)
+                    : a.toKind === 'enter_on' ? c_docks.has(a.toPort)
+                    : c_in.has(a.toPort);
+                expect(c_toOk).toBe(true);
+            }
+            // determinism: a second build is deep-equal
+            expect(fn_flowLayout(op, { findings: fn_verifyOperation(op) })).toEqual(lay);
+        });
+    }
+});

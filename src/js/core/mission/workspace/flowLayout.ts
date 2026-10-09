@@ -2,8 +2,12 @@
  * TASK-P6-02 — flowLayout: the pure layout model the Flow (swimlane)
  * tab renders (README O3 — deterministic layout, no diagram library).
  *
- * fn_flowLayout(op, opts) projects a validated de.operation/2 document
- * plus the P5-02 event graph onto a lane grid:
+ * TASK-SG-01 — the SEMANTIC half moved into the static op graph:
+ * fn_flowLayout(op, opts) builds fn_opGraph(op) and lays the graph out
+ * onto the lane grid — this file now owns only presentation: lane/row
+ * order, collapse + search visibility, port ids and geometry-free
+ * projection. The graph carries the topology (waits, emits, liveness,
+ * cycles, activation) this file used to re-derive.
  *   - lanes = columns per role (op.roles order, static-vehicle roles
  *     moved last; the view marks them with the SU-05 mast badge)
  *   - rows = phases (P4A-02 display order) plus an 'unphased' row for
@@ -24,15 +28,15 @@
  * mutated and the same input yields the same layout.
  */
 
-import { PHASE1_EVENT_NAMES } from '../capabilities.stub';
 import { fn_missionIsSensor } from '../validate';
 import type { Finding, VerifyCtx } from '../verify/types';
+import type { EventStrength } from '../verify/eventGraph';
 import {
-    fn_eventGraph, fn_eventLiveness, type EventGraph, type EventStrength,
-} from '../verify/eventGraph';
+    fn_opEventNames, fn_opGraph, OPGRAPH_PHASE_PREFIX,
+    type OpEdge, type OpGraph, type OpNode,
+} from '../graph/opGraph';
 import {
-    OP_EVENT_NAMES, SYS_EVENT_PAYLOADS,
-    type Approval, type CondTerm, type Mission, type Operation, type Role, type RoleCount,
+    type Approval, type CondTerm, type Operation, type RoleCount,
 } from '../types';
 
 /* ------------------------------------------------------------------ *
@@ -203,118 +207,22 @@ export function fn_flowPortEnd(p_event: string): string {
  *  Small helpers                                                      *
  * ------------------------------------------------------------------ */
 
-/** 'op.start' | 'manual' | 'event' + the event name — same rule as opStore. */
-function fn_triggerOf(p_trigger: Mission['trigger']): { type: FlowTriggerType; event?: string; ref?: { when?: string; once_per?: string } } {
-    if (p_trigger === 'op.start') return { type: 'op.start' };
-    if (p_trigger === undefined || p_trigger === null || p_trigger === 'manual') return { type: 'manual' };
-    if (typeof p_trigger === 'object') {
-        const ev = p_trigger.event;
-        if (ev === 'op.start') return { type: 'op.start' };
-        return { type: 'event', event: typeof ev === 'string' ? ev : '', ref: p_trigger };
-    }
-    return { type: 'event', event: p_trigger };
+/** graph consumer ref -> the Flow port/arrow ref (camelCase view fields). */
+function fn_flowConsumer(p_ref: NonNullable<OpEdge['consumer']>): FlowConsumerRef {
+    const ref: FlowConsumerRef = {
+        kind: p_ref.kind, path: p_ref.path, label: p_ref.label,
+    };
+    if (p_ref.step_index !== undefined) ref.stepIndex = p_ref.step_index;
+    if (p_ref.step !== undefined) ref.stepId = p_ref.step;
+    if (p_ref.gate_key !== undefined) ref.gateKey = p_ref.gate_key;
+    if (p_ref.term_index !== undefined) ref.termIndex = p_ref.term_index;
+    return ref;
 }
 
-interface PortBuild {
-    inOrder: string[];
-    ins: Map<string, FlowPort>;
-    outOrder: string[];
-    outs: Map<string, FlowPort>;
-    /** consumer doc path -> the ref delete/highlight needs. */
-    byPath: Map<string, FlowConsumerRef>;
-}
-
-/** Walk one mission: waited events -> in ports, emit steps -> out ports. */
-function fn_missionPorts(p_role: string, p_mid: string, p_m: Mission): PortBuild {
-    const mPath = `missions.${p_role}.${p_mid}`;
-    const b: PortBuild = {
-        inOrder: [], ins: new Map(), outOrder: [], outs: new Map(), byPath: new Map(),
-    };
-    const addIn = (p_event: string, p_c: FlowConsumerRef): void => {
-        let port = b.ins.get(p_event);
-        if (port === undefined) {
-            port = {
-                id: fn_flowPortIn(p_role, p_mid, p_event), event: p_event,
-                dir: 'in', consumers: [], steps: [], sources: [], liveness: 'dead',
-            };
-            b.ins.set(p_event, port);
-            b.inOrder.push(p_event);
-        }
-        port.consumers.push(p_c);
-        b.byPath.set(p_c.path, p_c);
-    };
-    const addOut = (p_event: string, p_stepId: string): void => {
-        let port = b.outs.get(p_event);
-        if (port === undefined) {
-            port = {
-                id: fn_flowPortOut(p_role, p_mid, p_event), event: p_event,
-                dir: 'out', consumers: [], steps: [], sources: [], liveness: 'dead',
-            };
-            b.outs.set(p_event, port);
-            b.outOrder.push(p_event);
-        }
-        port.steps.push(p_stepId);
-    };
-
-    const trig = fn_triggerOf(p_m.trigger);
-    if (trig.type === 'event' && typeof trig.event === 'string' && trig.event !== '') {
-        addIn(trig.event, {
-            kind: 'trigger', path: `${mPath}.trigger`, label: `${p_role}.${p_mid}.trigger`,
-        });
-    }
-
-    const steps = Array.isArray(p_m.steps) ? p_m.steps : [];
-    for (let i = 0; i < steps.length; ++i) {
-        const s = steps[i];
-        if (s === null || typeof s !== 'object') continue;
-        const sPath = `${mPath}.steps[${i}]`;
-        const label = `${p_role}.${p_mid}@${s.id}`;
-        if ((s as { gate?: unknown }).gate !== undefined) {
-            const g = (s as { gate: { event?: unknown; all_of?: CondTerm[]; any_of?: CondTerm[] } }).gate;
-            if (typeof g.event === 'string') {
-                addIn(g.event, {
-                    kind: 'gate', path: `${sPath}.gate.event`, label,
-                    stepIndex: i, stepId: s.id, gateKey: 'event',
-                });
-            }
-            for (const key of ['all_of', 'any_of'] as const) {
-                const terms = Array.isArray(g[key]) ? (g[key] as CondTerm[]) : [];
-                for (let j = 0; j < terms.length; ++j) {
-                    const t = terms[j];
-                    const ev = typeof t === 'string' ? t : t?.event;
-                    if (typeof ev !== 'string' || ev === '') continue;
-                    addIn(ev, {
-                        kind: 'gate', path: `${sPath}.gate.${key}[${j}]`, label,
-                        stepIndex: i, stepId: s.id, gateKey: key, termIndex: j,
-                    });
-                }
-            }
-        } else if ((s as { branch?: unknown }).branch !== undefined) {
-            const br = (s as { branch: { if_event?: unknown } }).branch;
-            if (typeof br.if_event === 'string' && br.if_event !== '') {
-                addIn(br.if_event, {
-                    kind: 'branch', path: `${sPath}.branch.if_event`, label,
-                    stepIndex: i, stepId: s.id,
-                });
-            }
-        } else if ((s as { emit?: unknown }).emit !== undefined) {
-            const ev = (s as { emit: unknown }).emit;
-            if (typeof ev === 'string' && ev !== '') addOut(ev, s.id);
-        }
-    }
-    return b;
-}
-
-/** phases[].missions membership -> the first phase claiming each mission id. */
-function fn_phaseOf(p_op: Operation): Map<string, string> {
-    const map = new Map<string, string>();
-    for (const ph of p_op.phases ?? []) {
-        if (ph === null) continue;
-        for (const m of ph.missions ?? []) {
-            if (!map.has(m)) map.set(m, ph.id);
-        }
-    }
-    return map;
+/** 'role/mission[/step]' node id -> its parts. */
+function fn_nodeParts(p_id: string): { role: string; mission?: string; step?: string } {
+    const parts = p_id.split('/');
+    return { role: parts[0] ?? '', mission: parts[1], step: parts[2] };
 }
 
 /** a block survives the search filter (mission id, role or a port event matches). */
@@ -332,51 +240,46 @@ function fn_blockMatches(p_b: FlowBlock, p_search: string): boolean {
  * ------------------------------------------------------------------ */
 
 /**
- * Project the operation onto the lane grid. The P5-02 graph is built
- * with opts.ctx (binding + registries); opts.findings supplies the
- * LIV-003 cycle marks; collapsed sets + search hide content before
- * arrows are computed, so a hidden endpoint yields no arrow.
+ * Project the operation onto the lane grid. The semantics come from
+ * fn_opGraph (trigger/wait/emit topology + liveness + LIV-003 marks);
+ * this file adds presentation only: lane order, rows, collapse/search
+ * visibility, port geometry ids. A hidden endpoint yields no arrow.
  */
 export function fn_flowLayout(p_op: Operation, p_opts?: FlowLayoutOpts): FlowLayout {
     const opts = p_opts ?? {};
-    const g: EventGraph = fn_eventGraph(p_op, opts.ctx);
-    const live = fn_eventLiveness(g);
+    const graph = fn_opGraph(p_op, undefined, { ...opts.ctx, findings: opts.findings });
     const c_collRoles = opts.collapsedRoles ?? new Set<string>();
     const c_collPhases = opts.collapsedPhases ?? new Set<string>();
     const c_search = (opts.search ?? '').trim();
-    const c_phaseOf = fn_phaseOf(p_op);
     const c_binding = opts.binding ?? {};
 
-    // LIV-003 marks: event name -> the finding's rendered cycle path
-    const c_cycleMsg = new Map<string, string>();
-    const c_cycles: { events: string[]; msg: string }[] = [];
-    for (const f of opts.findings ?? []) {
-        if (f.rule !== 'LIV-003') continue;
-        const evs = Array.isArray(f.data?.events) ? ((f.data?.events) as unknown[]).filter(
-            (e): e is string => typeof e === 'string') : [];
-        c_cycles.push({ events: evs, msg: f.msg });
-        for (const ev of evs) if (!c_cycleMsg.has(ev)) c_cycleMsg.set(ev, f.msg);
-    }
-
-    const sources = (p_event: string): string[] => {
-        const out: string[] = [];
-        for (const p of g.producers.get(p_event) ?? []) {
-            if (p.kind === 'emit') continue;
-            if (!out.includes(p.label)) out.push(p.label);
+    const c_roleNodes = new Map<string, OpNode>();
+    const c_missionsByRole = new Map<string, OpNode[]>();
+    const c_stepNodesByMission = new Map<string, OpNode[]>();
+    const c_phaseNodes: OpNode[] = [];
+    for (const n of graph.nodes) {
+        if (n.kind === 'role' && n.role !== undefined) c_roleNodes.set(n.role, n);
+        else if (n.kind === 'phase') c_phaseNodes.push(n);
+        else if (n.kind === 'mission' && n.role !== undefined && n.mission !== undefined) {
+            const list = c_missionsByRole.get(n.role) ?? [];
+            list.push(n);
+            c_missionsByRole.set(n.role, list);
+        } else if (n.mission !== undefined && n.role !== undefined) {
+            const key = `${n.role}/${n.mission}`;
+            const list = c_stepNodesByMission.get(key) ?? [];
+            list.push(n);
+            c_stepNodesByMission.set(key, list);
         }
-        return out;
-    };
-    const strength = (p_event: string): EventStrength | 'dead' => live.events.get(p_event) ?? 'dead';
+    }
 
     /* ---- rows: unphased first, then phases in display order ---------- */
 
     const rows: FlowRow[] = [{ phase: null, collapsed: c_collPhases.has('') }];
-    for (const ph of p_op.phases ?? []) {
-        if (ph === null) continue;
+    for (const ph of c_phaseNodes) {
         rows.push({
-            phase: ph.id,
-            enter_on: typeof ph.enter_on === 'string' ? ph.enter_on : undefined,
-            collapsed: c_collPhases.has(ph.id),
+            phase: ph.phase ?? null,
+            enter_on: ph.enter_on,
+            collapsed: c_collPhases.has(ph.phase ?? ''),
         });
     }
     const c_rowIndex = new Map<string | null, number>();
@@ -384,145 +287,165 @@ export function fn_flowLayout(p_op: Operation, p_opts?: FlowLayoutOpts): FlowLay
 
     /* ---- lanes: roles order, static-vehicle roles last ---------------- */
 
-    const c_roles = p_op.roles ?? {};
-    const c_libs = p_op.missions ?? {};
-    const c_roleNames = Object.keys(c_roles);
-    for (const r of Object.keys(c_libs)) {
-        if (!c_roleNames.includes(r)) c_roleNames.push(r);
-    }
-    const c_isStatic = (r: string): boolean => c_roles[r]?.vehicle === 'static';
     const c_laneOrder = [
-        ...c_roleNames.filter((r) => !c_isStatic(r)),
-        ...c_roleNames.filter(c_isStatic),
+        ...[...c_roleNodes.values()].filter((n) => n.is_static !== true).map((n) => n.role as string),
+        ...[...c_roleNodes.values()].filter((n) => n.is_static === true).map((n) => n.role as string),
     ];
 
-    const c_consByPath = new Map<string, Map<string, FlowConsumerRef>>();
     const c_visible = new Set<string>();
     const lanes: FlowLane[] = [];
 
     for (const role of c_laneOrder) {
-        const c_def: Role | undefined = c_roles[role];
-        const c_lib = c_libs[role] ?? {};
+        const c_def = c_roleNodes.get(role);
         const c_collapsed = c_collRoles.has(role);
         const lane: FlowLane = {
             role,
             count: c_def?.count,
             vehicle: c_def?.vehicle,
-            requires: Array.isArray(c_def?.requires) ? [...c_def.requires] : [],
+            requires: c_def?.requires !== undefined ? [...c_def.requires] : [],
             start: c_def?.start,
             layer: c_def?.layer,
-            isStatic: c_isStatic(role),
+            isStatic: c_def?.is_static === true,
             bound: Array.isArray(c_binding[role]) ? [...c_binding[role]] : [],
             collapsed: c_collapsed,
             hiddenBySearch: 0,
             cells: rows.map((r) => ({ phase: r.phase, blocks: [] })),
         };
 
-        const c_ids = Object.keys(c_lib);
-        const c_sorted = [...c_ids].sort((a, b) => {
-            const ma = c_lib[a];
-            const mb = c_lib[b];
-            const pa = (ma !== null && typeof ma.priority === 'number') ? ma.priority : 0;
-            const pb = (mb !== null && typeof mb.priority === 'number') ? mb.priority : 0;
-            return (pb - pa) || (c_ids.indexOf(a) - c_ids.indexOf(b));
-        });
+        const c_mnodes = c_missionsByRole.get(role) ?? [];
+        const c_sorted = c_mnodes
+            .map((n, i) => ({ n, i }))
+            .sort((a, b) => ((b.n.priority ?? 0) - (a.n.priority ?? 0)) || (a.i - b.i))
+            .map((e) => e.n);
 
-        for (const mid of c_sorted) {
-            const m = c_lib[mid];
-            if (m === null || typeof m !== 'object') continue;
-            const trig = fn_triggerOf(m.trigger);
-            const c_build = fn_missionPorts(role, mid, m);
-            for (const ev of c_build.inOrder) {
-                const port = c_build.ins.get(ev) as FlowPort;
-                port.sources = sources(ev);
-                port.liveness = strength(ev);
+        for (const mn of c_sorted) {
+            const mid = mn.mission as string;
+            const trig = mn.trigger;
+            // in ports: the trigger wait first, then step waits in doc order
+            const c_ins = new Map<string, FlowPort>();
+            const c_inOrder: string[] = [];
+            const c_outs = new Map<string, FlowPort>();
+            const c_outOrder: string[] = [];
+            const addIn = (p_event: string, p_c: FlowConsumerRef): void => {
+                let port = c_ins.get(p_event);
+                if (port === undefined) {
+                    port = {
+                        id: fn_flowPortIn(role, mid, p_event), event: p_event,
+                        dir: 'in', consumers: [], steps: [], sources: [], liveness: 'dead',
+                    };
+                    c_ins.set(p_event, port);
+                    c_inOrder.push(p_event);
+                }
+                port.consumers.push(p_c);
+            };
+            const addOut = (p_event: string, p_stepId: string): void => {
+                let port = c_outs.get(p_event);
+                if (port === undefined) {
+                    port = {
+                        id: fn_flowPortOut(role, mid, p_event), event: p_event,
+                        dir: 'out', consumers: [], steps: [], sources: [], liveness: 'dead',
+                    };
+                    c_outs.set(p_event, port);
+                    c_outOrder.push(p_event);
+                }
+                port.steps.push(p_stepId);
+            };
+            if (trig?.type === 'event' && trig.event !== undefined && trig.event !== ''
+                && mn.trigger_wait !== undefined) {
+                addIn(trig.event, fn_flowConsumer(mn.trigger_wait));
             }
-            for (const ev of c_build.outOrder) {
-                const port = c_build.outs.get(ev) as FlowPort;
-                port.liveness = strength(ev);
+            for (const sn of c_stepNodesByMission.get(`${role}/${mid}`) ?? []) {
+                if (sn.kind === 'emit' && typeof sn.event === 'string' && sn.event !== '') {
+                    addOut(sn.event, sn.step ?? '');
+                } else {
+                    for (const w of sn.waits ?? []) addIn(w.event, fn_flowConsumer(w));
+                }
+            }
+            for (const ev of c_inOrder) {
+                const port = c_ins.get(ev) as FlowPort;
+                const info = graph.events[ev];
+                port.sources = info?.sources ?? [];
+                port.liveness = info?.liveness ?? 'dead';
+            }
+            for (const ev of c_outOrder) {
+                const port = c_outs.get(ev) as FlowPort;
+                port.liveness = graph.events[ev]?.liveness ?? 'dead';
             }
             const block: FlowBlock = {
                 role, mission: mid,
-                path: `missions.${role}.${mid}`,
-                kind: m.gen !== undefined ? 'template'
-                    : (fn_missionIsSensor(m) ? 'sensor' : 'flight'),
-                triggerType: trig.type,
-                triggerEvent: trig.event,
-                triggerWhen: trig.ref?.when,
-                triggerOncePer: trig.ref?.once_per,
-                priority: typeof m.priority === 'number' ? m.priority : 0,
-                end: m.end,
-                approval: m.approval,
-                hasAllocate: m.allocate !== undefined,
-                steps: Array.isArray(m.steps) ? m.steps.length : 0,
-                activation: live.missions.get(`m:${role}.${mid}`),
-                inPorts: c_build.inOrder.map((ev) => c_build.ins.get(ev) as FlowPort),
-                outPorts: c_build.outOrder.map((ev) => c_build.outs.get(ev) as FlowPort),
+                path: mn.path ?? `missions.${role}.${mid}`,
+                kind: mn.template === true ? 'template'
+                    : (mn.sensor === true ? 'sensor' : 'flight'),
+                triggerType: trig?.type ?? 'manual',
+                triggerEvent: trig?.event,
+                triggerWhen: trig?.when,
+                triggerOncePer: trig?.once_per,
+                priority: mn.priority ?? 0,
+                end: mn.end,
+                approval: mn.approval,
+                hasAllocate: mn.allocate !== undefined,
+                steps: mn.steps ?? 0,
+                activation: mn.activation,
+                inPorts: c_inOrder.map((ev) => c_ins.get(ev) as FlowPort),
+                outPorts: c_outOrder.map((ev) => c_outs.get(ev) as FlowPort),
             };
-            const c_row = c_rowIndex.get(c_phaseOf.get(mid) ?? null) ?? 0;
-            const c_shown = !c_collapsed && rows[c_row].collapsed !== true
-                && fn_blockMatches(block, c_search);
-            if (!fn_blockMatches(block, c_search)) lane.hiddenBySearch += 1;
+            const c_row = c_rowIndex.get(mn.phase ?? null) ?? 0;
+            const c_match = fn_blockMatches(block, c_search);
+            const c_shown = !c_collapsed && rows[c_row].collapsed !== true && c_match;
+            if (!c_match) lane.hiddenBySearch += 1;
             if (c_shown === true) {
                 lane.cells[c_row].blocks.push(block);
                 c_visible.add(`${role}.${mid}`);
             }
-            c_consByPath.set(`${role}.${mid}`, c_build.byPath);
         }
         lanes.push(lane);
     }
 
-    /* ---- arrows: emit port -> each consumer port ---------------------- */
+    /* ---- arrows: emit port -> each consumer port (graph edges) -------- */
 
     const arrows: FlowArrow[] = [];
-    for (const ev of [...g.events].sort()) {
-        const producers = (g.producers.get(ev) ?? []).filter((p) => p.kind === 'emit');
-        if (producers.length === 0) continue;
-        const c_liveness = strength(ev);
-        const c_cycle = c_cycleMsg.has(ev);
-        for (const p of producers) {
-            const c_fromMission = (p.mission ?? '').slice(`m:${p.role}.`.length);
-            const c_fromStep = (p.step ?? '').split('.').pop() ?? '';
-            if (!c_visible.has(`${p.role}.${c_fromMission}`)) continue;
-            const c_fromPort = fn_flowPortOut(p.role ?? '', c_fromMission, ev);
-            for (const c of g.consumers.get(ev) ?? []) {
-                if (c.kind === 'serve') continue;
-                let c_toPort = '';
-                let c_consumer: FlowConsumerRef | undefined;
-                if (c.kind === 'enter_on') {
-                    const c_phase = c.node.slice(3);
-                    const c_row = c_rowIndex.get(c_phase);
-                    if (c_row === undefined || rows[c_row].collapsed === true) continue;
-                    c_toPort = fn_flowPortPhase(c_phase, ev);
-                } else if (c.kind === 'end') {
-                    c_toPort = fn_flowPortEnd(ev);
-                } else {
-                    const c_role = c.role ?? '';
-                    const c_mission = c.mission ?? '';
-                    if (!c_visible.has(`${c_role}.${c_mission}`)) continue;
-                    c_toPort = fn_flowPortIn(c_role, c_mission, ev);
-                    c_consumer = c_consByPath.get(`${c_role}.${c_mission}`)?.get(c.path);
-                }
-                arrows.push({
-                    id: `${c_fromPort}->${c_toPort}@${c.path}`,
-                    event: ev,
-                    fromPort: c_fromPort,
-                    fromRole: p.role ?? '', fromMission: c_fromMission, fromStep: c_fromStep,
-                    toPort: c_toPort, toKind: c.kind,
-                    toRole: c.role, toMission: c.mission,
-                    toLabel: c.label, path: c.path,
-                    consumer: c_consumer,
-                    liveness: c_liveness,
-                    inCycle: c_cycle,
-                    cycleMsg: c_cycle ? c_cycleMsg.get(ev) : undefined,
-                });
-            }
+    for (const e of graph.edges) {
+        if (e.kind !== 'trigger' && e.kind !== 'phase' && e.kind !== 'end') continue;
+        const ev = e.event ?? '';
+        const from = fn_nodeParts(e.from);
+        if (!c_visible.has(`${from.role}.${from.mission}`)) continue;
+        const c_fromPort = fn_flowPortOut(from.role, from.mission ?? '', ev);
+        let c_toPort = '';
+        let c_toKind: FlowArrow['toKind'];
+        if (e.kind === 'phase') {
+            const c_phase = e.to.slice(OPGRAPH_PHASE_PREFIX.length);
+            const c_row = c_rowIndex.get(c_phase);
+            if (c_row === undefined || rows[c_row].collapsed === true) continue;
+            c_toPort = fn_flowPortPhase(c_phase, ev);
+            c_toKind = 'enter_on';
+        } else if (e.kind === 'end') {
+            c_toPort = fn_flowPortEnd(ev);
+            c_toKind = 'end';
+        } else {
+            const c_role = e.consumer?.role ?? '';
+            const c_mission = e.consumer?.mission ?? '';
+            if (!c_visible.has(`${c_role}.${c_mission}`)) continue;
+            c_toPort = fn_flowPortIn(c_role, c_mission, ev);
+            c_toKind = e.consumer?.kind ?? 'trigger';
         }
+        arrows.push({
+            id: `${c_fromPort}->${c_toPort}@${e.path ?? ''}`,
+            event: ev,
+            fromPort: c_fromPort,
+            fromRole: from.role, fromMission: from.mission ?? '', fromStep: from.step ?? '',
+            toPort: c_toPort, toKind: c_toKind,
+            toRole: e.consumer?.role, toMission: e.consumer?.mission,
+            toLabel: e.label ?? '', path: e.path ?? '',
+            consumer: e.consumer !== undefined ? fn_flowConsumer(e.consumer) : undefined,
+            liveness: e.liveness ?? 'dead',
+            inCycle: e.cycle === true,
+            cycleMsg: e.cycle_msg,
+        });
     }
 
     return {
-        rows, lanes, arrows, cycles: c_cycles,
-        eventNames: fn_flowEventNames(p_op, g),
+        rows, lanes, arrows, cycles: graph.cycles,
+        eventNames: fn_flowEventNames(p_op, graph),
     };
 }
 
@@ -530,15 +453,8 @@ export function fn_flowLayout(p_op: Operation, p_opts?: FlowLayoutOpts): FlowLay
  * The event vocabulary for the pickers: declared + system + op + the
  * module adverts the stub knows + names already referenced (v1.<n>).
  */
-export function fn_flowEventNames(p_op: Operation, p_graph?: EventGraph): string[] {
-    const g = p_graph ?? fn_eventGraph(p_op);
-    const names = new Set<string>();
-    for (const n of Object.keys(p_op.events ?? {})) names.add(n);
-    for (const n of Object.keys(SYS_EVENT_PAYLOADS)) names.add(n);
-    for (const n of OP_EVENT_NAMES) names.add(n);
-    for (const n of PHASE1_EVENT_NAMES) names.add(n);
-    for (const n of g.events) names.add(n);
-    return [...names].sort();
+export function fn_flowEventNames(p_op: Operation, p_graph?: OpGraph): string[] {
+    return fn_opEventNames(p_op, p_graph ?? fn_opGraph(p_op));
 }
 
 /* ------------------------------------------------------------------ *
