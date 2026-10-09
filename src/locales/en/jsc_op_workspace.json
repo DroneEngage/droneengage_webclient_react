@@ -270,6 +270,7 @@
     "runPick": "run",
     "runPickActive": "(latest)",
     "runCardMission": "mission",
+    "runCardMissionMap": "show/hide this mission on the map",
     "runCardStep": "step",
     "runCardStack": "stack {{count}}",
     "runCardStackTip": "preemption stack depth",

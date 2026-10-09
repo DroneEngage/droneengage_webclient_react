@@ -22,13 +22,9 @@ import React from 'react';
 import { withTranslation } from 'react-i18next';
 
 import * as js_session from '../../js/state/session.js';
-import { EVENTS as js_event } from '../../js/events/js_eventList.js';
 import { subscribeUnitField } from '../../js/store/unitStore.js';
-import { EventBridge } from '../../js/hooks/EventBridge.jsx';
 import { js_operation } from '../../js/plan/js_operation.js';
-import { js_eventEmitter } from '../../js/events/js_eventEmitter.js';
-import { fn_waypointsEvent } from '../../js/events/eventPayloads.js';
-import { fn_planItemsToWayPoints } from '../../js/core/mission/planView';
+import { js_missionPlanLayer } from '../../js/fleet/js_missionPlanLayer.js';
 import { fn_do_modal_confirmation } from '../../js/app/js_main.js';
 
 /**
@@ -57,9 +53,7 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
         this.state = {
             m_update: 0,
             m_mapMission: '',       // '' = the active mission (or op.start)
-            m_mapShown: null,       // {mission, trigger, active} last drawn
         };
-        this.m_planPending = false;   // this control asked for the plan
         this.m_flag_mounted = false;
         this.m_unsubs = [];
         this.key = Math.random().toString();
@@ -71,6 +65,8 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
         if (partyId) {
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_Supervisor', () => this.fn_update()));
         }
+        // the drawn-mission caption follows the shared layer
+        this.m_unsubs.push(js_missionPlanLayer.fn_subscribeChanges(() => this.fn_update()));
     }
 
     componentWillUnmount() {
@@ -86,28 +82,13 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
 
     // ------------------------------------------------------------------
     // plan on the map — {a:"plan", mission} returns one mission's FC items;
-    // they are drawn by the same renderer R-WP uses (2D + 3D)
+    // js_missionPlanLayer converts the reply and draws it by the same
+    // renderer R-WP uses (2D + 3D), shared with the fleet table and the
+    // run cards
     // ------------------------------------------------------------------
 
     fn_showPlanOnMap() {
-        const facade = js_session.fn_getAndruavFacade();
-        if (facade === null || facade === undefined) return;
-        this.m_planPending = true;
-        const mission = this.state.m_mapMission;
-        facade.API_supervisorAction(this.props.p_unit, 'plan', mission !== '' ? { mission } : undefined);
-    }
-
-    fn_onPlan(data) {
-        if (!this.m_planPending) return;          // another panel asked
-        if (data === null || data === undefined || data.unit === null || data.unit === undefined) return;
-        if (data.unit.getPartyID() !== this.props.p_unit.getPartyID()) return;
-        this.m_planPending = false;
-        const plan = data.plan;
-        const wps = fn_planItemsToWayPoints(plan.items);
-        js_eventEmitter.fn_dispatch(js_event.EE_msgFromUnit_WayPoints, fn_waypointsEvent(this.props.p_unit, wps, true));
-        if (this.m_flag_mounted === true) {
-            this.setState({ m_mapShown: { mission: plan.mission, trigger: plan.trigger, active: plan.active === true } });
-        }
+        js_missionPlanLayer.fn_showUnitMission(this.props.p_unit, this.state.m_mapMission);
     }
 
     /**
@@ -116,7 +97,7 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
      * it draws the picked mission - replacing whatever the map holds.
      */
     fn_mapToggleHides() {
-        const shown = this.state.m_mapShown;
+        const shown = js_missionPlanLayer.fn_shownInfo(this.props.p_unit.getPartyID());
         if (shown === null || shown === undefined) return false;
         const picked = this.state.m_mapMission;
         return picked === '' ? shown.active === true : shown.mission === picked;
@@ -125,9 +106,7 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
     /** Empty wps makes EVT_msgFromUnit_WayPoints delete the unit's drawn
      *  mission markers/polygons/polylines on the 2D and 3D maps. */
     fn_clearPlanFromMap() {
-        this.m_planPending = false;
-        js_eventEmitter.fn_dispatch(js_event.EE_msgFromUnit_WayPoints, fn_waypointsEvent(this.props.p_unit, [], true));
-        if (this.m_flag_mounted === true) this.setState({ m_mapShown: null });
+        js_missionPlanLayer.fn_hideMission(this.props.p_unit.getPartyID());
     }
 
     /**
@@ -143,7 +122,8 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
             const facade = js_session.fn_getAndruavFacade();
             if (facade === null || facade === undefined) return;
             facade.API_supervisorAction(Me.props.p_unit, 'clear');
-            Me.fn_clearPlanFromMap();   // the drawn mission no longer exists on the unit
+            // the drawn mission no longer exists on the unit
+            js_missionPlanLayer.fn_hideUnitMissions(Me.props.p_unit);
         }, undefined, 'bg-danger txt-theme-aware');
     }
 
@@ -154,10 +134,10 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
         if (sv === null || sv === undefined || sv.eng !== 'v2') return null;
 
         const missions = fn_supervisorMissionNames(unit);
+        const shown = js_missionPlanLayer.fn_shownInfo(unit.getPartyID());
 
         return (
             <div className="d-flex flex-wrap align-items-center mb-1">
-                <EventBridge eventName={js_event.EE_unitSupervisorPlan} onEvent={(d) => this.fn_onPlan(d)} />
                 <select data-role="map" className="form-select form-select-sm me-1 mb-1 w-auto txt-theme-aware bg-dark"
                     value={this.state.m_mapMission}
                     title={t('mapPickTitle')}
@@ -166,8 +146,8 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
                     {missions.map((m) => <option key={'map_' + m} value={m}>{m}</option>)}
                 </select>
                 <button type="button" data-role="map-toggle"
-                    className={'btn btn-outline-info btn-sm me-1 mb-1' + (this.state.m_mapShown !== null ? ' active' : '')}
-                    aria-pressed={this.state.m_mapShown !== null}
+                    className={'btn btn-outline-info btn-sm me-1 mb-1' + (shown !== null ? ' active' : '')}
+                    aria-pressed={shown !== null}
                     title={this.fn_mapToggleHides() ? t('mapClearTitle') : t('mapTitle')}
                     onClick={() => (this.fn_mapToggleHides() ? this.fn_clearPlanFromMap() : this.fn_showPlanOnMap())}>
                     <i className="bi bi-map"></i>
@@ -179,10 +159,10 @@ class ClssCtrlSupervisorMissionMap extends React.Component {
                         onClick={() => this.fn_unloadPackage()}>
                         {t('mapUnload')}
                     </button>}
-                {this.state.m_mapShown !== null &&
+                {shown !== null &&
                     <span className="text-muted mb-1">
-                        {t('mapShown', { mission: this.state.m_mapShown.mission, trigger: this.state.m_mapShown.trigger })}
-                        {this.state.m_mapShown.active ? ' · ' + t('mapIsActive') : ''}
+                        {t('mapShown', { mission: shown.mission, trigger: shown.trigger })}
+                        {shown.active ? ' · ' + t('mapIsActive') : ''}
                     </span>}
             </div>
         );

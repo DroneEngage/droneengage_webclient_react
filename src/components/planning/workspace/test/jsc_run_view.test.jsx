@@ -121,6 +121,8 @@ describe('ClssRunView', () => {
         const card = view.querySelector('[data-role="run-card"]');
         expect(card).not.toBeNull();
         expect(view.querySelector('[data-role="run-card-name"]').textContent).toBe('uav_1');
+        // the mission name renders as the show/hide-on-map toggle
+        expect(view.querySelector('[data-role="run-card-mission-id"]')).not.toBeNull();
         expect(view.querySelector('[data-role="run-card-wait"]')).not.toBeNull();
         expect(view.querySelector('[data-role="run-card-sensor"]')).not.toBeNull();
         expect(view.querySelector('[data-role="run-card-tq"]').textContent).toContain('2');

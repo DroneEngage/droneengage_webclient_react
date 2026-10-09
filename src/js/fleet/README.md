@@ -62,6 +62,22 @@ centre dot.
 - Reads `js_worldModel.js`, repaints on `EE_worldModelChanged`.
 - Pure Leaflet/DOM side effect — there is no `core/` counterpart.
 
+### `js_missionPlanLayer.js`
+
+The shared "show a mission's plan on the map" flow — used by the
+supervisor fleet table, the run cards, and the mission-map gadget.
+
+- Sends 1086 `{a:"plan", mission}` via `API_supervisorAction`, consumes
+  the 1088 `EE_unitSupervisorPlan` reply (matched by source party — the
+  reply carries no request id), converts it with
+  `fn_planItemsToWayPoints`, and dispatches the preview
+  `EE_msgFromUnit_WayPoints` the R-WP renderer draws under the unit's
+  own layer. An empty wps payload deletes the drawing.
+- Owns the drawn set (`drawParty -> {mission, trigger, active, unit}`)
+  once for all controls — the map is shared, so a mission drawn from one
+  control shows as drawn in the others. Hosts re-render via
+  `fn_subscribeChanges`.
+
 ### `js_allocCoord.js`
 
 The GCS allocation coordinator — decides which drone gets which sector

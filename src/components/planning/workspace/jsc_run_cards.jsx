@@ -31,6 +31,7 @@ import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_operatorActions } from '../../../js/fleet/js_operatorActions.js';
 import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
+import { js_missionPlanLayer } from '../../../js/fleet/js_missionPlanLayer.js';
 import * as js_session from '../../../js/state/session.js';
 import { fn_do_modal_confirmation, getVehicleIcon } from '../../../js/app/js_main.js';
 import { quad_icon, planes_icon, rover_icon } from '../../../js/config/assets.js';
@@ -106,13 +107,33 @@ function fn_dur(p_s) {
 export class ClssRunCards extends React.Component {
     constructor(props) {
         super(props);
+        this.state = {
+            m_fleetMap: js_missionPlanLayer.fn_shownMap(),   // partyId -> mission drawn on the map
+        };
         // the verify ctx + the per-role compiled package cache — rebuilt
         // whenever the run's version token moves (the function-component
         // era's useMemo-on-version equivalent)
         this.m_ctx = null;
         this.m_ctxVer = -1;
         this.m_pkgs = new Map();
+        this.m_flag_mounted = false;
+        this.m_unsubPlanLayer = null;
         this.fn_endurance = this.fn_endurance.bind(this);
+    }
+
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        this.m_unsubPlanLayer = js_missionPlanLayer.fn_subscribeChanges((map) => {
+            if (this.m_flag_mounted === true) this.setState({ m_fleetMap: map });
+        });
+    }
+
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        if (this.m_unsubPlanLayer !== null) {
+            this.m_unsubPlanLayer();
+            this.m_unsubPlanLayer = null;
+        }
     }
 
     /** the verify ctx, cached against the run's version token. */
@@ -165,6 +186,18 @@ export class ClssRunCards extends React.Component {
         return { endurance_s: c_endurance_s, work_s: c_est.cost_worst_s };
     }
 
+    // ------------------------------------------------------------------
+    // card mission on the map — clicking a card's mission asks that PEER
+    // for its mission's plan items (a package holds only its own role's
+    // missions) and draws them under the peer's own unit layer; the
+    // request/draw bookkeeping lives in js_missionPlanLayer, shared with
+    // the supervisor fleet table and the mission-map gadget.
+    // ------------------------------------------------------------------
+
+    fn_fleetMissionToggle(p_party, p_mission) {
+        js_missionPlanLayer.fn_toggleMission(p_party, p_mission);
+    }
+
     render() {
         const c_run = this.props.p_run;
         // TASK-P6-08: p_now is the replay cursor (fleet ms); unset = live.
@@ -185,6 +218,9 @@ export class ClssRunCards extends React.Component {
             <div className="d-flex flex-wrap gap-2" data-role="run-cards">
                 {c_rows.map((c) => (
                     <ClssRunCard key={c.party_id} p_card={c}
+                        p_fleetMission={this.state.m_fleetMap[c.party_id]}
+                        p_onMissionToggle={(party, mission) =>
+                            this.fn_fleetMissionToggle(party, mission)}
                         p_replay={c_replay} />))}
             </div>
         );
@@ -240,7 +276,13 @@ class ClssRunCard extends React.Component {
                 {/* mission / step / wait / stack */}
                 <div className="mt-1" data-role="run-card-mission">
                     <span className="text-muted">{fn_T('runCardMission', 'mission')}:</span>{' '}
-                    <span className="txt-theme-aware">{c.mission_id || '—'}</span>
+                    {(c.mission_id !== '' && typeof this.props.p_onMissionToggle === 'function')
+                        ? <span data-role="run-card-mission-id"
+                            className={'cursor_hand ' + (this.props.p_fleetMission === c.mission_id ? 'text-info' : 'txt-theme-aware')}
+                            title={fn_T('runCardMissionMap', 'show/hide this mission on the map')}
+                            onClick={() => this.props.p_onMissionToggle(c.party_id, c.mission_id)}>
+                            {c.mission_id}</span>
+                        : <span className="txt-theme-aware">{c.mission_id || '—'}</span>}
                     {c.mission_state !== '' &&
                         <span className="text-muted"> ({c.mission_state})</span>}
                 </div>

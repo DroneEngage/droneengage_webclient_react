@@ -17,6 +17,7 @@ import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
 import { js_worldModel } from '../../../js/fleet/js_worldModel.js';
+import { js_missionPlanLayer } from '../../../js/fleet/js_missionPlanLayer.js';
 
 function makeUnit(sv) {
     const u = new CAndruavUnitObject();
@@ -42,6 +43,7 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         container = document.createElement('div');
         document.body.appendChild(container);
         root = createRoot(container);
+        js_missionPlanLayer.fn_reset();   // the drawn-mission set is a shared singleton
     });
 
     afterEach(() => {

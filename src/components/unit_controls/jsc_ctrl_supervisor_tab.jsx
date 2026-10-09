@@ -14,11 +14,9 @@ import * as js_session from '../../js/state/session.js';
 import { EVENTS as js_event } from '../../js/events/js_eventList.js';
 import { subscribeUnitField } from '../../js/store/unitStore.js';
 import { EventBridge } from '../../js/hooks/EventBridge.jsx';
-import { js_eventEmitter } from '../../js/events/js_eventEmitter.js';
-import { fn_waypointsEvent } from '../../js/events/eventPayloads.js';
-import { fn_planItemsToWayPoints } from '../../js/core/mission/planView';
 import { fn_do_modal_confirmation, fn_gotoUnit_byPartyID } from '../../js/app/js_main.js';
 import { js_fleetRoster } from '../../js/fleet/js_fleetRoster.js';
+import { js_missionPlanLayer } from '../../js/fleet/js_missionPlanLayer.js';
 import { js_allocCoord } from '../../js/fleet/js_allocCoord.js';
 import { fn_fleetOpStatus } from '../../js/core/fleet/fleetOpStatus';
 import { fn_dePilotBlocksPlan } from '../../js/core/mission/dePilot';
@@ -69,13 +67,11 @@ class ClssCtrlSupervisor extends React.Component {
             m_fire: '',
             m_activate: '',
             m_downloading: false,
-            m_fleetMap: {},   // partyId -> mission drawn on the map from a fleet-row click
         };
         this.m_flag_mounted = false;
         this.m_unsubs = [];
         this.m_dl = null;   // {lines:[], timer, pace} while a journal download is in flight
         this.m_fleetTick = null; // P4A-07: 1 s age refresh for the Fleet table
-        this.m_fleetPlanPending = null; // {drawParty, srcParty, mission} of the fleet-table plan request in flight
         this.key = Math.random().toString();
     }
 
@@ -88,6 +84,8 @@ class ClssCtrlSupervisor extends React.Component {
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_de_pilot_enabled', () => this.fn_update()));
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_de_pilot_operation', () => this.fn_update()));
         }
+        // a fleet-row/card mission drawn on the map repaints its highlight
+        this.m_unsubs.push(js_missionPlanLayer.fn_subscribeChanges(() => this.fn_update()));
         // P4A-07: the Fleet table's age column ticks once a second
         this.m_fleetTick = setInterval(() => this.fn_update(), 1000);
         // ask for a fresh status so a panel opened mid-run repopulates at once
@@ -318,7 +316,7 @@ class ClssCtrlSupervisor extends React.Component {
                                         <td><span className={SV_ENGINE_BADGE[e.supervisor_state] || 'badge bg-secondary'}>{e.supervisor_state || '?'}</span></td>
                                         <td>{e.mission_id
                                             ? <span data-role="fleet-mission"
-                                                className={'cursor_hand ' + (this.state.m_fleetMap[e.party_id] === e.mission_id ? 'text-info' : 'txt-theme-aware')}
+                                                className={'cursor_hand ' + (js_missionPlanLayer.fn_shownMission(e.party_id) === e.mission_id ? 'text-info' : 'txt-theme-aware')}
                                                 title={t('fleetMissionMap')}
                                                 onClick={() => this.fn_fleetMissionToggle(e)}>{e.mission_id}</span>
                                             : ''}</td>
@@ -340,54 +338,14 @@ class ClssCtrlSupervisor extends React.Component {
     // missions, so the viewed unit cannot answer for another role) and
     // draws them under the peer's own unit layer, so several peers'
     // missions can be shown at once; clicking the shown mission hides it
-    // again.
+    // again. The request/draw bookkeeping lives in js_missionPlanLayer,
+    // shared with the run cards and the mission-map gadget; a peer absent
+    // from the unit list falls back to the viewed unit's layer.
     // ------------------------------------------------------------------
 
-    /** the peer's unit object for its drawn layer, else the viewed unit */
-    fn_fleetPeerUnit(p_party) {
-        const list = js_session.fn_getAndruavUnitList();
-        const unit = (list !== null && list !== undefined &&
-            typeof list.fn_getUnit === 'function') ? list.fn_getUnit(p_party) : null;
-        return (unit !== null && unit !== undefined) ? unit : this.props.p_unit;
-    }
-
     fn_fleetMissionToggle(p_entry) {
-        const mission = p_entry.mission_id;
-        if (typeof mission !== 'string' || mission === '') return;
-        if (this.state.m_fleetMap[p_entry.party_id] === mission) {
-            // this mission is drawn under the peer - empty wps deletes it
-            js_eventEmitter.fn_dispatch(js_event.EE_msgFromUnit_WayPoints,
-                fn_waypointsEvent(this.fn_fleetPeerUnit(p_entry.party_id), [], true));
-            const map = { ...this.state.m_fleetMap };
-            delete map[p_entry.party_id];
-            if (this.m_fleetPlanPending !== null && this.m_fleetPlanPending.drawParty === p_entry.party_id) {
-                this.m_fleetPlanPending = null;
-            }
-            this.setState({ m_fleetMap: map });
-            return;
-        }
-        const facade = this.fn_facade();
-        if (facade === null || facade === undefined) return;
-        const peer = this.fn_fleetPeerUnit(p_entry.party_id);
-        this.m_fleetPlanPending = { drawParty: p_entry.party_id, srcParty: peer.getPartyID(), mission };
-        facade.API_supervisorAction(peer, 'plan', { mission });
-    }
-
-    fn_onFleetPlan(data) {
-        const pending = this.m_fleetPlanPending;
-        if (pending === null || pending === undefined) return;   // another control asked
-        if (data === null || data === undefined || data.unit === null || data.unit === undefined) return;
-        if (data.unit.getPartyID() !== pending.srcParty) return;
-        this.m_fleetPlanPending = null;
-        const plan = data.plan;
-        const wps = fn_planItemsToWayPoints(plan.items);
-        js_eventEmitter.fn_dispatch(js_event.EE_msgFromUnit_WayPoints,
-            fn_waypointsEvent(this.fn_fleetPeerUnit(pending.drawParty), wps, true));
-        if (this.m_flag_mounted === true) {
-            const map = { ...this.state.m_fleetMap };
-            map[pending.drawParty] = plan.mission || pending.mission;
-            this.setState({ m_fleetMap: map });
-        }
+        js_missionPlanLayer.fn_toggleMission(p_entry.party_id, p_entry.mission_id,
+            this.props.p_unit);
     }
 
     /**
@@ -471,8 +429,6 @@ class ClssCtrlSupervisor extends React.Component {
         return (
             <div key={unit.getPartyID() + '_sv'} className="sv_panel si-09x">
                 <EventBridge eventName={js_event.EE_unitSupervisorJournal} onEvent={(d) => this.fn_onJournalPage(d)} />
-                {/* fleet-row mission clicks share the 1088 plan reply channel */}
-                <EventBridge eventName={js_event.EE_unitSupervisorPlan} onEvent={(d) => this.fn_onFleetPlan(d)} />
                 <EventBridge eventName={js_event.EE_fleetRosterUpdated} onEvent={() => this.fn_update()} />
                 {/* P4B-06: coverage rows follow sys.alloc.* traffic */}
                 <EventBridge eventName={js_event.EE_allocUpdated} onEvent={() => this.fn_update()} />
