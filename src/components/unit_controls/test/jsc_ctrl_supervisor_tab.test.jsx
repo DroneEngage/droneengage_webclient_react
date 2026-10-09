@@ -397,6 +397,101 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         });
     });
 
+    describe('fleet-row mission map', () => {
+        let spyPeers;
+        let spyNames;
+        let spyWmDiv;
+        let spyFacade;
+        let spyUnits;
+        let sent;
+        let drawn;
+        let sub;
+
+        const PEER = (party_id, extra) => ({
+            party_id, operation_name: 'survey', operation_hash: 'oh-1',
+            run_id: 'run-1234567890', role: 'r2',
+            supervisor_state: 'RUNNING', mission_id: 'peer_search',
+            mission_state: 'ACTIVE', battery_pct: 80,
+            fleet_time_ms: 0, clock_quality: 2, clock_error_ms: 0,
+            received_at_ms: 0, age_ms: 200, state: 'alive',
+            ...extra,
+        });
+
+        beforeEach(() => {
+            sent = [];
+            drawn = [];
+            sub = { __test: true };
+            js_eventEmitter.fn_subscribe(js_event.EE_msgFromUnit_WayPoints, sub, (_me, d) => drawn.push(d));
+            spyNames = jest.spyOn(js_fleetRoster, 'fn_unitName').mockImplementation((p) => p);
+            spyWmDiv = jest.spyOn(js_worldModel, 'fn_divergedPeers').mockReturnValue([]);
+            spyFacade = jest.spyOn(js_session, 'fn_getAndruavFacade')
+                .mockReturnValue({ API_supervisorAction: (u, a, x) => sent.push({ u, a, x }) });
+        });
+
+        afterEach(() => {
+            js_eventEmitter.fn_unsubscribe(js_event.EE_msgFromUnit_WayPoints, sub);
+            if (spyPeers) spyPeers.mockRestore();
+            spyPeers = null;
+            if (spyUnits) spyUnits.mockRestore();
+            spyUnits = null;
+            spyNames.mockRestore();
+            spyWmDiv.mockRestore();
+            spyFacade.mockRestore();
+        });
+
+        // a package holds only its own role's missions - a peer's mission
+        // must be fetched from the peer itself, not the viewed unit
+        test("a peer row's mission asks THAT peer for the plan and draws under it", () => {
+            const peerUnit = makeUnit({ ...V2, st: 'RUNNING' });
+            peerUnit.setPartyID('party-peer');
+            const viewed = makeUnit({ ...V2, st: 'RUNNING' });
+            spyUnits = jest.spyOn(js_session, 'fn_getAndruavUnitList')
+                .mockReturnValue({ fn_getUnit: (p) => (p === 'party-peer' ? peerUnit : null) });
+            spyPeers = jest.spyOn(js_fleetRoster, 'fn_getPeers')
+                .mockReturnValue([PEER('party-peer')]);
+            act(() => { root.render(<ClssCtrlSupervisor p_unit={viewed} />); });
+
+            const cell = container.querySelector('[data-role="fleet-mission"]');
+            expect(cell).not.toBeNull();
+            act(() => { cell.click(); });
+            expect(sent.filter((c) => c.a === 'plan'))
+                .toEqual([{ u: peerUnit, a: 'plan', x: { mission: 'peer_search' } }]);
+
+            // the peer's reply draws under the peer's own layer
+            act(() => {
+                js_eventEmitter.fn_dispatch(js_event.EE_unitSupervisorPlan, { unit: peerUnit, plan: {
+                    pkg_hash: 'sha256:abc', mission: 'peer_search', trigger: 'op.start',
+                    priority: 0, active: true,
+                    items: [{ s: 1, c: 16, ft: 3, mv: [0, 0, 30, 0, -35.36, 149.16, 30], k: 'nav.waypoint', st: 's1' }],
+                } });
+            });
+            expect(drawn).toHaveLength(1);
+            expect(drawn[0].unit).toBe(peerUnit);
+        });
+
+        test('a plan reply from another unit does not resolve the pending fleet click', () => {
+            const peerUnit = makeUnit({ ...V2, st: 'RUNNING' });
+            peerUnit.setPartyID('party-peer');
+            const viewed = makeUnit({ ...V2, st: 'RUNNING' });
+            spyUnits = jest.spyOn(js_session, 'fn_getAndruavUnitList')
+                .mockReturnValue({ fn_getUnit: (p) => (p === 'party-peer' ? peerUnit : null) });
+            spyPeers = jest.spyOn(js_fleetRoster, 'fn_getPeers')
+                .mockReturnValue([PEER('party-peer')]);
+            act(() => { root.render(<ClssCtrlSupervisor p_unit={viewed} />); });
+
+            act(() => { container.querySelector('[data-role="fleet-mission"]').click(); });
+            // a reply from the VIEWED unit (e.g. its own map gadget) is not
+            // the fleet click's answer
+            act(() => {
+                js_eventEmitter.fn_dispatch(js_event.EE_unitSupervisorPlan, { unit: viewed, plan: {
+                    pkg_hash: 'sha256:abc', mission: 'wide_search', trigger: 'op.start',
+                    priority: 0, active: true, items: [],
+                } });
+            });
+            expect(drawn).toHaveLength(0);
+        });
+    });
+
     describe('P2-12 journal download pacing', () => {
         let sent;
         let spyFacade;

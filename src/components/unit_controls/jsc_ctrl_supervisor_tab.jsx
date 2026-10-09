@@ -75,7 +75,7 @@ class ClssCtrlSupervisor extends React.Component {
         this.m_unsubs = [];
         this.m_dl = null;   // {lines:[], timer, pace} while a journal download is in flight
         this.m_fleetTick = null; // P4A-07: 1 s age refresh for the Fleet table
-        this.m_fleetPlanPending = null; // {drawParty, mission} of the fleet-table plan request in flight
+        this.m_fleetPlanPending = null; // {drawParty, srcParty, mission} of the fleet-table plan request in flight
         this.key = Math.random().toString();
     }
 
@@ -335,11 +335,12 @@ class ClssCtrlSupervisor extends React.Component {
     }
 
     // ------------------------------------------------------------------
-    // fleet mission on the map — clicking a row's mission asks the viewed
-    // unit for that mission's plan items (the op package is shared across
-    // the fleet) and draws them under the peer's own unit layer, so
-    // several peers' missions can be shown at once; clicking the shown
-    // mission hides it again.
+    // fleet mission on the map — clicking a row's mission asks that PEER
+    // for its mission's plan items (a package holds only its own role's
+    // missions, so the viewed unit cannot answer for another role) and
+    // draws them under the peer's own unit layer, so several peers'
+    // missions can be shown at once; clicking the shown mission hides it
+    // again.
     // ------------------------------------------------------------------
 
     /** the peer's unit object for its drawn layer, else the viewed unit */
@@ -367,15 +368,16 @@ class ClssCtrlSupervisor extends React.Component {
         }
         const facade = this.fn_facade();
         if (facade === null || facade === undefined) return;
-        this.m_fleetPlanPending = { drawParty: p_entry.party_id, mission };
-        facade.API_supervisorAction(this.props.p_unit, 'plan', { mission });
+        const peer = this.fn_fleetPeerUnit(p_entry.party_id);
+        this.m_fleetPlanPending = { drawParty: p_entry.party_id, srcParty: peer.getPartyID(), mission };
+        facade.API_supervisorAction(peer, 'plan', { mission });
     }
 
     fn_onFleetPlan(data) {
         const pending = this.m_fleetPlanPending;
         if (pending === null || pending === undefined) return;   // another control asked
         if (data === null || data === undefined || data.unit === null || data.unit === undefined) return;
-        if (data.unit.getPartyID() !== this.props.p_unit.getPartyID()) return;
+        if (data.unit.getPartyID() !== pending.srcParty) return;
         this.m_fleetPlanPending = null;
         const plan = data.plan;
         const wps = fn_planItemsToWayPoints(plan.items);
