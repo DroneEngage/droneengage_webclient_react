@@ -1,0 +1,515 @@
+/**
+ * TASK-SG-07 — ClssRunStory: the RunGraph (SG-06) rendered as narrative.
+ *
+ * One beat per graph node in fleet-time order; edges fold into their
+ * endpoints' beats as cause/effect links ('<- drop.ready from s1',
+ * '-> s3 gate w2'). Beats for nodes nothing observed (the grey '?' /
+ * env placeholders) carry the unobserved style and list their
+ * candidates ('<- drop.ready from ? (candidates s1,s2)'). Clicking a
+ * beat seeks the replay cursor (p_onSeek, present only where the view
+ * has one) and/or flashes the unit's timeline lane (p_onFlashUnit);
+ * clicking a cause/effect link jumps to that node's beat. The bar
+ * filters the beats by unit, node kind and free text.
+ *
+ * fn_storyEdges is the geometry half ClssRunTimeline draws as its
+ * time-scaled sequence diagram: 'fired' edges are arrows between unit
+ * lanes at their fleet times (dashed when inferred — a late any_of
+ * arrival or a non-releasing all_of term — and a grey stub when an end
+ * is a placeholder), 'switch' edges are diamond markers on the lane.
+ *
+ * Pure helpers and a function component — store/DOM access lives in
+ * the mounting timeline.
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+
+import i18n from '../../../js/i18n.js';
+import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
+import './jsc_run_story.css';
+
+function fn_T(p_key, p_default, p_opts) {
+    return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
+}
+
+/* ------------------------------------------------------------------ *
+ *  Beats (RunGraph -> narrative rows)                                 *
+ * ------------------------------------------------------------------ */
+
+/** 'HH:MM:SS' of a fleet-ms instant — UTC so fleet stamps stay exact. */
+export function fn_storyClockText(p_t_ms) {
+    if (typeof p_t_ms !== 'number' || !isFinite(p_t_ms)) return '--:--:--';
+    try {
+        return new Date(p_t_ms).toISOString().slice(11, 19);
+    } catch {
+        return '--:--:--';
+    }
+}
+
+/** '19s' / '3:05' — the gate-hold wait style of the spec. */
+function fn_storyWaitText(p_ms) {
+    const c_s = Math.max(0, Math.round(p_ms / 1000));
+    if (c_s < 60) return `${c_s}s`;
+    const c_m = Math.floor(c_s / 60);
+    const c_h = Math.floor(c_m / 60);
+    const c_mm = String(c_m % 60).padStart(2, '0');
+    const c_ss = String(c_s % 60).padStart(2, '0');
+    return (c_h > 0) ? `${c_h}:${c_mm}:${c_ss}` : `${c_m}:${c_ss}`;
+}
+
+/** the node kinds a beat can carry (filter select labels). */
+const C_KIND_LABEL = {
+    mission: 'mission', step: 'gate', emit: 'emit', cause: 'cause',
+    alloc: 'alloc', takeover: 'takeover', wm: 'target',
+    operator: 'operator', approval: 'approval', sep: 'separation',
+    fault: 'fault', '?': 'unobserved',
+};
+
+/** a node's short label inside a link ('gate w2', 'drop.ready'). */
+function fn_nodeShort(p_n) {
+    switch (p_n.kind) {
+        case 'mission':
+            return `mission ${p_n.mission ?? p_n.id}`;
+        case 'step':
+            return `gate ${p_n.step ?? p_n.id}`;
+        case 'emit':
+            return p_n.event ?? p_n.id;
+        case 'cause':
+            return `${p_n.cause_kind ?? 'cause'} ${p_n.label ?? ''}`.trim();
+        case '?':
+            return '?';
+        default:
+            return p_n.label ?? p_n.id;
+    }
+}
+
+/** the beat's instant: a gate beat sits at its release, the rest open. */
+function fn_beatT(p_n) {
+    return (p_n.kind === 'step' && p_n.t_close !== null)
+        ? p_n.t_close : p_n.t_open;
+}
+
+/** the beat's main text — the node half before any <- / -> links. */
+function fn_beatMain(p_n) {
+    switch (p_n.kind) {
+        case 'mission': {
+            let c_t = `mission ${p_n.mission ?? p_n.id}` +
+                ((p_n.act !== undefined && p_n.act > 1) ? ` #${p_n.act}` : '') +
+                ' activated';
+            if (p_n.t_close !== null && p_n.t_close > p_n.t_open) {
+                c_t += ` — ${p_n.state} after ${fn_storyWaitText(p_n.t_close - p_n.t_open)}`;
+            }
+            return [{ text: c_t }];
+        }
+        case 'step': {
+            const c_verb = {
+                active: 'waiting', done: 'released', timeout: 'timed out',
+                faulted: 'faulted', preempted: 'preempted',
+            }[p_n.state] ?? p_n.state;
+            let c_t = `gate ${p_n.step ?? p_n.id} ${c_verb}`;
+            if (p_n.t_close !== null) {
+                c_t += ` (waited ${fn_storyWaitText(p_n.t_close - p_n.t_open)})`;
+            }
+            return [{ text: c_t }];
+        }
+        case 'emit':
+            return [{
+                text: `emit ${p_n.event ?? '?'}` +
+                    ((p_n.relayed ?? 0) > 0 ? ` (relayed x${p_n.relayed})` : ''),
+            }];
+        case 'cause':
+            return [{ text: `${p_n.cause_kind ?? 'cause'} ${p_n.label ?? ''}`.trim() }];
+        case 'alloc':
+            return [{ text: `alloc ${p_n.label ?? p_n.id}` }];
+        case 'takeover':
+            return [{ text: `takeover ${p_n.label ?? p_n.id}` }];
+        case 'wm':
+            return [{
+                text: `target ${p_n.label ?? p_n.id}` +
+                    (p_n.outcome !== undefined ? ` ${p_n.outcome}` : ''),
+            }];
+        case 'operator':
+            return [{ text: `operator ${p_n.label ?? ''}`.trim() }];
+        case 'approval':
+            return [{
+                text: `approval ${p_n.label ?? ''}`.trim() +
+                    (p_n.outcome !== undefined ? ` -> ${p_n.outcome}` : ''),
+            }];
+        case 'sep':
+            return [{
+                text: `separation ${p_n.label ?? ''}`.trim() +
+                    (p_n.t_close !== null ? ' cleared' : ''),
+            }];
+        case 'fault':
+            return [{ text: `fault ${p_n.label ?? p_n.id}` }];
+        case '?':
+        default: {
+            const c_c = (p_n.candidates ?? []).join(',');
+            return [{
+                text: `${p_n.event ?? p_n.label ?? '?'} (unobserved)` +
+                    (c_c !== '' ? ` (candidates ${c_c})` : ''),
+            }];
+        }
+    }
+}
+
+/** a link-or-plain part for a node reference. */
+function fn_nodePart(p_graph, p_id, p_text) {
+    const c_n = p_graph.nodes[p_id];
+    if (c_n === undefined) return { text: p_text ?? p_id };
+    return {
+        link: c_n.id,
+        text: p_text ?? fn_nodeShort(c_n),
+        grey: c_n.observed === false,
+    };
+}
+
+/**
+ * Incoming-edge parts appended to a beat: ' <- event from <link>' for
+ * fired edges (grey '?' + candidates for unobserved producers),
+ * ' <- switched from <link>' for mission switches.
+ */
+function fn_causeParts(p_e, p_graph) {
+    const c_from = p_graph.nodes[p_e.from];
+    if (p_e.kind === 'switch') {
+        const c_parts = [{ text: ' <- switched from ' }];
+        c_parts.push(fn_nodePart(p_graph, p_e.from,
+            (c_from !== undefined) ? fn_nodeShort(c_from) : p_e.from));
+        const c_cause = p_e.cause ?? '';
+        if (c_cause !== '' && c_cause !== 'seq' && c_cause !== '?') {
+            c_parts.push({ text: ' (cause ' });
+            c_parts.push(fn_nodePart(p_graph, c_cause, undefined));
+            c_parts.push({ text: ')' });
+        } else if (c_cause === '?') {
+            c_parts.push({ text: ' (cause ?)', grey: true });
+        }
+        return c_parts;
+    }
+    const c_parts = [{ text: ` <- ${p_e.event ?? ''} from ` }];
+    if (c_from !== undefined && c_from.observed !== false) {
+        c_parts.push({
+            link: c_from.id,
+            text: (c_from.unit !== '') ? c_from.unit : fn_nodeShort(c_from),
+        });
+    } else if (c_from !== undefined) {
+        const c_c = (c_from.candidates ?? []).join(',');
+        c_parts.push({ link: c_from.id, text: '?', grey: true });
+        if (c_c !== '') c_parts.push({ text: ` (candidates ${c_c})`, grey: true });
+    } else {
+        c_parts.push({ text: '?', grey: true });
+    }
+    if (p_e.term !== undefined && p_e.released !== true) {
+        c_parts.push({ text: ` (term ${p_e.term})` });
+    }
+    if (p_e.late === true) c_parts.push({ text: ' (late)' });
+    return c_parts;
+}
+
+/**
+ * Outgoing-edge parts appended to a beat: ' -> <link>' for fired
+ * edges (grey '?' + candidates for unobserved consumers), ' ->
+ * switched to <link>' for the mission a switch left.
+ */
+function fn_effectParts(p_e, p_graph) {
+    const c_to = p_graph.nodes[p_e.to];
+    if (p_e.kind === 'switch') {
+        return [{ text: ' -> switched to ' },
+            fn_nodePart(p_graph, p_e.to,
+                (c_to !== undefined) ? fn_nodeShort(c_to) : p_e.to)];
+    }
+    if (c_to !== undefined && c_to.observed !== false) {
+        return [{ text: ' -> ' }, {
+            link: c_to.id,
+            text: `${c_to.unit !== '' ? `${c_to.unit} ` : ''}${fn_nodeShort(c_to)}`,
+        }];
+    }
+    const c_c = (c_to?.candidates ?? []).join(',');
+    const c_parts = [{ text: ' -> ' }];
+    if (c_to !== undefined) {
+        c_parts.push({ link: c_to.id, text: '?', grey: true });
+    } else {
+        c_parts.push({ text: '?', grey: true });
+    }
+    if (c_c !== '') c_parts.push({ text: ` (candidates ${c_c})`, grey: true });
+    return c_parts;
+}
+
+/** cause links first: the releasing firing, then term order, then t. */
+function fn_causeOrder(p_a, p_b) {
+    const c_ra = (p_a.released === true) ? 0 : 1;
+    const c_rb = (p_b.released === true) ? 0 : 1;
+    return (c_ra - c_rb) ||
+        ((p_a.term ?? -1) - (p_b.term ?? -1)) ||
+        (p_a.t_ms - p_b.t_ms);
+}
+
+/**
+ * The narrative: one beat per node in fleet-time order, edges folded
+ * into their endpoints' beats as cause/effect links. Beat:
+ * {key, t_ms, unit, kind, grey, parts[], title} — a part is {text}
+ * or {link: nodeId, text, grey?}.
+ */
+export function fn_storyBeats(p_graph) {
+    if (p_graph === null || p_graph === undefined) return [];
+    const c_in = new Map();
+    const c_out = new Map();
+    for (const e of p_graph.edges) {
+        let a = c_in.get(e.to);
+        if (a === undefined) { a = []; c_in.set(e.to, a); }
+        a.push(e);
+        a = c_out.get(e.from);
+        if (a === undefined) { a = []; c_out.set(e.from, a); }
+        a.push(e);
+    }
+    const c_beats = [];
+    for (const n of Object.values(p_graph.nodes)) {
+        const c_parts = fn_beatMain(n);
+        const c_causes = (c_in.get(n.id) ?? []).slice().sort(fn_causeOrder);
+        for (const e of c_causes) c_parts.push(...fn_causeParts(e, p_graph));
+        for (const e of c_out.get(n.id) ?? []) {
+            c_parts.push(...fn_effectParts(e, p_graph));
+        }
+        c_beats.push({
+            key: n.id,
+            t_ms: fn_beatT(n),
+            unit: n.unit,
+            kind: n.kind,
+            grey: n.observed === false,
+            parts: c_parts,
+            title: `${n.id} · seen by ${n.seen_by.join(', ') || '—'}`,
+        });
+    }
+    c_beats.sort((a, b) =>
+        (a.t_ms - b.t_ms) ||
+        (a.unit < b.unit ? -1 : a.unit > b.unit ? 1 : 0) ||
+        (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return c_beats;
+}
+
+/** the beat's plain text (the text filter + title compare on this). */
+export function fn_storyBeatText(p_beat) {
+    return p_beat.parts.map((p) => p.text).join('');
+}
+
+/* ------------------------------------------------------------------ *
+ *  Sequence-diagram edges (RunGraph -> timeline geometry)             *
+ * ------------------------------------------------------------------ */
+
+function fn_edgeTitle(p_e, p_from, p_to) {
+    const c_ev = (p_e.kind === 'switch') ? `cause ${p_e.cause ?? '?'}`
+        : (p_e.event ?? '');
+    return `${p_e.kind} ${c_ev} ${p_from.unit || '?'} -> ${p_to.unit || '?'}`
+        .replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The timeline's causal overlay: 'fired' edges become arrows from the
+ * emit's lane (at its fleet time) to the released lane (at the edge's
+ * fleet time), 'switch' edges become lane markers. Dashed = inferred
+ * (late any_of arrival / non-releasing all_of term); a grey stub when
+ * an end is a placeholder or has no lane. Returns descriptors:
+ * {kind:'arrow'|'stub'|'marker', x1,y1,x2,y2|x,y, dashed, grey, title}.
+ */
+export function fn_storyEdges(p_graph, p_laneY, p_x, p_t0, p_t1) {
+    const c_out = [];
+    if (p_graph === null || p_graph === undefined) return c_out;
+    const c_lo = p_x(p_t0);
+    const c_hi = p_x(p_t1);
+    const clamp = (p_v) => Math.min(c_hi, Math.max(c_lo, p_v));
+    for (const e of p_graph.edges) {
+        if (e.t_ms < p_t0 || e.t_ms > p_t1) continue;
+        const c_from = p_graph.nodes[e.from];
+        const c_to = p_graph.nodes[e.to];
+        if (c_from === undefined || c_to === undefined) continue;
+        const c_title = fn_edgeTitle(e, c_from, c_to);
+        const c_x2 = clamp(p_x(e.t_ms));
+        if (e.kind === 'switch') {
+            const c_y = p_laneY.get(c_to.unit);
+            if (c_y === undefined) continue;
+            c_out.push({ kind: 'marker', x: c_x2, y: c_y, title: c_title });
+            continue;
+        }
+        const c_y1 = p_laneY.get(c_from.unit);
+        const c_y2 = p_laneY.get(c_to.unit);
+        const c_inferred = e.late === true ||
+            (e.term !== undefined && e.released !== true);
+        if (c_from.observed === false || c_y1 === undefined) {
+            // unobserved producer — a grey stub into the released lane
+            if (c_y2 === undefined) continue;
+            c_out.push({
+                kind: 'stub', x1: Math.max(c_lo, c_x2 - 18), y1: c_y2,
+                x2: c_x2, y2: c_y2, grey: true, dashed: true,
+                title: c_title,
+            });
+            continue;
+        }
+        if (c_to.observed === false || c_y2 === undefined) {
+            // unobserved consumer (undelivered) — a grey stub off the
+            // producer lane
+            const c_x1 = clamp(p_x(c_from.t_open));
+            c_out.push({
+                kind: 'stub', x1: c_x1, y1: c_y1,
+                x2: Math.min(c_hi, c_x1 + 22), y2: c_y1,
+                grey: true, dashed: true, title: c_title,
+            });
+            continue;
+        }
+        c_out.push({
+            kind: 'arrow', x1: clamp(p_x(c_from.t_open)), y1: c_y1,
+            x2: c_x2, y2: c_y2, grey: false, dashed: c_inferred,
+            title: c_title,
+        });
+    }
+    return c_out;
+}
+
+/* ------------------------------------------------------------------ *
+ *  The story panel                                                    *
+ * ------------------------------------------------------------------ */
+
+function fn_unitLabel(p_unit) {
+    if (p_unit === '?') return '?';
+    if (p_unit === '') return 'fleet';
+    return js_fleetRoster.fn_unitName(p_unit);
+}
+
+export function ClssRunStory(p_props) {
+    const [m_unit, fn_setUnit] = useState('');
+    const [m_kind, fn_setKind] = useState('');
+    const [m_text, fn_setText] = useState('');
+    const [m_jump, fn_setJump] = useState(null);   // node id flash-jumped
+    const m_listRef = useRef(null);
+    const m_jumpTimer = useRef(null);
+    const m_atBottom = useRef(true);
+
+    const c_graph = p_props.p_graph ?? null;
+    const c_beats = useMemo(() => fn_storyBeats(c_graph), [c_graph]);
+    const c_units = useMemo(() => {
+        const c_s = new Set();
+        for (const b of c_beats) if (b.unit !== '' && b.unit !== '?') c_s.add(b.unit);
+        return [...c_s].sort();
+    }, [c_beats]);
+    const c_kinds = useMemo(() => {
+        const c_s = new Set();
+        for (const b of c_beats) c_s.add(b.kind);
+        return [...c_s].sort();
+    }, [c_beats]);
+
+    const c_needle = m_text.trim().toLowerCase();
+    const c_filtered = c_beats.filter((b) =>
+        (m_unit === '' || b.unit === m_unit) &&
+        (m_kind === '' || b.kind === m_kind) &&
+        (c_needle === '' ||
+            fn_storyBeatText(b).toLowerCase().indexOf(c_needle) >= 0));
+
+    // live mode follows the tail of the story while the operator has
+    // not scrolled up
+    useEffect(() => {
+        const c_el = m_listRef.current;
+        if (c_el !== null && m_atBottom.current === true) {
+            c_el.scrollTop = c_el.scrollHeight;
+        }
+    }, [c_beats]);
+    useEffect(() => () => {
+        if (m_jumpTimer.current !== null) clearTimeout(m_jumpTimer.current);
+    }, []);
+
+    const fn_jump = (p_id) => {
+        const c_el = m_listRef.current;
+        if (c_el === null) return;
+        const c_t = c_el.querySelector(`[data-node="${p_id}"]`);
+        if (c_t === null) return;
+        m_atBottom.current = false;
+        if (typeof c_t.scrollIntoView === 'function') {
+            c_t.scrollIntoView({ block: 'nearest' });
+        }
+        fn_setJump(p_id);
+        if (m_jumpTimer.current !== null) clearTimeout(m_jumpTimer.current);
+        m_jumpTimer.current = setTimeout(() => {
+            m_jumpTimer.current = null;
+            fn_setJump(null);
+        }, 1400);
+    };
+
+    const fn_onBeat = (p_b) => {
+        if (typeof p_props.p_onSeek === 'function') p_props.p_onSeek(p_b.t_ms);
+        if (typeof p_props.p_onFlashUnit === 'function' &&
+            p_b.unit !== '' && p_b.unit !== '?') {
+            p_props.p_onFlashUnit(p_b.unit);
+        }
+    };
+
+    return (
+        <div className="border rounded mb-2" data-role="run-story">
+            <div className="d-flex align-items-center gap-1 p-1 border-bottom"
+                data-role="run-story-bar" role="toolbar"
+                aria-label={fn_T('runStoryAria', 'run story filters')}>
+                <span className="text-muted me-1">{fn_T('runStory', 'Story')}</span>
+                <select className="form-select form-select-sm w-auto py-0"
+                    data-role="run-story-unit" value={m_unit}
+                    aria-label={fn_T('runStoryUnit', 'unit')}
+                    onChange={(e) => fn_setUnit(e.target.value)}>
+                    <option value="">{fn_T('runStoryUnitAll', '(all units)')}</option>
+                    {c_units.map((u) => (
+                        <option key={u} value={u}>{fn_unitLabel(u)}</option>))}
+                </select>
+                <select className="form-select form-select-sm w-auto py-0"
+                    data-role="run-story-kind" value={m_kind}
+                    aria-label={fn_T('runStoryKind', 'kind')}
+                    onChange={(e) => fn_setKind(e.target.value)}>
+                    <option value="">{fn_T('runStoryKindAll', '(all kinds)')}</option>
+                    {c_kinds.map((k) => (
+                        <option key={k} value={k}>{C_KIND_LABEL[k] ?? k}</option>))}
+                </select>
+                <input type="text" className="form-control form-control-sm py-0"
+                    data-role="run-story-text" value={m_text}
+                    placeholder={fn_T('runStoryFilter', 'filter…')}
+                    aria-label={fn_T('runStoryFilter', 'filter…')}
+                    style={{ maxWidth: 160 }}
+                    onChange={(e) => fn_setText(e.target.value)} />
+                <span className="text-muted ms-auto" data-role="run-story-count"
+                    style={{ fontSize: '11px' }}>
+                    {c_filtered.length}/{c_beats.length}
+                </span>
+            </div>
+            <div ref={m_listRef} className="de-run-story-beats"
+                data-role="run-story-beats"
+                onScroll={(e) => {
+                    const c_el = e.currentTarget;
+                    m_atBottom.current =
+                        c_el.scrollTop + c_el.clientHeight >= c_el.scrollHeight - 24;
+                }}>
+                {c_filtered.length === 0 && (
+                    <div className="text-muted p-1" data-role="run-story-empty"
+                        style={{ fontSize: '12px' }}>
+                        {fn_T('runStoryEmpty', 'no beats yet')}
+                    </div>)}
+                {c_filtered.map((b) => (
+                    <div key={b.key} data-role="run-beat" data-node={b.key}
+                        data-unit={b.unit}
+                        className={'de-run-story-beat' +
+                            (b.grey === true ? ' de-run-story-beat-grey' : '') +
+                            (m_jump === b.key ? ' de-run-story-jump' : '')}
+                        title={b.title}
+                        onClick={() => fn_onBeat(b)}>
+                        <span className="text-muted me-1">{fn_storyClockText(b.t_ms)}</span>
+                        <span className="me-1">{fn_unitLabel(b.unit)}</span>
+                        {b.parts.map((p, i) => (p.link !== undefined) ? (
+                            <button key={i} type="button"
+                                className={'btn btn-link btn-sm p-0 de-run-story-link' +
+                                    (p.grey === true ? ' de-run-story-link-grey' : '')}
+                                data-role="run-beat-link" data-target={p.link}
+                                title={`${fn_T('runStoryJump', 'jump to')}: ${p.link}`}
+                                onClick={(e) => { e.stopPropagation(); fn_jump(p.link); }}>
+                                {p.text}
+                            </button>
+                        ) : (
+                            <span key={i}
+                                className={p.grey === true ? 'de-run-story-link-grey' : undefined}>
+                                {p.text}
+                            </span>))}
+                    </div>))}
+            </div>
+        </div>
+    );
+}
+
+export default ClssRunStory;

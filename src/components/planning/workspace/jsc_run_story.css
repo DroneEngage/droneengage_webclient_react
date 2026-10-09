@@ -1,0 +1,57 @@
+/* TASK-SG-07 — run story beats + timeline causal-overlay styling. */
+
+.de-run-story-beats {
+    max-height: 220px;
+    overflow-y: auto;
+    font-size: 12px;
+    font-family: var(--bs-font-monospace, monospace);
+}
+
+.de-run-story-beat {
+    padding: 0 6px;
+    line-height: 1.6;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+
+.de-run-story-beat:hover {
+    background-color: rgba(128, 128, 128, .15);
+}
+
+/* a beat the stream proves but no journal observed ('from ?') */
+.de-run-story-beat-grey {
+    opacity: .55;
+    font-style: italic;
+}
+
+.de-run-story-link {
+    font-size: inherit;
+    line-height: inherit;
+    vertical-align: baseline;
+    text-decoration: none;
+}
+
+.de-run-story-link:hover {
+    text-decoration: underline;
+}
+
+.de-run-story-link-grey {
+    color: #adb5bd;
+}
+
+@keyframes deRunStoryFlash {
+    from { background-color: rgba(255, 212, 59, .45); }
+    to { background-color: transparent; }
+}
+
+/* a beat jumped to through a cause/effect link */
+.de-run-story-jump {
+    animation: deRunStoryFlash 1.4s ease-out;
+}
+
+/* a unit lane flashed by a beat click */
+.run-tl-flash {
+    animation: deRunStoryFlash 1.4s ease-out;
+}
