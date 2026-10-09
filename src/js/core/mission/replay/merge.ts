@@ -33,6 +33,7 @@ import type {
     RunHistoryEntry, RunState, RunTrailPoint, RunUnit,
     RunUnitStatus, RunEventMark, RunClockKind,
 } from '../run/runStore';
+import type { SupervisorRelease } from '../../protocol/messages';
 import type { WmTarget } from '../worldModel';
 
 /* ------------------------------------------------------------------ *
@@ -140,6 +141,9 @@ export interface ReplayUnitStatusLite {
     seq: number | null;              // seq column
     wait: { step: string; event: string } | null;
     wait_since_ms: number | null;    // fleet ms the hold began
+    /** SG-05: the last gate/branch release's exact cause (the 1087 rel
+     *  block's journal-side mirror). */
+    release: SupervisorRelease | null;
     pause: string | null;
     phase_id: string | null;
     operation_ended: boolean;
@@ -192,6 +196,16 @@ const REPLAY_EVENT_KINDS: { [kind: string]: true } = {
     EMIT: true, EVENT_IN: true, TRIGGER: true, SUPPRESS: true,
     ACTION: true, HANDLER: true, MODE: true, GUIDED: true,
     PHASE: true, OP_END: true, FACT_NEW: true, RESYNC: true,
+    PREEMPT: true,                          // SG-05: the switch's cause
+};
+
+/** SG-05: journal kinds whose trailing id=/src= tokens name an event
+ *  envelope (the cause on trigger/preempt lines, the envelope itself on
+ *  emit/fact lines) — extracted onto the entry's cause_id/cause_src.
+ *  ACTION/HANDLER carry a run-local action id instead, not an envelope. */
+const REPLAY_CAUSE_KINDS: { [kind: string]: true } = {
+    EMIT: true, EVENT_IN: true, TRIGGER: true, SUPPRESS: true,
+    FACT_NEW: true, PREEMPT: true,
 };
 
 const REPLAY_ANOMALY_KINDS: { [kind: string]: true } = {
@@ -200,8 +214,17 @@ const REPLAY_ANOMALY_KINDS: { [kind: string]: true } = {
 };
 
 function fn_kv(p_text: string, p_key: string): string | null {
-    const m = new RegExp('(?:^|\\s)' + p_key + '=(\\S+)').exec(p_text);
+    const m = new RegExp('(?:^|\\s)' + p_key + '=([^\\s)]+)').exec(p_text);
     return m !== null ? m[1] : null;
+}
+
+/**
+ * SG-05: strip the trailing ' id=<env> src=<party>' run off a cause text
+ * ('drop.ready id=ab12 src=u2' -> 'drop.ready'). The tokens only ever
+ * trail the cause, so a bare legacy cause is returned untouched.
+ */
+function fn_causeToken(p_text: string): string {
+    return p_text.replace(/(?:\s+(?:id|src)=[^\s)]+)+\s*$/, '').trim();
 }
 
 /** sensor-lane slot state words the journal words map onto. */
@@ -236,7 +259,7 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
     // live cursor, folded forward
     const cur: ReplayUnitStatusLite = {
         state: null, mission_id: null, seq: null,
-        wait: null, wait_since_ms: null, pause: null,
+        wait: null, wait_since_ms: null, release: null, pause: null,
         phase_id: null, operation_ended: false,
         sensors: [], approvals: [], sep: [], error: null,
     };
@@ -259,6 +282,7 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
                 approvals: cur.approvals,
                 sep: cur.sep,
                 wait: cur.wait !== null ? { ...cur.wait } : null,
+                release: cur.release !== null ? { ...cur.release } : null,
             },
         });
     };
@@ -299,7 +323,23 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
                 kind: 'sensor',
                 text: `sensor ${smis} ${rest}`.trim(),
                 sensors: fn_sensorSnapshot(),
+                // SG-05: the release/activation cause rides S: lines
+                cause_id: fn_kv(rest, 'id') ?? undefined,
+                cause_src: fn_kv(rest, 'src') ?? undefined,
             });
+            // SG-05: a sensor gate/branch release also sets the last
+            // release the 1087 'rel' block mirrors
+            const srel = /released by\s+(.+?)(?:\s+id=|\s+src=|\s*$)/.exec(rest) ??
+                /branch\s+\S+\s*->\s*\S+\s*\(([^)]+)\)/.exec(rest);
+            if (srel !== null) {
+                cur.release = {
+                    st: (/(?:gate|branch)\s+(\S+)/.exec(rest))?.[1] ?? '',
+                    by: fn_causeToken(srel[1]),
+                    id: fn_kv(rest, 'id') ?? '',
+                    src: fn_kv(rest, 'src') ?? '',
+                    t: t_ms,
+                };
+            }
             cur.state = line.engine_state !== '-' ? line.engine_state : cur.state;
             cur.mission_id = line.mission;
             cur.seq = line.seq;
@@ -390,8 +430,13 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
                 const bm = gm === null ? RE_BRANCH_STEP.exec(text) : null;
                 const step = gm !== null ? gm[1]
                     : (bm !== null ? bm[1] : (pending_hold?.step ?? ''));
-                const by = (gm !== null && gm[3] !== undefined) ? gm[3]
-                    : (pending_hold?.event ?? text);
+                // SG-05: ' id=<env> src=<party>' rides the cause tail;
+                // the parsed entry keeps them off the cause token
+                const cause_id = fn_kv(text, 'id') ?? undefined;
+                const cause_src = fn_kv(text, 'src') ?? undefined;
+                const by = fn_causeToken(
+                    (gm !== null && gm[3] !== undefined) ? gm[3]
+                    : (pending_hold?.event ?? text));
                 const timed = kind === 'GATE_TIMEOUT' || /timed out/.test(text);
                 // the hold began when the seq parked at the close line's
                 // seq (or the previous seq once the FC already departed)
@@ -414,8 +459,13 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
                 push(t_ms, clock, {
                     kind: 'gate', gate: timed ? 'timeout' : 'release',
                     text: `gate ${step} ${timed ? 'timed out' : `released by ${by}`}`,
-                    step, event: by, mission: cur.mission_id ?? undefined,
+                    step, event: by, cause_id, cause_src,
+                    mission: cur.mission_id ?? undefined,
                 });
+                if (!timed) {
+                    cur.release = { st: step, by,
+                        id: cause_id ?? '', src: cause_src ?? '', t: t_ms };
+                }
                 cur.wait = null; cur.wait_since_ms = null;
                 break;
             }
@@ -517,6 +567,10 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
                         kind: 'event',
                         event: fn_eventName(text),
                         text, mission: cur.mission_id ?? undefined,
+                        cause_id: REPLAY_CAUSE_KINDS[kind] === true
+                            ? (fn_kv(text, 'id') ?? undefined) : undefined,
+                        cause_src: REPLAY_CAUSE_KINDS[kind] === true
+                            ? (fn_kv(text, 'src') ?? undefined) : undefined,
                     });
                 }
                 break;
@@ -879,6 +933,7 @@ export function fn_replayRun(p_model: ReplayModel, p_t_ms: number): RunState {
                 ? { step: s.wait.step, event: s.wait.event,
                     since: Math.max(0, (p_t_ms - (s.wait_since_ms ?? p_t_ms)) / 1000) }
                 : null,
+            release: s?.release ?? null,
             paged: false,
             pause: s?.pause ?? null,
             reason: s?.pause ?? null,
