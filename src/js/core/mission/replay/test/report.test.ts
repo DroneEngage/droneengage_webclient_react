@@ -86,4 +86,40 @@ describe('debrief report', () => {
         expect(html).toContain('<td>—</td>');
         expect(html).toContain('<p>none</p>');
     });
+
+    test('the Story section carries beats and a fenced mermaid block', () => {
+        const html = fn_buildReport(fn_model());
+        expect(html).toContain('<h2>Story</h2>');
+        expect(html).toContain('## Story');
+        expect(html).toContain('```mermaid');
+        expect(html).toContain('flowchart LR');
+        expect(html).toContain('classDef observed');
+        expect(html).toContain('classDef placeholder');
+        expect(html).toContain('classDef faulted');
+        // uav1's scan activation and the GCS operator line become beats
+        expect(html).toContain('uav1 mission scan#1');
+        expect(html).toContain('gcs operator');
+    });
+
+    test('the Story mermaid is deterministic for the fixture', () => {
+        // the <pre> block is HTML-escaped — decode before checking
+        const unesc = (s: string): string => s
+            .replace(/&quot;/g, '"').replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+        const mermaid = (html: string): string =>
+            unesc((/```mermaid\n([\s\S]*?)\n```/.exec(html) as RegExpExecArray)[1]);
+        const a = fn_buildReport(fn_model(), { generated_ms: 3000000 });
+        const b = fn_buildReport(fn_model(), { generated_ms: 3000000 });
+        expect(mermaid(a)).toBe(mermaid(b));
+        // every emitted line is a recognizable flowchart construct
+        for (const l of mermaid(a).split('\n')) {
+            const ok = l === '' ||
+                l === 'flowchart LR' ||
+                /^ {4}classDef /.test(l) ||
+                /^ {4}[A-Za-z_][A-Za-z0-9_]*\[".*"\]$/.test(l) ||
+                /^ {4}[A-Za-z_][A-Za-z0-9_]* -->(?:\|[^|]*\|)? [A-Za-z_][A-Za-z0-9_]*$/.test(l) ||
+                /^ {4}class [A-Za-z0-9_,]+ (?:observed|placeholder|faulted)$/.test(l);
+            if (!ok) throw new Error(`not a flowchart line: ${l}`);
+        }
+    });
 });

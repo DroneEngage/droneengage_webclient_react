@@ -13,12 +13,21 @@
  */
 
 import type { ReplayModel, ReplayUnitFold } from './merge';
+import {
+    fn_runGraphReplay,
+    type RunGraph, type RunGraphEdge, type RunGraphNode,
+} from '../graph/runGraph';
+import { fn_runGraphMermaid } from '../graph/mermaid';
+import type { OpGraph } from '../graph/opGraph';
 
 export interface ReportOptions {
     /** wall clock the report was generated at (defaults to now). */
     generated_ms?: number;
     /** optional note injected under the header. */
     note?: string;
+    /** the static op graph — the Story section's run graph resolves
+     *  tmpl links and grey candidates against it when supplied. */
+    op_graph?: OpGraph | null;
 }
 
 function esc(p_s: string): string {
@@ -72,6 +81,130 @@ function fn_unitHistory(u: ReplayUnitFold, p_t0: number): string {
 <tbody>${rows.join('\n')}</tbody></table>`;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Story — narrative beats + the Mermaid diagram (markdown inside a   *
+ *  <pre>, so the block copy-pastes straight onto GitHub/wiki).        *
+ * ------------------------------------------------------------------ */
+
+/** how one node reads at an edge endpoint ('s1', '?', 'cond(bat>20)'). */
+function fn_beatSrc(p_nodes: Record<string, RunGraphNode>,
+    p_id: string): string {
+    const n = p_nodes[p_id];
+    if (n === undefined) return p_id;      // 'seq'/'?' cause tokens
+    if (n.observed === false) {
+        const cands = (n.candidates ?? []).join(',');
+        return `?${cands !== '' ? ` (candidates ${cands})` : ''}`;
+    }
+    if (n.kind === 'cause') return n.label ?? p_id;
+    return n.unit !== '' ? n.unit : p_id;
+}
+
+/** the fired edge's target as a verb phrase ('s3 gate w2 released'). */
+function fn_beatDst(p_nodes: Record<string, RunGraphNode>,
+    p_id: string): string {
+    const n = p_nodes[p_id];
+    if (n === undefined) return `${p_id} fired`;
+    if (n.observed === false) return '? fired';
+    if (n.kind === 'step') return `${n.unit} gate ${n.step ?? p_id} released`;
+    if (n.kind === 'mission') return `${n.unit} ${n.mission ?? p_id} triggered`;
+    if (n.kind === 'emit') return `${n.unit} emit ${n.event ?? p_id} relayed`;
+    if (n.unit !== '') return `${n.unit} ${n.label ?? p_id}`;
+    return n.label ?? p_id;
+}
+
+/** one beat for a node ('s3 mission serve#1 done'). */
+function fn_nodeBeat(p_n: RunGraphNode): string {
+    if (p_n.observed === false) {
+        const cands = (p_n.candidates ?? []).join(',');
+        return `? ${p_n.event ?? p_n.id}` +
+            `${cands !== '' ? ` (candidates ${cands})` : ''}`;
+    }
+    switch (p_n.kind) {
+        case 'mission':
+            return `${p_n.unit} mission ${p_n.mission ?? p_n.id}` +
+                `${p_n.act !== undefined ? `#${p_n.act}` : ''} ${p_n.state}`;
+        case 'step':
+            return `${p_n.unit} ${p_n.mission ?? ''} step ${p_n.step ?? ''} ${p_n.state}`
+                .replace(/\s+/g, ' ').trim();
+        case 'emit':
+            return `${p_n.unit} emit ${p_n.event ?? p_n.id}` +
+                `${p_n.env !== undefined ? ` ${p_n.env}` : ''}`;
+        case 'cause':
+            return `${p_n.unit} cause ${p_n.label ?? p_n.id}`;
+        case 'fault':
+            return `${p_n.unit} fault ${p_n.label ?? p_n.id}`;
+        case 'operator':
+            return `${p_n.unit} operator ${p_n.label ?? p_n.id}`;
+        case 'approval':
+            return `${p_n.unit} approval ${p_n.label ?? p_n.id}` +
+                `${p_n.outcome !== undefined ? ` -> ${p_n.outcome}` : ''}`;
+        case 'sep':
+            return `${p_n.unit} sep ${p_n.label ?? p_n.id} ${p_n.state}`;
+        case 'alloc':
+        case 'takeover':
+            return `${p_n.kind} ${p_n.label ?? p_n.id} ${p_n.state}`;
+        case 'wm':
+            return `wm ${p_n.label ?? p_n.id} ${p_n.outcome ?? p_n.state}`;
+        default:
+            return `${p_n.id} ${p_n.state}`;
+    }
+}
+
+/** one beat for an edge ('s3 gate w2 released <- drop.ready from s1'). */
+function fn_edgeBeat(p_nodes: Record<string, RunGraphNode>,
+    p_e: RunGraphEdge): string {
+    if (p_e.kind === 'switch') {
+        const from = p_nodes[p_e.from];
+        const to = p_nodes[p_e.to];
+        const unit = to?.unit ?? from?.unit ?? '';
+        const cause = p_e.event !== undefined
+            ? `${p_e.event} from ${fn_beatSrc(p_nodes, p_e.cause ?? '')}`
+            : (p_e.cause ?? 'seq');
+        return `${unit} ${from?.mission ?? p_e.from} -> ` +
+            `${to?.mission ?? p_e.to} (${cause})`;
+    }
+    return `${fn_beatDst(p_nodes, p_e.to)} <- ${p_e.event ?? 'fired'} ` +
+        `from ${fn_beatSrc(p_nodes, p_e.from)}` +
+        `${p_e.late === true ? ' (late)' : ''}`;
+}
+
+/**
+ * The run graph folded into one line per node/edge in time order —
+ * nodes at t_open, edges at t_ms; at equal t emits sort first, other
+ * nodes next, edges last (emit-before-release).
+ */
+function fn_storyBeats(p_graph: RunGraph): string[] {
+    const items: { t: number; rank: number; text: string }[] = [];
+    for (const n of Object.values(p_graph.nodes)) {
+        items.push({
+            t: n.t_open, rank: n.kind === 'emit' ? 0 : 1,
+            text: fn_nodeBeat(n),
+        });
+    }
+    for (const e of p_graph.edges) {
+        items.push({ t: e.t_ms, rank: 2, text: fn_edgeBeat(p_graph.nodes, e) });
+    }
+    items.sort((a, b) =>
+        (a.t - b.t) || (a.rank - b.rank) ||
+        (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+    return items.map((i) => i.text);
+}
+
+/** the '## Story' markdown block — beats list + fenced mermaid. */
+function fn_storyMarkdown(p_graph: RunGraph,
+    p_op: OpGraph | null | undefined): string {
+    const beats = fn_storyBeats(p_graph);
+    const lines = ['## Story', ''];
+    if (beats.length === 0) {
+        lines.push('- (empty run graph)');
+    } else {
+        for (const b of beats) lines.push(`- ${b}`);
+    }
+    lines.push('', '```mermaid', fn_runGraphMermaid(p_op, p_graph).trimEnd(),
+        '```');
+    return lines.join('\n');
+}
+
 /**
  * The self-contained debrief report. `p_model` is the merged replay
  * model; missing pieces render as explicit "—" so a partial collection
@@ -115,6 +248,9 @@ export function fn_buildReport(p_model: ReplayModel, p_opts?: ReportOptions): st
 
     const unitHistories = p_model.units.map((u) => fn_unitHistory(u, t0)).join('\n');
 
+    const c_runGraph = fn_runGraphReplay(p_model, p_opts?.op_graph ?? null);
+    const c_story = fn_storyMarkdown(c_runGraph, p_opts?.op_graph ?? null);
+
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Debrief — ${esc(p_model.operation_name || p_model.run)}</title>
@@ -142,6 +278,9 @@ th{background:#eee}
 ${p_opts?.note !== undefined && p_opts.note !== ''
         ? `<p>${esc(p_opts.note)}</p>` : ''}
 ${warnRows !== '' ? `<h2 class="warn">Collection warnings</h2><ul>${warnRows}</ul>` : ''}
+
+<h2>Story</h2>
+<pre>${esc(c_story)}</pre>
 
 <h2>Units</h2>
 <table><thead><tr><th>unit</th><th>role</th><th>clock</th><th>final state</th>
