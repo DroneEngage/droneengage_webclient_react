@@ -95,6 +95,7 @@ export class ClssRunTimeline extends React.Component {
         this.m_opg = null;                      // {op, graph} — memoized
         this.m_g = null;                        // {key, builder, sig, full}
         this.fn_update = this.fn_update.bind(this);
+        this.fn_onWheel = this.fn_onWheel.bind(this);
     }
 
     componentDidMount() {
@@ -102,10 +103,16 @@ export class ClssRunTimeline extends React.Component {
         // the same subscription the useRunJournal hook wrapped — a
         // timeline hover re-renders as the paged 1088 download lands
         this.m_unsubJournal = js_runJournal.fn_subscribe(this.fn_update);
+        // non-passive wheel listener: React's delegated onWheel cannot
+        // preventDefault, and zoom needs it (only on a track — wheel
+        // anywhere else on the area scrolls the page normally)
+        this.m_areaRef.current?.addEventListener('wheel', this.fn_onWheel,
+            { passive: false });
     }
 
     componentWillUnmount() {
         this.m_flag_mounted = false;
+        this.m_areaRef.current?.removeEventListener('wheel', this.fn_onWheel);
         if (this.m_unsubJournal !== null) {
             this.m_unsubJournal();
             this.m_unsubJournal = null;
@@ -246,6 +253,9 @@ export class ClssRunTimeline extends React.Component {
 
     fn_onWheel(e) {
         if (this.props.p_run === null) return;
+        if (e.target.closest === null || e.target.closest === undefined ||
+            e.target.closest('[data-role="run-tl-row"]') === null) return;
+        e.preventDefault();
         const c_rect = e.currentTarget.getBoundingClientRect();
         const c_frac = Math.min(1, Math.max(0, (e.clientX - c_rect.left - C_LABEL_W) /
             Math.max(1, c_rect.width - C_LABEL_W)));
@@ -466,7 +476,6 @@ export class ClssRunTimeline extends React.Component {
                 <div ref={this.m_areaRef} data-role="run-timeline-area"
                     style={{ height: c_viewH + C_AXIS_H, overflowY: 'auto', position: 'relative' }}
                     onScroll={(e) => this.setState({ m_scroll: e.currentTarget.scrollTop })}
-                    onWheel={(e) => this.fn_onWheel(e)}
                     onDoubleClick={(e) => this.fn_onDblClick(e)}
                     onMouseDown={(e) => this.fn_onDragStart(e)}
                     onMouseMove={(e) => this.fn_onDragMove(e)}
