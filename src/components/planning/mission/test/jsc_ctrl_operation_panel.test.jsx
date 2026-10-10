@@ -14,6 +14,9 @@ import { fn_do_modal_alert, fn_do_modal_confirmation, fn_do_modal_apply_all, fn_
 import { ClssOperationPanel } from '../jsc_ctrl_operation_panel.jsx';
 import { js_operation } from '../../../../js/plan/js_operation.js';
 import { AndruavClientFacade } from '../../../../js/protocol/server_comm/js_andruav_facade.js';
+import { js_wpReadStatus } from '../../../../js/services/waypoint/waypointReadStatus.js';
+import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
+import { EVENTS as js_event } from '../../../../js/events/js_eventList.js';
 
 jest.mock('../../../../js/app/js_main.js', () => ({
     fn_do_modal_alert: jest.fn(),
@@ -346,13 +349,27 @@ describe('Read FC (mission uploaded by another GCS -> map -> v2 mission)', () =>
         { waypointType: 20, m_Sequence: 4 },
     ];
 
+    // the unmounted panel has no EventBridge - forward the shared
+    // read-status events the way the mounted component would see them
+    const c_forward = {};
+    const wireStatus = (p) =>
+        js_eventEmitter.fn_subscribe(js_event.EE_wpReadStatus, c_forward, (p_l, p_d) => p.fn_onWpReadStatus(p_d));
+
     beforeEach(() => {
         jest.useFakeTimers();
+        js_wpReadStatus.fn_clearAll();
         js_session.fn_getAndruavUnitList.mockReturnValue({ fn_getUnit: () => c_unit });
         fn_do_modal_alert.mockClear();
-        AndruavClientFacade.API_requestWayPoints = jest.fn();
+        // the real facade begins the shared read state on an FCB request
+        AndruavClientFacade.API_requestWayPoints = jest.fn((p_unit, p_fcb) => {
+            if (p_fcb === true) js_wpReadStatus.fn_begin(p_unit.getPartyID());
+        });
     });
-    afterEach(() => jest.useRealTimers());
+    afterEach(() => {
+        js_eventEmitter.fn_unsubscribe(js_event.EE_wpReadStatus, c_forward);
+        js_wpReadStatus.fn_clearAll();
+        jest.useRealTimers();
+    });
 
     test('asks the unit to reload from the FC and loads its report onto the map', () => {
         const p = makeReadPanel();
@@ -377,12 +394,33 @@ describe('Read FC (mission uploaded by another GCS -> map -> v2 mission)', () =>
         expect(v_plan.fn_loadFCItems).toHaveBeenCalledTimes(1);
     });
 
-    test('no reply -> timeout note', () => {
+    test('no reply -> timeout note; late mission still loads', () => {
         const p = makeReadPanel();
+        wireStatus(p);
         p.fn_onReadFC();
-        jest.advanceTimersByTime(21000);
-        expect(p.m_fcRead).toBeNull();
+        // the shared service's 10 s inactivity watchdog fires (legacy
+        // de_mavlink sends no progress frames)
+        jest.advanceTimersByTime(11000);
         expect(p.state.m_fcNote.cls).toBe('text-danger');
+        // m_fcRead stays armed: data that arrives late still draws
+        p.fn_onUnitWayPoints({ partyID: 'P1', wps: c_wps, preview: false });
+        expect(v_plan.fn_loadFCItems).toHaveBeenCalled();
+        expect(p.m_fcRead).toBeNull();
+    });
+
+    test('progress keeps arriving -> no "no mission" note past the old 20 s deadline', () => {
+        const p = makeReadPanel();
+        wireStatus(p);
+        p.fn_onReadFC();
+        // a 1000-item read streams ~1 Hz progress, slower than 20 s overall
+        for (let i = 1; i <= 10; i++) {
+            jest.advanceTimersByTime(3000);
+            js_wpReadStatus.fn_onProgress('P1', 'read', i * 100, 1000);
+        }
+        // 30 s elapsed and the read is still tracked as active
+        expect(p.m_fcRead).not.toBeNull();
+        expect(p.state.m_fcNote.cls).toBe('text-info');
+        expect(p.state.m_fcNote.text).toContain('Reading FC mission: 1000/1000');
     });
 
     test('no drone selected -> alert, nothing requested', () => {

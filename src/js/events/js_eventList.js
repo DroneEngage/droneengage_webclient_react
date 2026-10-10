@@ -157,7 +157,8 @@ const EVENT_LIST = Object.freeze({
 		"EE_opVerifyUpdated",
 		"EE_templatePreviewCase",
 		"EE_opMapShapeCreated",
-		"EE_opMapEditorChanged"
+		"EE_opMapEditorChanged",
+		"EE_wpReadStatus"
 		].reduce((acc, name, index) => {
 			acc[name] = `EVT_${index + 1}`;
 			return acc;

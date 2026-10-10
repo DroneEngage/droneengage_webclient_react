@@ -12,6 +12,7 @@ import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 import { ClssSingleMissionControlBar } from './jsc_ctrl_single_mission_control_bar.jsx'
 import { ClssOperationPanel } from './jsc_ctrl_operation_panel.jsx'
 import { ClssAndruavUnitDropDownList } from '../../gadgets/jsc_ctrl_unit_drop_down_list.jsx'
+import { fn_wpReadButtonView } from '../../../js/services/waypoint/waypointReadStatus.js'
 
 
 
@@ -72,6 +73,12 @@ export class ClssSingle_Plan_Header extends React.Component {
     fn_missionUpdated() {
         if (this.m_flag_mounted === false)return ;
         this.setState({'m_update': this.state.m_update +1});
+    }
+
+    fn_onWpReadStatus(p_data) {
+        if (p_data === null || p_data === undefined) return;
+        if (p_data.partyID !== this.state.m_partyID) return; // not my unit
+        this.fn_missionUpdated();
     }
 
     
@@ -197,11 +204,17 @@ export class ClssSingle_Plan_Header extends React.Component {
         }
 
 
+        // shared FC mission-read status for this tab's selected unit - the
+        // same state the R-WP / Read / Read FC buttons show
+        const v_readUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.state.m_partyID);
+        const c_wpview = fn_wpReadButtonView(v_readUnit);
+
         let v_class = (this.props.p_isCurrent === true) ? "flex-grow-1 text-warning border border-warning rounded text-center cursor_hand padding_zero" : "flex-grow-1  txt-theme-aware border  border-secondry rounded text-center cursor_hand padding_zero"
         return (
             <div key={"plan" + this.props.p_mission.m_id} id="m_hdr" className="col  col-sm-12 margin_zero" >
                 <EventBridge eventName={js_event.EE_mapMissionUpdate} onEvent={() => this.fn_missionUpdated()} />
                 <EventBridge eventName={js_event.EE_operationUpdated} onEvent={() => this.fn_missionUpdated()} />
+                <EventBridge eventName={js_event.EE_wpReadStatus} onEvent={(p_data) => this.fn_onWpReadStatus(p_data)} />
                 <div className="form-inline  margin_zero padding_zero">
                     <div className="card-header text-center d-flex align-items-center">
                         <p onClick={(e) => this.fn_onClick(e)} className={v_class}>{this.props.p_isCollapsed===true?'+   ':'-   '}<strong>{'Role ' + this.props.p_mission.m_role + ' (' + (this.props.p_mission.fn_getMissionDistance() / 1000.0).toFixed(1) + ' km)'}</strong></p>
@@ -214,6 +227,7 @@ export class ClssSingle_Plan_Header extends React.Component {
                 {v_item}
 
                 {v_partyIDCtrl}
+                {c_wpview.line !== '' && <div className='col-12 text-warning small mt-1'>{c_wpview.line}</div>}
                 <hr />
             </div>
         );

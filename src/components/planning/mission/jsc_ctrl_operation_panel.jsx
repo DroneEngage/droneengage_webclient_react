@@ -36,10 +36,11 @@ import { fn_opHash, fn_packageWire } from '../../../js/core/mission/packageHash'
 import { AndruavClientFacade } from '../../../js/protocol/server_comm/js_andruav_facade.js'
 import { subscribeUnitField } from '../../../js/store/unitStore.js'
 import { fn_fcWayPointsToPlanItems } from '../../../js/plan/js_plan_fc_import.js'
+import { fn_wpReadButtonView } from '../../../js/services/waypoint/waypointReadStatus.js'
 import { js_dialogs } from '../../../js/app/dialogService.js'
 
-// how long "Read FC" waits for the unit's waypoint report
-const C_FC_READ_TIMEOUT_MS = 20000;
+// "Read FC" watches the shared per-unit read status (waypointReadStatus):
+// its own 10 s inactivity watchdog decides 'no mission', not a fixed timer.
 
 /**
  * TASK-09 — minimal de.operation/2 panel for the planning page.
@@ -83,8 +84,9 @@ export class ClssOperationPanel extends React.Component {
         // to it so a v1 bar save (or another panel) is never mistaken for ours.
         this.m_cloudSaveRq = null;
         this.m_unsubUnit = null;
-        // "Read FC" in flight: { party, timer } - only that unit's next
-        // live waypoint report is loaded onto the map
+        // "Read FC" in flight: { party } - only that unit's next waypoint
+        // report is accepted. It stays armed past a status timeout so a
+        // late mission still loads on the map.
         this.m_fcRead = null;
     }
 
@@ -398,14 +400,7 @@ export class ClssOperationPanel extends React.Component {
         const fn_read = () => {
             Me.fn_cancelFCRead();
             const c_party = unit.getPartyID();
-            Me.m_fcRead = {
-                party: c_party,
-                timer: setTimeout(() => {
-                    if (Me.m_fcRead === null || Me.m_fcRead.party !== c_party) return;
-                    Me.m_fcRead = null;
-                    Me.setState({ m_fcNote: { cls: 'text-danger', text: `Read FC: no mission from ${unit.m_unitName} - the FC mission is empty or the unit did not reply.` } });
-                }, C_FC_READ_TIMEOUT_MS),
-            };
+            Me.m_fcRead = { party: c_party };
             Me.setState({ m_fcNote: { cls: 'text-info', text: `Read FC: reading the mission from ${unit.m_unitName} ...` } });
             AndruavClientFacade.API_requestWayPoints(unit, true);
         };
@@ -419,8 +414,35 @@ export class ClssOperationPanel extends React.Component {
     }
 
     fn_cancelFCRead() {
-        if (this.m_fcRead !== null) clearTimeout(this.m_fcRead.timer);
         this.m_fcRead = null;
+    }
+
+    /**
+     * Shared read-status updates for our armed "Read FC". While the read is
+     * active the note mirrors the shared progress line; the service's own
+     * inactivity watchdog reports 'timeout' (old de_mavlink sends no
+     * progress frames). m_fcRead stays armed either way, so mission data
+     * that still arrives late is accepted by fn_onUnitWayPoints.
+     */
+    fn_onWpReadStatus(p_data) {
+        if (this.m_fcRead === null || p_data === null || p_data === undefined) return;
+        if (p_data.partyID !== this.m_fcRead.party) return;
+        if (p_data.state === null || p_data.state === undefined) return; // completed - fn_onUnitWayPoints owns the result
+        const { unit } = this.fn_unitAndVehicle();
+        const c_name = (unit !== null && unit !== undefined) ? unit.m_unitName : p_data.partyID;
+        const c_state = p_data.state;
+        if (c_state.phase === 'timeout') {
+            this.setState({ m_fcNote: { cls: 'text-danger', text: `Read FC: no reply from ${c_name} - the FC mission may be empty or the unit runs an older de_mavlink.` } });
+            return;
+        }
+        if (c_state.phase === 'failed') {
+            this.setState({ m_fcNote: { cls: 'text-danger', text: `Read FC: the mission read from ${c_name} failed.` } });
+            return;
+        }
+        const c_view = fn_wpReadButtonView(unit);
+        if (c_view.line !== '') {
+            this.setState({ m_fcNote: { cls: 'text-info', text: `Read FC: ${c_view.line}` } });
+        }
     }
 
     /** the unit's waypoint report (1027) answering our "Read FC" */
@@ -1380,6 +1402,8 @@ export class ClssOperationPanel extends React.Component {
 
         const c_key = this.key;
         const c_static = this.fn_isStaticTab();   // SU-05 — nav tools are hidden on a static tab
+        const { unit: c_fcUnit } = this.fn_unitAndVehicle();
+        const c_wpview = fn_wpReadButtonView(c_fcUnit);
         // TASK-P5-01 — the verifier gate: errors and un-acked warnings
         // disable Op:Upload (the count goes on the button's title)
         const c_vgate = js_opVerify.fn_gate();
@@ -1396,6 +1420,7 @@ export class ClssOperationPanel extends React.Component {
                 <EventBridge eventName={js_event.EE_mapMissionUpdate} onEvent={() => this.fn_bump()} />
                 <EventBridge eventName={js_event.EE_onShapeEdited} onEvent={() => this.fn_bump()} />
                 <EventBridge eventName={js_event.EE_msgFromUnit_WayPoints} onEvent={(p) => this.fn_onUnitWayPoints(p)} />
+                <EventBridge eventName={js_event.EE_wpReadStatus} onEvent={(p) => this.fn_onWpReadStatus(p)} />
                 <EventBridge eventName={js_event.EE_allocUpdated} onEvent={() => this.fn_bump()} />
                 <div className="d-flex flex-wrap gap-1 align-items-center">
                     <button id='op_btn_reset' key={'op1b' + c_key} className="btn btn-danger btn-sm ctrlbtn"
@@ -1408,10 +1433,10 @@ export class ClssOperationPanel extends React.Component {
                             type="button" onClick={() => this.fn_onClearMap()} >Clear map</button>
                     )}
                     {c_static === false && (
-                        <button id='op_btn_read_fc' key={'op1d' + c_key} className="btn btn-warning btn-sm ctrlbtn" data-role="read-fc"
-                            title="Load the mission stored on this tab's drone flight controller (e.g. uploaded by Mission Planner) onto the map, then 'Add from map' to keep it as a mission"
-                            disabled={this.m_fcRead !== null}
-                            type="button" onClick={() => this.fn_onReadFC()} >Read FC</button>
+                        <button id='op_btn_read_fc' key={'op1d' + c_key} className={"btn btn-warning btn-sm ctrlbtn" + c_wpview.cls} data-role="read-fc"
+                            title={c_wpview.title !== '' ? c_wpview.title : "Load the mission stored on this tab's drone flight controller (e.g. uploaded by Mission Planner) onto the map, then 'Add from map' to keep it as a mission"}
+                            disabled={c_wpview.busy === true}
+                            type="button" onClick={() => this.fn_onReadFC()} >{c_wpview.busy === true && <span className='spinner-border spinner-border-sm me-1'></span>}Read FC{c_wpview.label}</button>
                     )}
                     <button id='op_btn_load' key={'op2' + c_key} className="btn btn-warning btn-sm ctrlbtn"
                         title="Load a .deop operation file"

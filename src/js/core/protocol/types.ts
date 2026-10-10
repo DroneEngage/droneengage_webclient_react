@@ -113,6 +113,8 @@ export interface ReduceResult {
     isNewUnit?: boolean;
     /** WayPoints: decoded waypoints + chunk indicator; runtime owns the cache + dispatch. */
     waypoints?: { wps: WayPointStep[]; isChunk: number };
+    /** WayPoints progress frame (i=WAYPOINT_PROGRESS): carries no items; runtime feeds the read-status service. */
+    waypoint_progress?: { phase: string; items_read: number; items_total: number };
     /** RemoteExecute: the inner C field, used by effects to decide SEND_ID. */
     remoteExecuteC?: number;
 }

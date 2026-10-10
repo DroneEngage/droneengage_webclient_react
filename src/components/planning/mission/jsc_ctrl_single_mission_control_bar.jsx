@@ -9,6 +9,7 @@ import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js'
 import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js'
 import { js_operation } from '../../../js/plan/js_operation.js'
+import { fn_wpReadButtonView } from '../../../js/services/waypoint/waypointReadStatus.js'
 import { fn_getDialogState } from '../../../js/app/dialogService.js'
 
 import {
@@ -96,6 +97,12 @@ export class ClssSingleMissionControlBar extends React.Component {
         if (p_payload.mission.data != null) {
             this.fn_importMissionData(p_payload.mission.data);
         }
+    }
+
+    fn_onWpReadStatus(p_data) {
+        if (p_data === null || p_data === undefined) return;
+        if (p_data.partyID !== this.props.m_selected_unit) return; // not my unit
+        this.setState({ m_update: this.state.m_update + 1 });
     }
 
     /**
@@ -327,15 +334,18 @@ export class ClssSingleMissionControlBar extends React.Component {
                 v_saveAsTask.push (<button  key={'mp1bst1' + this.props.p_mission.m_id  + this.key}  id="geo_btn_geosave_db"  className="btn btn-danger btn-sm ctrlbtn" title ="Save into System" type="button" onClick={ (e) => this.fn_saveDBMission(e) } >Save</button>);
                 v_saveAsTask.push (<button  key={'mp1bst2' + this.props.p_mission.m_id  + this.key} id="geo_btn_geodelete_db_me"  className="btn btn-danger btn-sm ctrlbtn" title ="Delete Any Related Mission from System for this Unit" type="button" onClick={ (e) => this.fn_deleteDBMission(e) } >Delete</button>);
         }
-        
-            
+
+        const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
+        const c_wpview = fn_wpReadButtonView(v_andruavUnit);
+
         return (
             <div id="geofence" key={'m_c_b' + c_key} className="d-flex flex-wrap gap-1 css_margin_top_small" >
                 <EventBridge eventName={js_event.EE_Mission_Loaded} onEvent={(p_payload) => this.fn_onMissionLoaded(p_payload)} />
+                <EventBridge eventName={js_event.EE_wpReadStatus} onEvent={(p_data) => this.fn_onWpReadStatus(p_data)} />
                 <button  id='pre_geo_btn_generate' key={'mp1b1' + c_key} className='btn btn-primary btn-sm ctrlbtn'   title ="Export Mission as File" type="button "  onClick={ (e) => this.fn_exportMission() } >Export</button>
                 <button  id='geo_btn_georeset'  key={'mp1b2' + c_key} className="btn btn-warning btn-sm ctrlbtn" title ="Reset Mission on Map" type="button" onClick={ (e) => this.fn_deleteMission() } >Reset</button>
                 <button  id='geo_btn_geoupload'  key={'mp1b3' + c_key} className="btn btn-danger btn-sm ctrlbtn" title ="Save Mission on Unit" type="button" onClick={ (e) => this.fn_putWayPoints(true)}  >Upload</button>
-                <button  id='geo_btn_georead'  key={'mp1b4' + c_key} className="btn btn-warning btn-sm ctrlbtn" title ="Read Mission from Unit" type="button" onClick={ (e) => this.fn_requestWayPoints(true)} >Read</button>
+                <button  id='geo_btn_georead'  key={'mp1b4' + c_key} disabled={c_wpview.busy} className={"btn btn-warning btn-sm ctrlbtn" + c_wpview.cls} title ={c_wpview.title !== '' ? c_wpview.title : "Read Mission from Unit"} type="button" onClick={ (e) => this.fn_requestWayPoints(true)} >{c_wpview.busy === true && <span className='spinner-border spinner-border-sm me-1'></span>}Read{c_wpview.label}</button>
                 <button  id='geo_btn_geoclear'  key={'mp1b5' + c_key} className="btn btn-danger btn-sm ctrlbtn" title ="Delete Mission from Unit" type="button" onClick={ (e) => this.fn_clearWayPoints() } >Clear</button>
                 <button  id='geo_btn_geoload'  key={'mp1b6' + c_key} className="btn btn-danger btn-sm ctrlbtn" title ="Delete Mission from Unit" type="button" onClick={ (e) => this.fn_loadWayPointsFromFile() } >Load</button>
                 <button  id='geo_btn_applyall'  key={'mp1b7' + c_key} className="btn btn-success btn-sm ctrlbtn" title ="Apply settings to all mission items" type="button" onClick={ (e) => this.fn_applyToAll() } >Apply All</button>

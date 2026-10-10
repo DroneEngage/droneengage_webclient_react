@@ -22,6 +22,7 @@ import * as js_andruavMessages from "../protocol/messages/js_andruavMessages.js"
 import * as js_circularBuffer from "../helpers/js_circularBuffer.js";
 import { EVENTS as js_event } from '../events/js_eventList.js'
 import { js_eventEmitter } from '../events/js_eventEmitter.js'
+import { js_wpReadStatus } from '../services/waypoint/waypointReadStatus.js';
 import { mavlink20 } from "../js_mavlink_v2.js";
 
 // Vehicle Types
@@ -1546,6 +1547,7 @@ class CAndruavUnitList {
 
   fn_resetList() {
     this.List.clear();
+    js_wpReadStatus.fn_clearAll();
   }
 
   fn_getUnitsArray() {
@@ -1597,6 +1599,7 @@ class CAndruavUnitList {
     if (this.List.has(partyID)) {
       this.List.delete(partyID);
       this.count--;
+      js_wpReadStatus.fn_clear(partyID);
     }
   }
 

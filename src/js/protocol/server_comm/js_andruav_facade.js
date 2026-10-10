@@ -38,6 +38,7 @@ import * as js_andruav_ws from './js_andruav_ws.js';
 
 import { mavlink20 } from '../../js_mavlink_v2.js'
 import { js_waypointCache } from '../../services/waypoint/waypointCache.js'
+import { js_wpReadStatus } from '../../services/waypoint/waypointReadStatus.js'
 import { js_callbackRegistry } from '../callbackRegistry.js'
 const WAYPOINT_NO_CHUNK = 0;
 const WAYPOINT_CHUNK = 1;
@@ -930,8 +931,12 @@ class CAndruavClientFacade {
 
     API_requestWayPoints(p_andruavUnit, p_enableFCB) {
         if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+        // an FC read is already in flight - a second request would reset the
+        // chunk cache mid-transfer; the unit answers ph:'busy' anyway.
+        if (js_wpReadStatus.fn_isBusy(p_andruavUnit.getPartyID())) return;
         let msg = {};
         if (p_enableFCB === true) {
+            js_wpReadStatus.fn_begin(p_andruavUnit.getPartyID());
             msg.C = js_andruavMessages.CONST_RemoteCommand_RELOAD_WAY_POINTS_FROM_FCB;
         } else {
             msg.C = js_andruavMessages.CONST_RemoteCommand_GET_WAY_POINTS;

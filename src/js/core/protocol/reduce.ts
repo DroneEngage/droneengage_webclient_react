@@ -110,6 +110,7 @@ const js_event: any = _js_event;
 // WAYPOINT_NO_CHUNK: full message (no chunking). WAYPOINT_LAST_CHUNK: final
 // chunk index that triggers the merged dispatch.
 export const WAYPOINT_NO_CHUNK = 0;
+export const WAYPOINT_PROGRESS = 2;
 export const WAYPOINT_LAST_CHUNK = 999;
 
 /**
@@ -1352,6 +1353,11 @@ function fn_decodeWaypointStep(item: any): WayPointStep {
 function reduceWayPoints(unit: CAndruavUnit, msg: Message): ReduceResult {
     const p = msg.payload as WayPointsPayload;
     const isChunk = p.i ?? WAYPOINT_NO_CHUNK;
+    if (isChunk === WAYPOINT_PROGRESS) {
+        // read-progress frame: carries no waypoint items, n stays 0
+        return { patches: [], events: [],
+                 waypoint_progress: { phase: p.ph ?? '', items_read: p.c ?? 0, items_total: p.t ?? 0 } };
+    }
     const count = p.n;
     const wps: WayPointStep[] = [];
     for (let i = 0; i < count; ++i) {

@@ -29,6 +29,7 @@ import * as js_andruav_facade from '../../protocol/server_comm/js_andruav_facade
 import * as js_helpers from '../../helpers/js_helpers.js';
 import { js_geoFenceRegistry } from '../../services/geo/geoFenceRegistry.js';
 import { js_waypointCache } from '../../services/waypoint/waypointCache.js';
+import { js_wpReadStatus } from '../../services/waypoint/waypointReadStatus.js';
 import { js_callbackRegistry } from '../../protocol/callbackRegistry.js';
 import { fn_auditMessageTypes } from '../../protocol/parserAudit.js';
 import { js_fleetRoster } from '../../fleet/js_fleetRoster.js';
@@ -175,6 +176,14 @@ export function fn_handleFrame(p_frame, evt) {
         }
     }
 
+    // WayPoints progress frames feed the shared read-status service; they
+    // carry no items and never touch the chunk cache. Handled before the
+    // cache block so late data after a status timeout still completes.
+    if (result.waypoint_progress) {
+        const { phase, items_read, items_total } = result.waypoint_progress;
+        js_wpReadStatus.fn_onProgress(unit.getPartyID(), phase, items_read, items_total);
+    }
+
     // WayPoints: chunked waypoint assembly. reduce returns the decoded
     // { wps, isChunk }; runtime owns the cache and the dispatch decision.
     // Full message dispatches immediately; chunked dispatches only on the
@@ -183,6 +192,7 @@ export function fn_handleFrame(p_frame, evt) {
         const { wps, isChunk } = result.waypoints;
         if (isChunk === WAYPOINT_NO_CHUNK) {
             js_waypointCache.fn_clear(unit.getPartyID());
+            js_wpReadStatus.fn_complete(unit.getPartyID());
             js_eventEmitter.fn_dispatch(js_event.EE_msgFromUnit_WayPoints, fn_waypointsEvent(unit, wps));
         } else {
             const cached = js_waypointCache.fn_get(unit.getPartyID());
@@ -190,6 +200,9 @@ export function fn_handleFrame(p_frame, evt) {
             if (isChunk === WAYPOINT_LAST_CHUNK) {
                 js_eventEmitter.fn_dispatch(js_event.EE_msgFromUnit_WayPoints, fn_waypointsEvent(unit, cached));
                 js_waypointCache.fn_clear(unit.getPartyID());
+                js_wpReadStatus.fn_complete(unit.getPartyID());
+            } else {
+                js_wpReadStatus.fn_onChunk(unit.getPartyID(), cached.length);
             }
         }
     }

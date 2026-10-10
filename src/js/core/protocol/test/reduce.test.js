@@ -551,6 +551,31 @@ describe('TASK-02 fn_decode + fn_reduce (no socket, no DOM)', () => {
         expect(result.waypoints.wps).toHaveLength(1);
     });
 
+    // MV-0004 / TASK-03: i=2 progress frame carries no waypoint items
+    test('WayPoints: progress frame (i=2) returns waypoint_progress, no waypoints', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_WayPoints, 'party-uav-1', {
+            n: 0, i: 2, ph: 'read', c: 5, t: 10,
+        });
+        const msg = fn_decode(raw, 1);
+        const result = fn_reduce(makeUnit(), msg);
+        expect(result.waypoint_progress).toBeDefined();
+        expect(result.waypoint_progress).toEqual({ phase: 'read', items_read: 5, items_total: 10 });
+        expect(result.waypoints).toBeUndefined();
+        expect(result.events).toHaveLength(0);
+    });
+
+    test('WayPoints: abort/busy progress frames decode without waypoints', () => {
+        for (const c_phase of ['abort', 'busy']) {
+            const raw = frame(CONST_TYPE_AndruavMessage_WayPoints, 'u', {
+                n: 0, i: 2, ph: c_phase, c: 0, t: 0,
+            });
+            const msg = fn_decode(raw, 1);
+            const result = fn_reduce(makeUnit(), msg);
+            expect(result.waypoint_progress).toEqual({ phase: c_phase, items_read: 0, items_total: 0 });
+            expect(result.waypoints).toBeUndefined();
+        }
+    });
+
     test('WayPoints: CIRCLE without q/x uses defaults', () => {
         const raw = frame(CONST_TYPE_AndruavMessage_WayPoints, 'u', {
             n: 1,

@@ -291,6 +291,9 @@ export interface WayPointWireStep {
 export interface WayPointsPayload {
     n: number;                  // waypoint count
     i?: number;                 // chunk index (optional, defaults NO_CHUNK)
+    ph?: string;                // progress phase 'read'|'abort'|'busy' (i=WAYPOINT_PROGRESS)
+    c?: number;                 // progress: items read so far
+    t?: number;                 // progress: total items
     [index: number]: WayPointWireStep;  // waypoints indexed 0..n-1
 }
 
