@@ -13,6 +13,11 @@
  * and the module sub-objects created by init().
  */
 import { CAndruavUnitObject, VEHICLE_QUAD } from '../js_andruavUnit.js';
+import { CONST_PRECLAND_STATUS_DISABLED,
+         CONST_PRECLAND_STATUS_LOCKED,
+         CONST_PRECLAND_STATUS_ERROR,
+         CONST_PRECLAND_REASON_NO_TARGET,
+         CONST_PRECLAND_CALIB_STATUS_CAPTURING } from '../../protocol/messages/js_andruavMessages.js';
 
 describe('CAndruavUnitObject model (no DOM/map dependency)', () => {
     test('can be constructed and initialized without any map or DOM import', () => {
@@ -90,5 +95,98 @@ describe('CAndruavUnitObject model (no DOM/map dependency)', () => {
         expect(unit.m_Nav_Info).toBeDefined();
         expect(unit.m_Geo_Tags).toBeDefined();
         expect(unit.m_Telemetry).toBeDefined();
+    });
+});
+
+describe('C_Precland.fn_updatePreclandStatus field mapping (TASK-03/T9)', () => {
+    const makeUnit = () => {
+        const unit = new CAndruavUnitObject();
+        unit.init();
+        return unit;
+    };
+
+    test('maps every PRECLAND_STATUS field', () => {
+        const unit = makeUnit();
+        const before = Date.now();
+
+        unit.m_precland.fn_updatePreclandStatus({
+            a: CONST_PRECLAND_STATUS_LOCKED,
+            b: 29.5,
+            c: 0.42,
+            d: 3.7,
+            e: [11, 12],
+            f: CONST_PRECLAND_REASON_NO_TARGET,
+            k: true,
+            g: CONST_PRECLAND_CALIB_STATUS_CAPTURING,
+            h: 4,
+            i: 20,
+            j: 0.31,
+        });
+
+        const p = unit.m_precland;
+        expect(p.m_valid_unit_feedback).toBe(true);
+        expect(p.m_state).toBe(CONST_PRECLAND_STATUS_LOCKED);
+        expect(p.m_fps).toBe(29.5);
+        expect(p.m_rmse_px).toBe(0.42);
+        expect(p.m_range_m).toBe(3.7);
+        expect(p.m_tag_ids).toEqual([11, 12]);
+        expect(p.m_reason).toBe(CONST_PRECLAND_REASON_NO_TARGET);
+        expect(p.m_enabled).toBe(true);
+        expect(p.m_calib_status).toBe(CONST_PRECLAND_CALIB_STATUS_CAPTURING);
+        expect(p.m_calib_views_cap).toBe(4);
+        expect(p.m_calib_views_total).toBe(20);
+        expect(p.m_calib_rms).toBe(0.31);
+        // T8: staleness clock
+        expect(p.m_last_update).toBeGreaterThanOrEqual(before);
+        expect(p.m_last_update).toBeLessThanOrEqual(Date.now());
+    });
+
+    test('explicit k flag: ERROR state with k=false is NOT enabled', () => {
+        const unit = makeUnit();
+
+        unit.m_precland.fn_updatePreclandStatus({
+            a: CONST_PRECLAND_STATUS_ERROR,
+            k: false,
+        });
+
+        expect(unit.m_precland.m_state).toBe(CONST_PRECLAND_STATUS_ERROR);
+        expect(unit.m_precland.m_enabled).toBe(false);
+    });
+
+    test('missing k falls back to derived flag (old modules)', () => {
+        const unit = makeUnit();
+
+        // ERROR without k still derives enabled from state (legacy path)
+        unit.m_precland.fn_updatePreclandStatus({ a: CONST_PRECLAND_STATUS_ERROR });
+        expect(unit.m_precland.m_enabled).toBe(true);
+
+        unit.m_precland.fn_updatePreclandStatus({ a: CONST_PRECLAND_STATUS_DISABLED });
+        expect(unit.m_precland.m_enabled).toBe(false);
+    });
+
+    test('absent optional fields map to null/empty', () => {
+        const unit = makeUnit();
+
+        unit.m_precland.fn_updatePreclandStatus({ a: CONST_PRECLAND_STATUS_DISABLED });
+
+        const p = unit.m_precland;
+        expect(p.m_rmse_px).toBeNull();
+        expect(p.m_range_m).toBeNull();
+        expect(p.m_tag_ids).toEqual([]);
+        expect(p.m_reason).toBeNull();
+        expect(p.m_calib_status).toBeNull();
+        expect(p.m_calib_views_cap).toBeNull();
+        expect(p.m_calib_views_total).toBeNull();
+        expect(p.m_calib_rms).toBeNull();
+    });
+
+    test('null/undefined payloads are dropped', () => {
+        const unit = makeUnit();
+
+        unit.m_precland.fn_updatePreclandStatus(null);
+        unit.m_precland.fn_updatePreclandStatus(undefined);
+
+        expect(unit.m_precland.m_valid_unit_feedback).toBe(false);
+        expect(unit.m_precland.m_last_update).toBe(0);
     });
 });

@@ -222,6 +222,7 @@ class C_Tracker {
  *   d: slant range in m
  *   e: array of fused tag ids
  *   f: gate reason code (CONST_PRECLAND_REASON_*)
+ *   k: explicit enabled flag bool (optional - absent on older modules)
  *   g: calibration status (CONST_PRECLAND_CALIB_STATUS_*, optional)
  *   h: calibration views captured (optional)
  *   i: calibration views total (optional)
@@ -231,7 +232,8 @@ class C_Precland {
   constructor(p_parent) {
     this.m_parent = p_parent;
     this.m_valid_unit_feedback = false;
-    // derived enable flag: module is enabled whenever state != DISABLED
+    // explicit enable flag sent by the module (field k); falls back to
+    // state-derived when an older module does not send it
     this.m_enabled = false;
     this.m_state = js_andruavMessages.CONST_PRECLAND_STATUS_DISABLED;
     this.m_fps = 0;
@@ -239,6 +241,9 @@ class C_Precland {
     this.m_range_m = null;
     this.m_tag_ids = [];
     this.m_reason = null;
+    // T8: Date.now() of the last STATUS message - the badge greys to STALE
+    // when this ages past ~2s (the module sends at ~2Hz)
+    this.m_last_update = 0;
     // calibration state (absent unless PRECLAND_ACTION_CALIBRATE was sent)
     this.m_calib_status = null;
     this.m_calib_views_cap = null;
@@ -249,13 +254,18 @@ class C_Precland {
   fn_updatePreclandStatus(status) {
     if (status === null || status === undefined) return;
     this.m_valid_unit_feedback = true;
+    this.m_last_update = Date.now();
     this.m_state = status.a;
     if (status.b != null) this.m_fps = status.b;
     this.m_rmse_px = (status.c != null) ? status.c : null;
     this.m_range_m = (status.d != null) ? status.d : null;
     this.m_tag_ids = (status.e != null) ? status.e : [];
     this.m_reason = (status.f != null) ? status.f : null;
-    this.m_enabled = (status.a !== js_andruavMessages.CONST_PRECLAND_STATUS_DISABLED);
+    // T9: prefer the module's explicit enabled flag (an ERROR state is NOT
+    // enabled); fall back to the state-derived flag for older modules
+    this.m_enabled = (status.k != null)
+        ? (status.k === true)
+        : (status.a !== js_andruavMessages.CONST_PRECLAND_STATUS_DISABLED);
     // calibration fields are optional - only present during/after calibration
     this.m_calib_status      = (status.g != null) ? status.g : null;
     this.m_calib_views_cap   = (status.h != null) ? status.h : null;

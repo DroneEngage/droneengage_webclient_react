@@ -142,6 +142,7 @@ export interface PreclandStatusPayload {
     d?: number;                 // slant range in m
     e?: number[];               // fused tag ids
     f?: number;                 // gate reason code (CONST_PRECLAND_REASON_*)
+    k?: boolean;                // explicit enabled flag (absent on older modules)
     g?: number;                 // calibration status (CONST_PRECLAND_CALIB_STATUS_*)
     h?: number;                 // calibration views captured
     i?: number;                 // calibration views total

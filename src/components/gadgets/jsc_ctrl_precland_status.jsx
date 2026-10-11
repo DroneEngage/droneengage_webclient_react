@@ -35,6 +35,7 @@ function ClssPreclandStatusPanel({ p_unit }) {
     const rangeM = useUnitField(partyId, 'm_precland.m_range_m');
     const tagIds = useUnitField(partyId, 'm_precland.m_tag_ids');
     const reason = useUnitField(partyId, 'm_precland.m_reason');
+    const lastUpdate = useUnitField(partyId, 'm_precland.m_last_update');
     const calibStatus = useUnitField(partyId, 'm_precland.m_calib_status');
     const calibViewsCap = useUnitField(partyId, 'm_precland.m_calib_views_cap');
     const calibViewsTotal = useUnitField(partyId, 'm_precland.m_calib_views_total');
@@ -52,6 +53,14 @@ function ClssPreclandStatusPanel({ p_unit }) {
         if (fps == null) return;
         setTick((t) => t + 1);
     }, [fps]);
+
+    // T8: staleness must re-render even when NO status arrives (that is the
+    // stale condition) - a slow interval drives the age check below.
+    const [, setStaleTick] = useState(0);
+    useEffect(() => {
+        const id = setInterval(() => setStaleTick((t) => t + 1), 1000);
+        return () => clearInterval(id);
+    }, []);
 
     // T7: Calibration form state — square size is empty by default and required.
     const [calibCols, setCalibCols] = useState(9);
@@ -105,9 +114,20 @@ function ClssPreclandStatusPanel({ p_unit }) {
     if (p_unit === null || p_unit === undefined) return null;
     if (!p_unit.m_modules.has_precision_landing) return null;
 
+    // T8: module sends STATUS at ~2Hz - no update for >2s means the module
+    // died or the link dropped; never keep a green LOCKED badge up for a
+    // dead module.
+    const isStale = (hasFeedback === true) && lastUpdate > 0
+                    && (Date.now() - lastUpdate) > 2000;
+
     let css_state = ' txt-theme-aware ';
     let state_text = 'DISABLED';
-    switch (state)
+    if (isStale)
+    {
+        css_state = ' bg-secondary text-white ';
+        state_text = 'STALE';
+    }
+    else switch (state)
     {
         case js_andruavMessages.CONST_PRECLAND_STATUS_SEARCHING:
             css_state = ' text-info ';
@@ -171,7 +191,13 @@ function ClssPreclandStatusPanel({ p_unit }) {
                         )}{(fps_text != null) ? ' fps' : ''}
                     </span>
                 </div>
-                <div className="text-danger mt-1" style={{ visibility: ((reason_text != null) && (reason !== js_andruavMessages.CONST_PRECLAND_REASON_NOMINAL)) ? 'visible' : 'hidden' }}>
+                {/* T9: reason colour follows severity - NO_TARGET is normal
+                    while SEARCHING, warnings amber, hard failures red. */}
+                <div className={
+                        (reason === js_andruavMessages.CONST_PRECLAND_REASON_ERROR) ? 'text-danger mt-1' :
+                        (reason === js_andruavMessages.CONST_PRECLAND_REASON_NO_TARGET) ? 'text-secondary mt-1' :
+                        'text-warning mt-1'
+                    } style={{ visibility: ((reason_text != null) && (reason !== js_andruavMessages.CONST_PRECLAND_REASON_NOMINAL)) ? 'visible' : 'hidden' }}>
                     Reason: {(reason_text != null) ? reason_text : ' '}
                 </div>
             </div>
