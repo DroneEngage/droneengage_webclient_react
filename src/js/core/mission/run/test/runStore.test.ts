@@ -3,6 +3,7 @@
  * coalescing bookkeeping, decoder glue shape.
  */
 import { CRunStore, RUN_HISTORY_MAX_PER_UNIT, RUN_TRAIL_MAX } from '../runStore';
+import { fn_cardRows } from '../runView';
 import type { SupervisorStatusPayload, RosterPayload } from '../../../protocol/messages';
 
 // jest injects describe/test/expect at runtime; no @types/jest is installed
@@ -221,5 +222,28 @@ describe('CRunStore — roster + events + dirty drain', () => {
         const s = new CRunStore();
         s.fn_noteTargets(RUN, [{ tid: 't1', cls: 'fire', st: 'confirmed', pos: [30, 31], unc_m: 10, conf: 0.8 } as any], 1);
         expect(s.fn_run(RUN)!.targets.length).toBe(1);
+    });
+
+    test('SU-06: ms.pa lands as pos_age_s; a pa without stc is not static', () => {
+        const s = new CRunStore();
+        s.fn_noteRoster(fn_roster({ pa: 8 }), 5_000_000);
+        const u = s.fn_unit(RUN, PARTY)!;
+        expect(u.roster!.pos_age_s).toBe(8);
+        expect(u.roster!.is_static).toBe(undefined);
+        // fresh fix (no pa) restores null
+        s.fn_noteRoster({ ...fn_roster({}), receivedAt: 2000 }, 5_000_000);
+        expect(u.roster!.pos_age_s).toBeNull();
+    });
+
+    test('SU-06: the card row exposes pos_stale + pos_age_s', () => {
+        const s = new CRunStore();
+        s.fn_noteRoster(fn_roster({ pa: 11 }), 5_000_000);
+        const row = fn_cardRows(s.fn_run(RUN)!, 2000)[0];
+        expect(row.pos_stale).toBe(true);
+        expect(row.pos_age_s).toBe(11);
+        s.fn_noteRoster({ ...fn_roster({}), receivedAt: 2000 }, 5_000_000);
+        const row2 = fn_cardRows(s.fn_run(RUN)!, 3000)[0];
+        expect(row2.pos_stale).toBe(false);
+        expect(row2.pos_age_s).toBeNull();
     });
 });

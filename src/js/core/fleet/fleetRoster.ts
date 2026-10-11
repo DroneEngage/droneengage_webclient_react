@@ -52,6 +52,11 @@ export interface FleetPeerEntry {
     sensor_missions?: string[];  // ms.sensors — static units: active sensor-lane missions
     altitude_layer?: number;     // ms.al — P4B-07: current layer (-1 static mission, -2 ground)
     is_static?: boolean;         // ms.stc — a static unit (no FC); never flies/layers
+    /** ms.pa — seconds since the sender's last module-reported position
+     *  fix. Present only while the position is stale (de_mavlink silent);
+     *  null while fresh / after recovery. A `pa` without `stc` is NOT
+     *  static — it is a flyable unit holding its last fix. */
+    pos_age_s?: number | null;
     received_at_ms: number;      // local receive stamp (ms)
 }
 
@@ -125,6 +130,7 @@ export class CFleetRoster {
         if (Array.isArray(ms.sensors)) entry.sensor_missions = ms.sensors;
         if (typeof ms.al === 'number') entry.altitude_layer = ms.al;
         if (ms.stc === true) entry.is_static = true;
+        entry.pos_age_s = (typeof ms.pa === 'number' && ms.pa >= 0) ? ms.pa : null;
         run.set(src, entry);
 
         this.fn_prune(rx_ms);

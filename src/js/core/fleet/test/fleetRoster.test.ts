@@ -19,6 +19,8 @@ declare const expect: (actual: unknown) => {
     toEqual(expected: unknown): void;
     toBeGreaterThan(expected: number): void;
     toContain(expected: unknown): void;
+    toBeNull(): void;
+    toBeUndefined(): void;
     not: { toBe(expected: unknown): void; toEqual(expected: unknown): void };
 };
 /* eslint-enable no-unused-vars */
@@ -107,6 +109,31 @@ describe('P4A-07 fleet roster store', () => {
         r.fn_note(rosterMs('u7', 'run-9'), 'u7', 200000);
         expect(r.fn_entries({ run_id: 'run-1' }, 200000).length).toBe(0);
         expect(r.fn_size()).toBe(1);
+    });
+
+    test('SU-06: ms.pa lands as pos_age_s; absent parses null', () => {
+        const r = new CFleetRoster();
+        r.fn_note({ ...rosterMs('u2'), pa: 7 }, 'u2', 1000);
+        r.fn_note(rosterMs('u3'), 'u3', 1000);
+        const rows = r.fn_entries({ run_id: 'run-1' }, 1100);
+        expect(rows.find((e) => e.party_id === 'u2')?.pos_age_s).toBe(7);
+        expect(rows.find((e) => e.party_id === 'u3')?.pos_age_s).toBeNull();
+    });
+
+    test('SU-06: a stale pa never marks the unit static', () => {
+        const r = new CFleetRoster();
+        r.fn_note({ ...rosterMs('u2'), pa: 12 }, 'u2', 1000);
+        r.fn_note({ ...rosterMs('u3'), stc: true }, 'u3', 1000);
+        const rows = r.fn_entries({ run_id: 'run-1' }, 1100);
+        expect(rows.find((e) => e.party_id === 'u2')?.is_static).toBe(undefined);
+        expect(rows.find((e) => e.party_id === 'u3')?.is_static).toBe(true);
+    });
+
+    test('SU-06: pa clears back to null on the next fresh roster', () => {
+        const r = new CFleetRoster();
+        r.fn_note({ ...rosterMs('u2'), pa: 9 }, 'u2', 1000);
+        r.fn_note(rosterMs('u2'), 'u2', 2000);            // recovery: no pa
+        expect(r.fn_entries({ run_id: 'run-1' }, 2100)[0].pos_age_s).toBeNull();
     });
 
     test('fn_fleetPeerState follows the sender rate (hz)', () => {

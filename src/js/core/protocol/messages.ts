@@ -547,6 +547,7 @@ export interface RosterPayload {
     hz?: number;                // the sender's roster rate (stale/lost thresholds)
     al?: number;                // P4B-07: current altitude layer (-1 static mission, -2 ground)
     stc?: boolean;              // a static unit (no FC); never flies / never layers
+    pa?: number;                // SU-06: position fix age s (stale while present); absent = fresh
     sensors?: string[];         // static units: active sensor-lane missions
 }
 

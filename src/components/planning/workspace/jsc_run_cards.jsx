@@ -373,6 +373,11 @@ class ClssRunCard extends React.Component {
                     {c.altitude_layer !== null && (
                         <span className="badge bg-dark border border-info text-info"
                             data-role="run-card-layer">{js_fleetRoster.fn_layerText(c.altitude_layer)}</span>)}
+                    {c.pos_stale === true && c.pos_age_s !== null && (
+                        <span className="badge bg-warning text-dark" data-role="run-card-frozen"
+                            title={fn_T('runCardFrozenTip', 'the unit stopped reporting its position — the map holds the last fix')}>
+                            {fn_T('runCardFrozen', 'position frozen')} {Math.round(c.pos_age_s)}s
+                        </span>)}
                     {c.last_age_ms >= 0 && (
                         <span className="text-muted" data-role="run-card-age"
                             title={fn_T('runCardAgeTip', 'seconds since the last report')}>

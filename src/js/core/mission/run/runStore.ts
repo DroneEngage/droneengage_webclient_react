@@ -170,6 +170,9 @@ export interface RunUnitRoster {
     sensor_missions?: string[];  // ms.sensors
     altitude_layer?: number;     // ms.al
     is_static?: boolean;         // ms.stc
+    /** ms.pa — seconds since the last module-reported position fix;
+     *  null while the position is fresh (absent on the wire). */
+    pos_age_s?: number | null;
     received_at_ms: number;
 }
 
@@ -557,6 +560,7 @@ export class CRunStore {
         if (Array.isArray(ms.sensors)) entry.sensor_missions = ms.sensors;
         if (typeof ms.al === 'number') entry.altitude_layer = ms.al;
         if (ms.stc === true) entry.is_static = true;
+        entry.pos_age_s = (typeof ms.pa === 'number' && ms.pa >= 0) ? ms.pa : null;
         unit.roster = entry;
 
         // the trail: append on a real move (>= ~11 cm) or >= 5 s silence

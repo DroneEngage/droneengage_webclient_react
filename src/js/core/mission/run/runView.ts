@@ -160,6 +160,11 @@ export interface RunCardRow {
     caps_ok: boolean | null;
     wm_div: string[];
     position?: number[];
+    /** roster pa — seconds since the unit's last module-reported position
+     *  fix (null while fresh); pos_stale = a stale position rides the
+     *  roster right now. A stale `pa` alone never marks the card static. */
+    pos_age_s: number | null;
+    pos_stale: boolean;
 }
 
 function fn_attentionRank(p: RunAttention): number {
@@ -246,6 +251,9 @@ export function fn_cardRows(p_run: RunState, p_now_ms: number,
             caps_ok: s.caps_ok,
             wm_div: s.wm_div,
             position: u.roster?.position,
+            pos_age_s: (u.roster !== null && typeof u.roster.pos_age_s === 'number')
+                ? u.roster.pos_age_s : null,
+            pos_stale: (u.roster !== null && typeof u.roster.pos_age_s === 'number'),
         });
     }
     rows.sort((a, b) => {

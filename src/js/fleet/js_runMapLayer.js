@@ -95,6 +95,7 @@ class CRunMapLayer {
         this.m_sectors = new Map();         // `${aid}:${i}` -> {poly, lanes: Map, sig}
         this.m_statics = new Map();         // party -> marker
         this.m_footprints = new Map();      // party -> polygon
+        this.m_frozen = new Map();          // party -> {ring, sig} — stale-position head
         this.m_unsub = null;
         this.m_init = false;
     }
@@ -168,6 +169,7 @@ class CRunMapLayer {
         });
         this.fn_pruneGroup(this.m_statics, new Set(), (m) => this.fn_removeLeaflet(m));
         this.fn_pruneGroup(this.m_footprints, new Set(), (p) => this.fn_removeLeaflet(p));
+        this.fn_pruneGroup(this.m_frozen, new Set(), (f) => this.fn_removeLeaflet(f.ring));
     }
 
     /* --------------------------------------------------- unit layers */
@@ -178,6 +180,7 @@ class CRunMapLayer {
         const c_seenLabel = new Set();
         const c_seenStatic = new Set();
         const c_seenFtp = new Set();
+        const c_seenFroz = new Set();
         if (p_run !== null) {
             for (const c_unit of p_run.units.values()) {
                 const c_party = c_unit.party_id;
@@ -238,6 +241,32 @@ class CRunMapLayer {
                             html: `<span class="badge bg-dark border border-info text-info" style="font-size:10px;opacity:.85">${c_text}</span>`,
                             iconSize: [60, 14], iconAnchor: [-18, 6],
                         }));
+                    }
+                }
+
+                // ---- stale position: dashed ring at the last known head
+                //      (roster `pa` present = the fix is frozen; a `pa`
+                //      without `stc` is a flyable unit, never static) ----
+                const c_posAge = c_unit.roster?.pos_age_s;
+                if (typeof c_posAge === 'number' && c_pos !== null) {
+                    c_seenFroz.add(c_party);
+                    const c_sig = `${Math.round(c_posAge)}|${c_pos[0]}|${c_pos[1]}`;
+                    let c_froz = this.m_frozen.get(c_party);
+                    if (c_froz === undefined) {
+                        const ring = L.circleMarker(c_pos, {
+                            radius: 10, color: '#ff9800', weight: 2,
+                            dashArray: '2 4', fill: false,
+                            pmIgnore: true, interactive: false,
+                        }).addTo(p_map);
+                        c_froz = { ring, sig: '' };
+                        this.m_frozen.set(c_party, c_froz);
+                    }
+                    if (c_froz.sig !== c_sig) {
+                        c_froz.sig = c_sig;
+                        c_froz.ring.setLatLng(c_pos);
+                        c_froz.ring.bindTooltip(
+                            `${c_unit.name || c_party}: position frozen ${Math.round(c_posAge)}s`,
+                            { sticky: true });
                     }
                 }
 
@@ -313,6 +342,7 @@ class CRunMapLayer {
         this.fn_pruneGroup(this.m_labels, c_seenLabel, (l) => this.fn_removeLeaflet(l.mark));
         this.fn_pruneGroup(this.m_statics, c_seenStatic, (m) => this.fn_removeLeaflet(m));
         this.fn_pruneGroup(this.m_footprints, c_seenFtp, (p) => this.fn_removeLeaflet(p));
+        this.fn_pruneGroup(this.m_frozen, c_seenFroz, (f) => this.fn_removeLeaflet(f.ring));
     }
 
     /* ------------------------------------------------- sector layers */
