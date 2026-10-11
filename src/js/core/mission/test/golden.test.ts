@@ -108,6 +108,9 @@ import op_sar_forest_pkg from './__golden__/op_sar_forest.pkg.json';
 // eslint-disable-next-line camelcase -- the P4F-04 launch-envelope golden
 import launch_envelope_op from './__golden__/launch_envelope.op.json';
 import launch_envelope_pkg from './__golden__/launch_envelope.pkg.json';
+// eslint-disable-next-line camelcase -- the B4-02 classes-declaration golden
+import classes_decl_op from './__golden__/classes_decl.op.json';
+import classes_decl_pkg from './__golden__/classes_decl.pkg.json';
 
 // jest injects describe/it/expect at runtime; no @types/jest is installed.
 // process/__dirname/require are provided by jest's node sandbox.
@@ -199,6 +202,10 @@ describe('golden packages — compile', () => {
         { name: 'op_sar_forest', op: op_sar_forest_op, pkg: op_sar_forest_pkg },
         // P4F-04 — launch-envelope package (launch block + launch fence)
         { name: 'launch_envelope', op: launch_envelope_op, pkg: launch_envelope_pkg },
+        // B4-02 — classes-declared detection (de.package/2.4 +
+        // fleet.event_target_classes); the plain target event beside it
+        // keeps its equality filter
+        { name: 'classes_decl', op: classes_decl_op, pkg: classes_decl_pkg },
         // P4B-03A — pattern steps expanded at compile time
         { name: 'pattern_survey_convex', op: pattern_survey_convex_op, pkg: pattern_survey_convex_pkg },
         { name: 'pattern_survey_concave_terrain', op: pattern_survey_concave_terrain_op, pkg: pattern_survey_concave_terrain_pkg },

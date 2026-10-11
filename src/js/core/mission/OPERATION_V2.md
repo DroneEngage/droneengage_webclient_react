@@ -157,6 +157,7 @@ Two optional declaration fields were added in Phase 4A:
 | `target` | class name `^[a-z][a-z0-9_]*$` | the event is a **detection** of that class and feeds the world model (P4A-08). Its payload **must** declare `pos:"geo"`; `unc_m`/`conf` (`number`) are conventional |
 | `persist` | `"run"` \| `"ttl"`, default `"ttl"` | **P4F-01** — `"run"` declares the event a **fact** (below). An event with `target` is implicitly a fact. |
 | `serves` | class name `^[a-z][a-z0-9_]*$` | **P4B-08** — emitting this event marks the named target class **served** (e.g. `payload.dropped` serves `"person"`). The payload **must** declare `tid:"string"`. |
+| `classes` | non-empty array of distinct strings, 1–64 chars | **B4-02** — the detector labels that count for this `target` (valid only together with `target`). Labels need not match the class-id pattern (`"cell phone"`, `"human"` are fine). When present, a payload `class` string counts only if listed — the equality-against-`target` rule is *replaced*, not extended. A missing/null payload `class` still counts. The world-model target class is always `target`. |
 
 ### Facts and signals (P4F-01)
 
@@ -1355,6 +1356,11 @@ the `end` rule, the `peer_lost` handler, or a reference to a fleet-produced
 - `phases` — phase ids (and `enter_on` when declared), in order.
 - `end` — only when the op declares one; `on` is always a **list** here.
 - `event_ttl` — every declared event's `ttl_s`, default filled to 300.
+- `event_targets` — `{<event>: <target class>}` for every `target`
+  declaration (P4A-08 world-model routing).
+- `event_target_classes` — `{<event>: [<label>, …]}` for every
+  declaration that carries `classes` (B4-02): the accepted detector
+  labels for that target. Absent when no declaration uses `classes`.
 
 ### Package schema version
 
@@ -1363,10 +1369,14 @@ the `end` rule, the `peer_lost` handler, or a reference to a fleet-produced
 | flight-only, no fleet | `de.package/2` |
 | ≥ 1 sensor mission, no fleet | `de.package/2.1` |
 | has `fleet` | `de.package/2.2` |
+| has `templates` | `de.package/2.3` |
+| has `fleet.event_target_classes` | `de.package/2.4` |
 
 `2.2` **iff** `fleet` exists — sensor + fleet is still `2.2`, never a new
-version. An old de_comm's exact-match check rejects `2.2` rather than
-half-running a fleet op.
+version. `2.3` adds generated-mission templates, `2.4` adds the B4-02
+accepted-label map — each bumps only when the feature is present, and an
+old de_comm's exact-match check rejects a newer schema rather than
+half-running an op it cannot read.
 
 ### Manifest rows for conditions
 

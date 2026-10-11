@@ -254,15 +254,22 @@ export function fn_wmDistM(a: [number, number], b: [number, number]): number {
  *  class. Returns null when the payload is not a usable detection — or
  *  when it names its own string "class" (e.g. detect.detected) that
  *  differs from the declared one: a "person" target never fuses a car
- *  (owner decision 2026-10-01). No "class" (sdr.signal) counts as before. */
+ *  (owner decision 2026-10-01). No "class" (sdr.signal) counts as before.
+ *  B4-02 — `p_classes` (non-null) replaces the equality test with a
+ *  membership test against the declaration's accepted labels: "person"
+ *  no longer auto-qualifies unless listed. */
 export function fn_wmDetectionFromEvent(p_fields: {
         id: string; src: string; t: number; n: string; p: unknown;
         origin?: number;
-    }, p_cls: string): WmDetection | null {
+    }, p_cls: string, p_classes?: readonly string[] | null): WmDetection | null {
     const p = p_fields.p;
     if (p === null || typeof p !== 'object') return null;
     const po: Record<string, unknown> = p as Record<string, unknown>;
-    if (typeof po.class === 'string' && po.class !== p_cls) return null;
+    if (typeof po.class === 'string') {
+        if (p_classes !== undefined && p_classes !== null) {
+            if (p_classes.indexOf(po.class) === -1) return null;
+        } else if (po.class !== p_cls) return null;
+    }
     const pos = po.pos;
     if (!Array.isArray(pos) || pos.length < 2 ||
         typeof pos[0] !== 'number' || typeof pos[1] !== 'number' ||

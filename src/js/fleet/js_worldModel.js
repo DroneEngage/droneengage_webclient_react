@@ -75,11 +75,14 @@ class CWorldModelStore {
         try { oh = fn_opHash(op); } catch (e) { oh = ''; }
         const decls = {};
         const serves_decls = {};
+        const classes_decls = {};
         if (op.events !== null && typeof op.events === 'object') {
             for (const [name, decl] of Object.entries(op.events)) {
                 if (decl === null || typeof decl !== 'object') continue;
                 if (typeof decl.target === 'string') decls[name] = decl.target;
                 if (typeof decl.serves === 'string') serves_decls[name] = decl.serves;
+                // B4-02 — the accepted detector labels, when declared
+                if (Array.isArray(decl.classes)) classes_decls[name] = decl.classes;
             }
         }
         // P4B-08 — op.confirm: per-class policies, every class absent
@@ -101,6 +104,7 @@ class CWorldModelStore {
         }
         this.m_decls = decls;
         this.m_serves_decls = serves_decls;
+        this.m_classes_decls = classes_decls;
         this.m_policies = policies;
     }
 
@@ -145,7 +149,7 @@ class CWorldModelStore {
               // the receiver-local instant the detection happened:
               // rx_mono minus the envelope's sender-relative age
               origin: rx_mono - ((typeof env.age === 'number' && isFinite(env.age)) ? env.age : 0) },
-            cls);
+            cls, this.m_classes_decls[env.n] !== undefined ? this.m_classes_decls[env.n] : null);
         if (det === null) return;
 
         const m = this.fn_modelFor(env.run, true);

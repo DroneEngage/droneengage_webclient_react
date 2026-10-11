@@ -1,0 +1,72 @@
+{
+  "_test": {
+    "role": "watcher",
+    "vehicle": "copter"
+  },
+  "_note": "B4-02 — one classes-declared detection (de.package/2.4 + fleet.event_target_classes), one plain target event (unchanged equality filter), one TTL signal.",
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "classes_decl",
+  "roles": {
+    "watcher": {
+      "count": 1
+    }
+  },
+  "events": {
+    "detect.person": {
+      "target": "person",
+      "classes": [
+        "human",
+        "pedestrian"
+      ],
+      "payload": {
+        "pos": "geo",
+        "unc_m": "number",
+        "conf": "number"
+      }
+    },
+    "see.fire": {
+      "target": "fire",
+      "payload": {
+        "pos": "geo",
+        "conf": "number"
+      }
+    },
+    "go.now": {
+      "ttl_s": 60
+    }
+  },
+  "missions": {
+    "watcher": {
+      "watch": {
+        "trigger": "op.start",
+        "steps": [
+          {
+            "id": "t",
+            "nav": "takeoff",
+            "alt": 40
+          },
+          {
+            "id": "w1",
+            "nav": "wp",
+            "pos": [
+              30.1,
+              31.2,
+              60
+            ]
+          },
+          {
+            "id": "g1",
+            "gate": {
+              "event": "detect.person",
+              "max_age_s": 900
+            },
+            "timeout": 300,
+            "on_timeout": "rtl"
+          }
+        ],
+        "end": "hold"
+      }
+    }
+  }
+}

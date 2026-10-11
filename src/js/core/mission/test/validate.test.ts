@@ -1262,6 +1262,51 @@ describe('P4A-02 event ttl_s / target', () => {
         op3.events['det.vehicle'] = { target: 'vehicle' };
         expectErrAt(validateOperation(op3), 'events.det.vehicle.payload.pos');
     });
+
+    it('B4-02 — accepts a non-empty distinct classes list on a target', () => {
+        const op = clone(FLEET_TINY);
+        op.events['det.person'] = {
+            payload: { pos: 'geo', conf: 'number' },
+            target: 'person',
+            classes: ['human', 'pedestrian'],
+        };
+        expect(validateOperation(op).errors).toEqual([]);
+    });
+
+    it('B4-02 — rejects classes without a target', () => {
+        const op = clone(FLEET_TINY);
+        op.events['ev.one'] = { classes: ['human'] };
+        expectErrAt(validateOperation(op), 'events.ev.one.classes');
+    });
+
+    it('B4-02 — rejects an empty classes array', () => {
+        const op = clone(FLEET_TINY);
+        op.events['det.person'] = {
+            payload: { pos: 'geo' }, target: 'person', classes: [],
+        };
+        expectErrAt(validateOperation(op), 'events.det.person.classes');
+    });
+
+    it('B4-02 — rejects duplicate, non-string and >64-char entries', () => {
+        const op = clone(FLEET_TINY);
+        op.events['det.person'] = {
+            payload: { pos: 'geo' }, target: 'person',
+            classes: ['human', 'human'],
+        };
+        expectErrAt(validateOperation(op), 'events.det.person.classes');
+        const op2 = clone(FLEET_TINY);
+        op2.events['det.person'] = {
+            payload: { pos: 'geo' }, target: 'person',
+            classes: ['human', 42],
+        };
+        expectErrAt(validateOperation(op2), 'events.det.person.classes');
+        const op3 = clone(FLEET_TINY);
+        op3.events['det.person'] = {
+            payload: { pos: 'geo' }, target: 'person',
+            classes: [`x${'a'.repeat(64)}`],
+        };
+        expectErrAt(validateOperation(op3), 'events.det.person.classes');
+    });
 });
 
 describe('P4A-02 phases, end and peer_lost', () => {

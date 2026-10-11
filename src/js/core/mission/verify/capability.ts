@@ -28,6 +28,11 @@
  *                    pattern — the Supervisor feeds the plan's own emits
  *                    back, so only the plan itself can release the wait
  *                    (PF-02).
+ *   CAP-008  warning a detect.* target event's class list (B4-02:
+ *                    `target` ∪ `classes`) has no bound unit whose
+ *                    `visual_tracker.start` advert lists the label in
+ *                    its `class` enum — every detection it produces
+ *                    would be dropped by the world-model filter.
  *
  * Context (V4): CAP-002/003/005 `needs: binding, registries`, CAP-004
  * `binding, fleet`. CAP-001 always runs: unbound roles are checked
@@ -65,6 +70,7 @@ export const CAP_CLASS_RULE = 'CAP-004';
 export const CAP_ALIAS_RULE = 'CAP-005';
 export const CAP_RESOURCE_RULE = 'CAP-006';
 export const CAP_COMMAND_WAIT_RULE = 'CAP-007';
+export const CAP_LABEL_RULE = 'CAP-008';
 
 /* ------------------------------------------------------------------ *
  *  Registry normalization                                              *
@@ -663,6 +669,100 @@ fn_registerRule({
                     });
                 }
             }
+        }
+    },
+});
+
+/* ------------------------------------------------------------------ *
+ *  CAP-008 — a detect.* target's labels vs the bound AI advert (B4-02) *
+ * ------------------------------------------------------------------ */
+
+fn_registerRule({
+    id: CAP_LABEL_RULE,
+    title: 'a detect target class no bound AI module reports',
+    level: 'op',
+    needs: ['binding', 'registries'],
+    run(input, ctx, emit) {
+        const op = input as Operation;
+        // the detect.* target declarations: a detection payload 'class'
+        // counts only against this label set (B4-02: `classes` replaces
+        // the equality-to-target test; target alone does not qualify
+        // unless listed — but an advert covering either still proves a
+        // producing module exists)
+        interface DetectDecl { name: string; target: string; labels: string[]; path: string }
+        const decls: DetectDecl[] = [];
+        for (const [name, decl] of Object.entries(op.events ?? {})) {
+            if (name.split('.')[0] !== 'detect') continue;
+            if (decl === null || typeof decl !== 'object') continue;
+            const d = decl as { target?: unknown; classes?: unknown };
+            if (typeof d.target !== 'string') continue;
+            const labels = [d.target];
+            if (Array.isArray(d.classes)) {
+                for (const c of d.classes)
+                    if (typeof c === 'string' && !labels.includes(c)) labels.push(c);
+            }
+            decls.push({ name, target: d.target, labels, path: `events.${name}` });
+        }
+        if (decls.length === 0) return;
+
+        // every bound unit across all roles
+        const units = new Set<string>();
+        for (const list of Object.values(ctx.binding ?? {})) {
+            for (const u of list ?? [])
+                if (typeof u === 'string') units.add(u);
+        }
+        if (units.size === 0) {
+            emit({
+                sev: 'info', path: 'events',
+                msg: 'no unit is bound — the detection label check did not run',
+            });
+            return;
+        }
+
+        // the labels bound units' AI adverts offer: a unit counts when
+        // it serves the detect path (camera / detect / visual_tracker);
+        // `unconstrained` = a start action whose class param is not an
+        // enum (free-form labels — anything may be produced)
+        const offered = new Set<string>();
+        let saw_ai = false;
+        let unconstrained = false;
+        for (const u of units) {
+            const reg = fn_asRegistry(ctx.registries?.[u], u);
+            if (reg === undefined || reg.source !== 'unit') continue;
+            const nss = reg.namespaces();
+            if (!nss.has('camera') && !nss.has('detect')
+                && !nss.has('visual_tracker')) continue;
+            const start = reg.advertOf?.('visual_tracker')?.actions?.['start'];
+            if (start === undefined) continue;
+            saw_ai = true;
+            const values = start.params?.['class']?.values;
+            if (!Array.isArray(values)) {
+                unconstrained = true;
+                continue;
+            }
+            for (const v of values)
+                if (typeof v === 'string') offered.add(v);
+        }
+        if (!saw_ai) {
+            emit({
+                sev: 'info', path: 'events',
+                msg: 'no bound unit has reported a visual_tracker.start ' +
+                     'advert yet — the detection label check did not run',
+            });
+            return;
+        }
+        for (const d of decls) {
+            if (unconstrained || d.labels.some((l) => offered.has(l))) continue;
+            emit({
+                sev: 'warning', path: d.path,
+                data: { labels: d.labels, offered: [...offered].sort() },
+                msg: `detections of '${d.target}' will be dropped — no ` +
+                     'bound AI module reports the label ' +
+                     `(accepted: ${d.labels.map((l) => `'${l}'`).join(', ')}; ` +
+                     `advertised: ${offered.size > 0
+                         ? [...offered].sort().map((l) => `'${l}'`).join(', ')
+                         : 'none'})`,
+            });
         }
     },
 });

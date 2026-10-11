@@ -2353,6 +2353,124 @@
         "digest_input": "d1:candidate:1",
         "digest": "eb53f831d8f5fc15"
       }
+    },
+    {
+      "name": "B4-02: payload class in the declared classes list counts",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "src": "u1",
+          "classes": [
+            "human",
+            "pedestrian"
+          ],
+          "p": {
+            "pos": [
+              31,
+              35
+            ],
+            "class": "human"
+          }
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 50,
+            "conf": 0.5,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1",
+        "digest": "eb53f831d8f5fc15"
+      }
+    },
+    {
+      "name": "B4-02: payload class equal to target but not in classes is dropped",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "src": "u1",
+          "classes": [
+            "human"
+          ],
+          "p": {
+            "pos": [
+              31,
+              35
+            ],
+            "class": "person"
+          }
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [],
+        "digest_input": "",
+        "digest": "e3b0c44298fc1c14"
+      }
+    },
+    {
+      "name": "B4-02: null payload class counts with classes declared",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "src": "u1",
+          "classes": [
+            "human"
+          ],
+          "p": {
+            "pos": [
+              31,
+              35
+            ],
+            "class": null
+          }
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 50,
+            "conf": 0.5,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1",
+        "digest": "eb53f831d8f5fc15"
+      }
     }
   ]
 }

@@ -1,0 +1,60 @@
+{
+    "_note": "B4-02 - CAP-008 good ctx: u1's start advert offers human/car; 'human' is in the op's classes - covered.",
+    "binding": {
+        "eye": [
+            "u1"
+        ]
+    },
+    "registries": {
+        "u1": {
+            "caps": {
+                "camera": {
+                    "ch": "c1",
+                    "module": "de_camera",
+                    "ver": "1.0",
+                    "advert": {
+                        "schema": "de.cap/1",
+                        "ns": "camera",
+                        "module": "de_camera",
+                        "ver": "1.0",
+                        "actions": {
+                            "capture": {}
+                        },
+                        "events": {
+                            "captured": {}
+                        }
+                    }
+                },
+                "visual_tracker": {
+                    "ch": "c1",
+                    "module": "de_tracker",
+                    "ver": "1.0",
+                    "advert": {
+                        "schema": "de.cap/1",
+                        "ns": "visual_tracker",
+                        "module": "de_tracker",
+                        "ver": "1.0",
+                        "actions": {
+                            "start": {
+                                "params": {
+                                    "class": {
+                                        "type": "enum",
+                                        "values": [
+                                            "human",
+                                            "car"
+                                        ]
+                                    }
+                                }
+                            },
+                            "track": {},
+                            "untrack": {}
+                        },
+                        "events": {}
+                    }
+                }
+            },
+            "state": {},
+            "t": 0
+        }
+    }
+}

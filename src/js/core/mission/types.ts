@@ -458,6 +458,15 @@ export interface EventDecl {
      * model (P4A-08); the payload must declare pos:'geo'.
      */
     target?: string;
+    /**
+     * B4-02 — the detector labels that count as `target`: a non-empty
+     * array of distinct strings (1-64 chars each), valid only together
+     * with `target`. When present, a payload `class` string counts only
+     * when it is listed here; when absent, `class` must equal `target`
+     * (unchanged). Lets a target accept labels that are not class ids
+     * ("cell phone") or synonyms ("human" -> person).
+     */
+    classes?: string[];
 }
 
 export interface TriggerRef {
@@ -865,6 +874,13 @@ export interface FleetMeta {
      */
     event_targets?: Record<string, string>;
     /**
+     * B4-02 — every classes-declared event name -> its accepted detector
+     * labels. Op-wide like event_targets; present only when some
+     * declaration carries `classes` (which also bumps the package schema
+     * to 'de.package/2.4').
+     */
+    event_target_classes?: Record<string, string[]>;
+    /**
      * P4B-08 — every serves-declared event name -> the target class it
      * serves. Op-wide like event_targets: a vehicle must classify a
      * peer's serve mark even when its own role never uses that event.
@@ -935,8 +951,11 @@ export interface Package {
      *                    it instead of half-running it (review X1).
      * 'de.package/2.3' — `templates` present (P4B-01); carries every 2.2
      *                    feature.
+     * 'de.package/2.4' — `fleet.event_target_classes` present (B4-02);
+     *                    bumps only when a declaration carries `classes`.
      */
-    schema: 'de.package/2' | 'de.package/2.1' | 'de.package/2.2' | 'de.package/2.3';
+    schema: 'de.package/2' | 'de.package/2.1' | 'de.package/2.2' | 'de.package/2.3' |
+            'de.package/2.4';
     op: string;
     /**
      * P4A-02 — "sha256:" + canonical JSON of the whole operation document

@@ -2551,6 +2551,30 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                         err(`${epath}.payload.pos`, `event '${name}' has a target — its payload must declare pos:'geo' (unc_m/conf:'number' optional)`);
                     }
                 }
+                // B4-02 — classes: the detector labels that count for this
+                // target. Valid only with 'target'; a non-empty array of
+                // distinct strings, each 1-64 chars.
+                if (decl.classes !== undefined) {
+                    const cpath = `${epath}.classes`;
+                    if (decl.target === undefined) {
+                        err(cpath, `classes on event '${name}' requires a target — it is the accepted-label list for that class`);
+                    }
+                    if (!Array.isArray(decl.classes) || decl.classes.length === 0) {
+                        err(cpath, `classes must be a non-empty array of detector labels`);
+                    } else {
+                        const seen = new Set<string>();
+                        for (const c of decl.classes) {
+                            if (typeof c !== 'string' || c.length < 1 || c.length > 64) {
+                                err(cpath, `each classes entry must be a string of 1-64 chars`);
+                                break;
+                            }
+                            if (seen.has(c)) {
+                                err(cpath, `duplicate classes entry '${c}'`);
+                            }
+                            seen.add(c);
+                        }
+                    }
+                }
                 // P4B-08 — an event can serve a target class; it must carry
                 // the target's tid in its payload.
                 if (decl.serves !== undefined) {

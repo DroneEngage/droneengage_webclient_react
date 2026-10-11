@@ -718,6 +718,12 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
             if (decl.serves !== undefined) {
                 (fleet.event_serves ??= {})[name] = decl.serves;
             }
+            // B4-02 — accepted-label lists ride the fleet block the same
+            // way: a peer must apply them even when its own role never
+            // references the event name
+            if (decl.classes !== undefined) {
+                (fleet.event_target_classes ??= {})[name] = [...decl.classes];
+            }
         }
         if (sticky.length > 0) {
             fleet.event_sticky = sticky.sort();
@@ -841,6 +847,14 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         if (fences.length > 0) {
             pkg.fences = fences;
         }
+    }
+
+    // B4-02 — de.package/2.4: fleet.event_target_classes. Bumps only when
+    // some declaration carries 'classes' — every other input keeps its
+    // 2/2.1/2.2/2.3 byte-identical golden.
+    if (pkg.fleet !== undefined && pkg.fleet.event_target_classes !== undefined &&
+        Object.keys(pkg.fleet.event_target_classes).length > 0) {
+        pkg.schema = 'de.package/2.4';
     }
 
     if (errors.length > 0) {

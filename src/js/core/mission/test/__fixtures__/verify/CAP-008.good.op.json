@@ -1,0 +1,24 @@
+{
+    "_note": "B4-02 — CAP-008 GOOD: same detect.detected labels [person, human]; the bound unit's visual_tracker.start advert offers [human, car] — 'human' is covered, no finding.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap008_good",
+    "roles": { "eye": { "count": 1, "vehicle": "copter", "requires": ["camera", "visual_tracker"] } },
+    "events": {
+        "detect.detected": {
+            "target": "person", "classes": ["person", "human"],
+            "payload": { "pos": "geo", "conf": "number" }
+        }
+    },
+    "missions": {
+        "eye": {
+            "main": {
+                "trigger": "op.start", "end": "rtl",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] }
+                ]
+            }
+        }
+    }
+}

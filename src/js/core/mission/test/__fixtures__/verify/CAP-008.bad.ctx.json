@@ -1,0 +1,60 @@
+{
+    "_note": "B4-02 - CAP-008 bad ctx: u1's start advert offers car/phone only; the op's accepted labels [person, human] have no producer.",
+    "binding": {
+        "eye": [
+            "u1"
+        ]
+    },
+    "registries": {
+        "u1": {
+            "caps": {
+                "camera": {
+                    "ch": "c1",
+                    "module": "de_camera",
+                    "ver": "1.0",
+                    "advert": {
+                        "schema": "de.cap/1",
+                        "ns": "camera",
+                        "module": "de_camera",
+                        "ver": "1.0",
+                        "actions": {
+                            "capture": {}
+                        },
+                        "events": {
+                            "captured": {}
+                        }
+                    }
+                },
+                "visual_tracker": {
+                    "ch": "c1",
+                    "module": "de_tracker",
+                    "ver": "1.0",
+                    "advert": {
+                        "schema": "de.cap/1",
+                        "ns": "visual_tracker",
+                        "module": "de_tracker",
+                        "ver": "1.0",
+                        "actions": {
+                            "start": {
+                                "params": {
+                                    "class": {
+                                        "type": "enum",
+                                        "values": [
+                                            "car",
+                                            "phone"
+                                        ]
+                                    }
+                                }
+                            },
+                            "track": {},
+                            "untrack": {}
+                        },
+                        "events": {}
+                    }
+                }
+            },
+            "state": {},
+            "t": 0
+        }
+    }
+}

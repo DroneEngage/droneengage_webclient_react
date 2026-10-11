@@ -1,0 +1,210 @@
+{
+  "schema": "de.package/2.4",
+  "op": "classes_decl",
+  "op_hash": "sha256:e66d0b4934ebb6bd578e95e03d97dc54a9b7f117541ef9a96b8710c884c048cd",
+  "role": "watcher",
+  "vehicle": {
+    "type": "copter"
+  },
+  "requires": [],
+  "fc_items": [
+    {
+      "c": 22,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        40
+      ]
+    },
+    {
+      "c": 16,
+      "ft": 3,
+      "mv": [
+        0,
+        5,
+        0,
+        0,
+        30.1,
+        31.2,
+        60
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.1,
+        31.2,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 19,
+      "ft": 3,
+      "mv": [
+        300,
+        0,
+        0,
+        0,
+        30.1,
+        31.2,
+        60
+      ]
+    },
+    {
+      "c": 20,
+      "ft": 2,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "c": 17,
+      "ft": 3,
+      "mv": [
+        0,
+        0,
+        0,
+        0,
+        30.1,
+        31.2,
+        60
+      ]
+    }
+  ],
+  "missions": {
+    "watch": {
+      "trigger": {
+        "type": "op.start"
+      },
+      "priority": 0,
+      "segment": {
+        "start": 1,
+        "end": 7
+      },
+      "end_state": "hold",
+      "end_backstop": {
+        "timeout": 300,
+        "then": "rtl"
+      }
+    }
+  },
+  "manifest": [
+    {
+      "seq": 1,
+      "mission": "watch",
+      "step": "t",
+      "kind": "nav.takeoff"
+    },
+    {
+      "seq": 2,
+      "mission": "watch",
+      "step": "w1",
+      "kind": "nav.wp"
+    },
+    {
+      "seq": 3,
+      "mission": "watch",
+      "step": "g1",
+      "kind": "gate.hold",
+      "event": "detect.person",
+      "max_age_s": 900,
+      "timeout": 300,
+      "on_timeout": "rtl",
+      "release": 5
+    },
+    {
+      "seq": 4,
+      "mission": "watch",
+      "step": "g1",
+      "kind": "gate.contingency"
+    },
+    {
+      "seq": 5,
+      "mission": "watch",
+      "step": "end",
+      "kind": "end.hold"
+    },
+    {
+      "seq": 6,
+      "mission": "watch",
+      "step": "end",
+      "kind": "end.contingency"
+    },
+    {
+      "seq": 7,
+      "mission": "watch",
+      "step": "end",
+      "kind": "end.guard"
+    }
+  ],
+  "events": {
+    "detect.person": {
+      "target": "person",
+      "classes": [
+        "human",
+        "pedestrian"
+      ],
+      "payload": {
+        "pos": "geo",
+        "unc_m": "number",
+        "conf": "number"
+      }
+    }
+  },
+  "handlers": {},
+  "fleet": {
+    "roles": {
+      "watcher": {
+        "count": 1
+      }
+    },
+    "phases": [],
+    "event_ttl": {
+      "go.now": 60
+    },
+    "event_targets": {
+      "detect.person": "person",
+      "see.fire": "fire"
+    },
+    "event_target_classes": {
+      "detect.person": [
+        "human",
+        "pedestrian"
+      ]
+    },
+    "event_sticky": [
+      "detect.person",
+      "see.fire"
+    ]
+  },
+  "hash": "sha256:c24ae18f829627f0db3c05cb70bc35f66ed80c989fa0af9c6dc3f0aee6834df4"
+}

@@ -415,6 +415,13 @@
                     "$ref": "#/$defs/stepId",
                     "description": "P4A-02 — a class name: the event is a DETECTION of that class and feeds the world model (P4A-08). Its payload must declare pos:'geo' and may declare unc_m/conf:'number'. P4F-01: a target event is implicitly a fact (persist 'run')."
                 },
+                "classes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+                    "description": "B4-02 — the detector labels that count as this target's class ('cell phone', 'pedestrian' for a 'person' target). Optional; valid only together with 'target'. When present a payload 'class' string counts only if listed; when absent 'class' must equal 'target' (unchanged)."
+                },
                 "serves": {
                     "$ref": "#/$defs/stepId",
                     "description": "P4B-08 — a target class this event SERVES: emitting it marks the target 'served' (P4B-08 step 3). The payload must declare tid:'string' (validator-enforced)."

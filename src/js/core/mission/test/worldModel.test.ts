@@ -38,7 +38,11 @@ const { createHash } = require('crypto');
 interface VectorCase {
     name: string;
     detections: ({ id: string; cls: string; t: number; src: string;
-        origin?: number } & (
+        origin?: number;
+        /** B4-02 — the declaration's accepted-label list, passed as
+         *  fn_wmDetectionFromEvent's p_classes (absent = the legacy
+         *  equality-to-target test) */
+        classes?: string[] } & (
         { pos: [number, number]; unc_m: number; conf: number } |
         /** a raw event payload - routed through fn_wmDetectionFromEvent
          *  (the W5 payload-class filter); a null result means the
@@ -87,7 +91,8 @@ function fn_dets(c: VectorCase): WmDetection[] {
     for (const d of c.detections) {
         if ('p' in d) {
             const det = fn_wmDetectionFromEvent(
-                { id: d.id, src: d.src, t: d.t, n: 'evt', p: d.p }, d.cls);
+                { id: d.id, src: d.src, t: d.t, n: 'evt', p: d.p }, d.cls,
+                d.classes !== undefined ? d.classes : null);
             if (det !== null) out.push(det);
         } else {
             out.push(d);
