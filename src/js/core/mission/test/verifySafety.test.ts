@@ -307,7 +307,7 @@ describe('TASK-P5-03 operation safety rules', () => {
         expect(allowed.some((f) => f.path === 'params.allow_auto_physical')).toBe(true);
     });
 
-    test('SAF-020: a physical action with no approval runs as auto and errors', () => {
+    test('SAF-020: a physical action with no approval is gated as operator on the vehicle and errors', () => {
         const omitted = JSON.parse(JSON.stringify(WITH_PAYLOAD_AUTO));
         delete omitted.missions.solo.main.steps[1].actions[0].approval;
         const errs = ERRS(RULE(fn_verifyOperation(fn_op(omitted)), 'SAF-020'));

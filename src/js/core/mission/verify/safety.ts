@@ -373,16 +373,21 @@ fn_registerRule({
                 const mpath = `missions.${role}.${mid}`;
                 for (const { a, path } of fn_missionActions(m, mpath)) {
                     if (typeof a.do !== 'string' || a.do.split('.')[0] !== 'payload') continue;
-                    // the compiler passes an omitted approval through and the
-                    // supervisor dispatches it ungated — omitted IS auto
+                    // the compiler passes an omitted approval through; the
+                    // vehicle then applies the schema default 'operator'
+                    // (VG-04) — the GCS-side error stays so authors write
+                    // their intent explicitly
                     if (a.approval !== 'auto' && a.approval !== undefined) continue;
                     emit({
                         sev, path: a.approval === undefined ? path : `${path}.approval`,
                         where: { role, mission: mid },
                         msg: `physical action '${a.do}' is ` +
-                             (a.approval === undefined ? 'missing an approval (runs as auto)' : 'auto-approved') +
-                             ' — a payload release needs a real approval policy (operator or ' +
-                             '{auto_with_veto: s})',
+                             (a.approval === undefined
+                                ? "missing an approval — the vehicle gates it as 'operator' " +
+                                  "(anchor it on a hold) or write approval:'auto' with " +
+                                  'params.allow_auto_physical'
+                                : 'auto-approved — a payload release needs a real approval ' +
+                                  "policy (operator or {auto_with_veto: s})"),
                     });
                 }
                 // a template activation on a ground-start role IS a launch —
