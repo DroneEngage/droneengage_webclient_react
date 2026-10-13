@@ -1,0 +1,167 @@
+/* TASK-CS-03 — ClssCollabDiagram: the collaboration storyboard card.
+ * Dark-glass panel; actors are role-colour rings with stroke icons,
+ * arrows carry a Dewey badge and form as the cursor passes. */
+
+.cb-card {
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 8px;
+}
+
+.cb-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* ---- actors -------------------------------------------------------- */
+
+.cb-actor .cb-dot {
+    fill: rgba(20, 26, 40, 0.95);
+    stroke-width: 2;
+}
+
+.cb-actor .cb-stack {
+    fill: rgba(20, 26, 40, 0.9);
+    stroke: rgba(255, 255, 255, 0.25);
+    stroke-width: 1;
+}
+
+.cb-actor[data-dim="1"] {
+    opacity: 0.35;
+}
+
+.cb-actor .cb-name {
+    fill: #e9ecef;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.cb-actor .cb-sub {
+    fill: #868e96;
+    font-size: 9px;
+}
+
+.cb-actor .cb-units rect {
+    fill: rgba(60, 66, 84, 0.9);
+    stroke: rgba(255, 255, 255, 0.2);
+}
+
+.cb-actor .cb-units text {
+    fill: #ced4da;
+    font-size: 8px;
+}
+
+/* ---- messages ------------------------------------------------------- */
+
+.cb-msg .cb-arrow {
+    fill: none;
+    stroke: #adb5bd;
+    stroke-width: 1.6;
+    marker-end: none;
+    cursor: pointer;
+}
+
+.cb-msg .cb-glow {
+    stroke: rgba(120, 190, 255, 0.5);
+    stroke-width: 7;
+}
+
+.cb-msg .cb-badge rect {
+    fill: #1c2433;
+    stroke: #596273;
+}
+
+.cb-msg .cb-badge text {
+    fill: #e9ecef;
+    font-size: 9px;
+    font-family: monospace;
+}
+
+.cb-msg .cb-event {
+    fill: #adb5bd;
+    font-size: 9px;
+}
+
+.cb-msg[data-state="future"] {
+    opacity: 0.25;
+}
+
+.cb-msg[data-state="future"] .cb-arrow {
+    stroke-dasharray: 5 4;
+}
+
+.cb-msg[data-state="unknown"] .cb-arrow {
+    stroke: #868e96;
+    stroke-dasharray: 4 4;
+}
+
+.cb-msg[data-state="unknown"] .cb-badge rect {
+    stroke: #868e96;
+    stroke-dasharray: 3 3;
+}
+
+.cb-msg[data-state="dead"] .cb-arrow {
+    stroke: #ff6b6b;
+    stroke-dasharray: 4 4;
+}
+
+.cb-msg[data-state="dead"] .cb-badge rect {
+    stroke: #ff6b6b;
+}
+
+.cb-msg[data-state="forming"] .cb-arrow {
+    stroke-width: 2.4;
+}
+
+.cb-comet-dot {
+    fill: #ffffff;
+}
+
+.cb-comet-halo {
+    fill: rgba(255, 255, 255, 0.25);
+}
+
+.cb-pulse {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.7);
+    stroke-width: 1.5;
+    animation: cb-pulse 0.9s ease-out forwards;
+}
+
+@keyframes cb-pulse {
+    from { stroke-opacity: 0.9; r: 15; }
+    to   { stroke-opacity: 0;   r: 30; }
+}
+
+/* ---- legend ---------------------------------------------------------- */
+
+.cb-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 4px 6px 2px;
+    font-size: 9px;
+    color: #868e96;
+}
+
+.cb-legend .cb-lg {
+    display: inline-block;
+    width: 14px;
+    height: 2px;
+    margin-right: 4px;
+    vertical-align: middle;
+    background: #adb5bd;
+}
+
+.cb-legend .cb-lg.dashed { background: repeating-linear-gradient(90deg, #adb5bd 0 4px, transparent 4px 7px); }
+.cb-legend .cb-lg.grey   { background: repeating-linear-gradient(90deg, #868e96 0 4px, transparent 4px 7px); }
+.cb-legend .cb-lg.dead   { background: repeating-linear-gradient(90deg, #ff6b6b 0 4px, transparent 4px 7px); }
+.cb-legend .cb-lg.comet  { background: radial-gradient(circle, #fff 40%, transparent 60%); }
+.cb-legend .cb-lg.ring   { background: transparent; border: 1.5px solid #adb5bd; border-radius: 50%; height: 10px; width: 10px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .cb-pulse { animation: none; display: none; }
+    .cb-comet { display: none; }
+}
