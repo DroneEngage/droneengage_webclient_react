@@ -15,7 +15,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../../js/i18n.js';
-import { ClssPlanStoryView } from '../jsc_plan_story_view.jsx';
+import { ClssPlanStoryView, fn_storyModel } from '../jsc_plan_story_view.jsx';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 
 const FS = require('fs');
@@ -167,8 +167,74 @@ describe('ClssPlanStoryView', () => {
         const { view } = render(SAR);
         const chips = view.querySelectorAll('.psv-assump-chip');
         expect(chips.length).toBeGreaterThan(0);
-        // read-only: chips are labels, not inputs
-        expect(view.querySelectorAll('.psv-assump-chip input').length).toBe(0);
+    });
+
+    test('CS-04b: +1m on an assumption shifts the downstream plan 60 s, keeps the op clean', () => {
+        const { view } = render(SAR);
+        // pick an event assumption on the critical path — 'sys.target_state'
+        // (person detected) gates the deliver/drop chain feeding the end
+        // rule, so +60 s on it moves the predicted end by 60 s
+        const chip = [...view.querySelectorAll('.psv-assump-chip')]
+            .find((c) => c.getAttribute('data-key') === 'sys.target_state')
+            ?? [...view.querySelectorAll('.psv-assump-chip')]
+                .find((c) => !(c.getAttribute('data-key') ?? '').startsWith('manual:'))
+            ?? view.querySelector('.psv-assump-chip');
+        const chipKey = chip.getAttribute('data-key');
+        const chipT = chip.querySelector('.psv-assump-tv').textContent;
+        // every message row's displayed T+ before the override
+        const before = new Map();
+        for (const r of view.querySelectorAll('[data-role="psv-msg"]')) {
+            before.set(r.getAttribute('data-mid'),
+                r.querySelector('.psv-t').textContent);
+        }
+        const endBefore = fn_storyModel(SAR, [], {}).pred.t_end_nom_s;
+        const dirtyBefore = js_opStore.fn_getSnapshot().dirty;
+        act(() => {
+            chip.querySelector('[data-role="psv-assump-plus"]')
+                .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        // the chip now shows the later time and the override style
+        const after = view.querySelector(`.psv-assump-chip[data-key="${chipKey}"]`);
+        expect(after.querySelector('.psv-assump-tv').textContent).not.toBe(chipT);
+        expect(after.className).toContain('over');
+        // every timed row whose event was at/after the assumption moved 60 s
+        const parse = (s) => {
+            const m = s.match(/T\+(\d+):(\d+)/);
+            return m === null ? null : Number(m[1]) * 60 + Number(m[2]);
+        };
+        const bad = [];
+        let moved = 0;
+        let assumedMoved = false;
+        const chipEv = chip.getAttribute('data-key');
+        for (const r of view.querySelectorAll('[data-role="psv-msg"]')) {
+            const id = r.getAttribute('data-mid');
+            const b4 = parse(before.get(id));
+            const now = parse(r.querySelector('.psv-t').textContent);
+            if (b4 === null || now === null) continue;
+            // a row either stays put (causally upstream / independent)
+            // or moves exactly +60 s — never anything else
+            if (now !== b4 && now !== b4 + 60) bad.push(`${id}:${b4}->${now}`);
+            if (b4 < parse(chipT) && now !== b4) bad.push(`early ${id}:${b4}->${now}`);
+            if (now === b4 + 60) {
+                moved++;
+                // the assumed delivery of THIS event carries the tag
+                if (r.querySelector('.psv-assumed') !== null
+                    && r.querySelector('.psv-ev')?.textContent === chipEv)
+                    assumedMoved = true;
+            }
+        }
+        expect(bad).toEqual([]);
+        expect(moved).toBeGreaterThan(0);
+        // the assumed event's own external delivery moved with it
+        expect(assumedMoved).toBe(true);
+        // the predicted end moved by a minute too — on the model, the
+        // same override re-runs fn_predictTimeline with {key -> t_s+60}
+        const base = fn_storyModel(SAR, [], {});
+        const a0 = base.pred.assumed.find((a) => a.key === chipKey);
+        const shifted = fn_storyModel(SAR, [], { [chipKey]: a0.t_s + 60 });
+        expect(shifted.pred.t_end_nom_s).toBe(endBefore + 60);
+        // overrides live in component state — the op stays clean
+        expect(js_opStore.fn_getSnapshot().dirty).toBe(dirtyBefore);
     });
 
     test('a TIM-001 finding lands the badge on the affected arrow and row', () => {

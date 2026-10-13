@@ -197,7 +197,28 @@
     border: 1px dashed rgba(255, 212, 59, 0.5);
     border-radius: 8px;
     padding: 0 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
 }
+
+.psv-assump-chip.over {
+    border-style: solid;
+    background: rgba(255, 212, 59, 0.08);
+}
+
+.psv-assump-chip button {
+    background: none;
+    border: none;
+    color: #ffd43b;
+    font-size: 10px;
+    padding: 0 2px;
+    cursor: pointer;
+}
+
+.psv-assump-chip button:hover { color: #fff3bf; }
+
+.psv-assump-tv { font-family: monospace; }
 
 /* ---- message list + details ------------------------------------------- */
 

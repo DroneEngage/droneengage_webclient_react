@@ -121,12 +121,15 @@ function fn_flaggedMessages(p_collab, p_findings) {
     return flag;
 }
 
-/** the whole derived model, memoized on the op reference. */
-function fn_storyModel(p_op, p_findings) {
+/** the whole derived model, memoized on the op reference. CS-04b:
+ *  p_overrides = assumption key -> t_s — fed to fn_predictTimeline's
+ *  assumptions override so the prediction re-runs; component state
+ *  only, never written into the op. Exported for the tests. */
+export function fn_storyModel(p_op, p_findings, p_overrides) {
     try {
         const graph = fn_opGraph(p_op);
         const collab = fn_collabGraph(graph);
-        const pred = fn_predictTimeline(p_op, undefined, graph);
+        const pred = fn_predictTimeline(p_op, undefined, graph, undefined, p_overrides);
         const times = fn_messageTimes(collab, pred);
         const groups = [...new Set(
             Object.values(times).filter((t) => typeof t === 'number'))]
@@ -163,8 +166,10 @@ export function ClssPlanStoryView() {
     const c_state = useOpStore();
     const c_op = c_state.op;
     const c_findings = c_state.checks?.findings ?? [];
-    const c_model = useMemo(() => (c_op === null ? null : fn_storyModel(c_op, c_findings)),
-        [c_op, c_findings]);
+    const [m_over, setOver] = useState({});   // CS-04b assumption overrides (key -> t_s)
+    const c_model = useMemo(
+        () => (c_op === null ? null : fn_storyModel(c_op, c_findings, m_over)),
+        [c_op, c_findings, m_over]);
 
     const [m_cursor, setCursor] = useState(0);
     const [m_playing, setPlaying] = useState(false);
@@ -173,6 +178,11 @@ export function ClssPlanStoryView() {
     const [m_sel, setSel] = useState(null);
     const m_raf = useRef(0);
     const m_last = useRef(0);
+
+    /* a new document drops the playback + override state */
+    useEffect(() => {
+        setCursor(0); setSel(null); setOver({}); setPlaying(false);
+    }, [c_op]);
 
     const c_endMs = c_model === null ? 0
         : Math.max(1000,
@@ -367,7 +377,8 @@ export function ClssPlanStoryView() {
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="psv-step" onClick={fn_step}>
                     {fn_T('storyStep', 'Step')}</button>
-                <span className="psv-clock" data-role="psv-clock">
+                <span className="psv-clock" data-role="psv-clock"
+                    data-end={fn_mmss(c_endMs)}>
                     T+{fn_mmss(m_cursor)}
                     <span className="psv-clock-of">
                         {fn_T('storyOf', 'of')} T+{fn_mmss(c_endMs)}
@@ -451,9 +462,22 @@ export function ClssPlanStoryView() {
                             <span className="psv-assump-t">
                                 {fn_T('storyAssumptions', 'assumed (not produced in the plan)')}</span>
                             {pred.assumed.map((a) => (
-                                <span key={a.key} className="psv-assump-chip"
+                                <span key={a.key}
+                                    className={'psv-assump-chip'
+                                        + (a.overridden === true ? ' over' : '')}
                                     data-key={a.key} title={a.why}>
-                                    {a.event ?? a.key} · T+{fn_mmss(a.t_s * 1000)}
+                                    {a.event ?? a.key}
+                                    <button type="button" data-role="psv-assump-minus"
+                                        data-key={a.key}
+                                        onClick={() => setOver((o) => ({
+                                            ...o, [a.key]: Math.max(0, a.t_s - 60),
+                                        }))}>&minus;1m</button>
+                                    <span className="psv-assump-tv">T+{fn_mmss(a.t_s * 1000)}</span>
+                                    <button type="button" data-role="psv-assump-plus"
+                                        data-key={a.key}
+                                        onClick={() => setOver((o) => ({
+                                            ...o, [a.key]: a.t_s + 60,
+                                        }))}>+1m</button>
                                 </span>))}
                         </div>)}
                 </div>
