@@ -58,6 +58,12 @@ jest.mock('../../../../js/fleet/js_fleetRoster.js', () => ({
     js_fleetRoster: { fn_unitName: (p) => p },
 }));
 
+const FS = require('fs');
+const PATH = require('path');
+const SAR = () => JSON.parse(FS.readFileSync(PATH.join(__dirname,
+    '../../../../js/core/mission/test/__golden__',
+    'op_sar_forest.op.json'), 'utf8'));
+
 const T0 = 5_000_000;
 const RUN = 'run-cs05ui';
 
@@ -190,5 +196,32 @@ describe('ClssRunCollab mount', () => {
         expect(arrow === null ||
             arrow.getAttribute('data-state') === 'future').toBe(true);
         expect(view.querySelector('[data-role="rcb-row"]')).toBeNull();
+    });
+
+    test('a truncated wire op_hash (16 hex) still binds the workspace ' +
+        'plan — the SITL path', () => {
+        const { js_opStore } = jest.requireActual(
+            '../../../../js/core/mission/workspace/opStore');
+        const { fn_opHash } = jest.requireActual(
+            '../../../../js/core/mission/packageHash');
+        const spy = jest.spyOn(js_opStore, 'fn_getSnapshot')
+            .mockReturnValue({ op: SAR() });
+        try {
+            const hex = fn_opHash(SAR()).slice('sha256:'.length);
+            const run = { ...fn_run(), operation_hash: hex.slice(0, 16) };
+            const { view } = render({ p_run: run });
+            act(() => {
+                view.querySelector('[data-role="run-tl-diagram"]')
+                    .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            // plan joined — no observed-only notice, plan arrows drawn
+            expect(view.querySelector('[data-role="rcb-noplan"]'))
+                .toBeNull();
+            expect(view.querySelectorAll(
+                '[data-role="run-collab"] .cb-msg').length)
+                .toBeGreaterThan(10);
+        } finally {
+            spy.mockRestore();
+        }
     });
 });

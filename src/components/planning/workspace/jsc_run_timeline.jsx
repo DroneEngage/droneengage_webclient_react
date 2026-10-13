@@ -163,7 +163,10 @@ export class ClssRunTimeline extends React.Component {
      * CS-05 — the run's plan: {graph, collab, pred} when the workspace
      * op's hash matches the run's operation_hash (the same guard
      * js_replayCollect.fn_opGraphFor uses), else null — the diagram
-     * then falls back to the observed-only view.
+     * then falls back to the observed-only view. The wire's ms.oh is
+     * the 16-char hex prefix of the op hash, so the compare is on the
+     * 'sha256:'-stripped hex with prefix semantics; a replay journal's
+     * full hash still matches exactly.
      */
     fn_runPlan(p_run) {
         const c_op = js_opStore.fn_getSnapshot()?.op ?? null;
@@ -175,9 +178,12 @@ export class ClssRunTimeline extends React.Component {
             return this.m_plan.m;
         }
         let c_m = null;
-        if (c_op !== null && c_hash !== '') {
+        const c_want = c_hash.startsWith('sha256:') ? c_hash.slice(7) : c_hash;
+        if (c_op !== null && c_want !== '') {
             try {
-                if (fn_opHash(c_op) === c_hash) {
+                const c_have = fn_opHash(c_op).slice('sha256:'.length);
+                if (c_have === c_want ||
+                    (c_want.length >= 16 && c_have.startsWith(c_want))) {
                     const c_graph = fn_opGraph(c_op);
                     c_m = {
                         graph: c_graph,
