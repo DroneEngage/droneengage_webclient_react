@@ -1,0 +1,324 @@
+/**
+ * TASK-CS-05 — collabRun tests.
+ *
+ * Covers the plan join the run/replay collaboration diagram rides on:
+ * fired RunGraph edges bind CollabGraph messages by their OpGraph refs
+ * (consumer tmpl = op_to, emit tmpl = op_from, event for the dock), a
+ * delivery proven only by a grey '?' emitter keeps the message at null
+ * time and lands as an inferred extra, runtime-only nodes (takeover,
+ * operator, alloc) land in extra, fn_collabFromRun renders the run
+ * alone (actors by role, fired edges numbered in received order, grey
+ * producers as '@unknown'), the cursor view hides events past the cut
+ * (live never renders beyond now), and a frozen cursor buffers events
+ * that a jump-to-now then shows already formed (pause/resume).
+ */
+
+import { CRunStore } from '../../run/runStore';
+import type { SupervisorStatusPayload } from '../../../protocol/messages';
+import { fn_mergeReplay } from '../../replay/merge';
+import {
+    fn_runGraph, fn_runGraphReplay, fn_runGraphAt, type RunGraph,
+} from '../runGraph';
+import { fn_collabGraph, COLLAB_ACTOR_UNKNOWN } from '../collab';
+import {
+    fn_collabTimes, fn_collabFromRun, fn_collabDeltas,
+} from '../collabRun';
+import { OPGRAPH_SCHEMA, type OpGraph } from '../opGraph';
+
+// jest injects describe/test/expect at runtime; no @types/jest is installed
+// and @jest/globals drags in the broken @types/node (see tsconfig "types": []).
+/* eslint-disable no-unused-vars -- declaration signatures only */
+declare function describe(name: string, fn: () => void): void;
+declare function test(name: string, fn: () => void): void;
+declare const expect: (actual: any) => any;
+/* eslint-enable no-unused-vars */
+
+const T0 = 1_791_000_000_000;
+const RUN = 'run-cs05';
+
+/* the same static graph shape runGraph.test.ts uses — one emit into a
+ * gate dock, a manual mission, an event-triggered mission. */
+const OPG: OpGraph = {
+    schema: OPGRAPH_SCHEMA, gen: 1, op: 'sar', op_hash: 'sha256:test',
+    nodes: [
+        { id: '@op', kind: 'op' },
+        { id: 'scout', kind: 'role', role: 'scout' },
+        { id: 'searcher', kind: 'role', role: 'searcher' },
+        {
+            id: 'scout/drop', kind: 'mission', role: 'scout',
+            mission: 'drop', trigger: { type: 'manual' },
+        },
+        {
+            id: 'scout/drop/e1', kind: 'emit', role: 'scout',
+            mission: 'drop', step: 'e1', event: 'drop.ready', seq: [1, 1],
+        },
+        {
+            id: 'searcher/serve', kind: 'mission', role: 'searcher',
+            mission: 'serve', trigger: { type: 'manual' },
+        },
+        {
+            id: 'searcher/serve/g1', kind: 'gate', role: 'searcher',
+            mission: 'serve', step: 'g1',
+            waits: [{
+                kind: 'gate', path: 'missions.searcher.serve.steps[0].gate.event',
+                label: 'searcher.serve@g1', event: 'drop.ready',
+                role: 'searcher', mission: 'serve', step: 'g1', step_index: 0,
+                gate_key: 'event',
+            }],
+        },
+        {
+            id: 'searcher/track', kind: 'mission', role: 'searcher',
+            mission: 'track', trigger: { type: 'event', event: 'ev.hi' },
+        },
+    ],
+    edges: [
+        {
+            kind: 'trigger', from: 'scout/drop/e1', to: 'searcher/serve/g1',
+            event: 'drop.ready',
+            consumer: {
+                kind: 'gate', path: 'missions.searcher.serve.steps[0].gate.event',
+                label: 'searcher.serve@g1', event: 'drop.ready',
+                role: 'searcher', mission: 'serve', step: 'g1', step_index: 0,
+                gate_key: 'event',
+            },
+        },
+    ],
+    events: {}, cycles: [],
+};
+
+function fn_sv(p_unit: string, p_role: string,
+    p_over: Partial<SupervisorStatusPayload>): SupervisorStatusPayload {
+    return {
+        eng: 'v2', st: 'RUNNING', op: 'sar', role: p_role, run: RUN,
+        ...p_over,
+    };
+}
+
+/** s1 emits drop.ready (env e9); s3's g1 releases on it. */
+function fn_live(): CRunStore {
+    const s = new CRunStore();
+    s.fn_noteStatus('s1', fn_sv('s1', 'scout', { st: 'READY' }), T0, T0);
+    s.fn_noteStatus('s3', fn_sv('s3', 'searcher', { st: 'READY' }), T0, T0);
+    s.fn_noteStatus('s1', fn_sv('s1', 'scout', {
+        st: 'RUNNING', mis: 'drop', mst: 'ACTIVE', step: 'w1', seq: 1,
+    }), T0 + 500, T0 + 500);
+    s.fn_noteStatus('s3', fn_sv('s3', 'searcher', {
+        st: 'RUNNING', mis: 'serve', mst: 'ACTIVE', step: 'g1', seq: 1,
+        wait: { step: 'g1', event: 'drop.ready', since: 0 },
+    }), T0 + 600, T0 + 600);
+    s.fn_noteEvent({
+        senderID: 's1', receivedAt: T0 + 700,
+        entry: { v: 1, src: 's1', run: RUN, n: 'drop.ready', id: 'e9', t: T0 + 700 },
+    });
+    s.fn_noteStatus('s3', fn_sv('s3', 'searcher', {
+        st: 'RUNNING', mis: 'serve', mst: 'ACTIVE', step: 'w', seq: 2,
+        rel: { st: 'g1', by: 'drop.ready', id: 'e9', src: 's1', t: T0 + 800 },
+    }), T0 + 800, T0 + 800);
+    return s;
+}
+
+/** the release observed, the emit never seen — the '?' path. */
+function fn_grey(): RunGraph {
+    return fn_runGraphReplay(fn_mergeReplay([{
+        unit: 's3', name: 'Searcher 3', role: 'searcher',
+        lines: [
+            `${T0} READY - - RUN boot`,
+            `${T0 + 600} RUNNING serve 1 GATE_OPEN g1 waiting drop.ready`,
+            `${T0 + 800} RUNNING serve 2 GATE_RELEASE gate g1 released by drop.ready id=e9 src=s1`,
+        ],
+    }], RUN, 'sar'), OPG);
+}
+
+const COLLAB = fn_collabGraph(OPG);
+
+const fn_delivery = (event: string) =>
+    COLLAB.messages.find((m) => m.event === event &&
+        m.op_to === 'searcher/serve/g1' && m.op_from === 'scout/drop/e1');
+
+/* --------------------------------------------------------- join ---- */
+
+describe('collabRun — the plan join', () => {
+    test('a fired edge maps to its collab message at the release time', () => {
+        const g = fn_runGraph(fn_live().fn_run(RUN)!, OPG);
+        const j = fn_collabTimes(COLLAB, g);
+        const m = fn_delivery('drop.ready');
+        expect(m).toBeDefined();
+        const edge = g.edges.find((e) => e.kind === 'fired');
+        expect(edge).toBeDefined();
+        expect(j.times[m!.id]).toBe(edge!.t_ms);
+        expect(j.firedBy[m!.id]).toBe('s1');
+        // role -> unit chips
+        expect(j.units.scout).toEqual(['s1']);
+        expect(j.units.searcher).toEqual(['s3']);
+    });
+
+    test('a manual mission activation binds the start message', () => {
+        const g = fn_runGraph(fn_live().fn_run(RUN)!, OPG);
+        const j = fn_collabTimes(COLLAB, g);
+        const m = COLLAB.messages.find((c) => c.kind === 'start' &&
+            c.op_to === 'scout/drop');
+        expect(m).toBeDefined();
+        expect(j.times[m!.id]).toBe(T0 + 500);
+        expect(j.firedBy[m!.id]).toBe('s1');
+    });
+
+    test('a grey "?" emitter keeps the message at null time and lands ' +
+        'as an inferred extra with candidates', () => {
+        const g = fn_grey();
+        expect(g.nodes['env/e9'].observed).toBe(false);
+        const j = fn_collabTimes(COLLAB, g);
+        const m = fn_delivery('drop.ready');
+        expect(m).toBeDefined();
+        expect(j.times[m!.id]).toBe(null);
+        const x = j.extra.find((e) => e.kind === 'fired' &&
+            e.event === 'drop.ready');
+        expect(x).toBeDefined();
+        expect(x!.inferred).toBe(true);
+        expect(x!.candidates).toEqual(['scout/drop/e1']);
+        expect(x!.t_ms).toBe(T0 + 800);
+    });
+
+    test('takeover / operator / alloc nodes land in extra', () => {
+        const s = fn_live();
+        s.fn_noteEvent({
+            senderID: 's3', receivedAt: T0 + 900,
+            entry: {
+                v: 1, src: 's3', run: RUN, n: 'sys.alloc.takeover',
+                id: '', t: T0 + 900, p: '{"aid":"a7"}',
+            },
+        });
+        s.fn_noteOp(RUN, 'abort wide_search', T0 + 950, 'fleet');
+        const g = fn_runGraph(s.fn_run(RUN)!, OPG);
+        const j = fn_collabTimes(COLLAB, g);
+        expect(j.extra.some((e) => e.kind === 'takeover')).toBe(true);
+        expect(j.extra.some((e) => e.kind === 'operator' &&
+            e.label === 'abort wide_search')).toBe(true);
+    });
+
+    test('a delivery into an unplanned consumer is an extra, not a ' +
+        'matched message', () => {
+        const s = fn_live();
+        // s3 runs 'ghost' — a mission the plan never heard of — and its
+        // gate releases on mystery.ping
+        s.fn_noteStatus('s3', fn_sv('s3', 'searcher', {
+            st: 'RUNNING', mis: 'ghost', mst: 'ACTIVE', step: 'gx', seq: 3,
+            wait: { step: 'gx', event: 'mystery.ping', since: 0 },
+        }), T0 + 830, T0 + 830);
+        s.fn_noteEvent({
+            senderID: 's1', receivedAt: T0 + 850,
+            entry: { v: 1, src: 's1', run: RUN, n: 'mystery.ping', id: 'zz', t: T0 + 850 },
+        });
+        s.fn_noteStatus('s3', fn_sv('s3', 'searcher', {
+            st: 'RUNNING', mis: 'ghost', mst: 'ACTIVE', step: 'w', seq: 4,
+            rel: { st: 'gx', by: 'mystery.ping', id: 'zz', src: 's1', t: T0 + 860 },
+        }), T0 + 860, T0 + 860);
+        const g = fn_runGraph(s.fn_run(RUN)!, OPG);
+        const j = fn_collabTimes(COLLAB, g);
+        const x = j.extra.filter((e) => e.event === 'mystery.ping');
+        expect(x.length >= 1).toBe(true);
+        expect(x[0].to).toBe('searcher');
+        // and no static message claimed it
+        const m = fn_delivery('drop.ready');
+        expect(j.times[m!.id]).toBe(T0 + 800);
+    });
+});
+
+/* ------------------------------------------------- observed only -- */
+
+describe('collabRun — observed-only (no plan)', () => {
+    test('fn_collabFromRun numbers fired edges in received order and ' +
+        'groups actors by role', () => {
+        const g = fn_runGraph(fn_live().fn_run(RUN)!, null);
+        const o = fn_collabFromRun(g);
+        expect(o.graph.messages.length).toBe(1);
+        expect(o.graph.messages[0].num).toBe('1');
+        expect(o.graph.messages[0].from).toBe('scout');
+        expect(o.graph.messages[0].to).toBe('searcher');
+        expect(o.graph.messages[0].event).toBe('drop.ready');
+        expect(o.times[o.graph.messages[0].id]).toBe(T0 + 800);
+        expect(o.units.scout).toEqual(['s1']);
+        expect(o.units.searcher).toEqual(['s3']);
+        const roles = o.graph.actors.filter((a) => a.kind === 'role')
+            .map((a) => a.id);
+        expect(roles).toContain('scout');
+        expect(roles).toContain('searcher');
+    });
+
+    test('a grey producer renders as "@unknown"', () => {
+        const g = fn_grey();
+        const o = fn_collabFromRun(g);
+        const m = o.graph.messages.find((c) => c.event === 'drop.ready');
+        expect(m).toBeDefined();
+        expect(m!.from).toBe(COLLAB_ACTOR_UNKNOWN);
+        expect(o.graph.actors.some((a) => a.id === COLLAB_ACTOR_UNKNOWN))
+            .toBe(true);
+    });
+});
+
+/* ------------------------------------------------------ cursor ----- */
+
+describe('collabRun — cursor + pause', () => {
+    test('the cursor view hides deliveries past the cut (live never ' +
+        'renders beyond now)', () => {
+        const s = fn_live();
+        // a second event after the cut
+        s.fn_noteEvent({
+            senderID: 's1', receivedAt: T0 + 5000,
+            entry: { v: 1, src: 's1', run: RUN, n: 'ev.hi', id: 'e10', t: T0 + 5000 },
+        });
+        s.fn_noteStatus('s3', fn_sv('s3', 'searcher', {
+            st: 'RUNNING', mis: 'track', mst: 'ACTIVE', step: 'w', seq: 4,
+            rel: { st: '', by: 'ev.hi', id: 'e10', src: 's1', t: T0 + 5100 },
+        }), T0 + 5100, T0 + 5100);
+        const full = fn_runGraph(s.fn_run(RUN)!, OPG);
+        const cut = fn_runGraphAt(full, T0 + 1000);
+        const j = fn_collabTimes(COLLAB, cut);
+        const early = fn_delivery('drop.ready');
+        const late = COLLAB.messages.find((m) => m.event === 'ev.hi' &&
+            m.op_to === 'searcher/track');
+        expect(early).toBeDefined();
+        expect(late).toBeDefined();
+        expect(j.times[early!.id]).toBe(T0 + 800);
+        expect(j.times[late!.id]).toBe(null);
+    });
+
+    test('a frozen cursor buffers events; the jump-to-now shows them ' +
+        'already formed (pause/resume)', () => {
+        const s = fn_live();
+        s.fn_noteEvent({
+            senderID: 's1', receivedAt: T0 + 5000,
+            entry: { v: 1, src: 's1', run: RUN, n: 'ev.hi', id: 'e10', t: T0 + 5000 },
+        });
+        s.fn_noteStatus('s3', fn_sv('s3', 'searcher', {
+            st: 'RUNNING', mis: 'track', mst: 'ACTIVE', step: 'w', seq: 4,
+            rel: { st: '', by: 'ev.hi', id: 'e10', src: 's1', t: T0 + 5100 },
+        }), T0 + 5100, T0 + 5100);
+        const full = fn_runGraph(s.fn_run(RUN)!, OPG);
+        // paused at T0+1000 — buffered events stay hidden
+        const paused = fn_collabTimes(COLLAB, fn_runGraphAt(full, T0 + 1000));
+        const evHi = COLLAB.messages.find((m) => m.event === 'ev.hi' &&
+            m.op_to === 'searcher/track');
+        expect(evHi).toBeDefined();
+        expect(paused.times[evHi!.id]).toBe(null);
+        // resume = the cursor jumps to now; the buffered delivery is
+        // already formed (no animation past the frozen point)
+        const resumed = fn_collabTimes(COLLAB, full);
+        expect(resumed.times[evHi!.id]).toBe(T0 + 5100);
+    });
+});
+
+/* ------------------------------------------------------ deltas ----- */
+
+describe('collabRun — plan deltas', () => {
+    test('observed minus (T0 + plan ms); null when either side is ' +
+        'missing', () => {
+        const g = fn_runGraph(fn_live().fn_run(RUN)!, OPG);
+        const j = fn_collabTimes(COLLAB, g);
+        const m = fn_delivery('drop.ready')!;
+        const plan = { [m.id]: 200 };
+        const d = fn_collabDeltas(j.times, plan, T0);
+        expect(d[m.id]).toBe((T0 + 800) - (T0 + 200));
+        const none = fn_collabDeltas(j.times, plan, null);
+        expect(none[m.id]).toBe(null);
+    });
+});

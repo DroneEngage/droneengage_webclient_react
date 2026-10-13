@@ -176,3 +176,22 @@
     .cb-pulse { animation: none; display: none; }
     .cb-comet { display: none; }
 }
+
+.cb-delta {
+    fill: #63e6be;
+    font-size: 8.5px;
+    stroke: none;
+}
+
+.cb-delta-warn {
+    fill: #ffa94d;
+}
+
+.cb-actor .cb-units [data-lit="1"] rect {
+    fill: rgba(255, 212, 59, 0.25);
+    stroke: #ffd43b;
+}
+
+.cb-actor .cb-units [data-lit="1"] text {
+    fill: #ffd43b;
+}

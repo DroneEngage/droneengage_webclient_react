@@ -1,0 +1,408 @@
+/**
+ * TASK-CS-05 — collabRun: join the runtime story graph (de.rungraph/1)
+ * to the static collaboration graph (de.collab/1) for the run/replay
+ * collaboration diagram.
+ *
+ * fn_collabTimes answers "when did each planned message actually
+ * arrive": a fired RunGraph edge binds a CollabMessage when the
+ * consumer node's tmpl is the message's op_to, the event name matches,
+ * and the emitter node's tmpl is the message's op_from (null op_from =
+ * the plan's non-emit producers — op.start, world-model, GCS, v1).
+ * A delivery proven only by a GREY '?' emitter keeps the message at
+ * null time — the run knows *that* it arrived, not *who* sent it — and
+ * the observation lands in `extra` instead. Mission activations with a
+ * manual trigger bind the 'start' self-messages; mission->mission
+ * 'switch' edges bind the branch-taken arrows.
+ *
+ * Everything the run saw that the plan cannot express — takeovers,
+ * operator actions, allocation rounds, wm lifecycles, approvals,
+ * separation/fault marks, unmatched deliveries — lands in `extra`
+ * (the run panel lists them; the plan never invented them).
+ *
+ * fn_collabFromRun builds a CollabGraph-shaped view from the run alone
+ * (no OpGraph): actors are the observed units grouped by role, the
+ * messages are the fired edges numbered 1, 2, 3 in received order, and
+ * grey '?' producers draw as the '@unknown' actor.
+ *
+ * fn_planTimes prices each message against a PredictedTimeline — the
+ * run view deltas it against the run's first fleet stamp to badge
+ * every fired arrow 'Ns late / early'.
+ *
+ * Pure module — no DOM, no timers, no sockets.
+ */
+
+import {
+    COLLAB_ACTOR_OP, COLLAB_ACTOR_OPERATOR, COLLAB_ACTOR_WM,
+    COLLAB_ACTOR_UNKNOWN, COLLAB_SCHEMA, COLLAB_GEN,
+    type CollabGraph, type CollabActor, type CollabMessage,
+} from './collab';
+import type { RunGraph, RunGraphNode } from './runGraph';
+import type { PredictedTimeline } from './predict';
+
+/* ------------------------------------------------------------------ *
+ *  Result shape                                                       *
+ * ------------------------------------------------------------------ */
+
+/** one observed run fact the static CollabGraph cannot express. */
+export interface CollabRunExtra {
+    kind: 'fired' | 'switch' | 'takeover' | 'operator' | 'alloc' |
+          'wm' | 'approval' | 'sep' | 'fault';
+    t_ms: number;
+    /** emitting party; '' for fleet-level / '?' grey producers. */
+    unit: string;
+    role: string;
+    /** fired extras: the event carried. */
+    event?: string;
+    /** fired extras: the consumer's role (route display). */
+    to?: string;
+    /** true when the emitter was a grey '?' placeholder. */
+    inferred?: boolean;
+    /** grey '?' candidates (the plan's possible emitters). */
+    candidates?: string[];
+    /** run node id the fact hangs on (lane flash / selection). */
+    node?: string;
+    label: string;
+}
+
+export interface CollabRunTimes {
+    /** message id -> observed fleet ms (null = not seen / grey only). */
+    times: Record<string, number | null>;
+    /** role -> observed unit ids (unit chips under role actors). */
+    units: Record<string, string[]>;
+    /** message id -> the firing unit's party_id (arrow highlight). */
+    firedBy: Record<string, string>;
+    /** observed facts with no static match (see CollabRunExtra). */
+    extra: CollabRunExtra[];
+}
+
+/** the observed-only view fn_collabFromRun builds (no plan loaded). */
+export interface CollabRunObserved {
+    graph: CollabGraph;
+    times: Record<string, number>;
+    units: Record<string, string[]>;
+    /** message id -> the emitting unit's party_id (lane flash). */
+    firedBy: Record<string, string>;
+    extra: CollabRunExtra[];
+}
+
+/* ------------------------------------------------------------------ *
+ *  Shared helpers                                                     *
+ * ------------------------------------------------------------------ */
+
+/** role -> sorted unit ids over every run node that reports both. */
+function fn_unitsByRole(p_run: RunGraph): Record<string, string[]> {
+    const out = new Map<string, Set<string>>();
+    for (const n of Object.values(p_run.nodes)) {
+        if (n.unit === '' || n.unit === '?' || n.role === '') continue;
+        let s = out.get(n.role);
+        if (s === undefined) { s = new Set(); out.set(n.role, s); }
+        s.add(n.unit);
+    }
+    const res: Record<string, string[]> = {};
+    for (const [r, s] of out) res[r] = [...s].sort();
+    return res;
+}
+
+const EXTRA_KINDS = new Set([
+    'takeover', 'operator', 'alloc', 'wm', 'approval', 'sep', 'fault',
+]);
+
+/** runtime-only nodes -> extra entries (sorted by time). */
+function fn_extraNodes(p_run: RunGraph): CollabRunExtra[] {
+    const out: CollabRunExtra[] = [];
+    for (const n of Object.values(p_run.nodes)) {
+        if (!EXTRA_KINDS.has(n.kind)) continue;
+        out.push({
+            kind: n.kind as CollabRunExtra['kind'],
+            t_ms: n.t_open, unit: n.unit, role: n.role,
+            node: n.id,
+            label: n.label ?? n.event ?? n.kind,
+        });
+    }
+    out.sort((a, b) => a.t_ms - b.t_ms);
+    return out;
+}
+
+/* ------------------------------------------------------------------ *
+ *  fn_collabTimes — the plan join                                      *
+ * ------------------------------------------------------------------ */
+
+export function fn_collabTimes(p_collab: CollabGraph,
+    p_run: RunGraph): CollabRunTimes {
+    const times: Record<string, number | null> = {};
+    const firedBy: Record<string, string> = {};
+    for (const m of p_collab.messages) times[m.id] = null;
+
+    const nodes = p_run.nodes;
+
+    /* message lookup — keyed on (consumer op node, event, producer op
+     * node); a dock can mint several messages on one key (same emit
+     * delivering into two waits of one gate), so each key queues its
+     * ids and a fired edge consumes the next unused one. */
+    const byKey = new Map<string, CollabMessage[]>();
+    for (const m of p_collab.messages) {
+        if (m.op_to === null) continue;
+        const key = `${m.op_to}|${m.event ?? ''}|${m.op_from ?? ''}`;
+        const q = byKey.get(key);
+        if (q === undefined) byKey.set(key, [m]); else q.push(m);
+    }
+    const used = new Set<string>();
+    const take = (p_to: string, p_ev: string,
+        p_from: string | null): CollabMessage | null => {
+        const q = byKey.get(`${p_to}|${p_ev}|${p_from ?? ''}`);
+        if (q === undefined) return null;
+        for (const m of q) {
+            if (used.has(m.id) !== true) { used.add(m.id); return m; }
+        }
+        return null;
+    };
+
+    const extra = fn_extraNodes(p_run);
+
+    for (const e of p_run.edges) {
+        const fromN: RunGraphNode | undefined = nodes[e.from];
+        const toN: RunGraphNode | undefined = nodes[e.to];
+        const ev = e.event ?? '';
+
+        if (e.kind === 'switch') {
+            // mission -> mission: the branch-taken arrow (op_to is the
+            // target mission node; the 'then'/'else' label the plan
+            // minted stays on the message).
+            if (toN === undefined || toN.tmpl === null) continue;
+            const m = p_collab.messages.find((c) => c.kind === 'branch' &&
+                c.op_to === toN.tmpl && c.op_from !== null &&
+                used.has(c.id) !== true) ?? null;
+            if (m !== null) {
+                used.add(m.id);
+                times[m.id] = e.t_ms;
+                if (toN.unit !== '') firedBy[m.id] = toN.unit;
+            }
+            continue;
+        }
+
+        // 'fired' — an event delivery into a consumer dock.
+        if (toN === undefined || toN.tmpl === null) {
+            if (toN !== undefined) {
+                extra.push({
+                    kind: 'fired', t_ms: e.t_ms,
+                    unit: fromN?.unit ?? '', role: fromN?.role ?? '',
+                    event: ev !== '' ? ev : undefined,
+                    to: toN.role, node: e.to,
+                    inferred: fromN !== undefined && fromN.observed === false,
+                    label: ev !== '' ? ev : 'event',
+                });
+            }
+            continue;
+        }
+
+        const grey = fromN === undefined || fromN.observed === false;
+        let m: CollabMessage | null = null;
+        if (grey === true) {
+            // a '?' emitter: only the plan's non-emit producers can
+            // claim it, and even then the message keeps null time —
+            // the run saw the delivery, not the sender.
+            m = take(toN.tmpl, ev, null);
+        } else if (fromN.tmpl !== null) {
+            m = take(toN.tmpl, ev, fromN.tmpl);
+        } else {
+            // an observed emit with no static producer — world-model,
+            // GCS fire, v1 relay: the plan's external messages.
+            m = take(toN.tmpl, ev, null);
+        }
+
+        if (m !== null) {
+            if (grey === true) {
+                extra.push({
+                    kind: 'fired', t_ms: e.t_ms,
+                    unit: '?', role: '', event: ev !== '' ? ev : undefined,
+                    to: toN.role, node: e.from,
+                    inferred: true, candidates: fromN?.candidates,
+                    label: ev !== '' ? ev : 'event',
+                });
+            } else {
+                times[m.id] = e.t_ms;
+                if (fromN !== undefined && fromN.unit !== '') {
+                    firedBy[m.id] = fromN.unit;
+                }
+            }
+        } else {
+            extra.push({
+                kind: 'fired', t_ms: e.t_ms,
+                unit: fromN?.unit ?? '', role: fromN?.role ?? '',
+                event: ev !== '' ? ev : undefined,
+                to: toN.role, node: e.from,
+                inferred: grey,
+                candidates: grey === true ? fromN?.candidates : undefined,
+                label: ev !== '' ? ev : 'event',
+            });
+        }
+    }
+
+    /* 'start' self-messages — a mission activation is its own proof. */
+    for (const n of Object.values(nodes)) {
+        if (n.kind !== 'mission' || n.tmpl === null || n.observed !== true) {
+            continue;
+        }
+        const m = take(n.tmpl, '', null);
+        if (m !== null) {
+            times[m.id] = n.t_open;
+            if (n.unit !== '') firedBy[m.id] = n.unit;
+        }
+    }
+
+    extra.sort((a, b) => a.t_ms - b.t_ms);
+    return { times, units: fn_unitsByRole(p_run), firedBy, extra };
+}
+
+/* ------------------------------------------------------------------ *
+ *  fn_collabFromRun — the observed-only view (no plan)                 *
+ * ------------------------------------------------------------------ */
+
+const C_OBS_EXT_ICONS: Record<string, string> = {
+    [COLLAB_ACTOR_OP]: 'op', [COLLAB_ACTOR_OPERATOR]: 'operator',
+    [COLLAB_ACTOR_WM]: 'world', [COLLAB_ACTOR_UNKNOWN]: 'unknown',
+};
+
+export function fn_collabFromRun(p_run: RunGraph): CollabRunObserved {
+    const nodes = p_run.nodes;
+    const actors = new Map<string, CollabActor>();
+    const actorOf = (n: RunGraphNode | undefined): string => {
+        if (n === undefined) return COLLAB_ACTOR_UNKNOWN;
+        if (n.observed === false || n.kind === '?') return COLLAB_ACTOR_UNKNOWN;
+        if (n.role !== '') return n.role;
+        if (n.unit !== '' && n.unit !== '?') return `unit:${n.unit}`;
+        return COLLAB_ACTOR_UNKNOWN;
+    };
+    const ensure = (p_id: string, p_n?: RunGraphNode): void => {
+        if (actors.has(p_id)) return;
+        if (p_id.startsWith('unit:')) {
+            actors.set(p_id, {
+                id: p_id, kind: 'role', name: p_id.slice(5),
+                count: 1, icon: 'unit',
+            });
+        } else if (p_id.startsWith('@')) {
+            actors.set(p_id, {
+                id: p_id, kind: 'external', name: p_id === COLLAB_ACTOR_UNKNOWN
+                    ? '?' : p_id.slice(1),
+                icon: C_OBS_EXT_ICONS[p_id] ?? 'unknown',
+            });
+        } else {
+            actors.set(p_id, {
+                id: p_id, kind: 'role', name: p_id,
+                vehicle: p_n?.role, icon: 'unit',
+            });
+        }
+    };
+
+    const messages: CollabMessage[] = [];
+    const times: Record<string, number> = {};
+    const firedBy: Record<string, string> = {};
+    const fired = p_run.edges
+        .map((e, i) => ({ e, i }))
+        .filter((x) => x.e.kind === 'fired')
+        .sort((a, b) => a.e.t_ms - b.e.t_ms || a.i - b.i);
+
+    let num = 0;
+    for (const { e } of fired) {
+        const fromN = nodes[e.from];
+        const toN = nodes[e.to];
+        const from = actorOf(fromN);
+        const to = actorOf(toN);
+        ensure(from, fromN);
+        ensure(to, toN);
+        num += 1;
+        const id = `r${num}`;
+        messages.push({
+            id, num: String(num), from, to, kind: 'release',
+            event: e.event, label: e.event ?? 'event',
+            op_from: null, op_to: null, edge: null,
+            liveness: 'internal', depth: num, dead: false,
+        });
+        times[id] = e.t_ms;
+        if (fromN !== undefined && fromN.unit !== '' &&
+            fromN.unit !== '?') {
+            firedBy[id] = fromN.unit;
+        }
+    }
+
+    /* observed units that never sent a fired edge still get an actor —
+     * the units-by-role panel needs them. */
+    const units = fn_unitsByRole(p_run);
+    for (const role of Object.keys(units)) ensure(role);
+
+    return {
+        graph: {
+            schema: COLLAB_SCHEMA, gen: COLLAB_GEN,
+            op: '', op_hash: '',
+            actors: [...actors.values()],
+            messages, findings: [],
+        },
+        times, units, firedBy,
+        extra: fn_extraNodes(p_run),
+    };
+}
+
+/* ------------------------------------------------------------------ *
+ *  fn_planTimes — predicted ms per message (for delta badges)          *
+ * ------------------------------------------------------------------ */
+
+/**
+ * Collab message id -> predicted t_s-from-op.start in ms. Emit
+ * deliveries key on their emit node's mark; self/branch messages on
+ * their node's span; external deliveries on the assumed event (or 0
+ * for op.start); what nothing can time stays null.
+ */
+export function fn_planTimes(p_collab: CollabGraph,
+    p_pred: PredictedTimeline): Record<string, number | null> {
+    const markByNode = new Map<string, number>();
+    for (const mk of p_pred.marks) {
+        const prev = markByNode.get(mk.node);
+        if (prev === undefined || mk.t_s < prev) markByNode.set(mk.node, mk.t_s);
+    }
+    const spanT0 = new Map<string, number>();
+    const spanT1 = new Map<string, number>();
+    for (const s of p_pred.spans) {
+        if (!spanT0.has(s.node)) spanT0.set(s.node, s.t0_s);
+        if (!spanT1.has(s.node)) spanT1.set(s.node, s.t1_s ?? s.t0_s);
+    }
+    const assumeByKey = new Map<string, number>();
+    for (const a of p_pred.assumed) assumeByKey.set(a.key, a.t_s);
+
+    const out: Record<string, number | null> = {};
+    for (const m of p_collab.messages) {
+        let t: number | null = null;
+        if (m.op_from !== null) {
+            if (markByNode.has(m.op_from)) t = markByNode.get(m.op_from) ?? null;
+            else if (m.kind === 'branch' && spanT1.has(m.op_from)) {
+                t = spanT1.get(m.op_from) ?? null;
+            } else if (spanT0.has(m.op_from)) t = spanT0.get(m.op_from) ?? null;
+        } else if (m.event === 'op.start') {
+            t = 0;
+        } else if (m.event !== undefined && assumeByKey.has(m.event)) {
+            t = assumeByKey.get(m.event) ?? null;
+        } else if (m.op_to !== null && assumeByKey.has(`manual:${m.op_to}`)) {
+            t = assumeByKey.get(`manual:${m.op_to}`) ?? null;
+        }
+        out[m.id] = t === null ? null : Math.round(t * 1000);
+    }
+    return out;
+}
+
+/**
+ * Delta per message: observed fleet ms minus (plan ms shifted onto the
+ * run's first fleet stamp). Positive = late, negative = early.
+ * Null for messages with no observation or no prediction.
+ */
+export function fn_collabDeltas(p_times: Record<string, number | null>,
+    p_plan: Record<string, number | null>,
+    p_t0_ms: number | null): Record<string, number | null> {
+    const out: Record<string, number | null> = {};
+    for (const id of Object.keys(p_times)) {
+        const t = p_times[id];
+        const p = p_plan[id];
+        out[id] = (t !== null && t !== undefined && p !== null &&
+            p !== undefined && p_t0_ms !== null)
+            ? t - (p_t0_ms + p) : null;
+    }
+    return out;
+}

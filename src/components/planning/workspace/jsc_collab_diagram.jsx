@@ -19,6 +19,10 @@
  *     p_flags        optional Map<id -> 'warn'|'dead'> — a finding badge
  *                    ('!') drawn on the arrow's number badge (CS-04)
  *     p_unitsByRole  optional {role -> [unitId]} — run mode chips
+ *     p_firedBy      optional Map<id -> unitId> — the unit a formed
+ *                    arrow fired from; its chip stays lit
+ *     p_deltas       optional Map<id -> ms> — run-vs-plan offset badge
+ *                    ('+19s' late / '-5s' early; >60 s late warns)
  *
  *   message data-state
  *     formed   t <= cursor — solid arrow
@@ -69,6 +73,14 @@ function fn_actorColor(p_actor) {
         [COLLAB_ACTOR_WM]: '#63e6be', [COLLAB_ACTOR_UNKNOWN]: '#868e96',
     };
     return EXT[p_actor.id] ?? '#adb5bd';
+}
+
+/** '+19s' / '-5s' (m when >= 90 s). */
+function fn_deltaText(p_ms) {
+    const s = Math.round(p_ms / 1000);
+    const sign = s >= 0 ? '+' : '-';
+    const a = Math.abs(s);
+    return a < 90 ? `${sign}${a}s` : `${sign}${(a / 60).toFixed(1)}m`;
 }
 
 function fn_countOf(p_count) {
@@ -329,8 +341,10 @@ export class ClssCollabDiagram extends React.Component {
         const dirCount = new Map();
         const selfCount = new Map();
 
-        /* lit actors: anyone a formed/forming message touches */
+        /* lit actors: anyone a formed/forming message touches; lit
+         * units: the sender chips of formed arrows (CS-05 run mode) */
         const lit = new Set();
+        const litUnits = new Set();
         const msgs = g.messages.map((m) => ({ m, state: this.fn_stateOf(m, cursor) }));
         let formingId = null;
         if (cur !== null && !reduced) {
@@ -342,6 +356,8 @@ export class ClssCollabDiagram extends React.Component {
             if (state !== 'formed' && m.id !== formingId) continue;
             lit.add(m.from);
             lit.add(m.to);
+            const u = this.props.p_firedBy?.get?.(m.id);
+            if (u !== undefined) litUnits.add(u);
         }
 
         const arrows = [];
@@ -393,6 +409,14 @@ export class ClssCollabDiagram extends React.Component {
                     <g className="cb-badge" transform={`translate(${labelAt.x},${labelAt.y})`}>
                         <rect x="-13" y="-8" width="26" height="16" rx="8" />
                         <text x="0" y="4" textAnchor="middle">{m.num}</text>
+                        {this.props.p_deltas?.has?.(m.id) && (
+                            <text className={'cb-delta' +
+                                    (this.props.p_deltas.get(m.id) > 60000
+                                        ? ' cb-delta-warn' : '')}
+                                data-role="cb-delta"
+                                x="17" y="4" textAnchor="start">
+                                {fn_deltaText(this.props.p_deltas.get(m.id))}
+                            </text>)}
                         {(m.cycle === true || this.props.p_flags?.has?.(m.id)) && (
                             <text className={'cb-flag cb-flag-'
                                     + (this.props.p_flags?.get?.(m.id) ?? 'warn')}
@@ -444,7 +468,9 @@ export class ClssCollabDiagram extends React.Component {
                     {units !== null && units.length > 0 && (
                         <g className="cb-units" transform={`translate(0,${C_ACTOR_R + 34})`}>
                             {units.map((u, i) => (
-                                <g key={u} transform={`translate(${(i - (units.length - 1) / 2) * 30},0)`}>
+                                <g key={u} data-unit={u}
+                                    data-lit={litUnits.has(u) ? '1' : '0'}
+                                    transform={`translate(${(i - (units.length - 1) / 2) * 30},0)`}>
                                     <rect x="-13" y="-8" width="26" height="14" rx="7" />
                                     <text y="3" textAnchor="middle">{u}</text>
                                 </g>

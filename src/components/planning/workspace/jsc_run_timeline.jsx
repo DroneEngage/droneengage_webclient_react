@@ -31,12 +31,19 @@ import {
     CRunGraphBuilder, fn_runGraphAt,
 } from '../../../js/core/mission/graph/runGraph';
 import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
+import { fn_collabGraph } from '../../../js/core/mission/graph/collab';
+import { fn_predictTimeline } from '../../../js/core/mission/graph/predict';
 import {
-    fn_timelineRows, fn_timelineExtent,
+    fn_collabTimes, fn_collabFromRun, fn_planTimes, fn_collabDeltas,
+} from '../../../js/core/mission/graph/collabRun';
+import { fn_opHash } from '../../../js/core/mission/packageHash';
+import {
+    fn_timelineRows, fn_timelineExtent, fn_runBanner,
 } from '../../../js/core/mission/run/runView';
 import { fn_runElapsedText } from './jsc_run_banner.jsx';
 import { C_ENGINE_ICON } from './jsc_run_cards.jsx';
 import { ClssRunStory, fn_storyEdges } from './jsc_run_story.jsx';
+import { ClssRunCollab } from './jsc_run_collab.jsx';
 
 const C_ROW_H = 30;         // nav lane height (badge+name line + role line)
 const C_SUBROW_H = 14;      // sensor lane height
@@ -84,6 +91,7 @@ export class ClssRunTimeline extends React.Component {
             m_scroll: 0,
             m_update: 0,    // the journal cache's re-render token
             m_flash: null,  // {party, n} — the lane a story beat flashed
+            m_diagram: false, // CS-05: the collaboration diagram panel
         };
         this.m_flag_mounted = false;
         this.m_unsubJournal = null;
@@ -94,6 +102,8 @@ export class ClssRunTimeline extends React.Component {
         this.m_svgId = `run-tl-edge-${++C_svgSeq}`;
         this.m_opg = null;                      // {op, graph} — memoized
         this.m_g = null;                        // {key, builder, sig, full}
+        this.m_plan = null;                     // {op, hash, m} — CS-05 memo
+        this.m_join = null;                     // {g, plan, join} — CS-05 memo
         this.fn_update = this.fn_update.bind(this);
         this.fn_onWheel = this.fn_onWheel.bind(this);
     }
@@ -147,6 +157,60 @@ export class ClssRunTimeline extends React.Component {
             this.m_opg = { op: c_op, graph: c_graph };
         }
         return this.m_opg.graph;
+    }
+
+    /**
+     * CS-05 — the run's plan: {graph, collab, pred} when the workspace
+     * op's hash matches the run's operation_hash (the same guard
+     * js_replayCollect.fn_opGraphFor uses), else null — the diagram
+     * then falls back to the observed-only view.
+     */
+    fn_runPlan(p_run) {
+        const c_op = js_opStore.fn_getSnapshot()?.op ?? null;
+        const c_hash = (p_run !== null && p_run !== undefined &&
+            typeof p_run.operation_hash === 'string')
+            ? p_run.operation_hash : '';
+        if (this.m_plan !== null && this.m_plan.op === c_op &&
+            this.m_plan.hash === c_hash) {
+            return this.m_plan.m;
+        }
+        let c_m = null;
+        if (c_op !== null && c_hash !== '') {
+            try {
+                if (fn_opHash(c_op) === c_hash) {
+                    const c_graph = fn_opGraph(c_op);
+                    c_m = {
+                        graph: c_graph,
+                        collab: fn_collabGraph(c_graph),
+                        pred: fn_predictTimeline(c_op, undefined, c_graph),
+                    };
+                }
+            } catch (e) { c_m = null; }
+        }
+        this.m_plan = { op: c_op, hash: c_hash, m: c_m };
+        return c_m;
+    }
+
+    /**
+     * CS-05 — the diagram's view model: fn_collabTimes over the FULL
+     * run graph (the cursor slice is the diagram's own job) when a
+     * plan exists, fn_collabFromRun's observed-only view otherwise.
+     * Memoized on the graph reference so the 200 ms flush doesn't
+     * re-join an unchanged story.
+     */
+    fn_collabJoin(p_run, p_full) {
+        const c_plan = this.fn_runPlan(p_run);
+        if (this.m_join !== null && this.m_join.g === p_full &&
+            this.m_join.plan === c_plan) {
+            return this.m_join.join;
+        }
+        const c_join = (c_plan !== null)
+            ? { plan: true, graph: c_plan.collab,
+                pred: c_plan.pred,
+                ...fn_collabTimes(c_plan.collab, p_full) }
+            : { plan: false, ...fn_collabFromRun(p_full) };
+        this.m_join = { g: p_full, plan: c_plan, join: c_join };
+        return c_join;
     }
 
     /**
@@ -420,6 +484,33 @@ export class ClssRunTimeline extends React.Component {
             ? fn_storyEdges(c_rg.view, c_laneY, c_xf, c_t0, c_t0 + c_span)
             : [];
 
+        /* TASK-CS-05: the collaboration diagram beside the timeline —
+         * joined on the FULL graph; the diagram hides t > cursor itself.
+         * Live cursor follows now (a paused/frozen window holds at its
+         * right edge); replay rides the replay cursor. */
+        let c_join = null;
+        let c_deltas = null;
+        let c_planT0 = null;
+        if (this.state.m_diagram === true && c_rg !== null &&
+            c_rg.full !== null) {
+            c_join = this.fn_collabJoin(c_run, c_rg.full);
+            c_planT0 = (c_run !== null)
+                ? fn_runBanner(c_run, c_now.t_ms).first_fleet_ms : null;
+            if (c_join.plan === true && c_now.tq >= 1 &&
+                c_planT0 !== null) {
+                const c_d = fn_collabDeltas(c_join.times,
+                    fn_planTimes(c_join.graph, c_join.pred), c_planT0);
+                c_deltas = new Map();
+                for (const [id, d] of Object.entries(c_d)) {
+                    if (typeof d === 'number') c_deltas.set(id, d);
+                }
+            }
+            c_join = { ...c_join, deltas: c_deltas, t0_ms: c_planT0 };
+        }
+        const c_dcursor = (c_replay === true)
+            ? c_now.t_ms
+            : (this.state.m_view !== null ? this.state.m_view.t1 : c_now.t_ms);
+
         const c_ticks = [];
         const n = 6;
         for (let i = 0; i <= n; ++i) {
@@ -434,9 +525,11 @@ export class ClssRunTimeline extends React.Component {
 
         return (
             <React.Fragment>
+            {/* CS-05: side-by-side on wide screens, stacked on narrow */}
+            <div className="d-flex flex-wrap gap-2" data-role="run-tl-split">
             <div className="border rounded mb-2" data-role="run-timeline"
                 data-journal-v={js_runJournal.fn_getSnapshot().v}
-                style={{ position: 'relative' }}>
+                style={{ position: 'relative', flex: '1 1 560px', minWidth: 0 }}>
                 {/* controls */}
                 <div className="d-flex align-items-center gap-1 p-1 border-bottom"
                     data-role="run-timeline-bar" role="toolbar"
@@ -466,6 +559,16 @@ export class ClssRunTimeline extends React.Component {
                             onClick={c_following ? () => this.fn_unfollow() : () => this.fn_follow()}>
                             {fn_T('runFollow', 'follow now')}
                         </button>)}
+                    <button type="button"
+                        className={'btn btn-sm py-0 ' + (this.state.m_diagram === true
+                            ? 'btn-info' : 'btn-outline-secondary')}
+                        data-role="run-tl-diagram"
+                        aria-pressed={this.state.m_diagram === true}
+                        title={fn_T('runDiagramTip',
+                            'collaboration diagram beside the timeline')}
+                        onClick={() => this.setState((s) => ({ m_diagram: !s.m_diagram }))}>
+                        {fn_T('runDiagram', 'Diagram')}
+                    </button>
                     {c_now.tq === 0 &&
                         <span className="badge bg-secondary ms-auto" data-role="run-tl-tq0"
                             title={fn_T('runTq0', 'no fleet clock — relative time shown')}>
@@ -586,6 +689,18 @@ export class ClssRunTimeline extends React.Component {
                                 </div>))}
                         </div>)}
                 </div>
+            </div>
+            {this.state.m_diagram === true && c_join !== null && (
+                <div data-role="run-collab-side" className="mb-2"
+                    style={{ flex: '1 1 460px', minWidth: 0 }}>
+                    <ClssRunCollab
+                        p_model={c_join}
+                        p_cursor={c_dcursor}
+                        p_t0={c_planT0}
+                        p_run={c_run}
+                        p_onSeek={this.props.p_onSeek}
+                        p_onFlashUnit={(p) => this.fn_flashUnit(p)} />
+                </div>)}
             </div>
             {/* SG-07: the run graph's narrative beats — seeks the replay
                 cursor (p_onSeek) and flashes lanes (fn_flashUnit) */}
