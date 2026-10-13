@@ -1,6 +1,6 @@
 /**
  * TASK-P6-01 — ClssOpWorkspace render test: header (op name, dirty dot,
- * save/undo/redo), the six tabs (Map hosts the classic panel container,
+ * save/undo/redo), the seven tabs (Map hosts the classic panel container,
  * the rest hold their P6-NN placeholders), the findings drawer, and the
  * store-driven flow: load an op, edit, undo, save clears dirty.
  */
@@ -140,24 +140,26 @@ afterEach(() => {
 });
 
 describe('ClssOpWorkspace', () => {
-    test('renders the header, six tabs and the findings drawer', () => {
+    test('renders the header, seven tabs and the findings drawer', () => {
         const { view } = renderWorkspace();
         expect(view.querySelector('[data-role="op-workspace"]')).not.toBeNull();
-        expect(view.querySelectorAll('[data-role="workspace-tab"]')).toHaveLength(6);
+        expect(view.querySelectorAll('[data-role="workspace-tab"]')).toHaveLength(7);
         expect(view.querySelector('[data-role="findings-drawer"]')).not.toBeNull();
         expect(view.querySelector('[data-role="op-name"]').textContent).toContain('no operation');
         expect(view.querySelector('[data-role="dirty-dot"]')).toBeNull();
         // all panes stay mounted — only the active one is visible
         const panes = view.querySelectorAll('[data-role="workspace-pane"]');
-        expect(panes).toHaveLength(6);
+        expect(panes).toHaveLength(7);
         expect(view.querySelector('[data-role="classic-panel-stub"]')).not.toBeNull();
         // every tab mounts real content — flow the swimlane editor
         // (P6-02), library the template catalog (P6-04), deploy the
-        // P6-05 wizard, run the P6-06 view, replay the P6-08 view
+        // P6-05 wizard, story the CS-04 storyboard, run the P6-06 view,
+        // replay the P6-08 view
         expect(view.querySelectorAll('[data-role="tab-placeholder"]')).toHaveLength(0);
         expect(view.querySelector('[data-tab="flow"] [data-role="flow-view"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="library"] [data-role="library-view"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="deploy"] [data-role="deploy-wizard-stub"]')).not.toBeNull();
+        expect(view.querySelector('[data-tab="story"] [data-role="plan-story-view"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="run"] [data-role="run-view-stub"]')).not.toBeNull();
         expect(view.querySelector('[data-tab="replay"] [data-role="replay-view"]')).not.toBeNull();
     });
@@ -215,10 +217,10 @@ describe('ClssOpWorkspace', () => {
         expect(view.querySelector('[data-role="op-save"]').disabled).toBe(true);
     });
 
-    test('Alt+2 switches to the Map tab, Alt+5 to Run', () => {
+    test('Alt+2 switches to the Map tab, Alt+6 to Run', () => {
         const { view } = renderWorkspace();
         act(() => {
-            window.dispatchEvent(new KeyboardEvent('keydown', { key: '5', altKey: true }));
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: '6', altKey: true }));
         });
         let runPane = view.querySelector('[data-role="workspace-pane"][data-tab="run"]');
         expect(runPane.className).toContain('active');

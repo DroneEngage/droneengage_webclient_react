@@ -16,6 +16,8 @@
  *                    them entirely (no arrow/badge/comet after cursor)
  *     p_selected     selected message id (glow)
  *     fn_onSelect    (id) on arrow click
+ *     p_flags        optional Map<id -> 'warn'|'dead'> — a finding badge
+ *                    ('!') drawn on the arrow's number badge (CS-04)
  *     p_unitsByRole  optional {role -> [unitId]} — run mode chips
  *
  *   message data-state
@@ -391,6 +393,10 @@ export class ClssCollabDiagram extends React.Component {
                     <g className="cb-badge" transform={`translate(${labelAt.x},${labelAt.y})`}>
                         <rect x="-13" y="-8" width="26" height="16" rx="8" />
                         <text x="0" y="4" textAnchor="middle">{m.num}</text>
+                        {(m.cycle === true || this.props.p_flags?.has?.(m.id)) && (
+                            <text className={'cb-flag cb-flag-'
+                                    + (this.props.p_flags?.get?.(m.id) ?? 'warn')}
+                                data-role="cb-flag" x="10" y="-6">!</text>)}
                     </g>
                     {(m.event !== undefined || self) && (
                         <text className="cb-event" x={labelAt.x}

@@ -1,0 +1,284 @@
+/* TASK-CS-04 — ClssPlanStoryView: predicted Gantt + collaboration
+ * diagram sharing one cursor. Dark card, same palette as the map
+ * editor and the run timeline. */
+
+.psv {
+    padding: 6px;
+}
+
+.psv-mode {
+    display: inline-block;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    color: #ffd43b;
+    border: 1px solid rgba(255, 212, 59, 0.4);
+    border-radius: 4px;
+    padding: 1px 6px;
+    margin-bottom: 6px;
+}
+
+.psv-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 0;
+}
+
+.psv-clock {
+    font-family: monospace;
+    font-size: 12px;
+    color: #e9ecef;
+    margin: 0 8px;
+}
+
+.psv-clock-of {
+    color: #868e96;
+    font-size: 10px;
+    margin-left: 6px;
+}
+
+.psv-speed {
+    min-width: 34px;
+}
+
+.psv-ghost {
+    font-size: 11px;
+    color: #adb5bd;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* ---- panels ---------------------------------------------------------- */
+
+.psv-panels {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+}
+
+.psv-left {
+    flex: 1 1 540px;
+    min-width: 340px;
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 6px;
+}
+
+.psv-right {
+    flex: 1 1 460px;
+    min-width: 340px;
+}
+
+@media (max-width: 1100px) {
+    .psv-panels { flex-direction: column; }
+    .psv-left, .psv-right { width: 100%; }
+}
+
+.psv-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* ---- timeline --------------------------------------------------------- */
+
+.psv-phase {
+    fill: rgba(255, 255, 255, 0.05);
+    stroke: rgba(255, 255, 255, 0.14);
+    rx: 3;
+}
+
+.psv-phase[data-current="1"], [data-role="psv-phase"][data-current="1"] .psv-phase {
+    fill: rgba(120, 190, 255, 0.18);
+    stroke: rgba(120, 190, 255, 0.55);
+}
+
+.psv-phase-t {
+    fill: #adb5bd;
+    font-size: 9px;
+}
+
+.psv-lane-name {
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.psv-lane-line {
+    stroke: rgba(255, 255, 255, 0.08);
+}
+
+.psv-span {
+    fill: rgba(255, 255, 255, 0.04);
+    stroke-width: 1;
+    stroke-dasharray: none;
+    rx: 3;
+}
+
+.psv-span-thin {
+    stroke-dasharray: 4 3;
+    rx: 2;
+}
+
+.psv-span[data-state="future"] {
+    opacity: 0.35;
+    stroke-dasharray: 5 4;
+}
+
+.psv-span-fill {
+    opacity: 0.55;
+}
+
+.psv-span-worst {
+    fill: rgba(255, 255, 255, 0.03);
+    stroke: rgba(255, 255, 255, 0.18);
+    stroke-dasharray: 3 3;
+}
+
+.psv-diamond {
+    fill: #63e6be;
+    stroke: #1c2433;
+}
+
+.psv-mark[data-state="future"] { opacity: 0.3; }
+
+.psv-xlane {
+    stroke: #adb5bd;
+    stroke-width: 1;
+    marker-end: none;
+}
+
+.psv-xlane[data-state="future"] { opacity: 0.25; stroke-dasharray: 3 3; }
+
+.psv-end {
+    stroke: #ff6b6b;
+    stroke-width: 1;
+    stroke-dasharray: 5 4;
+}
+
+.psv-cursor {
+    stroke: #4dabf7;
+    stroke-width: 1.4;
+}
+
+.psv-cursor-t {
+    fill: #4dabf7;
+    font-size: 9px;
+    font-family: monospace;
+}
+
+.psv-tick { stroke: rgba(255, 255, 255, 0.3); }
+.psv-tick-t { fill: #868e96; font-size: 8px; font-family: monospace; }
+
+.psv-scrub {
+    width: 100%;
+    margin: 4px 0 0;
+}
+
+/* ---- assumptions ------------------------------------------------------- */
+
+.psv-assump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    padding: 4px 2px 0;
+    font-size: 10px;
+}
+
+.psv-assump-t { color: #868e96; }
+
+.psv-assump-chip {
+    color: #ffd43b;
+    border: 1px dashed rgba(255, 212, 59, 0.5);
+    border-radius: 8px;
+    padding: 0 6px;
+}
+
+/* ---- message list + details ------------------------------------------- */
+
+.psv-bottom {
+    display: flex;
+    gap: 10px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+}
+
+.psv-list {
+    flex: 1 1 540px;
+    min-width: 340px;
+    max-height: 260px;
+    overflow-y: auto;
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 4px;
+    font-size: 11px;
+}
+
+.psv-msg {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    padding: 2px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    color: #ced4da;
+}
+
+.psv-msg:hover { background: rgba(255, 255, 255, 0.06); }
+.psv-msg.sel { background: rgba(77, 171, 247, 0.18); }
+.psv-msg[data-state="future"] { opacity: 0.45; }
+.psv-msg[data-state="unknown"] { color: #868e96; }
+
+.psv-num { font-family: monospace; color: #74c0fc; min-width: 34px; }
+.psv-t { font-family: monospace; color: #868e96; min-width: 62px; }
+.psv-route { color: #adb5bd; }
+.psv-ev {
+    color: #63e6be;
+    border: 1px solid rgba(99, 230, 190, 0.4);
+    border-radius: 7px;
+    padding: 0 5px;
+    font-size: 9px;
+}
+.psv-lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.psv-assumed {
+    color: #ffd43b;
+    font-size: 9px;
+    border: 1px dashed rgba(255, 212, 59, 0.5);
+    border-radius: 7px;
+    padding: 0 5px;
+}
+
+.psv-flag {
+    color: #ffd43b;
+    font-weight: 700;
+    border: 1px solid rgba(255, 212, 59, 0.6);
+    border-radius: 50%;
+    width: 14px;
+    height: 14px;
+    line-height: 12px;
+    text-align: center;
+    font-size: 9px;
+}
+.psv-flag-dead { color: #ff6b6b; border-color: rgba(255, 107, 107, 0.6); }
+
+.psv-detail {
+    flex: 1 1 280px;
+    min-width: 260px;
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 8px;
+    font-size: 11px;
+    color: #ced4da;
+}
+
+.psv-detail-l { color: #e9ecef; margin: 2px 0; }
+.psv-detail-node { color: #868e96; font-family: monospace; font-size: 10px; }
+.psv-flag-line { color: #ffd43b; margin-top: 4px; }

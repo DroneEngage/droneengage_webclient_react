@@ -1,0 +1,493 @@
+/**
+ * TASK-CS-04 — ClssPlanStoryView: the plan Storyboard tab.
+ *
+ * One shared cursor over two panels of the same prediction:
+ *   - left  — a predicted Gantt (one lane per role + an Operator lane;
+ *             mission bars fill up to the cursor, worst case shows as a
+ *             faint dashed band, emit marks as diamonds, cross-role
+ *             deliveries as vertical lane arrows; a phase strip on top
+ *             and a red dashed line where the end rule fires),
+ *   - right — TASK-CS-03's ClssCollabDiagram fed the same cursor.
+ * Under them: the messages in causal order (click = seek + select) and
+ * the selected message's details; a read-only assumptions strip lists
+ * the events nobody in the plan produces (editing lives in CS-04b).
+ *
+ * Works with ONLY the loaded op — OpGraph, CollabGraph and the
+ * predicted timeline are memoized on the op object; no vehicles, no
+ * deploy, no stores beyond js_opStore's document state.
+ *
+ *   Playback: Restart / Prev / Play-Pause / Step (one message group —
+ *   every message sharing the next timestamp) / speed pills 10x 60x
+ *   120x / 'show what comes next' ghosts future arrows and bars.
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+
+import i18n from '../../../js/i18n.js';
+import { useOpStore } from '../../../js/hooks/useOpStore.js';
+import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
+import { fn_collabGraph } from '../../../js/core/mission/graph/collab';
+import { fn_predictTimeline } from '../../../js/core/mission/graph/predict';
+import { fn_mapMissionColor } from '../../../js/core/mission/workspace/mapProjection';
+import { ClssCollabDiagram } from './jsc_collab_diagram.jsx';
+import './jsc_plan_story_view.css';
+
+function fn_T(p_key, p_default, p_opts) {
+    return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
+}
+
+const C_SPEEDS = [10, 60, 120];
+
+/* ------------------------- timeline geometry ------------------------ */
+
+const C_TL_W = 860;         // svg viewBox width
+const C_LW = 118;           // lane label column
+const C_PHASE_H = 18;       // phase strip
+const C_LANE_H = 36;        // one lane row
+const C_PAD_T = 8;
+const C_PAD_B = 20;         // axis ticks row
+
+/**
+ * Collab message id -> predicted t_ms. Emit deliveries key on their
+ * emit node's mark; self/branch messages on their node's span; external
+ * deliveries on the assumed event (or 0 for op.start); what nothing can
+ * time stays null — the diagram draws it grey-dashed.
+ */
+function fn_messageTimes(p_collab, p_pred) {
+    const markByNode = new Map();
+    for (const mk of p_pred.marks) {
+        const prev = markByNode.get(mk.node);
+        if (prev === undefined || mk.t_s < prev) markByNode.set(mk.node, mk.t_s);
+    }
+    const spanT0 = new Map();
+    const spanT1 = new Map();
+    for (const s of p_pred.spans) {
+        if (!spanT0.has(s.node)) spanT0.set(s.node, s.t0_s);
+        if (!spanT1.has(s.node)) spanT1.set(s.node, s.t1_s ?? s.t0_s);
+    }
+    const assumeByKey = new Map();
+    for (const a of p_pred.assumed) assumeByKey.set(a.key, a.t_s);
+
+    const out = {};
+    for (const m of p_collab.messages) {
+        let t = null;
+        if (m.op_from !== null) {
+            if (markByNode.has(m.op_from)) t = markByNode.get(m.op_from);
+            else if (m.kind === 'branch' && spanT1.has(m.op_from)) t = spanT1.get(m.op_from);
+            else if (spanT0.has(m.op_from)) t = spanT0.get(m.op_from);
+        } else if (m.event === 'op.start') {
+            t = 0;
+        } else if (m.event !== undefined && assumeByKey.has(m.event)) {
+            t = assumeByKey.get(m.event);
+        } else if (m.op_to !== null && assumeByKey.has(`manual:${m.op_to}`)) {
+            t = assumeByKey.get(`manual:${m.op_to}`);
+        }
+        out[m.id] = t === null ? null : Math.round(t * 1000);
+    }
+    return out;
+}
+
+/**
+ * Message ids that carry a finding badge: the collab graph's own
+ * dead-event / LIV-003 cycle findings, plus verifier findings whose
+ * data.event + where.{role,mission,step} point at a gate's dock
+ * (TIM-001 — the barrier that can out-wait its timeout).
+ */
+function fn_flaggedMessages(p_collab, p_findings) {
+    const deadEv = new Set();
+    const cycEv = new Set();
+    for (const f of p_collab.findings ?? []) {
+        if (f.kind === 'dead' && f.event !== undefined) deadEv.add(f.event);
+        if (f.kind === 'cycle') for (const ev of f.events ?? []) cycEv.add(ev);
+    }
+    const flag = new Map();   // message id -> 'dead' | 'warn'
+    for (const m of p_collab.messages) {
+        if (m.dead === true || (m.event !== undefined && deadEv.has(m.event)))
+            flag.set(m.id, 'dead');
+        else if (m.event !== undefined && (cycEv.has(m.event) || m.cycle === true))
+            flag.set(m.id, 'warn');
+    }
+    for (const f of p_findings) {
+        const ev = f?.data?.event;
+        const w = f?.where;
+        if (ev === undefined) continue;
+        const gate = w !== undefined && w.role !== undefined && w.mission !== undefined
+            && w.step !== undefined ? `${w.role}/${w.mission}/${w.step}` : null;
+        for (const m of p_collab.messages) {
+            if (m.event !== ev) continue;
+            if (gate !== null && m.op_to !== gate) continue;
+            if (!flag.has(m.id)) flag.set(m.id, 'warn');
+        }
+    }
+    return flag;
+}
+
+/** the whole derived model, memoized on the op reference. */
+function fn_storyModel(p_op, p_findings) {
+    try {
+        const graph = fn_opGraph(p_op);
+        const collab = fn_collabGraph(graph);
+        const pred = fn_predictTimeline(p_op, undefined, graph);
+        const times = fn_messageTimes(collab, pred);
+        const groups = [...new Set(
+            Object.values(times).filter((t) => typeof t === 'number'))]
+            .sort((a, b) => a - b);
+        const flags = fn_flaggedMessages(collab, p_findings ?? []);
+        /* phases: first starts at 0, later ones at their enter_on event —
+         * the earliest delivery landing on the phase node */
+        const phases = [];
+        for (const n of graph.nodes) {
+            if (n.kind !== 'phase') continue;
+            let t = 0;
+            if (typeof n.enter_on === 'string') {
+                const at = collab.messages
+                    .filter((m) => m.op_to === n.id && times[m.id] !== null)
+                    .map((m) => times[m.id])
+                    .sort((a, b) => a - b)[0];
+                t = at ?? 0;
+            }
+            phases.push({ name: n.phase ?? n.id, t_ms: t });
+        }
+        phases.sort((a, b) => a.t_ms - b.t_ms || (a.name < b.name ? -1 : 1));
+        return { graph, collab, pred, times, groups, flags, phases };
+    } catch (e) {
+        return null;
+    }
+}
+
+const fn_mmss = (p_ms) => {
+    const s = Math.max(0, Math.round(p_ms / 1000));
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+export function ClssPlanStoryView() {
+    const c_state = useOpStore();
+    const c_op = c_state.op;
+    const c_findings = c_state.checks?.findings ?? [];
+    const c_model = useMemo(() => (c_op === null ? null : fn_storyModel(c_op, c_findings)),
+        [c_op, c_findings]);
+
+    const [m_cursor, setCursor] = useState(0);
+    const [m_playing, setPlaying] = useState(false);
+    const [m_speed, setSpeed] = useState(10);
+    const [m_ghost, setGhost] = useState(true);
+    const [m_sel, setSel] = useState(null);
+    const m_raf = useRef(0);
+    const m_last = useRef(0);
+
+    const c_endMs = c_model === null ? 0
+        : Math.max(1000,
+            Math.round(((c_model.pred.t_end_nom_s ?? c_model.pred.t_end_worst_s ?? 60) + 5) * 1000),
+            ...Object.values(c_model.times).filter((t) => typeof t === 'number'));
+
+    /* the play loop — rAF advances the cursor at the chosen speed */
+    useEffect(() => {
+        if (m_playing !== true) return undefined;
+        const step = (now) => {
+            if (m_last.current === 0) m_last.current = now;
+            const dt = now - m_last.current;
+            m_last.current = now;
+            setCursor((c) => {
+                const n = c + dt * m_speed;
+                if (n >= c_endMs) { setPlaying(false); return c_endMs; }
+                return n;
+            });
+            m_raf.current = requestAnimationFrame(step);
+        };
+        m_last.current = 0;
+        m_raf.current = requestAnimationFrame(step);
+        return () => {
+            if (m_raf.current !== 0) cancelAnimationFrame(m_raf.current);
+            m_raf.current = 0;
+        };
+    }, [m_playing, m_speed, c_endMs]);
+
+    if (c_op === null) {
+        return (<div className="psv" data-role="plan-story-view">
+            <p className="text-muted css_margin_top_small">
+                {fn_T('storyNoOp', 'load an operation to see its storyboard')}
+            </p>
+        </div>);
+    }
+    if (c_model === null) {
+        return (<div className="psv" data-role="plan-story-view">
+            <p className="text-muted css_margin_top_small">
+                {fn_T('storyNoModel', 'this operation cannot be graphed — fix its findings first')}
+            </p>
+        </div>);
+    }
+
+    const { collab, pred, times, groups, flags, phases } = c_model;
+
+    /* ---- playback ---------------------------------------------------- */
+
+    const fn_seek = (t) => {
+        setPlaying(false);
+        setCursor(Math.max(0, Math.min(c_endMs, t)));
+    };
+    const fn_step = () => {
+        const n = groups.find((t) => t > m_cursor + 0.5);
+        fn_seek(n ?? c_endMs);
+    };
+    const fn_prev = () => {
+        const prev = [...groups].reverse().find((t) => t < m_cursor - 0.5);
+        fn_seek(prev ?? 0);
+    };
+    const fn_select = (id) => {
+        setSel(id);
+        const t = times[id];
+        if (typeof t === 'number') fn_seek(t);
+    };
+
+    /* ---- timeline geometry -------------------------------------------- */
+
+    const lanes = [{ role: '@operator', count: 1, name: 'Operator' }]
+        .concat(pred.lanes.map((l) => ({ ...l, name: l.role })));
+    const laneY = new Map(lanes.map((l, i) => [l.role, C_PAD_T + C_PHASE_H + i * C_LANE_H]));
+    const TL_H = C_PAD_T + C_PHASE_H + lanes.length * C_LANE_H + C_PAD_B;
+    const xf = (t_ms) => C_LW + (t_ms / c_endMs) * (C_TL_W - C_LW - 12);
+    const curX = xf(m_cursor);
+    const currentPhase = [...phases].reverse().find((p) => p.t_ms <= m_cursor) ?? null;
+    const laneOf = (actorId) => (laneY.has(actorId) ? actorId : '@operator');
+
+    const ticks = [];
+    for (let i = 0; i <= 6; i++) ticks.push((c_endMs * i) / 6);
+
+    /* a span belongs to a role lane; mission bars fill to the cursor */
+    const spanBars = [];
+    for (const s of pred.spans) {
+        const ly = laneY.get(s.role);
+        if (ly === undefined) continue;
+        const t1 = s.t1_s === null ? c_endMs / 1000 : s.t1_s;
+        const w1 = s.w1_s ?? null;
+        const color = s.mission !== undefined
+            ? fn_mapMissionColor(s.role, s.mission) : '#adb5bd';
+        const mission = s.kind === 'mission';
+        const y = mission ? ly + 9 : ly + 24;
+        const h = mission ? 16 : 7;
+        const ghosted = m_ghost !== true && s.t0_s * 1000 > m_cursor;
+        if (ghosted) continue;
+        spanBars.push(
+            <g key={`sp-${s.node}-${s.t0_s}`} data-role="psv-span" data-kind={s.kind}
+                data-node={s.node}>
+                {/* worst-case band past the nominal end */}
+                {w1 !== null && w1 > t1 && (
+                    <rect className="psv-span-worst" x={xf(t1 * 1000)} y={y}
+                        width={Math.max(0, xf(w1 * 1000) - xf(t1 * 1000))} height={h} />)}
+                {/* the predicted bar, faint; the solid part fills to the cursor */}
+                <rect className={'psv-span' + (mission ? '' : ' psv-span-thin')}
+                    x={xf(s.t0_s * 1000)} y={y}
+                    width={Math.max(2, xf(t1 * 1000) - xf(s.t0_s * 1000))} height={h}
+                    style={{ stroke: color }}
+                    data-state={s.t0_s * 1000 > m_cursor ? 'future' : 'past'} />
+                <rect className="psv-span-fill" x={xf(s.t0_s * 1000)} y={y}
+                    width={Math.max(0, Math.min(xf(Math.min(m_cursor, t1 * 1000)),
+                        xf(t1 * 1000)) - xf(s.t0_s * 1000))} height={h}
+                    style={{ fill: color }} />
+            </g>);
+    }
+
+    /* emit marks as diamonds, cross-role deliveries as lane arrows */
+    const marks = [];
+    const lanes2 = [];
+    for (const mk of pred.marks) {
+        const ly = laneY.get(mk.role);
+        if (ly === undefined) continue;
+        const t = mk.t_s * 1000;
+        if (t > m_cursor && m_ghost !== true) continue;
+        const future = t > m_cursor;
+        const y = ly + 17;
+        marks.push(
+            <g key={`mk-${mk.node}`} data-role="psv-mark" data-event={mk.event}
+                data-state={future ? 'future' : 'past'}
+                transform={`translate(${xf(t)},${y})`}>
+                <rect x="-4" y="-4" width="8" height="8"
+                    transform="rotate(45)" className="psv-diamond" />
+                <title>{`${mk.event} · T+${fn_mmss(t)}`}</title>
+            </g>);
+        /* deliveries of this emit's event to other role lanes */
+        for (const m of collab.messages) {
+            if (m.op_from !== mk.node || m.edge === null) continue;
+            const ty = laneY.get(laneOf(m.to));
+            if (ty === undefined || ty === ly) continue;
+            lanes2.push(
+                <line key={`xv-${m.id}`} data-role="psv-xlane" data-mid={m.id}
+                    x1={xf(t)} y1={y + 5} x2={xf(t)} y2={ty + 10}
+                    data-state={future ? 'future' : 'past'} />);
+        }
+    }
+
+    /* ---- message rows -------------------------------------------------- */
+
+    const selMsg = collab.messages.find((m) => m.id === m_sel) ?? null;
+    const assumedEv = new Set(pred.assumed.map((a) => a.event ?? a.key));
+    const rows = collab.messages.map((m) => {
+        const t = times[m.id];
+        const future = typeof t === 'number' && t > m_cursor;
+        const flag = flags.get(m.id);
+        return (
+            <div key={m.id} data-role="psv-msg" data-mid={m.id}
+                data-state={t === null ? 'unknown'
+                    : future ? 'future' : 'past'}
+                className={'psv-msg' + (m_sel === m.id ? ' sel' : '')}
+                onClick={() => fn_select(m.id)}>
+                <span className="psv-num">{m.num}</span>
+                <span className="psv-t">{typeof t === 'number' ? `T+${fn_mmss(t)}` : 'T+--:--'}</span>
+                <span className="psv-route">{m.from} -&gt; {m.to}</span>
+                {m.event !== undefined && <span className="psv-ev">{m.event}</span>}
+                <span className="psv-lbl">{m.label}</span>
+                {m.event !== undefined && assumedEv.has(m.event) && m.op_from === null && (
+                    <span className="psv-assumed">{fn_T('storyAssumed', 'assumed')}</span>)}
+                {flag !== undefined && (
+                    <span className={`psv-flag psv-flag-${flag}`} title="finding">!</span>)}
+            </div>);
+    });
+
+    /* ------------------------------------------------------------------- */
+
+    return (
+        <div className="psv" data-role="plan-story-view">
+            <div className="psv-mode" data-role="psv-design-badge">
+                {fn_T('storyDesignBadge', 'DESIGN · predicted from the op only, no vehicles')}
+            </div>
+
+            {/* playback bar */}
+            <div className="psv-bar" data-role="psv-bar">
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                    data-role="psv-restart" onClick={() => fn_seek(0)}>
+                    {fn_T('storyRestart', 'Restart')}</button>
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                    data-role="psv-prev" onClick={fn_prev}>
+                    {fn_T('storyPrev', 'Prev')}</button>
+                <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    data-role="psv-play" onClick={() => {
+                        if (m_playing !== true && m_cursor >= c_endMs) setCursor(0);
+                        setPlaying(!m_playing);
+                    }}>
+                    {m_playing ? fn_T('storyPause', 'Pause') : fn_T('storyPlay', 'Play')}</button>
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                    data-role="psv-step" onClick={fn_step}>
+                    {fn_T('storyStep', 'Step')}</button>
+                <span className="psv-clock" data-role="psv-clock">
+                    T+{fn_mmss(m_cursor)}
+                    <span className="psv-clock-of">
+                        {fn_T('storyOf', 'of')} T+{fn_mmss(c_endMs)}
+                        {fn_T('storyPredicted', ' predicted')}
+                        {currentPhase !== null && ` · ${currentPhase.name}`}
+                    </span>
+                </span>
+                {C_SPEEDS.map((s) => (
+                    <button key={s} type="button"
+                        className={'btn btn-sm py-0 psv-speed'
+                            + (m_speed === s ? ' btn-info' : ' btn-outline-secondary')}
+                        data-role="psv-speed" data-speed={s}
+                        onClick={() => setSpeed(s)}>{s}x</button>))}
+                <label className="psv-ghost">
+                    <input type="checkbox" data-role="psv-ghost"
+                        checked={m_ghost} onChange={(e) => setGhost(e.target.checked)} />
+                    {fn_T('storyGhost', 'Show what comes next (ghosted)')}
+                </label>
+            </div>
+
+            {/* the two panels side by side */}
+            <div className="psv-panels">
+                <div className="psv-left" data-role="psv-timeline">
+                    <svg className="psv-svg" viewBox={`0 0 ${C_TL_W} ${TL_H}`}
+                        role="img" aria-label="predicted timeline">
+                        {/* phase strip */}
+                        {phases.map((p, i) => {
+                            const nx = i + 1 < phases.length ? phases[i + 1].t_ms : c_endMs;
+                            const cur = currentPhase !== null && currentPhase.name === p.name;
+                            return (
+                                <g key={`ph-${p.name}-${i}`} data-role="psv-phase"
+                                    data-current={cur ? '1' : '0'}>
+                                    <rect x={xf(p.t_ms)} y={C_PAD_T}
+                                        width={Math.max(0, xf(nx) - xf(p.t_ms))}
+                                        height={C_PHASE_H - 4} className="psv-phase" />
+                                    <text x={xf(p.t_ms) + 4} y={C_PAD_T + 11}
+                                        className="psv-phase-t">{p.name}</text>
+                                </g>);
+                        })}
+                        {/* lanes */}
+                        {lanes.map((l) => (
+                            <g key={`ln-${l.role}`} data-role="psv-lane" data-lane={l.role}
+                                transform={`translate(0,${laneY.get(l.role)})`}>
+                                <text x="4" y="16" className="psv-lane-name"
+                                    style={{ fill: l.role === '@operator' ? '#ffa94d'
+                                        : fn_mapMissionColor(l.role, l.role) }}>
+                                    {l.name}{l.count > 1 ? ` x${l.count}` : ''}</text>
+                                <line className="psv-lane-line"
+                                    x1={C_LW} y1={C_LANE_H - 2} x2={C_TL_W - 12} y2={C_LANE_H - 2} />
+                            </g>))}
+                        {spanBars}
+                        {lanes2}
+                        {marks}
+                        {/* the predicted end rule */}
+                        {pred.t_end_nom_s !== null && (
+                            <line className="psv-end" data-role="psv-end"
+                                x1={xf(pred.t_end_nom_s * 1000)} y1={C_PAD_T}
+                                x2={xf(pred.t_end_nom_s * 1000)} y2={TL_H - C_PAD_B} />)}
+                        {/* cursor */}
+                        <g data-role="psv-cursor">
+                            <line className="psv-cursor"
+                                x1={curX} y1={C_PAD_T} x2={curX} y2={TL_H - C_PAD_B} />
+                            <text className="psv-cursor-t" x={curX + 3} y={C_PAD_T + C_PHASE_H - 5}>
+                                T+{fn_mmss(m_cursor)}</text>
+                        </g>
+                        {/* axis ticks */}
+                        {ticks.map((t) => (
+                            <g key={`tk-${t}`}>
+                                <line className="psv-tick" x1={xf(t)} y1={TL_H - C_PAD_B}
+                                    x2={xf(t)} y2={TL_H - C_PAD_B + 4} />
+                                <text className="psv-tick-t" x={xf(t)} y={TL_H - 5}
+                                    textAnchor="middle">{fn_mmss(t)}</text>
+                            </g>))}
+                    </svg>
+                    <input type="range" className="psv-scrub" data-role="psv-scrub"
+                        min={0} max={c_endMs} step={250} value={Math.round(m_cursor)}
+                        onChange={(e) => fn_seek(Number(e.target.value))} />
+                    {/* read-only assumptions */}
+                    {pred.assumed.length > 0 && (
+                        <div className="psv-assump" data-role="psv-assump">
+                            <span className="psv-assump-t">
+                                {fn_T('storyAssumptions', 'assumed (not produced in the plan)')}</span>
+                            {pred.assumed.map((a) => (
+                                <span key={a.key} className="psv-assump-chip"
+                                    data-key={a.key} title={a.why}>
+                                    {a.event ?? a.key} · T+{fn_mmss(a.t_s * 1000)}
+                                </span>))}
+                        </div>)}
+                </div>
+                <div className="psv-right" data-role="psv-diagram">
+                    <ClssCollabDiagram p_graph={collab} p_times={times}
+                        p_cursor={m_cursor} p_showFuture={m_ghost}
+                        p_selected={m_sel} fn_onSelect={fn_select}
+                        p_flags={flags} />
+                </div>
+            </div>
+
+            {/* bottom row: message list + selection details */}
+            <div className="psv-bottom">
+                <div className="psv-list" data-role="psv-list">{rows}</div>
+                <div className="psv-detail" data-role="psv-detail">
+                    {selMsg === null
+                        ? <span className="text-muted">{fn_T('storyPickMsg', 'click a message to inspect it')}</span>
+                        : (<>
+                            <div><strong>{selMsg.num}</strong> {selMsg.from} -&gt; {selMsg.to}</div>
+                            <div className="psv-detail-l">{selMsg.label}</div>
+                            {selMsg.event !== undefined && <div>event {selMsg.event}</div>}
+                            <div>kind {selMsg.kind} · liveness {selMsg.liveness}
+                                {times[selMsg.id] !== null
+                                    ? ` · T+${fn_mmss(times[selMsg.id])}`
+                                    : ` · ${fn_T('storyTimeUnknown', 'time unknown')}`}</div>
+                            {selMsg.op_to !== null && (
+                                <div className="psv-detail-node">node {selMsg.op_to}</div>)}
+                            {flags.has(selMsg.id) && (
+                                <div className="psv-flag-line">{
+                                    fn_T('storyFlag', 'a verifier finding touches this message')}</div>)}
+                        </>)}
+                </div>
+            </div>
+        </div>);
+}
+
+export default ClssPlanStoryView;

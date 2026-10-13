@@ -1,7 +1,7 @@
 /**
  * TASK-P6-01 — ClssOpWorkspace: the operation workspace shell (decision
- * U1/O1). One typed store (js_opStore) under six tabs — Flow · Map ·
- * Library · Deploy · Run · Replay; the Map tab hosts the classic
+ * U1/O1). One typed store (js_opStore) under seven tabs — Flow · Map ·
+ * Library · Deploy · Story · Run · Replay; the Map tab hosts the classic
  * mission/operation panel 1:1 (ClssMain_Control_Buttons), Deploy the
  * P6-05 wizard (ClssDeployWizard), and the rest hold their
  * "coming with P6-NN" placeholders until P6-06…P6-08 fill them.
@@ -11,7 +11,7 @@
  * counts. The findings drawer (P5-01's ClssVerifyFindings) sits under
  * the tab body so it is visible on every tab; clicking a finding sets
  * the store's shared selection. Keyboard: Ctrl+Z / Ctrl+Shift+Z /
- * Ctrl+S, tab switching with Alt+1…6.
+ * Ctrl+S, tab switching with Alt+1…7.
  *
  * Every view reads the store through useOpStore — no view recomputes
  * validation or verification (js_opChecks fills state.checks).
@@ -39,6 +39,7 @@ import { ClssFlowView } from './jsc_flow_view.jsx'
 import { ClssLibraryView } from './jsc_library_view.jsx'
 import { ClssOpMapPanel } from './jsc_op_map_panel.jsx'
 import { ClssDeployWizard } from './jsc_deploy_wizard.jsx'
+import { ClssPlanStoryView } from './jsc_plan_story_view.jsx'
 import { ClssRunView } from './jsc_run_view.jsx'
 import { ClssReplayView } from './jsc_replay_view.jsx'
 
@@ -48,6 +49,7 @@ const C_TABS = [
     { id: 'map', task: '' },
     { id: 'library', task: '' },
     { id: 'deploy', task: '' },
+    { id: 'story', task: '' },   // TASK-CS-04 — plan storyboard
     { id: 'run', task: '' },
     { id: 'replay', task: '' },
 ];
@@ -336,6 +338,8 @@ export function ClssOpWorkspace() {
                             <ClssLibraryView p_onSwitchTab={setTab} />)}
                         {c_t.id === 'deploy' && (
                             <ClssDeployWizard p_onSwitchTab={setTab} />)}
+                        {c_t.id === 'story' && (
+                            <ClssPlanStoryView />)}
                         {c_t.id === 'run' && (
                             <ClssRunView p_active={m_tab === 'run'} />)}
                         {c_t.id === 'replay' && (
