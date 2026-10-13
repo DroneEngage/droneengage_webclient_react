@@ -5,6 +5,9 @@
  */
 import { fn_mergeReplay } from '../merge';
 import { fn_buildReport } from '../report';
+import { fn_opGraph } from '../../graph/opGraph';
+import { fn_collabGraph } from '../../graph/collab';
+import type { Operation } from '../../types';
 
 // jest injects describe/test/expect at runtime; no @types/jest is installed
 // and @jest/globals drags in the broken @types/node (see tsconfig "types": []).
@@ -17,7 +20,12 @@ declare const expect: (actual: unknown) => {
     toMatch(expected: RegExp): void;
     not: { toContain(expected: unknown): void };
 };
+declare function require(id: string): any;
+declare const __dirname: string;
 /* eslint-enable no-unused-vars */
+
+const FS = require('fs');
+const PATH = require('path');
 
 const U1 = [
     '1000000 READY - - RUN boot',
@@ -99,6 +107,37 @@ describe('debrief report', () => {
         // uav1's scan activation and the GCS operator line become beats
         expect(html).toContain('uav1 mission scan#1');
         expect(html).toContain('gcs operator');
+    });
+
+    test('CS-06: the Collaboration section carries the svg snapshot and the planned/actual/delta table', () => {
+        const op = JSON.parse(FS.readFileSync(PATH.join(
+            __dirname, '..', '..', 'test', '__golden__',
+            'op_sar_forest.op.json'), 'utf8')) as Operation;
+        const collab = fn_collabGraph(fn_opGraph(op));
+        const times: Record<string, number | null> = {};
+        const plan: Record<string, number | null> = {};
+        collab.messages.forEach((m, i) => {
+            plan[m.id] = (i + 1) * 5000;
+            times[m.id] = 1000000 + (i + 1) * 6000;   // 1 s late each
+        });
+        const html = fn_buildReport(fn_model(), {
+            collab,
+            collab_times: times,
+            collab_plan: plan,
+            collab_t0_ms: 1000000,
+            collab_svg: '<svg viewBox="0 0 10 10"><style>.x{}</style></svg>',
+        });
+        expect(html).toContain('<h2>Collaboration</h2>');
+        expect(html).toContain('<svg viewBox="0 0 10 10">');
+        expect(html).toContain('<th>planned</th>');
+        expect(html).toContain('<th>actual</th>');
+        // every observed message is exactly one second late
+        expect(html).toContain('+1 s');
+        // the numbered Dewey + the route land in the table
+        expect(html).toContain('&rarr;');
+        // no collab opts -> no section at all
+        expect(fn_buildReport(fn_model()))
+            .not.toContain('<h2>Collaboration</h2>');
     });
 
     test('the Story mermaid is deterministic for the fixture', () => {

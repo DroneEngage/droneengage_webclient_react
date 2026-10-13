@@ -485,7 +485,8 @@ export function ClssPlanStoryView() {
                     <ClssCollabDiagram p_graph={collab} p_times={times}
                         p_cursor={m_cursor} p_showFuture={m_ghost}
                         p_selected={m_sel} fn_onSelect={fn_select}
-                        p_flags={flags} />
+                        p_flags={flags}
+                        p_export={`collab-${collab.op || 'op'}`} />
                 </div>
             </div>
 

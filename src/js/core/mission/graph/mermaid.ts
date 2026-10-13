@@ -13,6 +13,13 @@
  *         'observed'. When an OpGraph is supplied, static nodes no run
  *         node resolved to (tmpl) are appended as placeholders — the
  *         planned-but-never-observed set.
+ *   fn_collabMermaid(collab, times?)    — TASK-CS-06: the de.collab/1
+ *         communication view as 'flowchart LR' — actor nodes, one
+ *         numbered edge per message ('2.1 target.found'); unreported
+ *         producers ('@unknown', '@module:<ns>') class 'placeholder',
+ *         actors every message of which is dead/cycle class 'faulted'.
+ *         p_times (message id -> ms, e.g. fn_collabTimes or
+ *         fn_planTimes) appends '+Ns' to the label when numeric.
  *
  * Mermaid-safe output: node ids are sanitized to [A-Za-z0-9_], every
  * label is double-quoted, edge labels are stripped to a conservative
@@ -26,6 +33,7 @@ import {
     OPGRAPH_OP_NODE, type OpEdge, type OpGraph, type OpNode,
 } from './opGraph';
 import type { RunGraph, RunGraphNode } from './runGraph';
+import { COLLAB_ACTOR_UNKNOWN, type CollabGraph } from './collab';
 
 /** the three classes every story-graph diagram defines. */
 const MERMAID_CLASS_DEFS: readonly string[] = [
@@ -225,6 +233,60 @@ export function fn_runGraphMermaid(p_op: OpGraph | null | undefined,
     for (const id of c_ids.keys()) {
         const n = nodes[id];
         c_class.set(id, n === undefined ? 'placeholder' : fn_runNodeClass(n));
+    }
+
+    return fn_compose('LR', decls, edges, fn_classRows(c_ids, c_class));
+}
+
+/* ------------------------------------------------------------------ *
+ *  The collaboration view (TASK-CS-06)                                 *
+ * ------------------------------------------------------------------ */
+
+/** actor class: unreported producers grey, fully-dead participants
+ *  faulted, everyone else observed. */
+function fn_collabActorClass(p_collab: CollabGraph,
+    p_actorId: string): string {
+    if (p_actorId === COLLAB_ACTOR_UNKNOWN ||
+        p_actorId.startsWith('@module:')) return 'placeholder';
+    let all = true;
+    let any = false;
+    for (const m of p_collab.messages) {
+        if (m.from !== p_actorId && m.to !== p_actorId) continue;
+        any = true;
+        if (m.dead !== true && m.cycle !== true) { all = false; break; }
+    }
+    return (any === true && all === true) ? 'faulted' : 'observed';
+}
+
+/**
+ * A de.collab/1 -> 'flowchart LR' text: actor nodes in declaration
+ * order, one labelled edge per numbered message ('2.1 target.found').
+ * `p_times` (message id -> ms, null = unobserved) appends '+Ns' when
+ * numeric — plan times and run times both work.
+ */
+export function fn_collabMermaid(p_collab: CollabGraph,
+    p_times?: Record<string, number | null> | null): string {
+    const c_ids = fn_mermaidIds(p_collab.actors.map((a) => a.id));
+
+    const decls = [...c_ids.keys()].sort().map((id) => {
+        const a = p_collab.actors.find((x) => x.id === id);
+        return `${c_ids.get(id)}["${fn_nodeLabel(a?.name ?? id)}"]`;
+    });
+
+    const edges = p_collab.messages.map((m) => {
+        const f = c_ids.get(m.from);
+        const t = c_ids.get(m.to);
+        if (f === undefined || t === undefined) return null;
+        const tMs = p_times?.[m.id];
+        const when = (typeof tMs === 'number')
+            ? ` +${Math.round(tMs / 1000)}s` : '';
+        return fn_arrow(f, t,
+            fn_edgeLabel(`${m.num} ${m.event ?? m.label}${when}`));
+    }).filter((e): e is string => e !== null);
+
+    const c_class = new Map<string, string>();
+    for (const a of p_collab.actors) {
+        c_class.set(a.id, fn_collabActorClass(p_collab, a.id));
     }
 
     return fn_compose('LR', decls, edges, fn_classRows(c_ids, c_class));

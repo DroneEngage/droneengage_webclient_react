@@ -3,11 +3,34 @@
  * arrows carry a Dewey badge and form as the cursor passes. */
 
 .cb-card {
+    position: relative;
     background: rgba(16, 22, 34, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 10px;
     padding: 8px;
 }
+
+.cb-export {
+    position: absolute;
+    top: 6px;
+    right: 10px;
+    display: flex;
+    gap: 4px;
+    z-index: 1;
+}
+
+.cb-export button {
+    background: rgba(28, 36, 51, 0.9);
+    border: 1px solid #596273;
+    border-radius: 8px;
+    color: #adb5bd;
+    font-size: 9px;
+    padding: 0 7px;
+    cursor: pointer;
+    text-transform: uppercase;
+}
+
+.cb-export button:hover { color: #e9ecef; border-color: #adb5bd; }
 
 .cb-svg {
     display: block;

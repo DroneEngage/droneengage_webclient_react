@@ -23,6 +23,11 @@
  *                    arrow fired from; its chip stays lit
  *     p_deltas       optional Map<id -> ms> — run-vs-plan offset badge
  *                    ('+19s' late / '-5s' early; >60 s late warns)
+ *     p_static       CS-06 — embed a light-theme <style> inside the
+ *                    <svg> so a serialized snapshot/export stands
+ *                    alone; suppresses the export chip and the comet
+ *     p_export       CS-06 — download basename ('collab' default);
+ *                    false hides the svg/mermaid export chip
  *
  *   message data-state
  *     formed   t <= cursor — solid arrow
@@ -36,13 +41,16 @@
  * comet, no pulse, arrows appear instantly.
  */
 import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import i18n from '../../../js/i18n.js';
+import * as js_helpers from '../../../js/helpers/js_helpers.js';
 import { fn_mapMissionColor } from '../../../js/core/mission/workspace/mapProjection';
 import {
     COLLAB_ACTOR_OP, COLLAB_ACTOR_OPERATOR, COLLAB_ACTOR_WM,
     COLLAB_ACTOR_UNKNOWN,
 } from '../../../js/core/mission/graph/collab';
+import { fn_collabMermaid } from '../../../js/core/mission/graph/mermaid';
 import './jsc_collab_diagram.css';
 
 const C_W = 760;
@@ -53,6 +61,40 @@ const C_R_IN = 150;        // role actor circle
 const C_R_OUT = 185;       // external actor rim
 const C_ACTOR_R = 15;      // 30 px circle
 const C_COMET_MS = 900;    // the comet's travel span (real time)
+
+/** CS-06 — the light-theme rules embedded in a serialized <svg> (the
+ *  static export / report snapshot), so the file reads standalone on
+ *  a white page. Kept minimal: geometry + inline colours come from
+ *  the same render — only the class-based paint is restated here. */
+const C_STATIC_CSS = `
+.cb-svg{background:#fff}
+.cb-actor .cb-dot{fill:#f8f9fa;stroke-width:2}
+.cb-actor .cb-stack{fill:#e9ecef;stroke:#adb5bd;stroke-width:1}
+.cb-actor[data-dim="1"]{opacity:.4}
+.cb-actor .cb-name{fill:#212529;font-size:11px;font-weight:600}
+.cb-actor .cb-sub{fill:#868e96;font-size:9px}
+.cb-actor .cb-units rect{fill:#e9ecef;stroke:#adb5bd}
+.cb-actor .cb-units text{fill:#495057;font-size:8px}
+.cb-actor .cb-units [data-lit="1"] rect{fill:#fff3bf;stroke:#f08c00}
+.cb-actor .cb-units [data-lit="1"] text{fill:#e8590c}
+.cb-msg .cb-arrow{fill:none;stroke:#495057;stroke-width:1.6}
+.cb-msg .cb-glow{stroke:rgba(34,139,230,.35);stroke-width:7}
+.cb-msg .cb-badge rect{fill:#fff;stroke:#868e96}
+.cb-msg .cb-badge text{fill:#212529;font-size:9px;font-family:monospace}
+.cb-flag{fill:#f08c00;font-size:11px;font-weight:700;stroke:none}
+.cb-flag-dead{fill:#e03131}
+.cb-msg .cb-event{fill:#495057;font-size:9px}
+.cb-msg[data-state="future"]{opacity:.3}
+.cb-msg[data-state="future"] .cb-arrow{stroke-dasharray:5 4}
+.cb-msg[data-state="unknown"] .cb-arrow{stroke:#868e96;stroke-dasharray:4 4}
+.cb-msg[data-state="unknown"] .cb-badge rect{stroke:#868e96;stroke-dasharray:3 3}
+.cb-msg[data-state="dead"] .cb-arrow{stroke:#e03131;stroke-dasharray:4 4}
+.cb-msg[data-state="dead"] .cb-badge rect{stroke:#e03131}
+.cb-msg[data-state="forming"] .cb-arrow{stroke-width:2.4}
+.cb-delta{fill:#0ca678;font-size:8.5px;stroke:none}
+.cb-delta-warn{fill:#e8590c}
+.cb-comet,.cb-pulse{display:none}
+`;
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
@@ -164,8 +206,25 @@ export class ClssCollabDiagram extends React.Component {
         this.state = { m_now: 0 };
         this.m_flag_mounted = false;
         this.m_raf = 0;
+        this.m_svg = null;
         this.m_appear = new Map();   // message id -> ms it first formed
         this.fn_tick = this.fn_tick.bind(this);
+        this.fn_exportSvg = this.fn_exportSvg.bind(this);
+        this.fn_exportMmd = this.fn_exportMmd.bind(this);
+    }
+
+    /**
+     * CS-06 — a standalone <svg> string of the diagram, rendered by the
+     * same component (no animation, the light-theme <style> embedded).
+     * Pass the fully-formed view: p_cursor past every message time.
+     * Returns '' when the props carry no graph.
+     */
+    static fn_staticSvg(p_props) {
+        const s = renderToStaticMarkup(
+            <ClssCollabDiagram {...p_props} p_static={true} />);
+        const i = s.indexOf('<svg');
+        const j = s.lastIndexOf('</svg>');
+        return (i >= 0 && j > i) ? s.slice(i, j + '</svg>'.length) : '';
     }
 
     componentDidMount() {
@@ -325,12 +384,50 @@ export class ClssCollabDiagram extends React.Component {
         return parts.filter((s) => s !== '').join(' · ');
     }
 
+    /* ----------------------- CS-06 export --------------------------- */
+
+    fn_exportName() {
+        const e = this.props.p_export;
+        return (typeof e === 'string' && e !== '') ? e : 'collab';
+    }
+
+    /** the live <svg> cloned + light-theme <style> + white ground ->
+     *  a browser-openable .svg download. */
+    fn_exportSvg() {
+        const el = this.m_svg;
+        if (el === null || el === undefined) return;
+        const clone = el.cloneNode(true);
+        const doc = clone.ownerDocument;
+        const style = doc.createElement('style');
+        style.textContent = C_STATIC_CSS;
+        clone.insertBefore(style, clone.firstChild);
+        const ground = doc.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        ground.setAttribute('x', '0'); ground.setAttribute('y', '0');
+        ground.setAttribute('width', String(C_W));
+        ground.setAttribute('height', String(C_H));
+        ground.setAttribute('fill', '#ffffff');
+        clone.insertBefore(ground, style.nextSibling);
+        const s = new XMLSerializer().serializeToString(clone);
+        js_helpers.fn_saveAs(
+            `<?xml version="1.0" encoding="UTF-8"?>\n${s}`,
+            `${this.fn_exportName()}.svg`, 'image/svg+xml;charset=utf-8');
+    }
+
+    /** the graph as a Mermaid 'flowchart LR' (.mmd download). */
+    fn_exportMmd() {
+        js_helpers.fn_saveAs(
+            fn_collabMermaid(this.props.p_graph,
+                this.props.p_times ?? null),
+            `${this.fn_exportName()}.mmd`, 'text/plain;charset=utf-8');
+    }
+
     render() {
         const g = this.props.p_graph;
         if (g === null || g === undefined || !Array.isArray(g.actors)) return null;
         const cursor = this.props.p_cursor ?? 0;
         const showFuture = this.props.p_showFuture !== false;
-        const reduced = fn_reducedMotion();
+        const c_static = this.props.p_static === true;
+        const reduced = fn_reducedMotion() || c_static;
         const pos = this.fn_layout();
         const actors = new Map(g.actors.map((a) => [a.id, a]));
         const cur = this.fn_current(g.messages, cursor);
@@ -483,10 +580,24 @@ export class ClssCollabDiagram extends React.Component {
         // keep the comet ticking while something is forming
         if (formingId !== null) this.fn_arm();
 
+        const c_export = !c_static && this.props.p_export !== false;
+
         return (
             <div className="cb-card">
+                {c_export && (
+                    <div className="cb-export" data-role="cb-export">
+                        <button type="button" data-role="cb-exp-svg"
+                            title={fn_T('collab.exp.svg', 'download the diagram as .svg')}
+                            onClick={this.fn_exportSvg}>svg</button>
+                        <button type="button" data-role="cb-exp-mmd"
+                            title={fn_T('collab.exp.mmd', 'download a Mermaid flowchart (.mmd)')}
+                            onClick={this.fn_exportMmd}>mermaid</button>
+                    </div>)}
                 <svg className="cb-svg" viewBox={`0 0 ${C_W} ${C_H}`}
+                    xmlns="http://www.w3.org/2000/svg"
+                    ref={(e) => { this.m_svg = e; }}
                     role="img" aria-label="collaboration diagram">
+                    {c_static && <style>{C_STATIC_CSS}</style>}
                     <defs>
                         <radialGradient id="cb-glow-grad">
                             <stop offset="0%" stopColor="rgba(80,140,255,0.16)" />

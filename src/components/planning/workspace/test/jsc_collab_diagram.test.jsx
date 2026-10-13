@@ -227,4 +227,35 @@ describe('ClssCollabDiagram', () => {
         expect(sideOnAB(B.c)).not.toBe(0);
         expect(sideOnAB(A.c) * sideOnAB(B.c)).toBeLessThan(0);
     });
+
+    test('CS-06: fn_staticSvg renders a standalone <svg> — style inside, no export chip, fully formed', () => {
+        const g = fn_graph();
+        const times = fn_times(g);
+        const s = ClssCollabDiagram.fn_staticSvg({
+            p_graph: g, p_times: times, p_cursor: 999999,
+            p_showFuture: true,
+        });
+        expect(s.startsWith('<svg')).toBe(true);
+        expect(s.endsWith('</svg>')).toBe(true);
+        // xmlns for standalone + the embedded light-theme style
+        expect(s).toContain('xmlns="http://www.w3.org/2000/svg"');
+        expect(s).toContain('<style>');
+        expect(s).toContain('.cb-msg[data-state="dead"]');
+        // the export chip and the comet stay out of the snapshot
+        expect(s).not.toContain('cb-export');
+        expect(s).not.toContain('cb-comet-dot');
+        // every numbered message formed — count the badges
+        const badges = (s.match(/cb-badge/g) ?? []).length;
+        expect(badges).toBeGreaterThanOrEqual(g.messages.length);
+    });
+
+    test('CS-06: the live mount carries the svg/mermaid export chip', () => {
+        const g = fn_graph();
+        const { view } = render({
+            p_graph: g, p_times: fn_times(g), p_cursor: 999999,
+            p_export: 'test-collab',
+        });
+        expect(view.querySelector('[data-role="cb-exp-svg"]')).not.toBeNull();
+        expect(view.querySelector('[data-role="cb-exp-mmd"]')).not.toBeNull();
+    });
 });

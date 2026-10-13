@@ -25,9 +25,18 @@ import { fn_replayRun } from '../../../js/core/mission/replay/merge';
 import { fn_buildReport } from '../../../js/core/mission/replay/report';
 import { fn_runGraphReplay } from '../../../js/core/mission/graph/runGraph';
 import { fn_runGraphCompleteness } from '../../../js/core/mission/graph/completeness';
+import { fn_opHash } from '../../../js/core/mission/packageHash';
+import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
+import { fn_collabGraph } from '../../../js/core/mission/graph/collab';
+import { fn_predictTimeline } from '../../../js/core/mission/graph/predict';
+import {
+    fn_collabTimes, fn_collabFromRun, fn_planTimes,
+} from '../../../js/core/mission/graph/collabRun';
+import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { ClssRunBanner, fn_runElapsedText } from './jsc_run_banner.jsx';
 import { ClssRunTimeline } from './jsc_run_timeline.jsx';
 import { ClssRunCards } from './jsc_run_cards.jsx';
+import { ClssCollabDiagram } from './jsc_collab_diagram.jsx';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
@@ -153,15 +162,61 @@ export function ClssReplayView(p_props) {
 
     const fn_onReport = () => {
         if (c_model === null) return;
+        const c_opg = js_replayCollect.fn_opGraphFor(c_run);
+        const c_runG = (c_graphInfo !== null) ? c_graphInfo.graph
+            : fn_runGraphReplay(c_model, c_opg);
+        /* CS-06 — the Collaboration section: the plan view (static
+         * svg + planned/actual/delta table) when the workspace op's
+         * hash matches the run, the observed-only graph otherwise. */
+        let c_collabOpts = {};
+        try {
+            const c_op = js_opStore.fn_getSnapshot()?.op ?? null;
+            if (c_op !== null &&
+                typeof c_model.operation_hash === 'string' &&
+                c_model.operation_hash !== '' &&
+                fn_opHash(c_op) === c_model.operation_hash) {
+                const g = fn_opGraph(c_op);
+                const collab = fn_collabGraph(g);
+                const join = fn_collabTimes(collab, c_runG);
+                const pred = fn_predictTimeline(c_op, undefined, g);
+                c_collabOpts = {
+                    collab,
+                    collab_times: join.times,
+                    collab_plan: fn_planTimes(collab, pred),
+                    collab_t0_ms: c_model.extent !== null
+                        ? c_model.extent.t0 : null,
+                    collab_svg: ClssCollabDiagram.fn_staticSvg({
+                        p_graph: collab, p_times: join.times,
+                        p_cursor: Number.MAX_SAFE_INTEGER,
+                        p_showFuture: true,
+                        p_unitsByRole: join.units,
+                        p_firedBy: new Map(Object.entries(join.firedBy)),
+                    }),
+                };
+            } else if (c_runG !== null) {
+                const obs = fn_collabFromRun(c_runG);
+                c_collabOpts = {
+                    collab: obs.graph,
+                    collab_times: obs.times,
+                    collab_svg: ClssCollabDiagram.fn_staticSvg({
+                        p_graph: obs.graph, p_times: obs.times,
+                        p_cursor: Number.MAX_SAFE_INTEGER,
+                        p_unitsByRole: obs.units,
+                        p_firedBy: new Map(Object.entries(obs.firedBy)),
+                    }),
+                };
+            }
+        } catch (e) { c_collabOpts = {}; }
         const c_html = fn_buildReport(c_model, {
-            op_graph: js_replayCollect.fn_opGraphFor(c_run),
-            run_graph: (c_graphInfo !== null) ? c_graphInfo.graph : null,
+            op_graph: c_opg,
+            run_graph: c_runG,
             live_graph: (() => {
                 const c_row = js_replayCollect.fn_runGraphRow(c_run, 'live');
                 return (c_row !== null) ? c_row.graph : null;
             })(),
             roster: c_roster,
             missing: c_missingJ,
+            ...c_collabOpts,
         });
         const c_name = `debrief_${c_model.operation_name || 'op'}_${c_model.run.slice(0, 8)}.html`;
         js_helpers.fn_saveAs(c_html, c_name, 'text/html;charset=utf-8');

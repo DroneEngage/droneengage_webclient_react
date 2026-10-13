@@ -22,6 +22,7 @@ import {
     fn_runGraphCompleteness, type RunGraphCompleteness,
 } from '../graph/completeness';
 import type { OpGraph } from '../graph/opGraph';
+import type { CollabGraph } from '../graph/collab';
 
 export interface ReportOptions {
     /** wall clock the report was generated at (defaults to now). */
@@ -41,6 +42,20 @@ export interface ReportOptions {
     roster?: { unit: string; role: string }[];
     /** SG-11 — units whose journals never arrived. */
     missing?: string[];
+    /** CS-06 — the de.collab/1 graph the Collaboration section
+     *  tabulates (plan or observed-only); the section is skipped
+     *  when absent. */
+    collab?: CollabGraph | null;
+    /** CS-06 — message id -> observed fleet ms (fn_collabTimes). */
+    collab_times?: Record<string, number | null> | null;
+    /** CS-06 — message id -> predicted op-relative ms (fn_planTimes). */
+    collab_plan?: Record<string, number | null> | null;
+    /** CS-06 — the fleet stamp the run opened on; plan deltas shift
+     *  predicted times onto it (defaults to the extent start). */
+    collab_t0_ms?: number | null;
+    /** CS-06 — a pre-rendered static <svg> fragment of the fully
+     *  formed diagram (ClssCollabDiagram.fn_staticSvg). */
+    collab_svg?: string | null;
 }
 
 function esc(p_s: string): string {
@@ -239,6 +254,49 @@ function fn_storyMarkdown(p_graph: RunGraph,
     return lines.join('\n');
 }
 
+/* ------------------------------------------------------------------ *
+ *  Collaboration — TASK-CS-06: the fully-formed diagram snapshot plus *
+ *  the numbered message table (planned vs actual vs delta).           *
+ * ------------------------------------------------------------------ */
+
+/** '+19 s' / '-5 s'. */
+function fn_deltaText(p_ms: number): string {
+    const s = Math.round(p_ms / 1000);
+    return `${s >= 0 ? '+' : '-'}${Math.abs(s)} s`;
+}
+
+/** the '## Collaboration' section — '' when no collab graph rides the
+ *  options (plan-less reports just skip it). */
+function fn_collabSection(p_opts: ReportOptions | undefined,
+    p_t0: number): string {
+    const c = p_opts?.collab;
+    if (c === undefined || c === null) return '';
+    const name = new Map(c.actors.map((a) => [a.id, a.name]));
+    const t0 = p_opts?.collab_t0_ms ?? p_t0;
+    const rows = c.messages.map((m) => {
+        const plan = p_opts?.collab_plan?.[m.id];
+        const act = p_opts?.collab_times?.[m.id];
+        const delta = (typeof plan === 'number' && typeof act === 'number')
+            ? act - (t0 + plan) : null;
+        return `<tr><td>${esc(m.num)}</td>` +
+            `<td>${esc(m.label)}</td>` +
+            `<td>${esc(m.event ?? '—')}</td>` +
+            `<td>${esc(name.get(m.from) ?? m.from)} &rarr; ` +
+            `${esc(name.get(m.to) ?? m.to)}</td>` +
+            `<td>${typeof plan === 'number' ? fn_elapsed(plan, 0) : '—'}</td>` +
+            `<td>${typeof act === 'number' ? fn_elapsed(act, t0) : '—'}</td>` +
+            `<td>${delta !== null ? esc(fn_deltaText(delta)) : '—'}</td></tr>`;
+    }).join('\n');
+    const svg = (typeof p_opts?.collab_svg === 'string' &&
+        p_opts.collab_svg !== '')
+        ? `<div class="cb-snap">${p_opts.collab_svg}</div>` : '';
+    return `<h2>Collaboration</h2>
+${svg}
+<table><thead><tr><th>#</th><th>message</th><th>event</th><th>route</th>
+<th>planned</th><th>actual</th><th>Δ</th></tr></thead>
+<tbody>${rows}</tbody></table>`;
+}
+
 /**
  * The self-contained debrief report. `p_model` is the merged replay
  * model; missing pieces render as explicit "—" so a partial collection
@@ -297,6 +355,7 @@ export function fn_buildReport(p_model: ReplayModel, p_opts?: ReportOptions): st
     });
     const c_story = fn_storyMarkdown(c_runGraph,
         p_opts?.op_graph ?? null, c_comp);
+    const c_collab = fn_collabSection(p_opts, t0);
 
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -310,6 +369,7 @@ th,td{border:1px solid #ccc;padding:2px 6px;text-align:left;vertical-align:top}
 th{background:#eee}
 .meta td{border:none;padding:1px 8px 1px 0}
 .warn{color:#a60}
+.cb-snap svg{max-width:100%;height:auto;border:1px solid #ccc;border-radius:6px;background:#fff}
 @media print{body{margin:8mm}}
 </style></head><body>
 <h1>Operation debrief — ${esc(p_model.operation_name || '(unnamed)')}</h1>
@@ -328,6 +388,8 @@ ${warnRows !== '' ? `<h2 class="warn">Collection warnings</h2><ul>${warnRows}</u
 
 <h2>Story</h2>
 <pre>${esc(c_story)}</pre>
+
+${c_collab}
 
 <h2>Units</h2>
 <table><thead><tr><th>unit</th><th>role</th><th>clock</th><th>final state</th>

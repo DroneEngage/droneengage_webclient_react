@@ -14,8 +14,9 @@ import {
     fn_opGraph, type OpGraph,
 } from '../opGraph';
 import {
-    fn_opGraphMermaid, fn_runGraphMermaid,
+    fn_opGraphMermaid, fn_runGraphMermaid, fn_collabMermaid,
 } from '../mermaid';
+import { fn_collabGraph } from '../collab';
 import {
     fn_runGraphReplay, RUNGRAPH_SCHEMA, type RunGraph,
 } from '../runGraph';
@@ -177,5 +178,59 @@ describe('mermaid — fn_runGraphMermaid', () => {
         // roles/missions the run never touched surface as 'planned …'
         expect(m).toContain('planned ');
         expect(m).toMatch(/class [A-Za-z0-9_,]+ placeholder/);
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  TASK-CS-06 — the collaboration communication view                  *
+ * ------------------------------------------------------------------ */
+
+const fn_sarCollab = () => fn_collabGraph(fn_sarOpGraph());
+
+describe('mermaid — fn_collabMermaid', () => {
+    test('op_sar_forest is deterministic and parses as a flowchart', () => {
+        const a = fn_collabMermaid(fn_sarCollab());
+        const b = fn_collabMermaid(fn_sarCollab());
+        expect(a).toBe(b);
+        fn_expectFlowchart(a);
+    });
+
+    test('edge labels carry the Dewey number + the event name', () => {
+        const c = fn_sarCollab();
+        const m = fn_collabMermaid(c);
+        const labels = [...m.matchAll(/-->\|([^|]*)\|/g)].map((x) => x[1]);
+        expect(labels.length).toBe(c.messages.length);
+        // every numbered message reads '2' / '2.1' + the event
+        const numbered = labels.filter((l) => /^\d+(\.\d+)? /.test(l));
+        expect(numbered.length).toBeGreaterThan(0);
+        // the SAR hand-off + the end event are numbered and named
+        expect(labels.some((l) => /sys\.target_state/.test(l))).toBe(true);
+        expect(labels.some((l) => /payload\.dropped/.test(l))).toBe(true);
+        // dead/unreachable messages keep the '—' marker
+        const unnumbered = labels.filter((l) => /^—/.test(l));
+        expect(numbered.length + unnumbered.length).toBe(labels.length);
+    });
+
+    test('actor ids are Mermaid-escaped; unreported producers are placeholders', () => {
+        const m = fn_collabMermaid(fn_sarCollab());
+        // '@unknown' / '@module:<ns>' never leak into node ids
+        expect(m).not.toMatch(/^ {4}@/m);
+        const classRows = m.split('\n').filter((l) => /^ {4}class /.test(l));
+        expect(classRows.some((l) => l.endsWith(' placeholder'))).toBe(true);
+    });
+
+    test('a times map appends +Ns; unobserved messages stay bare', () => {
+        const c = fn_sarCollab();
+        const times: Record<string, number | null> = {};
+        c.messages.forEach((m, i) => {
+            times[m.id] = i % 2 === 0 ? (i + 1) * 5000 : null;
+        });
+        const m = fn_collabMermaid(c, times);
+        const labels = [...m.matchAll(/-->\|([^|]*)\|/g)].map((x) => x[1]);
+        const withT = labels.filter((l) => /\+\d+s$/.test(l));
+        expect(withT.length).toBe(
+            c.messages.filter((x) => times[x.id] !== null).length);
+        expect(withT.some((l) => l.endsWith('+5s'))).toBe(true);
+        fn_expectFlowchart(m);
     });
 });
