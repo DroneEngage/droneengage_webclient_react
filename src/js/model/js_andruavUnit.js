@@ -131,13 +131,8 @@ export function fn_getFullName(m_groupName, p_partyID) {
 class C_TRACKER_AI {
   constructor(p_parent) {
     this.m_parent = p_parent;
-    this.m_object_list = [];
   }
 
-
-  fn_addObjectClass(objectList) {
-    this.m_object_list = objectList;
-  }
 
   fn_updateTrackerStatus(status) {
     this.m_valid_unit_feedback = true;

@@ -710,18 +710,6 @@ export class CCommandAPI {
         return msg;
     }
 
-    static API_GetTrackingAIClassList() {
-        const msg =
-        {
-            'mt': js_andruavMessages.CONST_TYPE_AndruavMessage_AI_Recognition_ACTION,
-            'ms': {
-                a: js_andruavMessages.CONST_TargetTracking_ACTION_AI_Recognition_CLASS_LIST
-            }
-        };
-
-        return msg;
-    }
-
     static API_disengageRX() {
         const msg =
         {

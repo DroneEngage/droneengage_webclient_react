@@ -51,7 +51,9 @@ export const PHASE1_NAMESPACES: ReadonlySet<string> = new Set(
  * `<ns>.<ev>` ids a module fires as Sync_EventFire.
  */
 export const PHASE1_EVENTS: Record<string, { payload?: string[] }> = {
-    'detect.detected':   { payload: ['pos', 'conf', 'class', 'unc_m'] },
+    // obs-derived (6546 -> geo projector): the perceiver's 'perceive'
+    // advert classes[] is what may appear in 'class'; trk is optional
+    'detect.detected':   { payload: ['pos', 'conf', 'class', 'unc_m', 'range_m', 'src', 'cam_id', 'trk'] },
     'sdr.signal':        { payload: ['pos', 'rssi_dbm'] },
     'camera.captured':   { payload: ['file'] },
     'payload.released':  {},

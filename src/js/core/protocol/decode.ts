@@ -69,9 +69,8 @@ const STRING_PAYLOAD_TYPES = new Set<number>([
     CONST_TYPE_AndruavMessage_Viewlink_STATUS,
     CONST_TYPE_AndruavMessage_MODULE_HEALTH_STATUS,
     // AI_Recognition_STATUS: the old switch does NOT string-check its payload,
-    // but the inner CLASS_LIST path reads p_jmsg.c which can arrive stringified
-    // on very old units. Listed here for safety; the check is a no-op for
-    // already-object payloads.
+    // and the status field p_jmsg.a can arrive stringified on very old units.
+    // Listed here for safety; the check is a no-op for already-object payloads.
     CONST_TYPE_AndruavMessage_AI_Recognition_STATUS,
 ]);
 

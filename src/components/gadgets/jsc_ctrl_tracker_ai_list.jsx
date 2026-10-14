@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import * as js_session from '../../js/state/session.js';
 import { withTranslation } from 'react-i18next';
 
@@ -19,28 +19,45 @@ import { useUnitField } from '../../js/hooks/useUnitField.js'
  * Migrated from the class + shouldComponentUpdate(m_update counter) +
  * manual fn_subscribe/fn_unsubscribe pattern to useUnitField, which
  * re-renders only when the specific tracker-AI fields change — not on
- * every coarse EE_onTrackingAIStatusChanged / EE_onTrackingAIObjectListUpdate
- * for unrelated units/fields.
+ * every coarse EE_onTrackingAIStatusChanged for unrelated units/fields.
+ *
+ * The selectable class list is read from the unit's 'perceive' capability
+ * advert (m_Capabilities, de.cap/1) — the MP-0214 replacement for the
+ * dropped 1077 class-list round-trip. Indices follow the module's
+ * class_names order so API_SendTrackAISelect stays index-based.
  *
  * Local UI state (m_selectedUnits) stays as ordinary useState — it is
  * genuinely local to this component and is not shared unit telemetry.
  */
+
+/** union of the perceive advert's declared classes[] and the live
+ *  perceive state classes of a unit's m_Capabilities (1089 view). */
+function fn_perceiveClasses(caps) {
+    const out = [];
+    const push = (list) => {
+        if (Array.isArray(list))
+            for (const c of list)
+                if (typeof c === 'string' && !out.includes(c)) out.push(c);
+    };
+    if (caps !== null && caps !== undefined) {
+        push(caps.caps?.perceive?.advert?.state?.classes?.default);
+        push(caps.state?.perceive?.classes);
+    }
+    return out;
+}
+
 function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
     const partyId = p_unit && p_unit.getPartyID ? p_unit.getPartyID() : undefined;
     const trackerAiActive = useUnitField(partyId, 'm_tracker_ai.m_active');
     const trackerAiDetected = useUnitField(partyId, 'm_tracker_ai.m_detected');
-    const objectList = useUnitField(partyId, 'm_tracker_ai.m_object_list');
+    const capabilities = useUnitField(partyId, 'm_Capabilities');
 
     // Local UI state: which detected-object indices are selected.
     const [selectedUnits, setSelectedUnits] = useState([]);
 
     const key = useState(() => Math.random().toString())[0];
 
-    // Request the AI class list once on mount (was in the constructor).
-    useEffect(() => {
-        js_session.fn_getAndruavFacade().API_GetTrackingAIClassList(p_unit);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    const classList = fn_perceiveClasses(capabilities);
 
     const fnl_trackerAIOff = useCallback(() => {
         js_session.fn_getAndruavFacade().API_DisableTrackingAI(p_unit);
@@ -67,11 +84,8 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
     }, [fnl_trackerAIOff]);
 
     const fnl_selectAll = useCallback((e) => {
-        const v_units = p_unit.m_tracker_ai.m_object_list;
-        const len = v_units.length;
-
         const newSelectedUnits = [];
-        for (let i = 0; i < len; ++i) {
+        for (let i = 0; i < classList.length; ++i) {
             newSelectedUnits.push(i);
         }
 
@@ -80,7 +94,7 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
         js_session.fn_getAndruavFacade().API_SendTrackAISelect(p_unit, newSelectedUnits);
 
         setSelectedUnits(newSelectedUnits);
-    }, [p_unit]);
+    }, [p_unit, classList]);
 
     const fnl_handleCheckboxChange = useCallback((event, unitIndex) => {
         let newSelectedUnits;
@@ -115,7 +129,7 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
     if (p_unit === null || p_unit === undefined) return;
 
     //CODEBLOCK_START
-    const v_units = objectList || [];
+    const v_units = classList;
     const len = v_units.length;
     const c_items = [];
 

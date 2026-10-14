@@ -28,11 +28,13 @@
  *                    pattern — the Supervisor feeds the plan's own emits
  *                    back, so only the plan itself can release the wait
  *                    (PF-02).
- *   CAP-008  warning a detect.* target event's class list (B4-02:
- *                    `target` ∪ `classes`) has no bound unit whose
- *                    `visual_tracker.start` advert lists the label in
- *                    its `class` enum — every detection it produces
- *                    would be dropped by the world-model filter.
+ *   CAP-008  error   a detect.* target event's class list (B4-02:
+ *                    `target` ∪ `classes`) has no bound unit that can
+ *                    perceive the label — the 'perceive' advert's
+ *                    classes[] (MP-0214) and the legacy
+ *                    `visual_tracker.start` class enum are the sources;
+ *                    every detection it produces would be dropped by
+ *                    the world-model filter.
  *
  * Context (V4): CAP-002/003/005 `needs: binding, registries`, CAP-004
  * `binding, fleet`. CAP-001 always runs: unbound roles are checked
@@ -674,8 +676,22 @@ fn_registerRule({
 });
 
 /* ------------------------------------------------------------------ *
- *  CAP-008 — a detect.* target's labels vs the bound AI advert (B4-02) *
+ *  CAP-008 — a detect.* target's labels vs the bound AI adverts        *
+ *  (B4-02 + MP-0214: the 'perceive' advert is the truth, the finding   *
+ *  is an error)                                                       *
  * ------------------------------------------------------------------ */
+
+/**
+ * Live 'perceive' classes of a ctx.registries entry — only a serialized
+ * UnitCapabilities carries a live state map; a CapRegistry does not.
+ * undefined = no live record.
+ */
+function fn_livePerceiveClasses(v: RegistryEntry | undefined): string[] | undefined {
+    if (v === undefined || v === null || fn_isRegistry(v)) return undefined;
+    const classes = (v as UnitCapabilities).state?.['perceive']?.['classes'];
+    if (!Array.isArray(classes)) return undefined;
+    return classes.filter((c): c is string => typeof c === 'string');
+}
 
 fn_registerRule({
     id: CAP_LABEL_RULE,
@@ -720,9 +736,13 @@ fn_registerRule({
         }
 
         // the labels bound units' AI adverts offer: a unit counts when
-        // it serves the detect path (camera / detect / visual_tracker);
-        // `unconstrained` = a start action whose class param is not an
-        // enum (free-form labels — anything may be produced)
+        // it serves the detect path (camera / detect / visual_tracker /
+        // perceive). The 'perceive' advert's classes[] is the declared
+        // truth (MP-0214 — it replaced the 1077 class list); the legacy
+        // visual_tracker.start class enum still counts while trackers
+        // re-advertise. `unconstrained` = an advert that cannot disprove
+        // a label (a free-form start param, a perceive advert without a
+        // class list) — anything may be produced
         const offered = new Set<string>();
         let saw_ai = false;
         let unconstrained = false;
@@ -731,7 +751,22 @@ fn_registerRule({
             if (reg === undefined || reg.source !== 'unit') continue;
             const nss = reg.namespaces();
             if (!nss.has('camera') && !nss.has('detect')
-                && !nss.has('visual_tracker')) continue;
+                && !nss.has('visual_tracker') && !nss.has('perceive')) continue;
+            const perceive = reg.advertOf?.('perceive');
+            if (perceive !== undefined) {
+                saw_ai = true;
+                const declared = perceive.state?.['classes']?.default;
+                if (Array.isArray(declared)) {
+                    for (const v of declared)
+                        if (typeof v === 'string') offered.add(v);
+                } else {
+                    unconstrained = true;
+                }
+                const live = fn_livePerceiveClasses(ctx.registries?.[u]);
+                if (live !== undefined) {
+                    for (const v of live) offered.add(v);
+                }
+            }
             const start = reg.advertOf?.('visual_tracker')?.actions?.['start'];
             if (start === undefined) continue;
             saw_ai = true;
@@ -746,18 +781,19 @@ fn_registerRule({
         if (!saw_ai) {
             emit({
                 sev: 'info', path: 'events',
-                msg: 'no bound unit has reported a visual_tracker.start ' +
-                     'advert yet — the detection label check did not run',
+                msg: 'no bound unit has reported a perceive or ' +
+                     'visual_tracker.start advert yet — the detection ' +
+                     'label check did not run',
             });
             return;
         }
         for (const d of decls) {
             if (unconstrained || d.labels.some((l) => offered.has(l))) continue;
             emit({
-                sev: 'warning', path: d.path,
+                sev: 'error', path: d.path,
                 data: { labels: d.labels, offered: [...offered].sort() },
                 msg: `detections of '${d.target}' will be dropped — no ` +
-                     'bound AI module reports the label ' +
+                     'bound perceiver reports the label ' +
                      `(accepted: ${d.labels.map((l) => `'${l}'`).join(', ')}; ` +
                      `advertised: ${offered.size > 0
                          ? [...offered].sort().map((l) => `'${l}'`).join(', ')

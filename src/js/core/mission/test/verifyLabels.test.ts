@@ -1,15 +1,19 @@
 /**
- * B4-02 — CAP-008: a detect.* target event warns when no bound unit's
- * `visual_tracker.start` advert reports the labels that count for it
- * (`target` ∪ `classes`). The world-model filter drops every detection
+ * B4-02 + MP-0214 — CAP-008: a detect.* target event errors when no
+ * bound unit can perceive the labels that count for it
+ * (`target` ∪ `classes`). The 'perceive' advert's classes[] (what
+ * de_perceive/de_ir_camera declare per cam_id) is the source of truth;
+ * the legacy `visual_tracker.start` class enum still counts while
+ * trackers re-advertise. The world-model filter drops every detection
  * whose payload 'class' is not in that set — an op nobody can feed is a
- * plan-time problem, not a runtime surprise.
+ * plan-time error, not a runtime surprise.
  *
- * Not-an-error cases stay info, never warnings:
+ * Not-an-error cases stay info, never errors:
  *   - no unit bound to any role;
- *   - bound units exist but none has reported a visual_tracker.start
- *     advert yet;
- *   - an advert whose class param is free-form (no enum).
+ *   - bound units exist but none has reported a perceive or
+ *     visual_tracker.start advert yet;
+ *   - a visual_tracker.start advert whose class param is free-form
+ *     (no enum), or a perceive advert without a class list.
  */
 
 import { fn_verifyOperation } from '../verify/index';
@@ -32,6 +36,7 @@ declare const expect: (actual: any) => {
 /* eslint-enable no-unused-vars */
 
 const RULE = (f: Finding[], id: string): Finding[] => f.filter((x) => x.rule === id);
+const ERRORS = (f: Finding[]): Finding[] => f.filter((x) => x.sev === 'error');
 const WARNS = (f: Finding[]): Finding[] => f.filter((x) => x.sev === 'warning');
 const INFOS = (f: Finding[]): Finding[] => f.filter((x) => x.sev === 'info');
 
@@ -57,6 +62,34 @@ function fn_unit(p_classes: string[] | 'free' | null): UnitCapabilities {
                         },
                     },
                 } : {},
+            },
+        };
+    }
+    return { caps, state: {}, t: 0 } as unknown as UnitCapabilities;
+}
+
+/** a unit whose 'perceive' advert declares the given classes[]
+ *  (de_perceive/de_ir_camera, MP-0214); null = no perceive namespace.
+ *  'no_classes' = a perceive advert missing the classes state member. */
+function fn_perceive_unit(p_classes: string[] | 'no_classes' | null): UnitCapabilities {
+    const caps: Record<string, unknown> = {
+        camera: { src: 'bridge' },
+    };
+    if (p_classes !== null) {
+        caps.perceive = {
+            ch: 'p1', module: 'de_perceive', ver: '1.0.0',
+            advert: {
+                schema: 'de.cap/1', ns: 'perceive',
+                module: 'de_perceive', ver: '1.0.0',
+                state: {
+                    cam_id:  { type: 'string', default: 'DE-TRK' },
+                    backend: { type: 'string', default: 'onnx' },
+                    ...(p_classes === 'no_classes' ? {} : {
+                        classes: { type: 'array', items: { type: 'string' }, default: p_classes },
+                    }),
+                    fps:     { type: 'number', default: 15 },
+                    hfov:    { type: 'number', default: 62.2 },
+                },
             },
         };
     }
@@ -103,56 +136,95 @@ function fn_ctx(p_units: Record<string, UnitCapabilities>) {
 
 describe('B4-02 CAP-008 detection label coverage', () => {
 
-    test('a bound AI advert listing the class label emits no warning', () => {
+    test('a bound AI advert listing the class label emits no error', () => {
         const op = fn_op({ target: 'person', classes: ['human', 'pedestrian'] });
         const f = RULE(fn_verifyOperation(op,
             fn_ctx({ u1: fn_unit(['car', 'human']) })), 'CAP-008');
-        expect(WARNS(f)).toHaveLength(0);
+        expect(ERRORS(f)).toHaveLength(0);
     });
 
-    test('a bound AI advert missing every accepted label warns', () => {
+    test('a bound AI advert missing every accepted label errors', () => {
         const op = fn_op({ target: 'person', classes: ['human'] });
         const f = RULE(fn_verifyOperation(op,
             fn_ctx({ u1: fn_unit(['car', 'tree']) })), 'CAP-008');
-        const w = WARNS(f);
-        expect(w).toHaveLength(1);
-        expect(w[0].path).toBe('events.detect.detected');
-        expect(w[0].msg).toContain("detections of 'person' will be dropped");
-        expect(w[0].msg).toContain('no bound AI module reports the label');
+        const e = ERRORS(f);
+        expect(e).toHaveLength(1);
+        expect(e[0].path).toBe('events.detect.detected');
+        expect(e[0].msg).toContain("detections of 'person' will be dropped");
+        expect(e[0].msg).toContain('no bound perceiver reports the label');
+    });
+
+    test("target 'person' on a unit whose perceive advert lacks 'person' errors", () => {
+        const op = fn_op({ target: 'person' });
+        const f = RULE(fn_verifyOperation(op,
+            fn_ctx({ u1: fn_perceive_unit(['car']) })), 'CAP-008');
+        const e = ERRORS(f);
+        expect(e).toHaveLength(1);
+        expect(e[0].path).toBe('events.detect.detected');
+        expect(e[0].msg).toContain("detections of 'person' will be dropped");
+    });
+
+    test('a perceive advert covering the target emits no error', () => {
+        const op = fn_op({ target: 'person', classes: ['human'] });
+        const f = RULE(fn_verifyOperation(op,
+            fn_ctx({ u1: fn_perceive_unit(['car', 'human']) })), 'CAP-008');
+        expect(ERRORS(f)).toHaveLength(0);
+    });
+
+    test('live perceive classes also satisfy the label', () => {
+        const op = fn_op({ target: 'person' });
+        const u = fn_perceive_unit(['car']);
+        (u as any).state = { perceive: { classes: ['person'] } };
+        const f = RULE(fn_verifyOperation(op,
+            {
+                binding: { watcher: ['u1'] },
+                // a serialized 1089 entry is the only ctx form carrying live
+                // state — same normalization path as the .ctx.json fixtures
+                registries: { u1: u as unknown as CapRegistry },
+            }), 'CAP-008');
+        expect(ERRORS(f)).toHaveLength(0);
+    });
+
+    test('a perceive advert without a class list cannot disprove -> no error', () => {
+        const op = fn_op({ target: 'person' });
+        const f = RULE(fn_verifyOperation(op,
+            fn_ctx({ u1: fn_perceive_unit('no_classes') })), 'CAP-008');
+        expect(ERRORS(f)).toHaveLength(0);
+        expect(WARNS(f)).toHaveLength(0);
     });
 
     test('target alone counts when no classes are declared', () => {
         const covered = fn_op({ target: 'person' });
-        expect(WARNS(RULE(fn_verifyOperation(covered,
+        expect(ERRORS(RULE(fn_verifyOperation(covered,
             fn_ctx({ u1: fn_unit(['person']) })), 'CAP-008'))).toHaveLength(0);
         const bare = fn_op({ target: 'person' });
-        expect(WARNS(RULE(fn_verifyOperation(bare,
+        expect(ERRORS(RULE(fn_verifyOperation(bare,
             fn_ctx({ u1: fn_unit(['car']) })), 'CAP-008'))).toHaveLength(1);
     });
 
-    test('no bound unit -> info, not a warning', () => {
+    test('no bound unit -> info, not an error', () => {
         const op = fn_op({ target: 'person', classes: ['human'] });
         const f = RULE(fn_verifyOperation(op,
             { binding: { watcher: [] }, registries: {} }), 'CAP-008');
-        expect(WARNS(f)).toHaveLength(0);
+        expect(ERRORS(f)).toHaveLength(0);
         expect(INFOS(f)).toHaveLength(1);
         expect(INFOS(f)[0].msg).toContain('no unit is bound');
     });
 
-    test('bound units without a visual_tracker.start advert -> info', () => {
+    test('bound units without a perceive/visual_tracker advert -> info', () => {
         const op = fn_op({ target: 'person', classes: ['human'] });
         const f = RULE(fn_verifyOperation(op,
             fn_ctx({ u1: fn_unit(null) })), 'CAP-008');
-        expect(WARNS(f)).toHaveLength(0);
+        expect(ERRORS(f)).toHaveLength(0);
         expect(INFOS(f)).toHaveLength(1);
         expect(INFOS(f)[0].msg).toContain('did not run');
     });
 
-    test('a free-form class param cannot disprove a label -> no warning', () => {
+    test('a free-form class param cannot disprove a label -> no error', () => {
         const op = fn_op({ target: 'person', classes: ['human'] });
         const f = RULE(fn_verifyOperation(op,
             fn_ctx({ u1: fn_unit('free') })), 'CAP-008');
-        expect(WARNS(f)).toHaveLength(0);
+        expect(ERRORS(f)).toHaveLength(0);
     });
 
     test('a non-detect target event is outside CAP-008 scope', () => {

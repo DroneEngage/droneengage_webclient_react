@@ -89,8 +89,14 @@ export interface CapEventPattern {
     desc?: string;
 }
 
-/** Advertised state member: mirrored through MODULE_STATE (6545). */
-export interface CapState {
+/**
+ * Advertised state member: mirrored through MODULE_STATE (6545).
+ * Declared with the same param dialect as action params (type, default,
+ * values, items — all optional on the wire); e.g. the 'perceive'
+ * advert's {cam_id, backend, classes[], fps, hfov} record lives here as
+ * state defaults.
+ */
+export interface CapState extends Partial<CapParam> {
     desc?: string;
 }
 

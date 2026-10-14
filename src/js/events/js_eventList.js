@@ -121,7 +121,6 @@ const EVENT_LIST = Object.freeze({
 			"EE_onTrackingStatusChanged",
 			"EE_unitPreclandStatusChanged",
 			"EE_onTrackingAIStatusChanged",
-			"EE_onTrackingAIObjectListUpdate",
 
 			"EE_onWebRTC_Video_Statistics",
 

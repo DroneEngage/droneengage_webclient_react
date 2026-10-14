@@ -1503,15 +1503,6 @@ class CAndruavClientFacade {
     };
 
 
-    API_GetTrackingAIClassList(p_andruavUnit) {
-        if (p_andruavUnit === null || p_andruavUnit === undefined) return;
-
-        const cmd = CCommandAPI.API_GetTrackingAIClassList();
-        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), cmd.mt, cmd.ms);
-
-    };
-
-
     API_SetCommunicationChannel(p_andruavUnit, comm_on_off, p2p_on_off, comm_on_off_duration, p2p_on_off_duration, comm_local_on_off, comm_local_on_off_duration) {
 
         if (p_andruavUnit === null || p_andruavUnit === undefined) return;

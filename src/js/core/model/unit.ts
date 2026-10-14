@@ -201,9 +201,7 @@ export interface CPrecland {
 }
 
 export interface CTrackerAI {
-    fn_addObjectClass(classList: any[]): void;
     fn_updateTrackerStatus(status: any): void;
-    m_object_list: any;
     m_active: boolean;
     m_detected: boolean;
 }

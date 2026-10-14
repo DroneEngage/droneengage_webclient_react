@@ -46,7 +46,6 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_WayPoint_TYPE_WAYPOINTSTEP,
          CONST_WayPoint_TYPE_TAKEOFF,
          CONST_WayPoint_TYPE_CIRCLE,
-         CONST_TargetTracking_STATUS_AI_Recognition_CLASS_LIST,
          CONST_TASHKEEL_SERB_NO_SWARM,
          CONST_Unknown_Telemetry } from '../../../protocol/messages/js_andruavMessages.js';
 import { EVENTS as js_event } from '../../../events/js_eventList.js';
@@ -263,17 +262,6 @@ describe('TASK-02 fn_decode + fn_reduce (no socket, no DOM)', () => {
         expect(result.events[0].name).toBe(js_event.EE_onTrackingStatusChanged);
         expect(result.events[0].method).toBe('m_tracker.fn_updateTrackerStatus');
         expect(result.events[0].methodArg).toEqual({ active: true });
-    });
-
-    test('AI_Recognition_STATUS: class list sub-case', () => {
-        const raw = frame(CONST_TYPE_AndruavMessage_AI_Recognition_STATUS, 'u', {
-            a: CONST_TargetTracking_STATUS_AI_Recognition_CLASS_LIST, c: ['car', 'person'],
-        });
-        const msg = fn_decode(raw, 1);
-        const result = fn_reduce(makeUnit(), msg);
-        expect(result.events[0].name).toBe(js_event.EE_onTrackingAIObjectListUpdate);
-        expect(result.events[0].method).toBe('m_tracker_ai.fn_addObjectClass');
-        expect(result.events[0].methodArg).toEqual([['car', 'person']]);
     });
 
     test('PRECLAND_STATUS: method dispatch + event + notifyFields', () => {

@@ -77,7 +77,6 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_SDR_ACTION_TRIGGER,
          VIEWLINK_STATUS_GIMBAL_ATTITUDE,
          VIEWLINK_STATUS_ALL,
-         CONST_TargetTracking_STATUS_AI_Recognition_CLASS_LIST,
          CONST_TASHKEEL_SERB_NO_SWARM,
          CONST_Unknown_Telemetry } from '../../protocol/messages/js_andruavMessages.js';
 
@@ -470,26 +469,13 @@ function reducePreclandStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
 }
 
 // ---------------------------------------------------------------------------
-// AI_Recognition_STATUS — two sub-cases:
-//  CLASS_LIST: calls m_tracker_ai.fn_addObjectClass(p_jmsg.c) + EE_onTrackingAIObjectListUpdate
-//  default:    calls m_tracker_ai.fn_updateTrackerStatus(p_jmsg.a) + EE_onTrackingAIStatusChanged
+// AI_Recognition_STATUS — the 1077 class-list sub-case is gone (MP-0214:
+// the 'perceive' capability advert carries classes[]); what remains is the
+// tracking status: m_tracker_ai.fn_updateTrackerStatus(p_jmsg.a) +
+// EE_onTrackingAIStatusChanged
 // ---------------------------------------------------------------------------
 function reduceAIRecognition(unit: CAndruavUnit, msg: Message): ReduceResult {
     const p = msg.payload;
-    if (p.a === CONST_TargetTracking_STATUS_AI_Recognition_CLASS_LIST) {
-        return {
-            patches: [],
-            events: [{
-                name: js_event.EE_onTrackingAIObjectListUpdate,
-                payload: unit,
-                method: 'm_tracker_ai.fn_addObjectClass',
-                // callUnitMethod spreads array args; fn_addObjectClass takes
-                // a single array (the class list), so wrap it.
-                methodArg: [p.c],
-                notifyFields: ['m_tracker_ai.m_object_list'],
-            }],
-        };
-    }
     return {
         patches: [],
         events: [{
