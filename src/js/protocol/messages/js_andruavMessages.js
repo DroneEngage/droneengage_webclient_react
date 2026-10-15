@@ -353,6 +353,10 @@ export const CONST_TYPE_AndruavMessage_Capability_Invoke = 6543;
 export const CONST_TYPE_AndruavMessage_Capability_Result = 6544;
 export const CONST_TYPE_AndruavMessage_Module_State = 6545;
 
+// Per-frame AI observations (perceiver -> de_comm intermodule only, never on
+// the GCS wire) — replaces AI_Recognition_TargetLocation (1078).
+export const CONST_TYPE_AndruavMessage_AI_OBSERVATIONS = 6546;
+
 
 // System Messages
 export const CONST_TYPE_AndruavSystem_LoadTasks = 9001;
@@ -862,6 +866,7 @@ export const message_names = {
   6543: "Capability Invoke - 6543",
   6544: "Capability Result - 6544",
   6545: "Module State - 6545",
+  6546: "AI Observations - 6546",
 };
 
 export const swarm_formation_names = {
