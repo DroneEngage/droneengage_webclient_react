@@ -48,8 +48,9 @@
  */
 
 import {
-    fn_checkParamsExpr, fn_registryFromStub, fn_registryFromUnitCaps,
-    type CapRegistry,
+    fn_checkParamsExpr, fn_nsFamily, fn_registryFromStub,
+    fn_registryFromUnitCaps, fn_resolveCamNamespace,
+    type CapRegistry, type CapRegistryAction,
 } from '../capRegistry';
 import { PHASE1_EVENT_NAMES } from '../capabilities.stub';
 import { fn_missionIsSensor } from '../validate';
@@ -73,6 +74,7 @@ export const CAP_ALIAS_RULE = 'CAP-005';
 export const CAP_RESOURCE_RULE = 'CAP-006';
 export const CAP_COMMAND_WAIT_RULE = 'CAP-007';
 export const CAP_LABEL_RULE = 'CAP-008';
+export const CAP_PERCEIVE_RULE = 'CAP-009';
 
 /* ------------------------------------------------------------------ *
  *  Registry normalization                                              *
@@ -105,6 +107,36 @@ function fn_nsOwner(v: RegistryEntry | undefined, p_ns: string): string | undefi
     const entry = (v as UnitCapabilities).caps?.[p_ns];
     if (entry !== null && entry !== undefined && (entry as CapReportEntry).advert !== undefined) {
         return (entry as CapReportEntry).module;
+    }
+    return undefined;
+}
+
+/**
+ * MP-0215 — a namespace is served when the registry lists it directly,
+ * or when it names a cam-scoped family base (MP-0214's `perceive` →
+ * `perceive_<cam_id>` adverts) and at least one member exists.
+ */
+function fn_regHasNs(reg: CapRegistry, ns: string): boolean {
+    if (reg.namespaces().has(ns)) return true;
+    return fn_nsFamily(reg, ns).length > 0;
+}
+
+/**
+ * An action lookup that resolves a bare family action through the
+ * family members (`perceive.configure` → `perceive_rgb.configure`) —
+ * member schemas are identical, so the first match is the contract.
+ * Mirrors the dispatch-side fallback.
+ */
+function fn_regAction(reg: CapRegistry, name: string): CapRegistryAction | undefined {
+    const direct = reg.action(name);
+    if (direct !== undefined) return direct;
+    const dot = name.indexOf('.');
+    if (dot <= 0) return undefined;
+    const ns = name.substring(0, dot);
+    const act = name.substring(dot + 1);
+    for (const member of fn_nsFamily(reg, ns)) {
+        const a = reg.action(`${member}.${act}`);
+        if (a !== undefined) return a;
     }
     return undefined;
 }
@@ -188,6 +220,20 @@ function fn_collectUse(p_op: Operation, p_role: string): RoleUse {
                 (s.actions ?? []).forEach((a, j) => pushStepAction(a, `${spath}.actions[${j}]`, mid));
             } else if ('do' in s) {
                 pushAction(s.do, s.with, `${spath}`, mid);
+            } else if ('perceive' in s) {
+                // MP-0215 — the step compiles to a perceive.configure
+                // invoke; registering it as that action gives CAP-001 the
+                // namespace check and CAP-002 the param type-check for
+                // free. The label/cam semantics are CAP-009's.
+                const p = s.perceive;
+                pushAction('perceive.configure',
+                    (p !== null && typeof p === 'object')
+                        ? {
+                            classes: p.classes, min_conf: p.min_conf,
+                            ...(p.cam !== undefined ? { cam: p.cam } : {}),
+                        }
+                        : undefined,
+                    spath, mid);
             } else if ('emit' in s) {
                 pushEmit(s.emit, `${spath}.emit`);
             } else if ('gate' in s) {
@@ -251,7 +297,9 @@ fn_registerRule({
         const check = (role: string, use: RoleUse, reg: CapRegistry, label: string): void => {
             const missingNs = new Set<string>();
             for (const ns of use.requires) {
-                if (reg.namespaces().has(ns)) continue;
+                // MP-0215: a cam-scoped family base (perceive) is served
+                // when any perceive_<cam> member exists
+                if (fn_regHasNs(reg, ns)) continue;
                 missingNs.add(ns);
                 emit({
                     sev: 'error', path: `roles.${role}.requires`,
@@ -261,7 +309,9 @@ fn_registerRule({
                 });
             }
             for (const a of use.actions) {
-                if (reg.action(a.do) !== undefined) continue;
+                // fn_regAction resolves perceive.configure through the
+                // unit's perceive_<cam> member (MP-0215)
+                if (fn_regAction(reg, a.do) !== undefined) continue;
                 // a namespace the requires-check already blamed is not
                 // reported twice
                 if (missingNs.has(a.do.split('.')[0])) continue;
@@ -357,7 +407,7 @@ fn_registerRule({
                 const reg = fn_asRegistry(ctx.registries?.[u], u);
                 if (reg === undefined || reg.source !== 'unit') continue;
                 for (const a of use.actions) {
-                    const action = reg.action(a.do);
+                    const action = fn_regAction(reg, a.do);
                     // missing actions are CAP-001's finding; bridge/stub
                     // entries are untyped hints — nothing to check
                     if (action === undefined || action.src === 'bridge') continue;
@@ -485,7 +535,7 @@ fn_registerRule({
                 if (reg === undefined || reg.source !== 'unit') continue;
                 const all = reg.actions();
                 for (const a of use.actions) {
-                    const action = reg.action(a.do);
+                    const action = fn_regAction(reg, a.do);
                     // the registry stores the SAME action object under its
                     // deprecated alias name — the used name is an alias iff
                     // its action part is the advert's deprecated_alias
@@ -682,13 +732,15 @@ fn_registerRule({
  * ------------------------------------------------------------------ */
 
 /**
- * Live 'perceive' classes of a ctx.registries entry — only a serialized
- * UnitCapabilities carries a live state map; a CapRegistry does not.
- * undefined = no live record.
+ * Live classes of one perceive-family namespace of a ctx.registries
+ * entry — only a serialized UnitCapabilities carries a live state map;
+ * a CapRegistry does not. undefined = no live record.
  */
-function fn_livePerceiveClasses(v: RegistryEntry | undefined): string[] | undefined {
+function fn_livePerceiveClassesOf(
+    v: RegistryEntry | undefined, ns: string,
+): string[] | undefined {
     if (v === undefined || v === null || fn_isRegistry(v)) return undefined;
-    const classes = (v as UnitCapabilities).state?.['perceive']?.['classes'];
+    const classes = (v as UnitCapabilities).state?.[ns]?.['classes'];
     if (!Array.isArray(classes)) return undefined;
     return classes.filter((c): c is string => typeof c === 'string');
 }
@@ -752,10 +804,14 @@ fn_registerRule({
             const reg = fn_asRegistry(ctx.registries?.[u], u);
             if (reg === undefined || reg.source !== 'unit') continue;
             const nss = reg.namespaces();
+            // MP-0214/MP-0215: the perceive namespace is cam-scoped —
+            // 'perceive' and every 'perceive_<cam>' member count
+            const perceive_members = fn_nsFamily(reg, 'perceive');
             if (!nss.has('camera') && !nss.has('detect')
-                && !nss.has('visual_tracker') && !nss.has('perceive')) continue;
-            const perceive = reg.advertOf?.('perceive');
-            if (perceive !== undefined) {
+                && !nss.has('visual_tracker') && perceive_members.length === 0) continue;
+            for (const ns of perceive_members) {
+                const perceive = reg.advertOf?.(ns);
+                if (perceive === undefined) continue;
                 saw_ai = true;
                 const declared = perceive.state?.['classes']?.default;
                 if (Array.isArray(declared)) {
@@ -763,7 +819,7 @@ fn_registerRule({
                     for (const v of declared)
                         if (typeof v === 'string') offered.add(v);
                 }
-                const live = fn_livePerceiveClasses(ctx.registries?.[u]);
+                const live = fn_livePerceiveClassesOf(ctx.registries?.[u], ns);
                 if (live !== undefined) {
                     saw_class_list = true;
                     for (const v of live) offered.add(v);
@@ -807,6 +863,139 @@ fn_registerRule({
                          ? [...offered].sort().map((l) => `'${l}'`).join(', ')
                          : 'none'})`,
             });
+        }
+    },
+});
+
+/* ------------------------------------------------------------------ *
+ *  CAP-009 — a perceive step's labels/cam vs the bound unit's advert   *
+ *  (MP-0215: the mission asks for specific labels — every requested    *
+ *  class must be reportable, unlike CAP-008's any-of coverage)         *
+ * ------------------------------------------------------------------ */
+
+fn_registerRule({
+    id: CAP_PERCEIVE_RULE,
+    title: "a perceive step's classes or cam the bound unit cannot serve",
+    level: 'op',
+    needs: ['binding', 'registries'],
+    run(input, ctx, emit) {
+        const op = input as Operation;
+        for (const role of Object.keys(op.roles ?? {})) {
+            // collect this role's perceive steps with their doc paths
+            interface PerceiveDecl { classes: string[]; cam?: string; path: string; mission: string }
+            const decls: PerceiveDecl[] = [];
+            for (const [mid, m] of Object.entries(op.missions?.[role] ?? {})) {
+                const mpath = `missions.${role}.${mid}`;
+                for (let i = 0; i < (m.steps ?? []).length; ++i) {
+                    const s = (m.steps as NonNullable<Mission['steps']>)[i];
+                    if (!('perceive' in s)) continue;
+                    const p = s.perceive;
+                    if (p === null || typeof p !== 'object' || !Array.isArray(p.classes)) continue;
+                    decls.push({
+                        classes: p.classes.filter((c): c is string => typeof c === 'string'),
+                        ...(typeof p.cam === 'string' ? { cam: p.cam } : {}),
+                        path: `${mpath}.steps[${i}]`, mission: mid,
+                    });
+                }
+            }
+            if (decls.length === 0) continue;
+
+            const units = fn_boundUnits(ctx, role);
+            if (units.length === 0) {
+                emit({
+                    sev: 'info', path: `roles.${role}`,
+                    where: { role },
+                    msg: `role '${role}' is not bound — the perceive ` +
+                         'label check did not run',
+                });
+                continue;
+            }
+
+            // A bound unit without a perceive advert is CAP-001's finding
+            // (perceive.configure not in its registry) — CAP-009 only
+            // reports what an advert positively disproves: a class the
+            // perceiver's vocabulary lacks, or a cam_id it does not
+            // serve. The namespace is cam-scoped (MP-0214): each member
+            // — bare 'perceive' or 'perceive_<cam>' — carries its own
+            // vocabulary and cam_id; the step resolves to the member the
+            // runtime resolver would pick (cam pin → matching cam_id,
+            // else bare, else a sole member). Live state wins over the
+            // declared default (MP-0214: the live list is the truth,
+            // never a union).
+            for (const u of units) {
+                const reg = fn_asRegistry(ctx.registries?.[u], u);
+                if (reg === undefined || reg.source !== 'unit') continue;
+                const members = fn_nsFamily(reg, 'perceive')
+                    .map((ns) => {
+                        const advert = reg.advertOf?.(ns);
+                        if (advert === undefined) return undefined;
+                        const live = fn_livePerceiveClassesOf(ctx.registries?.[u], ns);
+                        const declared = advert.state?.['classes']?.default;
+                        const vocabulary =
+                            (live !== undefined ? live
+                                : Array.isArray(declared)
+                                    ? declared.filter((c): c is string => typeof c === 'string')
+                                    : undefined);
+                        const cam_id = advert.state?.['cam_id']?.default;
+                        return {
+                            ns, vocabulary,
+                            cam: (typeof cam_id === 'string' && cam_id !== '')
+                                ? cam_id : undefined,
+                        };
+                    })
+                    .filter((m): m is NonNullable<typeof m> => m !== undefined);
+                if (members.length === 0) continue;
+                const unpinned = fn_resolveCamNamespace(reg, 'perceive');
+                for (const d of decls) {
+                    const member = (d.cam !== undefined)
+                        ? members.find((m) => m.cam === d.cam)
+                        : members.find((m) => m.ns === unpinned);
+                    if (member === undefined) {
+                        const served = members
+                            .map((m) => `'${m.cam ?? m.ns}'`).join(', ');
+                        emit({
+                            sev: 'error',
+                            path: `${d.path}.perceive` +
+                                (d.cam !== undefined ? '.cam' : ''),
+                            where: { role, mission: d.mission },
+                            data: {
+                                unit: u, cam: d.cam ?? null,
+                                advertised: members.map((m) => m.cam ?? ''),
+                            },
+                            msg: (d.cam !== undefined)
+                                ? `perceive step '${d.mission}' pins cam ` +
+                                  `'${d.cam}' — unit ${u}'s perceivers serve ` +
+                                  served
+                                : `perceive step '${d.mission}' has no cam ` +
+                                  `pin and unit ${u} runs several perceivers ` +
+                                  `(${served}) — the dispatch is ambiguous; ` +
+                                  'set cam',
+                        });
+                        continue;
+                    }
+                    const vocabulary = member.vocabulary;
+                    if (vocabulary === undefined) continue;
+                    const missing = d.classes
+                        .filter((c) => !vocabulary.includes(c));
+                    if (missing.length === 0) continue;
+                    emit({
+                        sev: 'error', path: `${d.path}.perceive.classes`,
+                        where: { role, mission: d.mission },
+                        data: {
+                            unit: u, missing,
+                            advertised: [...vocabulary].sort(),
+                        },
+                        msg: `perceive step '${d.mission}' asks for ` +
+                             `${missing.map((c) => `'${c}'`).join(', ')} — ` +
+                             `unit ${u}'s perceiver ` +
+                             `'${member.cam ?? member.ns}' does not report ` +
+                             `${missing.length === 1 ? 'that label' : 'those labels'} ` +
+                             `(advertised: ${vocabulary.length > 0
+                                 ? [...vocabulary].sort().map((c) => `'${c}'`).join(', ')
+                                 : 'none'})`,
+                    });
+                }
+            }
         }
     },
 });

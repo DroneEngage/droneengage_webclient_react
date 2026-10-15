@@ -241,6 +241,66 @@ describe('sensor mission package shape', () => {
     });
 });
 
+describe('perceive steps (MP-0215)', () => {
+    const PERCEIVE_MISSION = {
+        trigger: 'manual',
+        steps: [
+            { id: 'watch', perceive: { classes: ['person'], min_conf: 0.6 } },
+        ],
+        end: 'hold',
+    };
+
+    it('perceive {classes, min_conf} compiles to a k-perceive step and bumps the package schema to 2.5', () => {
+        const res = compile(opLib({ m1: PERCEIVE_MISSION }), { role: 'r', vehicle: 'copter' });
+        expect(res.errors).toEqual([]);
+        expect(res.package?.schema).toBe('de.package/2.5');
+        const m = sensorEntry(res, 'm1');
+        expect(m?.steps).toEqual([
+            { id: 'watch', k: 'perceive', classes: ['person'], min_conf: 0.6,
+              timeout: 10, on_error: 'end' },
+        ]);
+        expect(m?.claims).toEqual(['perceive']);
+        expect(res.package?.requires).toEqual(['perceive']);
+    });
+
+    it('cam pin and step timeout/on_error ride along', () => {
+        const res = compile(opLib({
+            m1: {
+                trigger: 'manual',
+                steps: [
+                    { id: 'w', perceive: { classes: ['person', 'car'], min_conf: 0.5, cam: 'front' },
+                      timeout: 20, on_error: 'continue' },
+                ],
+                end: 'hold',
+            },
+        }), { role: 'r', vehicle: 'copter' });
+        expect(res.errors).toEqual([]);
+        expect((sensorEntry(res, 'm1')?.steps as SensorStep[])[0]).toEqual(
+            { id: 'w', k: 'perceive', classes: ['person', 'car'], min_conf: 0.5,
+              cam: 'front', timeout: 20, on_error: 'continue' });
+    });
+
+    it('a sensor mission without perceive stays on de.package/2.1', () => {
+        const res = compile(opLib({ m1: SENSOR_MISSION }), { role: 'r', vehicle: 'copter' });
+        expect(res.package?.schema).toBe('de.package/2.1');
+    });
+
+    it('perceive claims merge with do claims; requires picks up the perceive namespace', () => {
+        const res = compile(opLib({
+            m1: {
+                trigger: 'manual',
+                steps: [
+                    { id: 'w', perceive: { classes: ['person'], min_conf: 0.6 } },
+                    { id: 's', do: 'sdr.scan' },
+                ],
+                end: 'hold',
+            },
+        }), { role: 'r', vehicle: 'copter' });
+        expect(sensorEntry(res, 'm1')?.claims).toEqual(['perceive', 'sdr']);
+        expect(res.package?.requires).toEqual(['perceive', 'sdr']);
+    });
+});
+
 describe('lanes and the schema switch', () => {
     const flightSteps = [
         { id: 't', nav: 'takeoff', alt: 30 },

@@ -50,7 +50,7 @@ import { fn_missionIsSensor } from '../validate';
 import type { VerifyCtx } from './types';
 import type {
     BranchStep, CondTerm, DoStep, EmitStep, GateSpec, GateStep, Mission,
-    NavStep, Operation, PatternStep, SetStep, Step,
+    NavStep, Operation, PatternStep, PerceiveStep, SetStep, Step,
 } from '../types';
 
 /* ------------------------------------------------------------------ *
@@ -241,6 +241,8 @@ function fn_stepKind(s: Step): StepInfo['kind'] {
     if ((s as BranchStep).branch !== undefined) return 'branch';
     if ((s as SetStep).set !== undefined) return 'set';
     if ((s as DoStep).do !== undefined) return 'do';
+    // MP-0215 — a perceive step dispatches like a do
+    if ((s as PerceiveStep).perceive !== undefined) return 'do';
     if ((s as PatternStep).pattern !== undefined) return 'pattern';
     return 'nav';
 }

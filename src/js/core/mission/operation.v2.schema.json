@@ -500,6 +500,20 @@
                 }
             }
         },
+        "perceiveSpec": {
+            "type": "object",
+            "required": ["classes", "min_conf"],
+            "additionalProperties": true,
+            "description": "MP-0215 — a sensor step's perception scope: the supervisor sends 'perceive.configure' to the bound unit's perceiver when the step activates and 'perceive.restore' (unit defaults) when the pass ends, aborts or loses its claims. 'classes' are detector labels (checked against the bound unit's perceive advert, CAP-009), min_conf the publish threshold, cam an optional cam_id pin.",
+            "properties": {
+                "classes":  { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1,
+                              "description": "Detector labels to report while the step scope holds. Empty is rejected — 'perceive nothing' is not a mission step." },
+                "min_conf": { "type": "number", "minimum": 0, "maximum": 1,
+                              "description": "Confidence threshold applied while the step scope holds." },
+                "cam":      { "type": "string", "minLength": 1,
+                              "description": "Optional cam_id the perceiver must serve; a mismatch makes the configure fail." }
+            }
+        },
         "branchSpec": {
             "type": "object",
             "required": ["if_event", "then"],
@@ -534,7 +548,7 @@
             "type": "object",
             "required": ["id"],
             "additionalProperties": true,
-            "description": "Exactly one of nav | set | gate | emit | branch | do discriminates the step kind (enforced by the validator). 'do' runs a capability action and is sensor-mission only.",
+            "description": "Exactly one of nav | set | gate | emit | branch | do | perceive discriminates the step kind (enforced by the validator). 'do' runs a capability action and is sensor-mission only; 'perceive' scopes the unit's detector configuration to the step (MP-0215, sensor-mission only).",
             "properties": {
                 "id":            { "$ref": "#/$defs/stepId" },
                 "nav":           { "$ref": "#/$defs/navKind" },
@@ -543,6 +557,7 @@
                 "emit":          { "type": "string" },
                 "branch":        { "$ref": "#/$defs/branchSpec" },
                 "do":            { "$ref": "#/$defs/eventName", "description": "Capability action id — a sensor-mission step kind (no FC item)." },
+                "perceive":      { "$ref": "#/$defs/perceiveSpec" },
                 "with":          { "type": "object" },
                 "on_error":      { "$ref": "#/$defs/doOnError" },
                 "pos":           { "$ref": "#/$defs/pos" },

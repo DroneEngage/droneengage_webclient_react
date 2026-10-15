@@ -1477,30 +1477,10 @@ class CAndruavClientFacade {
     }
 
 
-    API_SendTrackAISelect(p_andruavUnit, selected_object_list) {
-        if (p_andruavUnit === null || p_andruavUnit === undefined) return;
-
-        const cmd = CCommandAPI.API_SendTrackAISelect(selected_object_list);
-        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), cmd.mt, cmd.ms);
-    };
-
-
-    API_DisableTrackingAI(p_andruavUnit) {
-        if (p_andruavUnit === null || p_andruavUnit === undefined) return;
-
-        const cmd = CCommandAPI.API_DisableTrackingAI();
-        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), cmd.mt, cmd.ms);
-    };
-
-
-
-    API_EnableTrackingAI(p_andruavUnit) {
-        if (p_andruavUnit === null || p_andruavUnit === undefined) return;
-
-        const cmd = CCommandAPI.API_EnableTrackingAI();
-        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), cmd.mt, cmd.ms);
-
-    };
+    // MP-0215 — the 1076 enable/select senders are removed: AI class
+    // selection now travels as a 'perceive.configure'/'perceive.restore'
+    // command over the supervisor 'fire' action (1086 -> Sync_EventFire
+    // to the perceive namespace owner), journaled on the unit's run.
 
 
     API_SetCommunicationChannel(p_andruavUnit, comm_on_off, p2p_on_off, comm_on_off_duration, p2p_on_off_duration, comm_local_on_off, comm_local_on_off_duration) {

@@ -62,7 +62,7 @@ import {
     OP_EVENT_NAMES, SYS_EVENT_PAYLOADS,
     type AllocSpec, type Approval, type BranchStep, type CondTerm, type DoStep,
     type EmitStep, type GateStep, type Mission, type NavStep, type OperationEnd,
-    type Operation, type Package, type PatternStep, type Role, type RoleCount,
+    type Operation, type Package, type PatternStep, type PerceiveStep, type Role, type RoleCount,
     type SetStep, type Step, type StepAction, type TimeGate,
 } from '../types';
 
@@ -275,6 +275,8 @@ function fn_stepKind(s: Step): 'nav' | 'set' | 'gate' | 'emit' | 'branch' | 'do'
     if ((s as BranchStep).branch !== undefined) return 'branch';
     if ((s as SetStep).set !== undefined) return 'set';
     if ((s as DoStep).do !== undefined) return 'do';
+    // MP-0215 — a perceive step dispatches perceive.configure like a do
+    if ((s as PerceiveStep).perceive !== undefined) return 'do';
     if ((s as PatternStep).pattern !== undefined) return 'pattern';
     return 'nav';
 }
@@ -635,10 +637,12 @@ export function fn_opGraph(p_op: Operation, p_packages?: Record<string, Package>
                 }
 
                 if (kind === 'do') {
+                    const ps = s as PerceiveStep;
                     const ds = s as DoStep;
                     const n: OpNode = {
                         id: fn_opNodeStep(role, mid, s.id), kind: 'do', role, mission: mid,
-                        path: sPath, step: s.id, step_index: i, do: ds.do,
+                        path: sPath, step: s.id, step_index: i,
+                        do: ps.perceive !== undefined ? 'perceive.configure' : ds.do,
                     };
                     applySeq(n, seqOf(s.id));
                     pushSeq(n);

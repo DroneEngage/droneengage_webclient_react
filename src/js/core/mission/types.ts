@@ -408,7 +408,29 @@ export interface PatternStep extends StepBase {
     actions?: StepAction[];
 }
 
-export type Step = NavStep | SetStep | GateStep | EmitStep | BranchStep | DoStep | PatternStep;
+/**
+ * MP-0215 — a `perceive` step: a sensor-mission step kind that scopes the
+ * bound unit's detector configuration to the step. The supervisor sends
+ * `perceive.configure` on activation and `perceive.restore` when the pass
+ * ends, aborts or is suspended — the unit's defaults hold everywhere else.
+ */
+export interface PerceiveSpec {
+    /** Detector labels to report (validated against the bound unit's perceive advert, CAP-009). */
+    classes: string[];
+    /** Confidence threshold [0..1] applied while the scope holds. */
+    min_conf: number;
+    /** Optional cam_id pin — must equal the perceiver's advertised cam_id. */
+    cam?: string;
+}
+
+export interface PerceiveStep extends StepBase {
+    perceive: PerceiveSpec;
+    /** seconds > 0; default 10 (the configure invoke deadline). */
+    timeout?: number;
+    on_error?: DoOnError;
+}
+
+export type Step = NavStep | SetStep | GateStep | EmitStep | BranchStep | DoStep | PatternStep | PerceiveStep;
 
 export type RoleCount = number | { min: number; max: number };
 
@@ -773,6 +795,8 @@ export interface MissionSegment {
 export type SensorStep =
     | { id: string; k: 'do';     do: string; with?: Record<string, unknown>;
         timeout: number; on_error: 'continue' | 'end' }
+    | { id: string; k: 'perceive'; classes: string[]; min_conf: number;
+        cam?: string; timeout: number; on_error: 'continue' | 'end' }
     | { id: string; k: 'gate';   event?: string; cond?: GateCond; timeout: number;
         on_timeout: 'continue' | 'end'; when?: unknown; max_age_s?: number }
     | { id: string; k: 'branch'; event: string; timeout: number; then: string; else: string;
@@ -794,7 +818,7 @@ export interface SensorMissionSegment {
     end_state: 'hold' | 'repeat';
     /** minimum seconds between repeat starts (only when end_state='repeat') */
     repeat_min_s?: number;
-    /** sorted unique capability namespaces of the do steps + on_exit */
+    /** sorted unique capability namespaces of the do/perceive steps + on_exit */
     claims: string[];
     /** actions run when the pass exits, before repeat/end */
     on_exit: OnExitAction[];
@@ -953,9 +977,11 @@ export interface Package {
      *                    feature.
      * 'de.package/2.4' — `fleet.event_target_classes` present (B4-02);
      *                    bumps only when a declaration carries `classes`.
+     * 'de.package/2.5' — a sensor mission carries a 'perceive' step
+     *                    (MP-0215); bumps only when one exists.
      */
     schema: 'de.package/2' | 'de.package/2.1' | 'de.package/2.2' | 'de.package/2.3' |
-            'de.package/2.4';
+            'de.package/2.4' | 'de.package/2.5';
     op: string;
     /**
      * P4A-02 — "sha256:" + canonical JSON of the whole operation document

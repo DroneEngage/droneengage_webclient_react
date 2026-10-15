@@ -24,7 +24,7 @@
 import { fn_eventGraph, fn_eventLiveness, type EventGraph } from './eventGraph';
 import { fn_missionIsSensor } from '../validate';
 import { fn_registerRule } from './registry';
-import { fn_registryEntry, type CapRegistry } from '../capRegistry';
+import { fn_registryEntry, fn_resolveCamNamespace, type CapRegistry } from '../capRegistry';
 import type { CapAction, CapAdvert, UnitCapabilities } from '../capTypes';
 import type {
     Mission, Operation, Step,
@@ -73,20 +73,26 @@ function fn_missionActionNamespaces(p_m: Mission): Set<string> {
     return ns;
 }
 
-/** namespaces a sensor mission claims = first token of each do/on_exit. */
+/** namespaces a sensor mission claims = first token of each do/on_exit
+ *  (+ 'perceive' for a perceive step — it invokes perceive.configure). */
 function fn_missionClaims(p_m: Mission): Set<string> {
     const ns = new Set<string>();
     (p_m.steps ?? []).forEach((s) => {
         if ('do' in s) ns.add(s.do.split('.')[0]);
+        else if ('perceive' in s) ns.add('perceive');
     });
     (p_m.on_exit ?? []).forEach((x) => ns.add(x.do.split('.')[0]));
     return ns;
 }
 
-/** every do-id of a sensor mission (steps + on_exit). */
+/** every do-id of a sensor mission (steps + on_exit; a perceive step
+ *  counts as perceive.configure). */
 function fn_missionDoIds(p_m: Mission): string[] {
     const ids: string[] = [];
-    (p_m.steps ?? []).forEach((s) => { if ('do' in s) ids.push(s.do); });
+    (p_m.steps ?? []).forEach((s) => {
+        if ('do' in s) ids.push(s.do);
+        else if ('perceive' in s) ids.push('perceive.configure');
+    });
     (p_m.on_exit ?? []).forEach((x) => ids.push(x.do));
     return ids;
 }
@@ -136,6 +142,19 @@ export function fn_claimKeys(p_m: Mission, p_reg: CapRegistry | undefined): Set<
         }
         if (nsWide || acts.size === 0) keys.add(ns);
         else acts.forEach((a) => keys.add(`${ns}.${a}`));
+    }
+    // MP-0215 — svClaimKeys mirror: a perceive step also claims the
+    // resolved perceive_<cam> member, so two differently-pinned steps
+    // collide on the real namespace
+    if (p_reg !== undefined) {
+        for (const s of p_m.steps ?? []) {
+            if (!('perceive' in s)) continue;
+            const p = s.perceive;
+            const cam = (p !== null && typeof p === 'object' && typeof p.cam === 'string')
+                ? p.cam : undefined;
+            const resolved = fn_resolveCamNamespace(p_reg, 'perceive', cam);
+            if (resolved !== undefined && resolved !== 'perceive') keys.add(resolved);
+        }
     }
     return keys;
 }

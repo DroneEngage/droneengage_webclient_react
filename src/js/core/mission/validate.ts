@@ -15,7 +15,7 @@
  */
 
 import schema from './operation.v2.schema.json';
-import { fn_checkParams, fn_checkParamsExpr, fn_registryFromStub, type CapRegistry } from './capRegistry';
+import { fn_checkParams, fn_checkParamsExpr, fn_nsFamily, fn_registryFromStub, type CapRegistry } from './capRegistry';
 import type { CapParam } from './capTypes';
 import {
     fn_isExpr, fn_parseExpr, fn_exprRoots, fn_exprBuiltinArity, type ExprNode,
@@ -150,6 +150,8 @@ const DEFAULT_LAUNCH_MIN_BAT = 60;
 
 const PATTERN_KINDS = fn_enumSet('patternKind');
 const PATTERN_FOOTPRINT_KEYS = fn_allowedKeys('patternFootprint');
+/** MP-0215 — the perceive {classes, min_conf, cam?} block's keys. */
+const PERCEIVE_SPEC_KEYS = fn_allowedKeys('perceiveSpec');
 
 /** P4B-03A — cam_trigger {dist_m} object keys and lane_actions lists. */
 const CAM_TRIGGER_OBJ_KEYS: ReadonlySet<string> = new Set(['dist_m']);
@@ -1103,6 +1105,41 @@ function fn_validateDoStep(step: Record<string, unknown>, path: string, ctx: Ste
     }
 }
 
+/**
+ * MP-0215 — a `perceive` step: a sensor-mission step kind that scopes the
+ * unit's detector configuration ({perceive:{classes, min_conf, cam?},
+ * timeout?, on_error?}). Shape only — the labels are checked against the
+ * bound unit's perceive advert by the CAP-009 verify rule.
+ */
+function fn_validatePerceiveStep(step: Record<string, unknown>, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
+    if (!ctx.sensor) {
+        err(path, 'perceive steps are for sensor missions only');
+        return;
+    }
+    const p = step.perceive;
+    if (!fn_isObject(p)) {
+        err(`${path}.perceive`, 'perceive must be an object {classes, min_conf, cam?}');
+        return;
+    }
+    fn_warnUnknownKeys(p, PERCEIVE_SPEC_KEYS, `${path}.perceive`, warn);
+    if (!Array.isArray(p.classes) || p.classes.length === 0
+        || p.classes.some((c) => typeof c !== 'string' || c.length === 0)) {
+        err(`${path}.perceive.classes`, 'classes must be a non-empty array of detector label strings');
+    }
+    if (!fn_isNum(p.min_conf) || p.min_conf < 0 || p.min_conf > 1) {
+        err(`${path}.perceive.min_conf`, 'min_conf must be a number in [0, 1]');
+    }
+    if (p.cam !== undefined && (typeof p.cam !== 'string' || p.cam.length === 0)) {
+        err(`${path}.perceive.cam`, 'cam must be a cam_id string');
+    }
+    if (step.timeout !== undefined && (!fn_isNum(step.timeout) || step.timeout <= 0)) {
+        err(`${path}.timeout`, 'perceive timeout must be a number > 0 (seconds; default 10)');
+    }
+    if (step.on_error !== undefined && (typeof step.on_error !== 'string' || !DO_ON_ERROR.has(step.on_error))) {
+        err(`${path}.on_error`, `on_error must be one of ${[...DO_ON_ERROR].join('|')}`);
+    }
+}
+
 /* ------------------------------------------------------------------ *
  *  P4B-03A — pattern steps                                             *
  * ------------------------------------------------------------------ */
@@ -1523,9 +1560,9 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
         ctx.stepIds.add(id);
     }
 
-    const kinds = ['nav', 'set', 'gate', 'emit', 'branch', 'do', 'pattern'].filter((k) => step[k] !== undefined);
+    const kinds = ['nav', 'set', 'gate', 'emit', 'branch', 'do', 'perceive', 'pattern'].filter((k) => step[k] !== undefined);
     if (kinds.length !== 1) {
-        err(path, `step '${JSON.stringify(id)}' must have exactly one of nav|set|gate|emit|branch|do|pattern (found ${kinds.length === 0 ? 'none' : kinds.join('+')})`);
+        err(path, `step '${JSON.stringify(id)}' must have exactly one of nav|set|gate|emit|branch|do|perceive|pattern (found ${kinds.length === 0 ? 'none' : kinds.join('+')})`);
     }
     if (step.actions !== undefined && step.nav === undefined && step.pattern === undefined) {
         err(`${path}.actions`, 'actions are allowed on nav and pattern steps only');
@@ -1549,8 +1586,8 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
     if (step.payload_from !== undefined && kinds[0] !== 'emit') {
         warn(`${path}.payload_from`, 'payload_from applies to emit steps only — ignored');
     }
-    if (step.on_error !== undefined && kinds[0] !== 'do') {
-        warn(`${path}.on_error`, 'on_error applies to do steps only — ignored');
+    if (step.on_error !== undefined && kinds[0] !== 'do' && kinds[0] !== 'perceive') {
+        warn(`${path}.on_error`, 'on_error applies to do and perceive steps only — ignored');
     }
     if (step.with !== undefined && kinds[0] !== 'do') {
         warn(`${path}.with`, 'with applies to do steps only — ignored');
@@ -1587,6 +1624,7 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
         case 'emit':   fn_validateEmitStep(step, path, ctx, err, warn); break;
         case 'branch': fn_validateBranchStep(step, path, ctx, err, warn); break;
         case 'do':     fn_validateDoStep(step, path, ctx, err, warn); break;
+        case 'perceive': fn_validatePerceiveStep(step, path, ctx, err, warn); break;
         case 'pattern': fn_validatePatternStep(step, path, ctx, err, warn); break;
     }
 }
@@ -2327,7 +2365,9 @@ function fn_validateRole(role: unknown, path: string, roleName: string, registry
             const known = registry.namespaces();
             for (let i = 0; i < role.requires.length; ++i) {
                 const ns = role.requires[i] as string;
-                if (!known.has(ns)) {
+                // MP-0215: a cam-scoped family base (perceive) is served
+                // when any perceive_<cam> member exists
+                if (!known.has(ns) && fn_nsFamily(registry, ns).length === 0) {
                     err(`${path}.requires[${i}]`, registry.source === 'unit'
                         ? `unknown capability namespace '${ns}' on unit ${registry.unit ?? 'unit'}`
                         : `unknown capability namespace '${ns}' (Phase 1 stub)`);

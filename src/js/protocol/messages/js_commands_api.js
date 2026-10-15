@@ -671,44 +671,9 @@ export class CCommandAPI {
     }
 
 
-    static API_SendTrackAISelect(selected_object_list) {
-        const msg =
-        {
-            'mt': js_andruavMessages.CONST_TYPE_AndruavMessage_AI_Recognition_ACTION,
-            'ms': {
-                a: js_andruavMessages.CONST_TargetTracking_ACTION_AI_Recognition_SEARCH,
-                i: selected_object_list, // class index not class names
-            }
-        };
-
-        return msg;
-    }
-
-
-    static API_DisableTrackingAI() {
-        const msg =
-        {
-            'mt': js_andruavMessages.CONST_TYPE_AndruavMessage_AI_Recognition_ACTION,
-            'ms': {
-                a: js_andruavMessages.CONST_TargetTracking_ACTION_AI_Recognition_DISABLE
-            }
-        };
-
-        return msg;
-    }
-
-
-    static API_EnableTrackingAI() {
-        const msg =
-        {
-            'mt': js_andruavMessages.CONST_TYPE_AndruavMessage_AI_Recognition_ACTION,
-            'ms': {
-                a: js_andruavMessages.CONST_TargetTracking_ACTION_AI_Recognition_ENABLE
-            }
-        };
-
-        return msg;
-    }
+    // MP-0215 — 1076 AI_Recognition_ACTION builders removed: selection
+    // travels as 'perceive.configure'/'perceive.restore' commands over
+    // the supervisor 'fire' action instead (1086 -> Sync_EventFire).
 
     static API_disengageRX() {
         const msg =

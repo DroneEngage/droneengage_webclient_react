@@ -1,0 +1,18 @@
+{
+    "_note": "MP-0215 — CAP-009 GOOD: the perceive step's labels (person) and cam pin (DE-CAM) are all served by the bound unit's perceive advert.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "cap009_good",
+    "roles": { "scout": { "count": 1, "vehicle": "copter", "requires": ["perceive"] } },
+    "events": {},
+    "missions": {
+        "scout": {
+            "watch": {
+                "trigger": "manual", "end": "hold",
+                "steps": [
+                    { "id": "w", "perceive": { "classes": ["person"], "min_conf": 0.6, "cam": "DE-CAM" } }
+                ]
+            }
+        }
+    }
+}

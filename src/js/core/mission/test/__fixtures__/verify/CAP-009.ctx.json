@@ -1,0 +1,44 @@
+{
+    "_note": "MP-0215 — CAP-009 ctx: u1 advertises a 'perceive' namespace (de.cap/1) with configure/restore actions, cam_id DE-CAM and the class vocabulary [person, car].",
+    "binding": {
+        "scout": [
+            "u1"
+        ]
+    },
+    "registries": {
+        "u1": {
+            "caps": {
+                "perceive": {
+                    "ch": "p1",
+                    "module": "de_perceive",
+                    "ver": "1.0",
+                    "advert": {
+                        "schema": "de.cap/1",
+                        "ns": "perceive",
+                        "module": "de_perceive",
+                        "ver": "1.0",
+                        "actions": {
+                            "configure": {
+                                "params": {
+                                    "classes": { "type": "array", "items": { "type": "string" } },
+                                    "min_conf": { "type": "number" },
+                                    "cam": { "type": "string" }
+                                }
+                            },
+                            "restore": {}
+                        },
+                        "events": {},
+                        "state": {
+                            "cam_id": { "type": "string", "default": "DE-CAM" },
+                            "classes": { "type": "array", "items": { "type": "string" },
+                                "default": ["person", "car"] },
+                            "min_conf": { "type": "number", "default": 0.3 }
+                        }
+                    }
+                }
+            },
+            "state": {},
+            "t": 0
+        }
+    }
+}

@@ -18,6 +18,10 @@ export const PHASE1_ACTIONS: Record<string, { params?: string[] }> = {
     'visual_tracker.start':  { params: ['class'] },   // used by OPERATION_V2.md §9 / golden op_reference_sar
     'visual_tracker.stop':   {},
     'sdr.scan':              { params: ['f_start', 'f_end'] },
+    // MP-0215 — de_perceive's runtime configuration actions; a 'perceive'
+    // step invokes configure on activation and restore on pass end.
+    'perceive.configure':    { params: ['classes', 'min_conf', 'cam'] },
+    'perceive.restore':      {},
     'sdr.stop':              {},                          // SU-01 — sensor mission on_exit / scan-off
     'gpio.write':            { params: ['pin', 'value'] },
     'payload.release':       {},

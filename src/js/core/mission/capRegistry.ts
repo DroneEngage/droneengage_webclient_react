@@ -262,6 +262,50 @@ export function fn_registryEntry(
 }
 
 /* ------------------------------------------------------------------ *
+ *  MP-0215 — cam-scoped capability families (resolveCamNamespace mirror)
+ * ------------------------------------------------------------------ */
+
+/**
+ * The `<base>` family members a registry holds: `base` itself plus every
+ * `base_<cam>` namespace (MP-0214 made perceive adverts per-camera).
+ */
+export function fn_nsFamily(p_reg: CapRegistry | undefined, p_baseNs: string): string[] {
+    if (p_reg === undefined) return [];
+    const prefix = `${p_baseNs}_`;
+    return [...p_reg.namespaces()]
+        .filter((n) => n === p_baseNs || n.startsWith(prefix))
+        .sort();
+}
+
+/**
+ * de_comm `resolveCamNamespace` mirror — which family member a bare
+ * `p_baseNs` resolves to. A cam pin matches the member advert's
+ * `state.cam_id.default`; without a pin the bare namespace wins, then a
+ * sole member; several members with no pin are ambiguous → undefined.
+ */
+export function fn_resolveCamNamespace(
+    p_reg: CapRegistry | undefined,
+    p_baseNs: string,
+    p_cam?: string,
+): string | undefined {
+    if (p_reg === undefined) return undefined;
+    const family = fn_nsFamily(p_reg, p_baseNs);
+    if (family.length === 0) return undefined;
+    const cam = (typeof p_cam === 'string') ? p_cam : '';
+    if (cam !== '') {
+        for (const n of family) {
+            const camId = p_reg.advertOf?.(n)?.state?.['cam_id']?.default;
+            if (camId === cam) return n;
+        }
+        return undefined;
+    }
+    if (p_reg.owner?.(p_baseNs) !== undefined || p_reg.namespaces().has(p_baseNs)) {
+        return p_baseNs;
+    }
+    return family.length === 1 ? family[0] : undefined;
+}
+
+/* ------------------------------------------------------------------ *
  *  fn_checkParams — action `with` against the advert's param schema    *
  * ------------------------------------------------------------------ */
 

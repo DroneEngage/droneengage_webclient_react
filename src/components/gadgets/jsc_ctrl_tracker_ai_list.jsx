@@ -1,10 +1,10 @@
 import React, { useState, useCallback } from 'react';
-import * as js_session from '../../js/state/session.js';
 import { withTranslation } from 'react-i18next';
 
 import * as js_siteConfig from '../../js/config/js_siteConfig.js'
 import {EVENTS as js_event} from '../../js/events/js_eventList.js'
 import { js_eventEmitter } from '../../js/events/js_eventEmitter'
+import { js_operatorActions } from '../../js/fleet/js_operatorActions.js'
 import { useUnitField } from '../../js/hooks/useUnitField.js'
 
 
@@ -23,27 +23,51 @@ import { useUnitField } from '../../js/hooks/useUnitField.js'
  *
  * The selectable class list is read from the unit's 'perceive' capability
  * advert (m_Capabilities, de.cap/1) — the MP-0214 replacement for the
- * dropped 1077 class-list round-trip. Indices follow the module's
- * class_names order so API_SendTrackAISelect stays index-based.
+ * dropped 1077 class-list round-trip.
+ *
+ * MP-0215 — selection now travels as LABELS in a 'perceive.configure'
+ * command (1086 fire -> Sync_EventFire to the perceiver), the same
+ * perceive-config command a mission's `perceive` step issues; the
+ * index-based 1076 enable/select path is gone. An empty selection pauses
+ * reporting (classes:[]); the restore command returns the unit default.
  *
  * Local UI state (m_selectedUnits) stays as ordinary useState — it is
  * genuinely local to this component and is not shared unit telemetry.
  */
 
-/** the class list a unit can track. Indices sent to the module index
- *  into its class_names, so the list must follow the module's order:
- *  the live perceive state classes are what the module currently runs
- *  and win when present; the advert's declared classes[] (same order at
- *  advert time) is the fallback before live state arrives. Never union
- *  the two — if they ever diverge (e.g. backend hot-swap) a union
- *  desyncs the indices from the module's class_names. */
-function fn_perceiveClasses(caps) {
+/** which perceive member this panel addresses and the class list it can
+ *  track. The namespace is cam-scoped (MP-0214): 'perceive' or
+ *  'perceive_<cam>'. Bare 'perceive' wins; otherwise the sole member;
+ *  several members without a pin keep the first (sorted) and its cam_id
+ *  goes into the fire payload so de_comm routes to the right perceiver.
+ *  Labels are sent to the module as names, but the list still follows
+ *  the module's class_names order so what the operator sees matches
+ *  what the backend can run: the member's live state classes win when
+ *  present; its advert's declared classes[] is the fallback before live
+ *  state arrives. Never union the two — if they ever diverge (e.g.
+ *  backend hot-swap) a union shows labels the module no longer serves. */
+function fn_perceiveTarget(caps) {
     const pick = (list) =>
         Array.isArray(list) ? list.filter((c) => typeof c === 'string') : undefined;
-    if (caps === null || caps === undefined) return [];
-    const live = pick(caps.state?.perceive?.classes);
-    if (live !== undefined) return live;
-    return pick(caps.caps?.perceive?.advert?.state?.classes?.default) ?? [];
+    if (caps === null || caps === undefined) return { classes: [] };
+    const isMember = (n) => n === 'perceive' || n.startsWith('perceive_');
+    const members = new Set(
+        Object.keys(caps.caps ?? {}).filter(isMember)
+            .concat(Object.keys(caps.state ?? {}).filter(isMember)));
+    const sorted = [...members].sort();
+    const ns = sorted.includes('perceive') ? 'perceive' : sorted[0];
+    if (ns === undefined) return { classes: [] };
+    const live = pick(caps.state?.[ns]?.classes);
+    const classes = live
+        ?? pick(caps.caps?.[ns]?.advert?.state?.classes?.default) ?? [];
+    const live_cam = caps.state?.[ns]?.cam_id;
+    const cam_id = (typeof live_cam === 'string' && live_cam !== '')
+        ? live_cam
+        : caps.caps?.[ns]?.advert?.state?.cam_id?.default;
+    return {
+        classes,
+        ...(typeof cam_id === 'string' && cam_id !== '' ? { cam: cam_id } : {}),
+    };
 }
 
 function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
@@ -52,71 +76,83 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
     const trackerAiDetected = useUnitField(partyId, 'm_tracker_ai.m_detected');
     const capabilities = useUnitField(partyId, 'm_Capabilities');
 
-    // Local UI state: which detected-object indices are selected.
-    const [selectedUnits, setSelectedUnits] = useState([]);
+    // Local UI state: which class labels are selected.
+    const [selectedClasses, setSelectedClasses] = useState([]);
 
     const key = useState(() => Math.random().toString())[0];
 
-    const classList = fn_perceiveClasses(capabilities);
+    const perceiveTarget = fn_perceiveTarget(capabilities);
+    const classList = perceiveTarget.classes;
+    const perceiveCam = perceiveTarget.cam;
+
+    /** the perceive-config send: 1086 'fire' -> Sync_EventFire to the
+     *  perceive namespace owner; journals on the unit's active run. A
+     *  cam-scoped perceiver is pinned through the payload's cam so
+     *  de_comm resolves perceive_<cam>. */
+    const fnl_perceiveSend = useCallback((event, payload) => {
+        if (typeof partyId !== 'string' || partyId === '') return;
+        const run = (typeof p_unit?.m_Supervisor?.run === 'string')
+            ? p_unit.m_Supervisor.run : '';
+        const full = (perceiveCam !== undefined)
+            ? { ...payload, cam: perceiveCam } : payload;
+        js_operatorActions.fn_fireEvent(run, event, full, partyId);
+        js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
+    }, [partyId, p_unit, perceiveCam]);
 
     const fnl_trackerAIOff = useCallback(() => {
-        js_session.fn_getAndruavFacade().API_DisableTrackingAI(p_unit);
-    }, [p_unit]);
+        // perceive nothing — the override explicitly selects no classes
+        fnl_perceiveSend('perceive.configure', { classes: [] });
+    }, [fnl_perceiveSend]);
 
     const fnl_trackerAIOnOff = useCallback((e) => {
         if (p_unit.m_tracker_ai.m_active === true)
         {
             fnl_trackerAIOff();
         }
+        else if (selectedClasses.length > 0)
+        {
+            fnl_perceiveSend('perceive.configure', { classes: selectedClasses });
+        }
         else
         {
-            js_session.fn_getAndruavFacade().API_EnableTrackingAI(p_unit);
-            if (selectedUnits.length == 0) return ; // nothing to select
-            js_session.fn_getAndruavFacade().API_SendTrackAISelect(p_unit, selectedUnits);
+            // no staged selection — the unit default (all classes)
+            fnl_perceiveSend('perceive.restore', {});
         }
-
-        js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
-    }, [p_unit, selectedUnits, fnl_trackerAIOff]);
+    }, [p_unit, selectedClasses, fnl_trackerAIOff, fnl_perceiveSend]);
 
     const fnl_unSelectAll = useCallback((e) => {
-        setSelectedUnits([]);
+        setSelectedClasses([]);
         fnl_trackerAIOff();
     }, [fnl_trackerAIOff]);
 
     const fnl_selectAll = useCallback((e) => {
-        const newSelectedUnits = [];
-        for (let i = 0; i < classList.length; ++i) {
-            newSelectedUnits.push(i);
+        if (classList.length === 0) return; // nothing to select
+        setSelectedClasses(classList);
+        if (trackerAiActive === true)
+        {
+            fnl_perceiveSend('perceive.configure', { classes: classList });
         }
+    }, [classList, trackerAiActive, fnl_perceiveSend]);
 
-        if (newSelectedUnits.length === 0) return; // nothing to select
-
-        js_session.fn_getAndruavFacade().API_SendTrackAISelect(p_unit, newSelectedUnits);
-
-        setSelectedUnits(newSelectedUnits);
-    }, [p_unit, classList]);
-
-    const fnl_handleCheckboxChange = useCallback((event, unitIndex) => {
-        let newSelectedUnits;
+    const fnl_handleCheckboxChange = useCallback((event, classLabel) => {
+        let newSelectedClasses;
 
         if (event.target.checked) {
-            newSelectedUnits = [...selectedUnits, unitIndex];
+            newSelectedClasses = [...selectedClasses, classLabel];
         } else {
-            newSelectedUnits = selectedUnits.filter(index => index !== unitIndex);
+            newSelectedClasses = selectedClasses.filter(label => label !== classLabel);
         }
 
-        // Update the selection and then immediately trigger the search.
-        // (Mirrors the original setState callback behavior: the API receives
-        // the newly computed list.)
-        setSelectedUnits(newSelectedUnits);
-        if (newSelectedUnits.length > 0) { // Only send if there are selected units
-            js_session.fn_getAndruavFacade().API_SendTrackAISelect(p_unit, newSelectedUnits);
-        } else {
-            // Optionally, if no items are selected, you might want to pause tracking
-            fnl_trackerAIOff();
+        // Update the selection and then immediately re-configure a live
+        // perceiver. An inactive one keeps the staged selection for the
+        // next enable.
+        setSelectedClasses(newSelectedClasses);
+        if (p_unit.m_tracker_ai.m_active === true)
+        {
+            fnl_perceiveSend('perceive.configure', { classes: newSelectedClasses });
         }
         js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
-    }, [p_unit, selectedUnits, fnl_trackerAIOff]);
+    }, [p_unit, selectedClasses, fnl_perceiveSend]);
 
 
     if ((js_siteConfig.CONST_FEATURE.DISABLE_TRACKING_AI === false)
@@ -160,7 +196,6 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
 
     for (let i = 0; i < len; ++i) {
         const v_unit = v_units[i];
-        const unitIndex = i; // Get the index of the current unit
         c_items.push(
                     <div key={v_unit + key} className="dropdown-item">
                         <div className="form-check">
@@ -169,8 +204,8 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
                                 type="checkbox"
                                 value={v_unit}
                                 id={`checkbox-${v_unit}`}
-                                checked={selectedUnits.includes(unitIndex)} // Check if index is in selectedUnits
-                                onChange={(e) => fnl_handleCheckboxChange(e, unitIndex)}
+                                checked={selectedClasses.includes(v_unit)}
+                                onChange={(e) => fnl_handleCheckboxChange(e, v_unit)}
                             />
                             <label className="form-check-label" htmlFor={`checkbox-${v_unit}`}>
                                 {v_unit}

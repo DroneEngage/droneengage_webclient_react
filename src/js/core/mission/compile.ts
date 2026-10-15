@@ -294,6 +294,19 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
                 on_error: step.on_error ?? 'end',
             });
             claims.add(step.do.split('.')[0]);
+        } else if ('perceive' in step) {
+            // MP-0215 — the step-scoped perception override compiles to a
+            // dedicated step kind: the supervisor sends perceive.configure
+            // on activation and perceive.restore on pass end/abort.
+            const p = step.perceive;
+            steps.push({
+                id: step.id, k: 'perceive',
+                classes: p.classes, min_conf: p.min_conf,
+                ...(p.cam !== undefined ? { cam: p.cam } : {}),
+                timeout: step.timeout ?? 10,
+                on_error: step.on_error ?? 'end',
+            });
+            claims.add('perceive');
         } else if ('gate' in step) {
             for (const ev of fn_gateCondEvents(step.gate)) markEvent(ev);
             // P4A-02 — the simple form keeps `event` (SU-02 reads it);
@@ -855,6 +868,16 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
     if (pkg.fleet !== undefined && pkg.fleet.event_target_classes !== undefined &&
         Object.keys(pkg.fleet.event_target_classes).length > 0) {
         pkg.schema = 'de.package/2.4';
+    }
+
+    // MP-0215 — de.package/2.5: sensor 'perceive' steps (step-scoped
+    // detector configuration). Bumps only when a mission carries one —
+    // a de_comm that predates it fails the schema, as intended.
+    const hasPerceiveStep = Object.values(pkg.missions).some((m) =>
+        (m as SensorMissionSegment).sensor === true &&
+        (m as SensorMissionSegment).steps.some((s) => s.k === 'perceive'));
+    if (hasPerceiveStep) {
+        pkg.schema = 'de.package/2.5';
     }
 
     if (errors.length > 0) {
