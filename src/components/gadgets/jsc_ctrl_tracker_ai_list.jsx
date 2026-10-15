@@ -30,20 +30,20 @@ import { useUnitField } from '../../js/hooks/useUnitField.js'
  * genuinely local to this component and is not shared unit telemetry.
  */
 
-/** union of the perceive advert's declared classes[] and the live
- *  perceive state classes of a unit's m_Capabilities (1089 view). */
+/** the class list a unit can track. Indices sent to the module index
+ *  into its class_names, so the list must follow the module's order:
+ *  the live perceive state classes are what the module currently runs
+ *  and win when present; the advert's declared classes[] (same order at
+ *  advert time) is the fallback before live state arrives. Never union
+ *  the two — if they ever diverge (e.g. backend hot-swap) a union
+ *  desyncs the indices from the module's class_names. */
 function fn_perceiveClasses(caps) {
-    const out = [];
-    const push = (list) => {
-        if (Array.isArray(list))
-            for (const c of list)
-                if (typeof c === 'string' && !out.includes(c)) out.push(c);
-    };
-    if (caps !== null && caps !== undefined) {
-        push(caps.caps?.perceive?.advert?.state?.classes?.default);
-        push(caps.state?.perceive?.classes);
-    }
-    return out;
+    const pick = (list) =>
+        Array.isArray(list) ? list.filter((c) => typeof c === 'string') : undefined;
+    if (caps === null || caps === undefined) return [];
+    const live = pick(caps.state?.perceive?.classes);
+    if (live !== undefined) return live;
+    return pick(caps.caps?.perceive?.advert?.state?.classes?.default) ?? [];
 }
 
 function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {

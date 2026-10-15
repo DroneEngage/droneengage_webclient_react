@@ -193,6 +193,36 @@ describe('B4-02 CAP-008 detection label coverage', () => {
         expect(WARNS(f)).toHaveLength(0);
     });
 
+    test('a class-less advert does not veto the check for other units', () => {
+        // u1's perceive advert carries no classes[]; u2 declares a list
+        // that lacks the target — the silent unit must not suppress the
+        // error u2's list proves (MP-0214 review)
+        const op = fn_op({ target: 'person' });
+        const f = RULE(fn_verifyOperation(op,
+            fn_ctx({ u1: fn_perceive_unit('no_classes'),
+                     u2: fn_perceive_unit(['car']) })), 'CAP-008');
+        const e = ERRORS(f);
+        expect(e).toHaveLength(1);
+        expect(e[0].msg).toContain("detections of 'person' will be dropped");
+    });
+
+    test('a class-less advert still answers when its label is offered elsewhere', () => {
+        const op = fn_op({ target: 'person' });
+        const f = RULE(fn_verifyOperation(op,
+            fn_ctx({ u1: fn_perceive_unit('no_classes'),
+                     u2: fn_perceive_unit(['person', 'car']) })), 'CAP-008');
+        expect(ERRORS(f)).toHaveLength(0);
+    });
+
+    test('class-less adverts on every bound unit -> info, no error', () => {
+        const op = fn_op({ target: 'person' });
+        const f = RULE(fn_verifyOperation(op,
+            fn_ctx({ u1: fn_perceive_unit('no_classes'),
+                     u2: fn_unit('free') })), 'CAP-008');
+        expect(ERRORS(f)).toHaveLength(0);
+        expect(INFOS(f).some((x) => x.msg.includes('did not run'))).toBe(true);
+    });
+
     test('target alone counts when no classes are declared', () => {
         const covered = fn_op({ target: 'person' });
         expect(ERRORS(RULE(fn_verifyOperation(covered,

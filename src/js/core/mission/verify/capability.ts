@@ -740,12 +740,14 @@ fn_registerRule({
         // perceive). The 'perceive' advert's classes[] is the declared
         // truth (MP-0214 — it replaced the 1077 class list); the legacy
         // visual_tracker.start class enum still counts while trackers
-        // re-advertise. `unconstrained` = an advert that cannot disprove
-        // a label (a free-form start param, a perceive advert without a
-        // class list) — anything may be produced
+        // re-advertise. An advert that cannot disprove a label (a
+        // free-form start param, a perceive advert without a class
+        // list) contributes nothing — it does NOT veto the check: only
+        // when no bound perceiver enumerates any class list at all is
+        // there no evidence, so the check stays quiet
         const offered = new Set<string>();
         let saw_ai = false;
-        let unconstrained = false;
+        let saw_class_list = false;
         for (const u of units) {
             const reg = fn_asRegistry(ctx.registries?.[u], u);
             if (reg === undefined || reg.source !== 'unit') continue;
@@ -757,13 +759,13 @@ fn_registerRule({
                 saw_ai = true;
                 const declared = perceive.state?.['classes']?.default;
                 if (Array.isArray(declared)) {
+                    saw_class_list = true;
                     for (const v of declared)
                         if (typeof v === 'string') offered.add(v);
-                } else {
-                    unconstrained = true;
                 }
                 const live = fn_livePerceiveClasses(ctx.registries?.[u]);
                 if (live !== undefined) {
+                    saw_class_list = true;
                     for (const v of live) offered.add(v);
                 }
             }
@@ -771,10 +773,8 @@ fn_registerRule({
             if (start === undefined) continue;
             saw_ai = true;
             const values = start.params?.['class']?.values;
-            if (!Array.isArray(values)) {
-                unconstrained = true;
-                continue;
-            }
+            if (!Array.isArray(values)) continue;
+            saw_class_list = true;
             for (const v of values)
                 if (typeof v === 'string') offered.add(v);
         }
@@ -787,8 +787,16 @@ fn_registerRule({
             });
             return;
         }
+        if (!saw_class_list) {
+            emit({
+                sev: 'info', path: 'events',
+                msg: 'no bound perceiver enumerates a class list — ' +
+                     'the detection label check did not run',
+            });
+            return;
+        }
         for (const d of decls) {
-            if (unconstrained || d.labels.some((l) => offered.has(l))) continue;
+            if (d.labels.some((l) => offered.has(l))) continue;
             emit({
                 sev: 'error', path: d.path,
                 data: { labels: d.labels, offered: [...offered].sort() },
