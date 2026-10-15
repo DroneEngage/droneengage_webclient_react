@@ -31,6 +31,7 @@ import DialogHost from '../components/DialogHost.jsx'
 import MapPopupHost from '../components/popups/MapPopupHost.jsx'
 import { fn_on_ready } from '../js/app/js_main.js'
 import { js_andruavAuth } from '../js/protocol/auth/js_andruav_auth.js'
+import { CONST_FEATURE } from '../js/config/js_siteConfig.js'
 import * as js_session from '../js/state/session.js'
 import * as js_andruavMessages from '../js/protocol/messages/js_andruavMessages'
 import { EVENTS as js_event } from '../js/events/js_eventList.js'
@@ -145,10 +146,12 @@ const Planning = () => {
 	};
 
 	// Defense-in-depth: the route guard in index.js already redirects
-	// view-mode accounts away from the planning routes. This in-page guard
-	// covers any future alias or direct mount that bypasses the router.
+	// view-mode accounts and DISABLE_MISSION_PLANNING deployments away
+	// from the planning routes. This in-page guard covers any future
+	// alias or direct mount that bypasses the router.
 	useEffect(() => {
-		if (js_andruavAuth.fn_do_isViewMode()) {
+		if (CONST_FEATURE.DISABLE_MISSION_PLANNING === true
+			|| js_andruavAuth.fn_do_isViewMode()) {
 			navigate('/home', { replace: true });
 		}
 	}, [navigate]);

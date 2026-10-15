@@ -13,6 +13,7 @@ function ClssCtrlLayout({ showMap3D, t }) {
     const v_display_mode = effectiveMode + 1;
 
     const showMap3DButton = showMap3D !== false && !CONST_FEATURE.DISABLE_3D_MAP && layout.btn.map3d;
+    const showRunButton = CONST_FEATURE.DISABLE_MISSION_PLANNING !== true && layout.btn.run;
 
     return (
         <div id="main_btn_group" role="group" className="d-flex flex-wrap align-items-center gap-1" >
@@ -45,15 +46,17 @@ function ClssCtrlLayout({ showMap3D, t }) {
             >
                 <strong>{t('ctrlLayout:camera.label')}</strong>
             </button>
-            <button
-                type="button"
-                id="btn_showRun"
-                className={`btn btn-info btn-sm  bi bi-kanban btn_bi_fixer ${layout.btn.run ? '' : 'd-none'} ${layout.showRun ? ' active ' : ''}`}
-                title={t('ctrlLayout:run.title')}
-                onClick={(e) => fn_showRun()}
-            >
-                <strong>{t('ctrlLayout:run.label')}</strong>
-            </button>
+            {showRunButton && (
+                <button
+                    type="button"
+                    id="btn_showRun"
+                    className={`btn btn-info btn-sm  bi bi-kanban btn_bi_fixer ${layout.showRun ? ' active ' : ''}`}
+                    title={t('ctrlLayout:run.title')}
+                    onClick={(e) => fn_showRun()}
+                >
+                    <strong>{t('ctrlLayout:run.label')}</strong>
+                </button>
+            )}
             <button
                 type="button"
                 id="btn_showControl"

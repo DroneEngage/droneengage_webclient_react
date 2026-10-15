@@ -346,8 +346,11 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
         // TASK-P2-12: Supervisor panel — v2 engine only; a v1 unit never
         // reports m_Supervisor so the tab stays hidden (not module-gated:
         // the supervisor lives in de_comm, not in the module list).
+        // It is a mission-run panel, so it is also hidden when the site
+        // flag DISABLE_MISSION_PLANNING is on.
         if (v_andruavUnit.m_Supervisor !== null && v_andruavUnit.m_Supervisor !== undefined
-            && v_andruavUnit.m_Supervisor.eng === 'v2') {
+            && v_andruavUnit.m_Supervisor.eng === 'v2'
+            && js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING !== true) {
             container_tabs.push(<li key={v_andruavUnit.getPartyID() + 'liSv'} className="nav-item">
                 <a className="nav-link user-select-none bi bi-diagram-3 txt-theme-aware " data-bs-toggle="tab" href={"#sv" + v_andruavUnit.getPartyID()} title='Supervisor'></a>
             </li>);
@@ -441,7 +444,8 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
 
         // TASK-P2-12: Supervisor panel (v2 only — see the tab gate above).
         if (v_andruavUnit.m_Supervisor !== null && v_andruavUnit.m_Supervisor !== undefined
-            && v_andruavUnit.m_Supervisor.eng === 'v2') {
+            && v_andruavUnit.m_Supervisor.eng === 'v2'
+            && js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING !== true) {
             container_controls.push(<div key={v_andruavUnit.getPartyID() + 'myTabClssCtrlSupervisor'} className="tab-pane fade pt-2" id={"sv" + v_andruavUnit.getPartyID()}>
                 <ClssCtrlSupervisor p_unit={v_andruavUnit} />
             </div>);
@@ -570,16 +574,21 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
         const c_v2_live = (c_sv !== null && c_sv !== undefined && c_sv.eng === 'v2' &&
                            (c_sv.st === 'RUNNING' || c_sv.st === 'PAUSED'));
         const c_wpview = fn_wpReadButtonView(p_andruavUnit);
+        // R-WP / W-WP / C-WP are the v1 mission workflow — hidden when the
+        // site flag DISABLE_MISSION_PLANNING is on.
+        const c_mission_planning_enabled = js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING !== true;
         ctrl2_1.push(<div key={p_andruavUnit.getPartyID() + "rc3"} id='rc33' className='col-12  al_l ctrldiv'><div className='btn-group w-100 d-flex flex-wrap css_ctrlbtn_rail'>
+            {c_mission_planning_enabled === true && <React.Fragment>
             <button id='btn_refreshwp' key={this.key + 'btn_refreshwp'} type='button' disabled={c_wpview.busy} className={'btn btn-sm flgtctrlbtn ' + btn.btn_load_wp_class + c_wpview.cls} onClick={(e) => fn_requestWayPoints(p_andruavUnit, true)} title={c_wpview.title !== '' ? c_wpview.title : "Read the flight controller mission (whatever it holds - e.g. a Mission Planner upload)"}>{c_wpview.busy === true && <span className='spinner-border spinner-border-sm me-1'></span>}&nbsp;R-WP{c_wpview.label}</button>
             <button id='btn_writewp' key={this.key + 'btn_writewp'} type='button' disabled={c_v2_live} className={'btn btn-sm flgtctrlbtn ' + cls_ctrl_wp + btn.btn_save_wp_class} onClick={(e) => fn_putWayPoints(p_andruavUnit, true)} title={c_v2_live ? "A v2 run is flying the FC mission - stop it in the Supervisor tab first" : "Write a mission file into the flight controller"}>&nbsp;W-WP</button>
             <button id='btn_clearwp' key={this.key + 'btn_clearwp'} type='button' disabled={c_v2_live} className={'btn btn-sm flgtctrlbtn ' + cls_ctrl_wp + btn.btn_clear_wp_class} onClick={(e) => fn_clearWayPoints(p_andruavUnit)} title={c_v2_live ? "A v2 run is flying the FC mission - stop it in the Supervisor tab first" : "Clear the flight controller mission"} >&nbsp;C-WP</button>
+            </React.Fragment>}
             <button id='btn_webRX' key={this.key + 'btn_webRX'} type='button' className={'btn btn-sm flgtctrlbtn ' + btn.btn_rx_class} onClick={(e) => this.fn_webRX_toggle(p_andruavUnit)} title={`${btn.btn_rx_text}--${btn.btn_rx_title}`}>&nbsp;RX</button>
             <button id='btn_freezerx' key={this.key + 'btn_freezerx'} type='button' title="Freeze RemoteControl -DANGER-" className={'hidden btn btn-sm flgtctrlbtn ' + btn.btn_takeCTRL_class + cls_ctrl_modes} onClick={(e) => this.fn_takeTXCtrl(e, p_andruavUnit)}>&nbsp;TX-Frz&nbsp;</button>
             <button id='btn_releaserx' key={this.key + 'btn_releaserx'} type='button' title="Release Control" className={'btn btn-sm flgtctrlbtn ' + btn.btn_releaseCTRL_class + cls_ctrl_modes} onClick={(e) => this.fn_releaseTXCtrl(p_andruavUnit)}>&nbsp;TX-Rel&nbsp;</button>
             <button id='btn_inject_param' key={this.key + 'btn_inject_param'} type='button' title="Send Parameters to GCS" className={'btn btn-sm flgtctrlbtn ' + btn.btn_sendParameters_class} onClick={(e) => this.fn_displayParamsDialog(p_andruavUnit)}>&nbsp;PARM&nbsp;</button>
             <button id='btn_lidar_info' key={this.key + 'btn_lidar_info'} type='button' title="Display Lidar Info" className={'btn btn-sm flgtctrlbtn ' + btn.btn_lidar_info_class} onClick={(e) => this.fn_displayLidarDialog(p_andruavUnit)}>&nbsp;LIDAR</button>
-        </div>{c_wpview.line !== '' && <div className='al_l text-warning small mt-1'>{c_wpview.line}</div>}</div>);
+        </div>{c_mission_planning_enabled === true && c_wpview.line !== '' && <div className='al_l text-warning small mt-1'>{c_wpview.line}</div>}</div>);
 
         
         return (
@@ -606,7 +615,8 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
                 <ClssCtrlUnitMainBar key={v_andruavUnit + 'c_c_u_m_b'} p_unit={v_andruavUnit} />);
         }
 
-        if (this.state.tab_planning === true) {
+        if (this.state.tab_planning === true
+            && js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING !== true) {
             bars.push(
                 <ClssCtrlUnitPlanningBar key={v_andruavUnit + 'c_c_u_p_b'} p_unit={v_andruavUnit} />);
         }

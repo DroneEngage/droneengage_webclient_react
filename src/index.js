@@ -1,4 +1,4 @@
-import { fn_loadConfig } from './js/config/js_siteConfig.js';
+import { fn_loadConfig, CONST_FEATURE } from './js/config/js_siteConfig.js';
 
 
 // Detects mobile browsers (phone or tablet) so we can route them to the
@@ -88,11 +88,14 @@ async function fn_startApp() {
     return <Home />;
   };
 
-  // View-mode guard: a view-only account (bit 29) cannot enter the planning
-  // page. Redirect to /home. Defense-in-depth: planning.js also guards
-  // itself. Read live on every render so a login/logout cycle re-checks.
-  const ViewModeGuard = ({ children }) => {
-    if (js_andruavAuth.fn_do_isViewMode()) {
+  // Planning guard: a view-only account (bit 29) cannot enter the planning
+  // page, and the whole page is hidden when the site feature flag
+  // CONST_FEATURE.DISABLE_MISSION_PLANNING is on. Redirect to /home.
+  // Defense-in-depth: planning.js also guards itself. Read live on every
+  // render so a login/logout cycle re-checks.
+  const PlanningGuard = ({ children }) => {
+    if (CONST_FEATURE.DISABLE_MISSION_PLANNING === true
+      || js_andruavAuth.fn_do_isViewMode()) {
       return <Navigate to="/home" replace />;
     }
     return children;
@@ -111,9 +114,9 @@ async function fn_startApp() {
               <Route path="index" element={<IndexRoute />} />
               <Route path="home" element={<Home />} />
               <Route path="webclient" element={<Home />} />
-              <Route path="planner" element={<ViewModeGuard><Planning /></ViewModeGuard>} />
-              <Route path="planning" element={<ViewModeGuard><Planning /></ViewModeGuard>} />
-              <Route path="mapeditor" element={<ViewModeGuard><Planning /></ViewModeGuard>} />
+              <Route path="planner" element={<PlanningGuard><Planning /></PlanningGuard>} />
+              <Route path="planning" element={<PlanningGuard><Planning /></PlanningGuard>} />
+              <Route path="mapeditor" element={<PlanningGuard><Planning /></PlanningGuard>} />
               <Route path="accounts" element={<Accounts />} />
               <Route path="accounts.html" element={<Accounts />} />
               <Route path="account" element={<Accounts />} />

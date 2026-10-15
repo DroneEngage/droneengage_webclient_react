@@ -15,6 +15,7 @@ import { useTranslation, withTranslation } from 'react-i18next';
 
 
 import { js_localStorage } from '../js/state/js_localStorage.js';
+import { CONST_FEATURE } from '../js/config/js_siteConfig.js';
 import { CONST_METER_TO_FEET } from '../js/helpers/js_helpers.js';
 import { useEventSubscription } from '../js/hooks/useEventSubscription.js';
 import ClssHeaderControl from '../components/jsc_header';
@@ -239,7 +240,7 @@ const Home = () => {
             </div>
 
             <div id="run_view_float" className="css_ontop run-view-float bg-body border rounded"
-              style={{ display: layout.showRun ? 'block' : 'none' }}>
+              style={{ display: (CONST_FEATURE.DISABLE_MISSION_PLANNING !== true && layout.showRun) ? 'block' : 'none' }}>
               <button type="button" className="btn btn-sm btn-outline-secondary run-view-close"
                 title="close" onClick={() => js_layout.fn_showRun()}>
                 ✕

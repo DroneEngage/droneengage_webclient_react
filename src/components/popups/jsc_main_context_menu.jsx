@@ -2,6 +2,7 @@ import React from 'react';
 import * as js_session from '../../js/state/session.js';
 
 import { js_localStorage } from '../../js/state/js_localStorage.js'
+import * as js_siteConfig from '../../js/config/js_siteConfig.js'
 import { js_leafletmap } from '../../js/maps/js_leafletmap.js'
 import * as js_andruavUnit from '../../js/model/js_andruavUnit.js'
 import * as js_preferences from '../../js/state/preferences.js'
@@ -180,6 +181,7 @@ export class ClssMainContextMenu extends React.Component {
                     </span>
                 </p>
                 </div>
+                {js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING !== true && (
                 <div className="row">
                     <div className="col-sm-12">
                         <p
@@ -195,6 +197,7 @@ export class ClssMainContextMenu extends React.Component {
                         </p>
                     </div>
                 </div>
+                )}
                 <div className="row">
                     <div className="col-12 d-flex align-items-center justify-content-center mb-1">
                         <span className={altLabelClass}>{'Alt (' + altUnitTXT + ')'}&nbsp;</span>

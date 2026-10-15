@@ -74,7 +74,7 @@ class ClssHeaderControl extends React.Component {
                         <ul className="dropdown-menu dropdown-menu-start" style={{minWidth: '180px', maxWidth: '90vw'}}>
                             <li key="Help"><button type="button" className="dropdown-item txt-theme-aware" onClick={() => js_help.fn_showHelpFor('shortcuts', { force: true })}>F1 - Help</button></li>
                             <li key="Home"><a className="dropdown-item txt-theme-aware" href={js_siteConfig.CONST_HOME_URL}>{t('header.home')}</a></li>
-                            {!js_andruavAuth.fn_do_isViewMode() && this.props.is_planner !== true && <li key="Geo"><a className="dropdown-item txt-theme-aware" id='mapeditor' href="./mapeditor" target='_blank' rel="noopener noreferrer">{t('header.planner')}</a></li>}
+                            {js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING !== true && !js_andruavAuth.fn_do_isViewMode() && this.props.is_planner !== true && <li key="Geo"><a className="dropdown-item txt-theme-aware" id='mapeditor' href="./mapeditor" target='_blank' rel="noopener noreferrer">{t('header.planner')}</a></li>}
                             {this.props.is_planner === true && <li key="GCS"><a className="dropdown-item txt-theme-aware" id='gcs' href="./home" target='_blank' rel="noopener noreferrer">{t('header.gcs')}</a></li>}
                             <li key="Mobile"><a className="dropdown-item txt-theme-aware" id='mobile' href="./mobile" target='_blank' rel="noopener noreferrer">{t('header.mobile')}</a></li>
                             <li key="Manual"><a className="dropdown-item txt-theme-aware" href={js_siteConfig.CONST_MANUAL_URL} target='_blank' rel="noopener noreferrer">Wiki</a></li>

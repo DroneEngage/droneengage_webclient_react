@@ -1550,6 +1550,11 @@ function saveData(fileURL, fileName) {
 
 
 export function fn_openFenceManager(p_partyID) {
+	if (js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING === true) {
+		// the fence manager lives on the planning page, which is hidden
+		return;
+	}
+
 	let p_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(p_partyID);
 	if (p_andruavUnit === null || p_andruavUnit === undefined) {
 		return;
@@ -3456,7 +3461,9 @@ function showGeoFenceInfo(p_lat, p_lng, geoFenceInfo) {
 	}
 
 	let v_contentString = "<p class='img-rounded " + _style + "'><strong>" + geoFenceInfo.m_geoFenceName + _icon + "</strong></p><span class='help-block'>" + p_lat.toFixed(7) + " " + p_lng.toFixed(7) + "</span>";
-	v_contentString += "<div class='row'><div class= 'col-sm-12'><p class='cursor_hand bg-success link-white si-07x' onclick=\"window.open('./mapeditor?zoom=" + js_leafletmap.fn_getZoom() + "&lat=" + p_lat + "&lng=" + p_lng + "', '_blank')\"," + js_preferences.fn_getDefaultAltitude() + "," + js_preferences.fn_getDefaultRadius() + "," + 10 + " )\">Open Geo Fence Here</p></div></div>";
+	if (js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING !== true) {
+		v_contentString += "<div class='row'><div class= 'col-sm-12'><p class='cursor_hand bg-success link-white si-07x' onclick=\"window.open('./mapeditor?zoom=" + js_leafletmap.fn_getZoom() + "&lat=" + p_lat + "&lng=" + p_lng + "', '_blank')\"," + js_preferences.fn_getDefaultAltitude() + "," + js_preferences.fn_getDefaultRadius() + "," + 10 + " )\">Open Geo Fence Here</p></div></div>";
+	}
 
 	infowindow = js_leafletmap.fn_showInfoWindow(infowindow, v_contentString, p_lat, p_lng);
 
