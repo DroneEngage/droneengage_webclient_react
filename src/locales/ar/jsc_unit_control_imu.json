@@ -59,6 +59,9 @@
         "na": "غير متوفر",
         "m": " م",
         "ft": " قدم",
-        "to": " >> {{num}}/{{count}}"
+        "to": " >> {{num}}/{{count}}",
+        "toMission": " → {{current}}/{{count}}",
+        "titleFC": "نقطة FC {{num}}/{{count}} - انقر لعرض تقدم المهمة",
+        "titleMission": "المهمة {{mission}} خطوة {{step}} - عرض نقاط المهمة، انقر لعرض نقطة FC"
     }
 }

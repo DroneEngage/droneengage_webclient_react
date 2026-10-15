@@ -779,6 +779,11 @@ function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult 
             run: p.run ?? null,
             mis: p.mis ?? null, mst: p.mst ?? null, step: p.step ?? null,
             seq: p.seq ?? null, stack: Array.isArray(p.stack) ? p.stack : [],
+            // MP-0266 — mission-relative nav progress [current,count];
+            // absent on older de_comm / no active mission / guided
+            mwp: (Array.isArray(p.mwp) && p.mwp.length === 2 &&
+                  typeof p.mwp[0] === 'number' && typeof p.mwp[1] === 'number')
+                 ? p.mwp : null,
             wait: p.wait ?? null, paged: p.paged === true,
             pause: p.pause ?? null, reason: p.reason ?? null,
             fcmode: p.fcmode ?? null, err: p.err ?? null, t: p.t ?? null,

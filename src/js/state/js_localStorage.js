@@ -13,7 +13,7 @@ import {
 	LS_TAB_DISPLAY_ENABLED, LS_SHOW_ME_GCS, LS_UNIT_SORTED_ENABLED,
 	LS_SELECTED_THEME, LS_WEBCONNECTOR_ENABLED, LS_SMS_PHONE_NUMBER,
 	LS_MAP3D_ICONS_ONLY, LS_HELP_SUPPRESSED_PREFIX, LS_CHAT_VISIBLE,
-	LS_NEWS_VISIBLE, LS_NEWS_SEEN_IDS,
+	LS_NEWS_VISIBLE, LS_NEWS_SEEN_IDS, LS_WP_TILE_MISSION,
 } from '../storage/localstorage_keys.js';
 
 class CLocalStorage {
@@ -23,6 +23,7 @@ class CLocalStorage {
             js_preferences.fn_setUseMetricSystem(this.fn_getMetricSystem());
             js_preferences.fn_setDefaultAltitude(this.fn_getDefaultAltitude());
             js_preferences.fn_setDefaultRadius(this.fn_getDefaultRadius());
+            js_preferences.fn_setWpTileMissionMode(this.fn_getWpTileMissionMode());
         }
     }
 
@@ -597,6 +598,21 @@ class CLocalStorage {
     fn_setNewsSeenIds(ids) {
         const capped = (Array.isArray(ids) ? ids : []).slice(-500);
         this._setValue(LS_NEWS_SEEN_IDS, JSON.stringify(capped));
+    }
+
+    // WP tile view (runtime preference). true = mission nav progress
+    // (1087 mwp), false = raw FC seq. Persisted so the choice survives a
+    // page reload; js_preferences mirrors it for the current session.
+    fn_setWpTileMissionMode(value) {
+        this._setValue(LS_WP_TILE_MISSION, value === true ? 'true' : 'false');
+    }
+
+    fn_getWpTileMissionMode() {
+        try {
+            return this._getValue(LS_WP_TILE_MISSION, 'false') === 'true';
+        } catch (e) {
+            return false;
+        }
     }
 
     fn_addNewsSeenIds(ids) {

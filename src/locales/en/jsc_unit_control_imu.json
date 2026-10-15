@@ -60,6 +60,9 @@
         "na": "na",
         "m": " m",
         "ft": " ft",
-        "to": " >> {{num}}/{{count}}"
+        "to": " >> {{num}}/{{count}}",
+        "toMission": " → {{current}}/{{count}}",
+        "titleFC": "FC waypoint {{num}}/{{count}} - click for mission progress",
+        "titleMission": "Mission {{mission}} step {{step}} - mission waypoint view, click for FC waypoint"
     }
 }

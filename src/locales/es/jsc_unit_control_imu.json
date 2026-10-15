@@ -60,6 +60,9 @@
         "na": "n/d",
         "m": " m",
         "ft": " ft",
-        "to": " >> {{num}}/{{count}}"
+        "to": " >> {{num}}/{{count}}",
+        "toMission": " → {{current}}/{{count}}",
+        "titleFC": "Punto FC {{num}}/{{count}} - clic para el progreso de la misión",
+        "titleMission": "Misión {{mission}} paso {{step}} - vista de puntos de la misión, clic para el punto FC"
     }
 }

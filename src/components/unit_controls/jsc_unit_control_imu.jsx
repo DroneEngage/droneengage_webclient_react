@@ -1,6 +1,7 @@
 import React from 'react';
 import * as js_session from '../../js/state/session.js';
 import * as js_preferences from '../../js/state/preferences.js';
+import { js_localStorage } from '../../js/state/js_localStorage.js';
 import { CONST_DFM_FAR, CONST_DFM_SAFE } from '../../js/config/constants.js';
 import { withTranslation } from 'react-i18next';
 import * as js_helpers from '../../js/helpers/js_helpers.js';
@@ -25,6 +26,9 @@ class ClssCtrlDroneIMU extends React.Component {
         super(props);
         this.state = {
             m_update: 0,
+            // MP-0267: WP tile view - false = FC seq (default), true =
+            // mission nav progress; hydrated from the stored preference
+            m_wp_mission: js_preferences.fn_getWpTileMissionMode() === true,
         };
         this.m_flag_mounted = false;
         this.telemetry_level = ["OFF", "1", "2", "3"];
@@ -39,6 +43,21 @@ class ClssCtrlDroneIMU extends React.Component {
     fn_connectToFCB(p_andruavUnit) {
         if (p_andruavUnit === null || p_andruavUnit === undefined) return;
         js_session.fn_getAndruavFacade().API_connectToFCB(p_andruavUnit);
+    }
+
+    // MP-0267: click toggles the WP tile between FC seq and mission nav
+    // progress; only offered while the unit reports a v2 mwp
+    fn_wpTileToggle(p_missionAvailable) {
+        if (p_missionAvailable !== true) return;
+        const next = this.state.m_wp_mission !== true;
+        js_preferences.fn_setWpTileMissionMode(next);
+        try {
+            js_localStorage.fn_setWpTileMissionMode(next);
+        } catch (e) {
+            // storage may be unavailable (private mode/quota) - the
+            // in-memory preference still holds the choice this session
+        }
+        this.setState({ m_wp_mission: next });
     }
 
     hlp_getGPS(p_andruavUnit) {
@@ -184,6 +203,19 @@ class ClssCtrlDroneIMU extends React.Component {
 
         const target = v_andruavUnit.m_Nav_Info._Target;
 
+        // MP-0267: the WP tile toggles FC seq <-> mission nav progress on
+        // click; mission mode exists only while a v2 supervisor reports
+        // mwp (MP-0266) for an active mission
+        const v_sv = v_andruavUnit.m_Supervisor;
+        const v_mwp = (v_sv !== null && v_sv !== undefined) ? v_sv.mwp : null;
+        const wp_mission_ok = (v_sv !== null && v_sv !== undefined) &&
+            v_sv.eng === 'v2' &&
+            Array.isArray(v_mwp) && v_mwp.length === 2 &&
+            typeof v_mwp[0] === 'number' && typeof v_mwp[1] === 'number' &&
+            typeof v_sv.mis === 'string' && v_sv.mis.length > 0;
+        const wp_mission_mode = wp_mission_ok === true &&
+            this.state.m_wp_mission === true;
+
         if (target.wp_dist === null || target.wp_dist === undefined || target.wp_dist < 0) {
             wpdst_text = t('unit_control_imu:waypoint.na');
             distanceToWP_class = 'bg-secondary text-white cursor_hand bi bi-geo-alt-fill';
@@ -194,7 +226,9 @@ class ClssCtrlDroneIMU extends React.Component {
                 wpdst_text = Number(target.wp_dist * js_helpers.CONST_METER_TO_FEET).toFixed(1).toLocaleString() + t('unit_control_imu:waypoint.ft');
             }
 
-            wpdst_text += t('unit_control_imu:waypoint.to', { num: target.wp_num, count: target.wp_count });
+            if (wp_mission_mode !== true) {
+                wpdst_text += t('unit_control_imu:waypoint.to', { num: target.wp_num, count: target.wp_count });
+            }
 
             switch (target.mission_state) {
                 case mavlink20.MISSION_STATE_UNKNOWN:
@@ -215,6 +249,21 @@ class ClssCtrlDroneIMU extends React.Component {
                     }
                     break;
             }
+        }
+
+        let wp_mission_name = null;
+        let wp_title;
+        if (wp_mission_mode === true) {
+            wpdst_text += t('unit_control_imu:waypoint.toMission',
+                { current: v_mwp[0], count: v_mwp[1] });
+            wp_mission_name = v_sv.mis;
+            wp_title = t('unit_control_imu:waypoint.titleMission',
+                { mission: v_sv.mis, step: (v_sv.step === null || v_sv.step === undefined) ? '' : v_sv.step });
+        } else if (wp_mission_ok === true) {
+            wp_title = t('unit_control_imu:waypoint.titleFC',
+                { num: target.wp_num, count: target.wp_count });
+        } else {
+            wp_title = t('unit_control_imu:waypoint.title');
         }
 
         const res = fn_isBadFencing(v_andruavUnit);
@@ -287,10 +336,13 @@ class ClssCtrlDroneIMU extends React.Component {
                         key={'wpd_ctrl3' + v_andruavUnit.getPartyID()}
                         id="wpd"
                         className={'css_imu_railseg cursor_hand user-select-none' + js_helpers.fn_tileAccent(distanceToWP_class)}
-                        title={t('unit_control_imu:waypoint.title')}
+                        title={wp_title}
+                        onClick={() => this.fn_wpTileToggle(wp_mission_ok)}
                     >
                         <span className="t_label"><i className="bi bi-geo-alt-fill"></i></span>
-                        <span className="t_value">{' ' + wpdst_text}</span>
+                        {wp_mission_name !== null
+                            ? <span className="t_value css_wp_value">{' ' + wpdst_text}<span className="t_mission_name">{' · ' + wp_mission_name}</span></span>
+                            : <span className="t_value">{' ' + wpdst_text}</span>}
                     </div>
                     <ClssCtrlDrone_FlightMode_Ctrl key={'fcb_mode_ctrl4' + v_andruavUnit.getPartyID()} p_unit={v_andruavUnit} p_tile={true} />
                 </div>

@@ -96,3 +96,9 @@ export const fn_setDefaultSwarmVerticalDistanceMin = (v) => { m_CONST_DEFAULT_SW
 
 export const fn_getMapEditor = () => m_CONST_MAP_EDITOR;
 export const fn_setMapEditor = (v) => { m_CONST_MAP_EDITOR = v; };
+
+// MP-0267: WP tile view — true shows the mission nav progress
+// (1087 mwp), false the raw FC seq. Persisted via js_localStorage.
+let m_wpTileMissionMode = false;
+export const fn_getWpTileMissionMode = () => m_wpTileMissionMode;
+export const fn_setWpTileMissionMode = (v) => { m_wpTileMissionMode = v === true; };

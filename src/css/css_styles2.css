@@ -1057,6 +1057,26 @@ div.msgerror {
 	line-height: 1.1;
 }
 
+/* MP-0267: WP tile mission mode - one line; the mission name takes a
+   bounded share and ellipsizes instead of stretching the rail segment */
+.css_imu_railseg .t_value.css_wp_value {
+	display: flex;
+	justify-content: center;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	overflow-wrap: normal;
+}
+
+.css_imu_railseg .t_value.css_wp_value .t_mission_name {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 60%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	opacity: 0.85;
+}
+
 .css_imu_railseg.acc-danger    .t_value { color: var(--bs-danger); }
 .css_imu_railseg.acc-warning   .t_value { color: var(--bs-warning); }
 .css_imu_railseg.acc-success   .t_value { color: var(--bs-success); }

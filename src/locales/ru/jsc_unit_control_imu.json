@@ -60,6 +60,9 @@
         "na": "н/д",
         "m": " м",
         "ft": " футов",
-        "to": " >> {{num}}/{{count}}"
+        "to": " >> {{num}}/{{count}}",
+        "toMission": " → {{current}}/{{count}}",
+        "titleFC": "Точка FC {{num}}/{{count}} - нажмите для прогресса миссии",
+        "titleMission": "Миссия {{mission}} шаг {{step}} - режим точек миссии, нажмите для точки FC"
     }
 }

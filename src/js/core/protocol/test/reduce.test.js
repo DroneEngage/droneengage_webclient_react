@@ -884,6 +884,26 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
         expect(sv.paged).toBe(false);
     });
 
+    test('DE_Supervisor_Status: mwp (MP-0266) lands as [current,count] or null', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1', {
+            eng: 'v2', st: 'RUNNING', mis: 'wide_search', seq: 6, mwp: [4, 9],
+        });
+        const sv = fn_reduce(makeUnit(), fn_decode(raw, 1)).patches[0].value;
+        expect(sv.mwp).toEqual([4, 9]);
+
+        // absent on older de_comm / no active mission / guided -> null
+        const bare = fn_reduce(makeUnit(), fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1',
+            { eng: 'v2', st: 'RUNNING' }), 1));
+        expect(bare.patches[0].value.mwp).toBeNull();
+
+        // malformed pairs are dropped
+        const bad = fn_reduce(makeUnit(), fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1',
+            { eng: 'v2', st: 'RUNNING', mwp: [4] }), 1));
+        expect(bad.patches[0].value.mwp).toBeNull();
+    });
+
     test('DE_Supervisor_Status: the sensor lane rides the same payload (SU-05)', () => {
         const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1', {
             eng: 'v2', st: 'RUNNING', mis: null,

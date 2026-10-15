@@ -44,6 +44,8 @@ export const LS_NEWS_VISIBLE = '_vNewsVisible';
 // the news button red only when genuinely new items exist while the
 // panel is hidden.
 export const LS_NEWS_SEEN_IDS = '_vNewsSeenIds';
+// MP-0267: WP tile view — 'true' = mission nav progress, 'false' = FC seq
+export const LS_WP_TILE_MISSION = '_vWpTileMission';
 
 Object.freeze({
 	LS_UNIT_ID, LS_UNIT_ID_SHARED, LS_EMAIL, LS_LOGIN_NAME, LS_GROUP_NAME,
@@ -55,5 +57,5 @@ Object.freeze({
 	LS_ENABLE_AISSTREAM, LS_ENABLE_WIND, LS_ENABLE_SMOOTH_MOVEMENT, LS_ADSB_RADIUS_KM, LS_ADSB_PROVIDER,
 	LS_ADSB_REFRESH_RATE_MS, LS_ADSB_OPENSKY_CLIENT_ID, LS_ADSB_OPENSKY_CLIENT_SECRET,
 	LS_MAP3D_ICONS_ONLY, LS_HELP_SUPPRESSED_PREFIX, LS_CHAT_VISIBLE,
-	LS_NEWS_VISIBLE, LS_NEWS_SEEN_IDS,
+	LS_NEWS_VISIBLE, LS_NEWS_SEEN_IDS, LS_WP_TILE_MISSION,
 });

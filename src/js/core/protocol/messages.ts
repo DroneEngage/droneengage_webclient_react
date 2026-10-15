@@ -427,6 +427,10 @@ export interface SupervisorStatusPayload {
     mst?: string;               // mission state: NONE/ACTIVATING/ACTIVE/ENDING/CONTINGENCY
     step?: string;              // current step id
     seq?: number;               // current FC seq
+    /** MP-0266 — mission-relative nav progress [current,count] over the
+     *  active mission's nav rows; absent without a package / active
+     *  mission / while a guided behaviour owns the FC. */
+    mwp?: [number, number];
     stack?: SupervisorStackFrame[]; // preemption stack (innermost last)
     wait?: SupervisorWait;      // set while holding at a gate/branch
     rel?: SupervisorRelease;    // SG-05: the last release's exact cause
