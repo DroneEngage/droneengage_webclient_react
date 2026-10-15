@@ -421,6 +421,10 @@ class ClssCtrlSupervisor extends React.Component {
         // (DO 5) is the plan's own pinned hold - resume stays available
         const dePilotOn = fn_dePilotBlocksPlan(unit);
         const paused = (st === 'PAUSED');
+        // a bare "operator" pause can still be upgraded to a vehicle
+        // hold; other pause reasons (pilot/fc/handler) are refused by
+        // de_comm - the vehicle is owned elsewhere
+        const holdable = running || (paused && sv.pause === 'operator');
         // a restored run is still re-syncing with the FC (P2-11) - no new run yet
         const resyncing = (sv.reason === 'resync');
         const startable = !resyncing && (st === 'READY' || st === 'COMPLETED' || st === 'STOPPED');
@@ -523,6 +527,15 @@ class ClssCtrlSupervisor extends React.Component {
                             title={t('pauseTitle')}
                             onClick={() => this.fn_svAction('pause')}>
                             {t('pause')}
+                        </button>
+                        {/* P2-10: pause {hold:true} is the only pause that
+                            commands the FC - the vehicle parks in its hold
+                            mode (copter GUIDED, plane LOITER, rover HOLD) */}
+                        <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-warning"
+                            disabled={!holdable}
+                            title={t('holdTitle')}
+                            onClick={() => this.fn_svActionConfirmed(t('confirmHoldTitle'), t('confirmHoldMsg'), 'pause', { hold: true })}>
+                            {t('hold')}
                         </button>
                         <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-warning"
                             disabled={!paused || dePilotOn}

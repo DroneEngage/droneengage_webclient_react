@@ -55,6 +55,14 @@ class COperatorActions {
         return this.fn_svAction(p_party, p_run, 'pause', {}, 'pause');
     }
 
+    /** {a:"pause", hold:true} — pauses the plan AND commands the vehicle
+     *  hold (copter GUIDED, plane LOITER, rover HOLD); the only pause that
+     *  touches the FC. */
+    fn_hold(p_party, p_run) {
+        return this.fn_svAction(p_party, p_run, 'pause', { hold: true },
+            'hold');
+    }
+
     fn_resume(p_party, p_run) {
         return this.fn_svAction(p_party, p_run, 'resume', {}, 'resume');
     }

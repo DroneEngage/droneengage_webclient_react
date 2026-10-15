@@ -411,13 +411,18 @@ class ClssRunCard extends React.Component {
                         </button>
                         {m_actions === true && (
                             <div className="d-flex flex-wrap gap-1 mt-1">
-                                {/* pause / resume — resume asks a confirmation */}
+                                {/* pause / hold / resume — resume asks a
+                                    confirmation; pause detaches the plan
+                                    only, hold also parks the vehicle. An
+                                    "operator" pause can still be upgraded
+                                    to a hold - other pause reasons are
+                                    refused by de_comm */}
                                 {(c.pause === null || c.pause === '') ? (
                                     <button type="button"
                                         className="btn btn-sm btn-outline-warning py-0 px-1"
                                         style={{ fontSize: '11px' }}
                                         data-role="run-card-pause"
-                                        title={fn_T('runActPauseTip', 'pause the nav mission — the unit holds position')}
+                                        title={fn_T('runActPauseTip', 'pause the plan — the unit keeps flying its current segment')}
                                         disabled={c.engine_state !== 'RUNNING'}
                                         onClick={() => fn_cardAction(c, fn_T('runActPause', 'pause'),
                                             false,
@@ -434,6 +439,19 @@ class ClssRunCard extends React.Component {
                                             true,
                                             () => js_operatorActions.fn_resume(c.party_id, c.run_id))}>
                                         {fn_T('runActResume', 'resume')}
+                                    </button>)}
+                                {(c.pause === null || c.pause === '' || c.pause === 'operator') && (
+                                    <button type="button"
+                                        className="btn btn-sm btn-outline-warning py-0 px-1"
+                                        style={{ fontSize: '11px' }}
+                                        data-role="run-card-hold"
+                                        title={fn_T('runActHoldTip', 'pause the plan and hold the unit in place (GUIDED/LOITER)')}
+                                        disabled={!(c.engine_state === 'RUNNING' ||
+                                            (c.engine_state === 'PAUSED' && c.pause === 'operator'))}
+                                        onClick={() => fn_cardAction(c, fn_T('runActHold', 'hold'),
+                                            true,
+                                            () => js_operatorActions.fn_hold(c.party_id, c.run_id))}>
+                                        {fn_T('runActHold', 'hold')}
                                     </button>)}
                                 {c.mission_id !== '' && (
                                     <button type="button"
