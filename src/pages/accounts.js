@@ -99,6 +99,7 @@ const Accounts = () => {
                                     <li className="mb-2"> The system will generate your AccessCode and a one-time Recovery Code. <strong>Save both</strong> — they are shown only once.</li>
                                     <li className="mb-2"> Make sure you use a valid email.</li>
                                     <li className="mb-2"> "Regenerate" creates a new AccessCode for the same account — it requires proof of ownership: your current AccessCode, your Recovery Code, or an active login session.</li>
+                                    <li className="mb-2"> Older accounts have no Recovery Code yet — one is issued on the first successful regenerate. Save it when it appears.</li>
                                     <li className="mb-2"> There is no email recovery. If you lose your AccessCode AND your Recovery Code, ask your Team Admin or the server operator to reset the account.</li>
                                     <li className="mb-2"> Use the <a href="teamadmin" target="_blank" rel="noreferrer">Team Admin</a> to manage your team members after login.</li>
                                     <li className="mb-2"> Check this <a href="https://cloud.ardupilot.org/de-account-create.html" target="_blank" rel="noreferrer">page</a> for simple installation instructions.</li>
