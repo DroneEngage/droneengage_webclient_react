@@ -63,6 +63,10 @@ describe('CRunStore — status intake + history', () => {
         // fleet stamps land on the entries when the clock is synced
         expect(u.history.every((e) => e.clock === 'fleet')).toBe(true);
         expect(u.history[0].t_ms).toBe(5_000_000);
+        // MP-0265: sv.hold decodes; absent -> false
+        expect(u.status.hold).toBe(false);
+        s.fn_noteStatus(PARTY, fn_status({ st: 'PAUSED', pause: 'operator', hold: true }), 1300, 5_000_300);
+        expect(u.status.hold).toBe(true);
     });
 
     test('tq 0 stamps fall back to local rx and are marked "local"', () => {

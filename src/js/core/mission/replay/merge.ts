@@ -145,6 +145,9 @@ export interface ReplayUnitStatusLite {
      *  block's journal-side mirror). */
     release: SupervisorRelease | null;
     pause: string | null;
+    /** MP-0265: the pause's vehicle hold was commanded (sv.hold's
+     *  journal-side mirror - "pause hold: NavMode … sent"). */
+    hold: boolean;
     phase_id: string | null;
     operation_ended: boolean;
     sensors: { m: string; st: string }[];   // sorted by mission id
@@ -260,6 +263,7 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
     const cur: ReplayUnitStatusLite = {
         state: null, mission_id: null, seq: null,
         wait: null, wait_since_ms: null, release: null, pause: null,
+        hold: false,
         phase_id: null, operation_ended: false,
         sensors: [], approvals: [], sep: [], error: null,
     };
@@ -382,6 +386,11 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
         }
         prev_seq = line.seq;
 
+        // MP-0265: the hold command rides a plain journal line - track it
+        // so the replay Hold renders pushed like the live one
+        if (/^pause hold:\s*NavMode/.test(text)) cur.hold = true;
+        else if (/^hold ended/.test(text)) cur.hold = false;
+
         switch (kind) {
             case 'CLOCK':
             case 'ROSTER':
@@ -392,6 +401,7 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
             case 'PAUSE': {
                 const m = /^paused\s*\((.*)\)/.exec(text);
                 cur.pause = m !== null ? m[1] : (text || 'paused');
+                cur.hold = false;
                 push(t_ms, clock, {
                     kind: 'pause', text: `paused ${cur.pause}`,
                     pause: cur.pause, mission: cur.mission_id ?? undefined,
@@ -400,6 +410,7 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
             }
             case 'RESUME': {
                 cur.pause = null;
+                cur.hold = false;
                 cur.wait = null; cur.wait_since_ms = null;
                 push(t_ms, clock, {
                     kind: 'pause', text: 'resumed',
@@ -937,6 +948,7 @@ export function fn_replayRun(p_model: ReplayModel, p_t_ms: number): RunState {
             paged: false,
             pause: s?.pause ?? null,
             reason: s?.pause ?? null,
+            hold: s?.hold === true,
             fc_mode: null,
             error: s?.error ?? null,
             supervisor_unix_s: null,

@@ -433,6 +433,9 @@ export interface SupervisorStatusPayload {
     paged?: boolean;            // paged mode (per-segment FC uploads)
     pause?: string;             // pause reason (e.g. 'pilot:loiter')
     reason?: string;            // generic reason text (mirrors pause)
+    /** MP-0265: the pause's vehicle hold (NavMode loiter) is believed in
+     *  force - cleared when a mode report leaves the hold class. */
+    hold?: boolean;
     fcmode?: string;            // last reported FC mode
     err?: string;               // last error
     t?: number;                 // supervisor unix time (s)

@@ -100,8 +100,27 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         const byText = (txt) => buttons.find((b) => b.textContent === txt);
         expect(byText('Resume').disabled).toBe(false);
         expect(byText('Stop').disabled).toBe(false);
-        expect(byText('Pause').disabled).toBe(true);
+        // MP-0265: Pause stays pressable while PAUSED so its pushed look
+        // is not dimmed; a re-press is refused by de_comm
+        expect(byText('Pause').disabled).toBe(false);
         expect(container.textContent).toContain('pilot:loiter');
+    });
+
+    // MP-0265: the engaged control shows pushed; Resume releases it
+    test('PAUSED (bare pause): Pause pushed, Hold not', () => {
+        renderWith({ ...V2, st: 'PAUSED', pause: 'operator', reason: 'operator' });
+        const byText = (txt) => [...container.querySelectorAll('button')].find((b) => b.textContent === txt);
+        expect(byText('Pause').classList.contains('active')).toBe(true);
+        expect(byText('Hold').classList.contains('active')).toBe(false);
+        expect(byText('Resume').disabled).toBe(false);
+    });
+
+    test('PAUSED + hold:true: Hold pushed, Pause not', () => {
+        renderWith({ ...V2, st: 'PAUSED', pause: 'operator', reason: 'operator', hold: true });
+        const byText = (txt) => [...container.querySelectorAll('button')].find((b) => b.textContent === txt);
+        expect(byText('Hold').classList.contains('active')).toBe(true);
+        expect(byText('Pause').classList.contains('active')).toBe(false);
+        expect(byText('Resume').disabled).toBe(false);
     });
 
     test('COMPLETED: Start re-enabled, badge shown', () => {

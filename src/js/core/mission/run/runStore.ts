@@ -102,6 +102,8 @@ export interface RunUnitStatus {
     paged: boolean;                 // sv.paged
     pause: string | null;           // sv.pause
     reason: string | null;          // sv.reason
+    /** MP-0265: the pause's vehicle hold is believed in force (sv.hold). */
+    hold: boolean;
     fc_mode: string | null;         // sv.fcmode
     error: string | null;           // sv.err
     supervisor_unix_s: number | null; // sv.t
@@ -228,7 +230,7 @@ function fn_statusInit(): RunUnitStatus {
         run_id: null, mission_id: null, mission_state: null,
         step_id: null, seq: null, stack: [], wait: null, paged: false,
         release: null,
-        pause: null, reason: null, fc_mode: null, error: null,
+        pause: null, reason: null, hold: false, fc_mode: null, error: null,
         supervisor_unix_s: null, phase_id: null, operation_ended: false,
         sensors: [], sep: [], approvals: [],
         launch: null,
@@ -370,6 +372,7 @@ export class CRunStore {
             typeof p_sv.rel.st === 'string') ? p_sv.rel : null;
         s.paged = p_sv.paged === true;
         s.pause = fn_str(p_sv.pause);
+        s.hold = p_sv.hold === true;
         s.reason = fn_str(p_sv.reason);
         s.fc_mode = fn_str(p_sv.fcmode);
         s.error = fn_str(p_sv.err);

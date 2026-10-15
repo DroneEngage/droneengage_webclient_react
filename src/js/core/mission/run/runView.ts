@@ -136,6 +136,8 @@ export interface RunCardRow {
     sensors: { mission: string; step: string; state: string; left_s: number | null }[];
     /** P6-07: the pause reason while the engine is PAUSED (null = not). */
     pause: string | null;
+    /** MP-0265: the pause's vehicle hold is believed in force (sv.hold). */
+    hold: boolean;
     /** P6-07: the package's activatable mission ids (sv.missions). */
     missions: string[];
     battery_pct: number;            // -1 = unknown
@@ -236,6 +238,7 @@ export function fn_cardRows(p_run: RunState, p_now_ms: number,
                 left_s: (typeof sl.left_s === 'number') ? sl.left_s : null,
             })),
             pause: s.pause,
+            hold: s.hold === true,
             missions: s.missions,
             battery_pct: u.roster?.battery_pct ?? -1,
             endurance_s, work_s, margin_short,

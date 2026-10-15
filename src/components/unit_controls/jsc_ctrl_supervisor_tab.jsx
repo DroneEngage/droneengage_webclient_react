@@ -421,10 +421,13 @@ class ClssCtrlSupervisor extends React.Component {
         // (DO 5) is the plan's own pinned hold - resume stays available
         const dePilotOn = fn_dePilotBlocksPlan(unit);
         const paused = (st === 'PAUSED');
+        // MP-0265: sv.hold marks a pause whose vehicle hold is believed
+        // in force - Hold shows pushed, Pause does not (Resume releases)
+        const holding = paused && sv.hold === true;
         // a bare "operator" pause can still be upgraded to a vehicle
         // hold; other pause reasons (pilot/fc/handler) are refused by
         // de_comm - the vehicle is owned elsewhere
-        const holdable = running || (paused && sv.pause === 'operator');
+        const holdable = running || (paused && sv.pause === 'operator' && !holding);
         // a restored run is still re-syncing with the FC (P2-11) - no new run yet
         const resyncing = (sv.reason === 'resync');
         const startable = !resyncing && (st === 'READY' || st === 'COMPLETED' || st === 'STOPPED');
@@ -522,8 +525,9 @@ class ClssCtrlSupervisor extends React.Component {
                             onClick={() => this.fn_svActionConfirmed(t('confirmStartTitle'), t('confirmStartMsg'), 'start')}>
                             {t('start')}
                         </button>
-                        <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-warning"
-                            disabled={!running}
+                        <button type="button" className={'btn btn-sm flgtctrlbtn flex-grow-1 btn-warning' + (paused && !holding ? ' active' : '')}
+                            disabled={!running && !paused}
+                            aria-pressed={paused && !holding}
                             title={t('pauseTitle')}
                             onClick={() => this.fn_svAction('pause')}>
                             {t('pause')}
@@ -531,8 +535,9 @@ class ClssCtrlSupervisor extends React.Component {
                         {/* P2-10: pause {hold:true} is the only pause that
                             commands the FC - the vehicle parks in its hold
                             mode (copter GUIDED, plane LOITER, rover HOLD) */}
-                        <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-warning"
-                            disabled={!holdable}
+                        <button type="button" className={'btn btn-sm flgtctrlbtn flex-grow-1 btn-warning' + (holding ? ' active' : '')}
+                            disabled={!holdable && !holding}
+                            aria-pressed={holding}
                             title={t('holdTitle')}
                             onClick={() => this.fn_svActionConfirmed(t('confirmHoldTitle'), t('confirmHoldMsg'), 'pause', { hold: true })}>
                             {t('hold')}
