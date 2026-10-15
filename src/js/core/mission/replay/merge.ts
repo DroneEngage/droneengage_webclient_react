@@ -148,6 +148,9 @@ export interface ReplayUnitStatusLite {
     /** MP-0265: the pause's vehicle hold was commanded (sv.hold's
      *  journal-side mirror - "pause hold: NavMode … sent"). */
     hold: boolean;
+    /** MP-0268: the last refused operator action (sv.aerr's journal-side
+     *  mirror - the "REFUSED <a>: … by <sender>" line). */
+    action_error: { a: string; text: string; by: string; t: number } | null;
     phase_id: string | null;
     operation_ended: boolean;
     sensors: { m: string; st: string }[];   // sorted by mission id
@@ -263,7 +266,7 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
     const cur: ReplayUnitStatusLite = {
         state: null, mission_id: null, seq: null,
         wait: null, wait_since_ms: null, release: null, pause: null,
-        hold: false,
+        hold: false, action_error: null,
         phase_id: null, operation_ended: false,
         sensors: [], approvals: [], sep: [], error: null,
     };
@@ -344,6 +347,10 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
                     t: t_ms,
                 };
             }
+            // MP-0268: same rule as the journal loop - an engine state
+            // change retires a recorded refusal
+            if (line.engine_state !== '-' && line.engine_state !== cur.state)
+                cur.action_error = null;
             cur.state = line.engine_state !== '-' ? line.engine_state : cur.state;
             cur.mission_id = line.mission;
             cur.seq = line.seq;
@@ -362,6 +369,8 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
                 mission: line.mission ?? undefined,
             });
             cur.state = line.engine_state;
+            // MP-0268: an engine state change retires a recorded refusal
+            cur.action_error = null;
         }
         if (line.mission !== cur.mission_id) {
             push(t_ms, clock, {
@@ -534,6 +543,18 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
                     kind: 'event', event: 'op_end',
                     text: om !== null ? `op_end ${om[1]}` : text,
                 });
+                break;
+            }
+
+            // MP-0268: "REFUSED <a>: <text> by <sender>" - the panel's
+            // aerr line rebuilt; not a fault entry
+            case 'REFUSED': {
+                const rm = /^REFUSED\s+(\S+):\s*(.*?)\s+by\s+(\S+)$/.exec(text) ??
+                    /^REFUSED\s+(\S+):\s*(.*)$/.exec(text);
+                if (rm !== null) {
+                    cur.action_error = { a: rm[1], text: rm[2],
+                        by: rm[3] ?? '', t: Math.floor(line.unix_ms / 1000) };
+                }
                 break;
             }
 
@@ -949,6 +970,7 @@ export function fn_replayRun(p_model: ReplayModel, p_t_ms: number): RunState {
             pause: s?.pause ?? null,
             reason: s?.pause ?? null,
             hold: s?.hold === true,
+            action_error: s?.action_error ?? null,
             fc_mode: null,
             error: s?.error ?? null,
             supervisor_unix_s: null,

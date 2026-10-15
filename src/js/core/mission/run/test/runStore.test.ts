@@ -67,6 +67,15 @@ describe('CRunStore — status intake + history', () => {
         expect(u.status.hold).toBe(false);
         s.fn_noteStatus(PARTY, fn_status({ st: 'PAUSED', pause: 'operator', hold: true }), 1300, 5_000_300);
         expect(u.status.hold).toBe(true);
+        // MP-0268: sv.aerr decodes as an object; absent -> null
+        expect(u.status.action_error).toBeNull();
+        s.fn_noteStatus(PARTY, fn_status({
+            aerr: { a: 'resume', text: 'resume refused: DE-Pilot is active', by: 'gcs-1', t: 1700000000 },
+        }), 1400, 5_000_400);
+        expect(u.status.action_error).toEqual(
+            { a: 'resume', text: 'resume refused: DE-Pilot is active', by: 'gcs-1', t: 1700000000 });
+        s.fn_noteStatus(PARTY, fn_status({ st: 'RUNNING' }), 1500, 5_000_500);
+        expect(u.status.action_error).toBeNull();
     });
 
     test('tq 0 stamps fall back to local rx and are marked "local"', () => {

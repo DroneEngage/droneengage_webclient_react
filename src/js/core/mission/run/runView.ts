@@ -138,6 +138,9 @@ export interface RunCardRow {
     pause: string | null;
     /** MP-0265: the pause's vehicle hold is believed in force (sv.hold). */
     hold: boolean;
+    /** MP-0268: the last refused supervisor action (sv.aerr); null while
+     *  none is pending. */
+    action_error: { a: string; text: string; by: string; t: number } | null;
     /** P6-07: the package's activatable mission ids (sv.missions). */
     missions: string[];
     battery_pct: number;            // -1 = unknown
@@ -239,6 +242,7 @@ export function fn_cardRows(p_run: RunState, p_now_ms: number,
             })),
             pause: s.pause,
             hold: s.hold === true,
+            action_error: s.action_error,
             missions: s.missions,
             battery_pct: u.roster?.battery_pct ?? -1,
             endurance_s, work_s, margin_short,

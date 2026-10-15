@@ -284,6 +284,8 @@
     "runCardAgeTip": "seconds since the last report",
     "runCardApprovals": "{{count}} approval(s) pending",
     "runCardCaps": "missing capabilities",
+    "runCardAerr": "отклонено {{a}}: {{text}}",
+    "runCardAerrTip": "аппарат отклонил это действие (отправил {{by}})",
     "runCardFences": "{{n}} fence(s) installed",
     "replayPick": "run",
     "replayPickNone": "(pick a run)",

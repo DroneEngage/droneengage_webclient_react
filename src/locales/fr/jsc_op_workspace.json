@@ -284,6 +284,8 @@
     "runCardAgeTip": "seconds since the last report",
     "runCardApprovals": "{{count}} approval(s) pending",
     "runCardCaps": "missing capabilities",
+    "runCardAerr": "refusé {{a}} : {{text}}",
+    "runCardAerrTip": "le véhicule a refusé cette action (envoyée par {{by}})",
     "runCardFences": "{{n}} fence(s) installed",
     "replayPick": "run",
     "replayPickNone": "(pick a run)",

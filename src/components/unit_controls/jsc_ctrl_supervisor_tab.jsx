@@ -505,6 +505,15 @@ class ClssCtrlSupervisor extends React.Component {
                 {sv.err &&
                     <div className="mb-1 text-danger">{sv.err}</div>}
 
+                {/* MP-0268: the last refused operator action (1087 aerr)
+                    - shown where the action was taken, cleared by the
+                    next accepted action or an engine state change */}
+                {sv.aerr && sv.aerr.text &&
+                    <div className="mb-1 text-warning" data-role="sv-aerr"
+                        title={t('aerrTitle', { by: sv.aerr.by })}>
+                        <span className="text-muted">{sv.aerr.a}:</span> {sv.aerr.text}
+                    </div>}
+
                 {Array.isArray(sv.stack) && sv.stack.length > 0 &&
                     <div className="mb-1">
                         <span className="text-muted">{t('stack')}:</span>

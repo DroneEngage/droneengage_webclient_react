@@ -104,6 +104,9 @@ export interface RunUnitStatus {
     reason: string | null;          // sv.reason
     /** MP-0265: the pause's vehicle hold is believed in force (sv.hold). */
     hold: boolean;
+    /** MP-0268: the last refused supervisor action (sv.aerr); null while
+     *  none is pending. */
+    action_error: { a: string; text: string; by: string; t: number } | null;
     fc_mode: string | null;         // sv.fcmode
     error: string | null;           // sv.err
     supervisor_unix_s: number | null; // sv.t
@@ -230,7 +233,8 @@ function fn_statusInit(): RunUnitStatus {
         run_id: null, mission_id: null, mission_state: null,
         step_id: null, seq: null, stack: [], wait: null, paged: false,
         release: null,
-        pause: null, reason: null, hold: false, fc_mode: null, error: null,
+        pause: null, reason: null, hold: false, action_error: null,
+        fc_mode: null, error: null,
         supervisor_unix_s: null, phase_id: null, operation_ended: false,
         sensors: [], sep: [], approvals: [],
         launch: null,
@@ -373,6 +377,12 @@ export class CRunStore {
         s.paged = p_sv.paged === true;
         s.pause = fn_str(p_sv.pause);
         s.hold = p_sv.hold === true;
+        // MP-0268: absent while no refusal is pending
+        s.action_error = (p_sv.aerr !== null && typeof p_sv.aerr === 'object' &&
+                          typeof p_sv.aerr.text === 'string')
+            ? { a: p_sv.aerr.a ?? '', text: p_sv.aerr.text,
+                by: p_sv.aerr.by ?? '', t: p_sv.aerr.t ?? 0 }
+            : null;
         s.reason = fn_str(p_sv.reason);
         s.fc_mode = fn_str(p_sv.fcmode);
         s.error = fn_str(p_sv.err);

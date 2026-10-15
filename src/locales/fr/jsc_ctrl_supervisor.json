@@ -19,6 +19,7 @@
   "startTitle": "Démarrer l'exécution de la mission",
   "pauseTitle": "Mettre le plan en pause - le véhicule poursuit son segment",
   "holdTitle": "Mettre le plan en pause et maintenir le véhicule sur place (copter GUIDED / plane LOITER)",
+  "aerrTitle": "Le véhicule a refusé cette action (envoyée par {{by}})",
   "resumeTitle": "Reprendre l'exécution",
   "stopTitle": "Arrêter l'exécution",
   "abortTitle": "Abandonner l'exécution sur cette unité seulement - les autres unités continuent",

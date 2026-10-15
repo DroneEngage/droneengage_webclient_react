@@ -123,6 +123,18 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(byText('Resume').disabled).toBe(false);
     });
 
+    // MP-0268: a refused action (1087 aerr) renders in-panel
+    test('sv.aerr renders the refusal line', () => {
+        renderWith({ ...V2, st: 'RUNNING',
+            aerr: { a: 'resume', text: 'resume refused: DE-Pilot is active', by: 'gcs-1', t: 1 } });
+        const line = container.querySelector('[data-role="sv-aerr"]');
+        expect(line).not.toBeNull();
+        expect(line.textContent).toContain('resume');
+        expect(line.textContent).toContain('resume refused: DE-Pilot is active');
+        renderWith({ ...V2, st: 'RUNNING' });   // cleared -> absent
+        expect(container.querySelector('[data-role="sv-aerr"]')).toBeNull();
+    });
+
     test('COMPLETED: Start re-enabled, badge shown', () => {
         renderWith({ ...V2, st: 'COMPLETED' });
         const buttons = [...container.querySelectorAll('button')];

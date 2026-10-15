@@ -394,6 +394,12 @@ class ClssRunCard extends React.Component {
                 {c.caps_ok === false && (
                     <div className="text-danger" data-role="run-card-caps">
                         {fn_T('runCardCaps', 'missing capabilities')}</div>)}
+                {/* MP-0268: the last refused operator action - cleared
+                    by the next accepted action or a state change */}
+                {c.action_error !== null && (
+                    <div className="text-warning" data-role="run-card-aerr"
+                        title={fn_T('runCardAerrTip', 'refused action (by {{by}})', { by: c.action_error.by })}>
+                        {fn_T('runCardAerr', 'refused {{a}}: {{text}}', { a: c.action_error.a, text: c.action_error.text })}</div>)}
                 {c.fences !== null && c.fences >= 0 && (
                     <div className="text-muted" data-role="run-card-fences">
                         {fn_T('runCardFences', '{{n}} fence(s) installed', { n: c.fences })}</div>)}

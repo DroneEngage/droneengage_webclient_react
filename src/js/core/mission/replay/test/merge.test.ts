@@ -442,6 +442,27 @@ describe('fn_replayRun', () => {
         expect(u2.status.operation_ended).toBe(true);
     });
 
+    // MP-0268: a REFUSED journal line projects into sv.aerr; an engine
+    // state change retires it (mirrors the live store's clear rule)
+    test('REFUSED lines project sv.aerr; a state change clears it', () => {
+        const m = fn_mergeReplay([{
+            unit: 'copter1',
+            lines: [
+                `${T0} RUNNING m 3 NOTE note`,
+                `${T0 + 100} RUNNING m 3 REFUSED REFUSED pause: pause rejected: engine is RUNNING by gcs-1`,
+                `${T0 + 200} PAUSED m 3 PAUSE paused (operator)`,
+            ],
+        }], 'run1', 'sar');
+        const r1 = fn_replayRun(m, T0 + 150);
+        expect(r1.units.get('copter1')!.status.action_error).toEqual({
+            a: 'pause', text: 'pause rejected: engine is RUNNING',
+            by: 'gcs-1', t: Math.floor((T0 + 100) / 1000),
+        });
+        const r2 = fn_replayRun(m, T0 + 250);
+        expect(r2.units.get('copter1')!.status.state).toBe('PAUSED');
+        expect(r2.units.get('copter1')!.status.action_error).toBeNull();
+    });
+
     test('POS lines project into the named unit\'s trail cut at t', () => {
         const m = fn_mergeReplay(srcs, 'run1', 'sar');
         const g0 = fn_replayRun(m, T0 + 200).units.get('copter1')!;

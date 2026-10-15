@@ -440,6 +440,10 @@ export interface SupervisorStatusPayload {
     /** MP-0265: the pause's vehicle hold (NavMode loiter) is believed in
      *  force - cleared when a mode report leaves the hold class. */
     hold?: boolean;
+    /** MP-0268: the last refused supervisor action - present only while
+     *  one is pending (cleared on the next accepted action and on any
+     *  engine transition); `by` is the requesting station. */
+    aerr?: { a: string; text: string; by: string; t: number };
     fcmode?: string;            // last reported FC mode
     err?: string;               // last error
     t?: number;                 // supervisor unix time (s)

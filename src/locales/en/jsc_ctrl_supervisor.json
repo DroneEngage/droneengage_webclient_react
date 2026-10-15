@@ -19,6 +19,7 @@
   "startTitle": "Start the mission run",
   "pauseTitle": "Pause the plan - the aircraft keeps flying its current segment",
   "holdTitle": "Pause the plan and hold the vehicle in place (copter GUIDED / plane LOITER)",
+  "aerrTitle": "The unit refused this action (sent by {{by}})",
   "resumeTitle": "Resume the run",
   "stopTitle": "Stop the run",
   "abortTitle": "Abort the run on this unit only - it leaves the operation; other units keep running",
