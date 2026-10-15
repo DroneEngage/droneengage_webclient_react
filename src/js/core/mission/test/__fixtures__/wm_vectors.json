@@ -2471,6 +2471,398 @@
         "digest_input": "d1:candidate:1",
         "digest": "eb53f831d8f5fc15"
       }
+    },
+    {
+      "name": "MP-0216: same (src,trk) moved 30m stays one cluster",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.7,
+          "src": "u1",
+          "trk": "7"
+        },
+        {
+          "id": "d2",
+          "cls": "person",
+          "t": 2000,
+          "pos": [
+            31,
+            35.00032
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u1",
+          "trk": "7"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35.00016
+            ],
+            "unc_m": 7.07,
+            "conf": 0.88,
+            "st": "candidate",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:2",
+        "digest": "13f0675d461e7bb8"
+      }
+    },
+    {
+      "name": "MP-0216: two trks 2m apart from one src stay two clusters",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.7,
+          "src": "u1",
+          "trk": "7"
+        },
+        {
+          "id": "d2",
+          "cls": "person",
+          "t": 2000,
+          "pos": [
+            31,
+            35.00002
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u1",
+          "trk": "9"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.7,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          },
+          {
+            "tid": "d2",
+            "cls": "person",
+            "pos": [
+              31,
+              35.00002
+            ],
+            "unc_m": 10,
+            "conf": 0.8,
+            "st": "candidate",
+            "members": [
+              "d2"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1;d2:candidate:1",
+        "digest": "a306274c9266a44e"
+      }
+    },
+    {
+      "name": "MP-0216: same trk id on different srcs stays split",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.7,
+          "src": "u1",
+          "trk": "7"
+        },
+        {
+          "id": "d2",
+          "cls": "person",
+          "t": 2000,
+          "pos": [
+            31,
+            35.0001
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u2",
+          "trk": "7"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.7,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          },
+          {
+            "tid": "d2",
+            "cls": "person",
+            "pos": [
+              31,
+              35.0001
+            ],
+            "unc_m": 10,
+            "conf": 0.6,
+            "st": "candidate",
+            "members": [
+              "d2"
+            ],
+            "srcs": [
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1;d2:candidate:1",
+        "digest": "a306274c9266a44e"
+      }
+    },
+    {
+      "name": "MP-0216: an untracked detection still joins a tracked cluster in reach",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.7,
+          "src": "u1",
+          "trk": "7"
+        },
+        {
+          "id": "d2",
+          "cls": "person",
+          "t": 2000,
+          "pos": [
+            31,
+            35.0001
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u2"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35.00005
+            ],
+            "unc_m": 7.07,
+            "conf": 0.88,
+            "st": "candidate",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "u1",
+              "u2"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:2",
+        "digest": "13f0675d461e7bb8"
+      }
+    },
+    {
+      "name": "MP-0216: detect.detected payload carries trk (integer vs string key alike)",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "src": "u1",
+          "p": {
+            "pos": [
+              31,
+              35
+            ],
+            "class": "person",
+            "conf": 0.8,
+            "unc_m": 10,
+            "trk": 7,
+            "cam_id": 0
+          }
+        },
+        {
+          "id": "d2",
+          "cls": "person",
+          "t": 2000,
+          "src": "u1",
+          "p": {
+            "pos": [
+              31,
+              35.00032
+            ],
+            "class": "person",
+            "conf": 0.6,
+            "unc_m": 10,
+            "trk": "7",
+            "cam_id": 0
+          }
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35.00016
+            ],
+            "unc_m": 7.07,
+            "conf": 0.92,
+            "st": "candidate",
+            "members": [
+              "d1",
+              "d2"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:2",
+        "digest": "13f0675d461e7bb8"
+      }
+    },
+    {
+      "name": "MP-0216: same (src,trk) on different declared classes stays split",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "person",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.7,
+          "src": "u1",
+          "trk": "7"
+        },
+        {
+          "id": "d2",
+          "cls": "car",
+          "t": 2000,
+          "pos": [
+            31,
+            35.00032
+          ],
+          "unc_m": 10,
+          "conf": 0.6,
+          "src": "u1",
+          "trk": "7"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "person",
+            "pos": [
+              31,
+              35
+            ],
+            "unc_m": 10,
+            "conf": 0.7,
+            "st": "candidate",
+            "members": [
+              "d1"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          },
+          {
+            "tid": "d2",
+            "cls": "car",
+            "pos": [
+              31,
+              35.00032
+            ],
+            "unc_m": 10,
+            "conf": 0.6,
+            "st": "candidate",
+            "members": [
+              "d2"
+            ],
+            "srcs": [
+              "u1"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:1;d2:candidate:1",
+        "digest": "a306274c9266a44e"
+      }
     }
   ]
 }

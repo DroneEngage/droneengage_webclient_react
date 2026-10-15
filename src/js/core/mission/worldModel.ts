@@ -67,6 +67,14 @@ export interface WmDetection {
     conf: number;
     /** envelope src (party id of the detecting unit). */
     src: string;
+    /** MP-0216 — the detector's own track id (detect.detected payload
+     *  "trk"; absent/'' = untracked). Detections sharing (src, trk) are
+     *  one track: they cluster together however far the track moved,
+     *  and a tracked detection never distance-merges with a different
+     *  (src, trk). Untracked detections keep the distance-only
+     *  behaviour. Numbers are accepted and keyed by their String() form
+     *  (the C++ twin writes to_string). */
+    trk?: string | number;
     /** receiver-local origin instant, monotonic ms: the receiving node's
      *  rx_mono minus the envelope's age — "when this detection happened"
      *  on the local clock. Node-local (never shared, never digested);
@@ -289,6 +297,11 @@ export function fn_wmDetectionFromEvent(p_fields: {
         unc_m: unc,
         conf: conf,
         src: typeof p_fields.src === 'string' ? p_fields.src : '',
+        // MP-0216 — detect.detected carries the detector's track id; a
+        // string or an integer, keyed by its String() form (the C++ twin
+        // writes to_string, so both agree on the key)
+        trk: typeof po.trk === 'string' ? po.trk :
+             (typeof po.trk === 'number' && Number.isInteger(po.trk) ? String(po.trk) : undefined),
         origin: (typeof p_fields.origin === 'number' && isFinite(p_fields.origin)) ?
             p_fields.origin : 0,
     };
@@ -341,6 +354,20 @@ function fn_reach(a: WmDetection, b: WmDetection, cfg: WmConfig): number {
 function fn_linkClass(dets: WmDetection[], cfg: WmConfig, u: WmUnion): void {
     const n = dets.length;
     if (n < 2) return;
+
+    // MP-0216 — one (src, trk) is one track: its detections fuse however
+    // far it moved between frames. '\x1f' can never appear in a party id
+    // or a track id.
+    const trackOf = new Map<string, number>();
+    for (let i = 0; i < n; ++i) {
+        const trk = dets[i].trk;
+        if (trk === undefined || trk === null || trk === '') continue;
+        const key = dets[i].src + '\x1f' + String(trk);
+        const first = trackOf.get(key);
+        if (first === undefined) trackOf.set(key, i);
+        else u.union(first, i);
+    }
+
     let latRef = 0;
     for (const d of dets) latRef = Math.max(latRef, Math.abs(d.pos[0]));
     const cosRef = Math.cos(fn_deg2rad(Math.min(latRef, 89.9)));
@@ -360,6 +387,13 @@ function fn_linkClass(dets: WmDetection[], cfg: WmConfig, u: WmUnion): void {
     const test = (i: number, j: number): void => {
         if (dets[j].unc_m > dets[i].unc_m) return;     // the larger side looks
         if (u.find(i) === u.find(j)) return;
+        // MP-0216 — two different tracks stay apart however close: once
+        // (src, trk) keys a detection, distance alone no longer merges it
+        // with another key (an untracked member still joins by reach)
+        const ti = dets[i].trk, tj = dets[j].trk;
+        if (ti !== undefined && ti !== null && ti !== '' &&
+            tj !== undefined && tj !== null && tj !== '' &&
+            (String(ti) !== String(tj) || dets[i].src !== dets[j].src)) return;
         if (fn_wmDistM(dets[i].pos, dets[j].pos) <= fn_reach(dets[i], dets[j], cfg)) u.union(i, j);
     };
     for (let i = 0; i < n; ++i) {
