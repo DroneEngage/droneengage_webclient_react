@@ -1111,7 +1111,7 @@ function fn_validateDoStep(step: Record<string, unknown>, path: string, ctx: Ste
  * timeout?, on_error?}). Shape only — the labels are checked against the
  * bound unit's perceive advert by the CAP-009 verify rule.
  */
-function fn_validatePerceiveStep(step: Record<string, unknown>, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
+function fn_validatePerceiveStep(step: Record<string, unknown>, path: string, ctx: StepCtx, err: Sink): void {
     if (!ctx.sensor) {
         err(path, 'perceive steps are for sensor missions only');
         return;
@@ -1121,7 +1121,11 @@ function fn_validatePerceiveStep(step: Record<string, unknown>, path: string, ct
         err(`${path}.perceive`, 'perceive must be an object {classes, min_conf, cam?}');
         return;
     }
-    fn_warnUnknownKeys(p, PERCEIVE_SPEC_KEYS, `${path}.perceive`, warn);
+    for (const k of Object.keys(p)) {
+        if (!PERCEIVE_SPEC_KEYS.has(k)) {
+            err(`${path}.perceive.${k}`, `unknown key '${k}' in perceive — allowed: ${[...PERCEIVE_SPEC_KEYS].join(', ')}`);
+        }
+    }
     if (!Array.isArray(p.classes) || p.classes.length === 0
         || p.classes.some((c) => typeof c !== 'string' || c.length === 0)) {
         err(`${path}.perceive.classes`, 'classes must be a non-empty array of detector label strings');
@@ -1624,7 +1628,7 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
         case 'emit':   fn_validateEmitStep(step, path, ctx, err, warn); break;
         case 'branch': fn_validateBranchStep(step, path, ctx, err, warn); break;
         case 'do':     fn_validateDoStep(step, path, ctx, err, warn); break;
-        case 'perceive': fn_validatePerceiveStep(step, path, ctx, err, warn); break;
+        case 'perceive': fn_validatePerceiveStep(step, path, ctx, err); break;
         case 'pattern': fn_validatePatternStep(step, path, ctx, err, warn); break;
     }
 }

@@ -299,6 +299,20 @@ describe('perceive steps (MP-0215)', () => {
         expect(sensorEntry(res, 'm1')?.claims).toEqual(['perceive', 'sdr']);
         expect(res.package?.requires).toEqual(['perceive', 'sdr']);
     });
+
+    it('an unknown key inside perceive is rejected, not warned', () => {
+        const res = compile(opLib({
+            m1: {
+                trigger: 'manual',
+                steps: [
+                    { id: 'w', perceive: { classes: ['person'], min_conf: 0.6, min_conff: 0.7 } },
+                ],
+                end: 'hold',
+            },
+        }), { role: 'r', vehicle: 'copter' });
+        expect(res.errors.some((e) => e.path.endsWith('.perceive.min_conff'))).toBe(true);
+        expect(res.package).toBeUndefined();
+    });
 });
 
 describe('lanes and the schema switch', () => {

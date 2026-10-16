@@ -503,7 +503,7 @@
         "perceiveSpec": {
             "type": "object",
             "required": ["classes", "min_conf"],
-            "additionalProperties": true,
+            "additionalProperties": false,
             "description": "MP-0215 — a sensor step's perception scope: the supervisor sends 'perceive.configure' to the bound unit's perceiver when the step activates and 'perceive.restore' (unit defaults) when the pass ends, aborts or loses its claims. 'classes' are detector labels (checked against the bound unit's perceive advert, CAP-009), min_conf the publish threshold, cam an optional cam_id pin.",
             "properties": {
                 "classes":  { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1,
