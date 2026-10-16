@@ -141,6 +141,33 @@ describe('perceive step validation (MP-0215)', () => {
             .toBe(true);
     });
 
+    test('a non-string class is rejected', () => {
+        const res = validateOperation(fn_op([
+            { id: 'w', perceive: { classes: ['person', 3], min_conf: 0.6 } },
+        ]));
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.scout.watch.steps[0].perceive.classes'))
+            .toBe(true);
+    });
+
+    test('missing classes is rejected', () => {
+        const res = validateOperation(fn_op([
+            { id: 'w', perceive: { min_conf: 0.6 } },
+        ]));
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.scout.watch.steps[0].perceive.classes'))
+            .toBe(true);
+    });
+
+    test('min_conf below 0 is rejected', () => {
+        const res = validateOperation(fn_op([
+            { id: 'w', perceive: { classes: ['person'], min_conf: -0.1 } },
+        ]));
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.scout.watch.steps[0].perceive.min_conf'))
+            .toBe(true);
+    });
+
     test('min_conf outside [0,1] is rejected', () => {
         const res = validateOperation(fn_op([
             { id: 'w', perceive: { classes: ['person'], min_conf: 1.5 } },
