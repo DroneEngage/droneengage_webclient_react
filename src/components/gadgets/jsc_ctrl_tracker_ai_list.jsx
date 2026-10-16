@@ -38,8 +38,11 @@ import { useUnitField } from '../../js/hooks/useUnitField.js'
 /** which perceive member this panel addresses and the class list it can
  *  track. The namespace is cam-scoped (MP-0214): 'perceive' or
  *  'perceive_<cam>'. Bare 'perceive' wins; otherwise the sole member;
- *  several members without a pin keep the first (sorted) and its cam_id
- *  goes into the fire payload so de_comm routes to the right perceiver.
+ *  several members without a pin keep the first (sorted). For a
+ *  'perceive_<cam>' member the namespace suffix goes into the fire
+ *  payload's cam pin so de_comm routes to the right perceiver; a bare
+ *  'perceive' stays unpinned so it can never misroute to another
+ *  module's 'perceive_<cam>'.
  *  Labels are sent to the module as names, but the list still follows
  *  the module's class_names order so what the operator sees matches
  *  what the backend can run: the member's live state classes win when
@@ -60,13 +63,22 @@ function fn_perceiveTarget(caps) {
     const live = pick(caps.state?.[ns]?.classes);
     const classes = live
         ?? pick(caps.caps?.[ns]?.advert?.state?.classes?.default) ?? [];
+    // the cam pin applies only to cam-scoped members: the namespace
+    // suffix is the routing key de_comm resolves (camScopedNamespace
+    // normalizes the pin the same way), with the reported cam_id as
+    // fallback when the suffix is empty
+    const cam_scoped = ns !== 'perceive';
+    const suffix_cam = cam_scoped ? ns.slice('perceive_'.length) : '';
     const live_cam = caps.state?.[ns]?.cam_id;
-    const cam_id = (typeof live_cam === 'string' && live_cam !== '')
-        ? live_cam
-        : caps.caps?.[ns]?.advert?.state?.cam_id?.default;
+    const cam_id = (suffix_cam !== '')
+        ? suffix_cam
+        : (typeof live_cam === 'string' && live_cam !== '')
+            ? live_cam
+            : caps.caps?.[ns]?.advert?.state?.cam_id?.default;
     return {
+        ns,
         classes,
-        ...(typeof cam_id === 'string' && cam_id !== '' ? { cam: cam_id } : {}),
+        ...(cam_scoped && typeof cam_id === 'string' && cam_id !== '' ? { cam: cam_id } : {}),
     };
 }
 
@@ -84,6 +96,7 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
     const perceiveTarget = fn_perceiveTarget(capabilities);
     const classList = perceiveTarget.classes;
     const perceiveCam = perceiveTarget.cam;
+    const perceiveNs = perceiveTarget.ns;   // undefined: no perceive member to address
 
     /** the perceive-config send: 1086 'fire' -> Sync_EventFire to the
      *  perceive namespace owner; journals on the unit's active run. A
@@ -91,13 +104,14 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
      *  de_comm resolves perceive_<cam>. */
     const fnl_perceiveSend = useCallback((event, payload) => {
         if (typeof partyId !== 'string' || partyId === '') return;
+        if (perceiveNs === undefined) return;
         const run = (typeof p_unit?.m_Supervisor?.run === 'string')
             ? p_unit.m_Supervisor.run : '';
         const full = (perceiveCam !== undefined)
             ? { ...payload, cam: perceiveCam } : payload;
         js_operatorActions.fn_fireEvent(run, event, full, partyId);
         js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
-    }, [partyId, p_unit, perceiveCam]);
+    }, [partyId, p_unit, perceiveCam, perceiveNs]);
 
     const fnl_trackerAIOff = useCallback(() => {
         // perceive nothing — the override explicitly selects no classes
