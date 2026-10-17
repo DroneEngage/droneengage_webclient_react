@@ -69,6 +69,15 @@ describe('P4A-11 fleet op status vote', () => {
         expect(s.diverged).toBe(false);
     });
 
+    test('no viewed unit (the run banner): a majority phase is not a divergence', () => {
+        // fn_runBanner calls with p_self null - '' must not read as a
+        // disagreeing self vote
+        const s = fn_fleetOpStatus(
+            [peer('u1', 'deliver'), peer('u2', 'deliver')], null);
+        expect(s.phase).toBe('deliver');
+        expect(s.diverged).toBe(false);
+    });
+
     test('viewed unit alone reports its own phase', () => {
         const s = fn_fleetOpStatus([], { party_id: 'u1', phase_id: 'localize' });
         expect(s.phase).toBe('localize');

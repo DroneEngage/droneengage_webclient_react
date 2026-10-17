@@ -55,9 +55,10 @@ export function fn_fleetOpStatus(p_peers: readonly FleetOpVoter[],
         if (topCount * 2 > votes.size && tied === false) {
             // a strict majority - a majority for "no phase" shows no banner
             if (top !== '') phase = top;
-            const selfPhase = (p_self !== null && typeof p_self.phase_id === 'string')
-                ? p_self.phase_id : '';
-            diverged = (selfPhase !== top);
+            // p_self null (the Run banner) has no viewed unit to compare
+            // against - the caller flags per-unit disagreement itself
+            diverged = (p_self !== null &&
+                (typeof p_self.phase_id === 'string' ? p_self.phase_id : '') !== top);
         } else {
             diverged = true;    // split vote: nothing authoritative to show
         }
