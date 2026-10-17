@@ -45,9 +45,12 @@ export class ClssRunView extends React.Component {
             m_update: 0,    // store/clock refresh token
             m_log: false,   // the event log floats open only on demand
             m_logMin: false, // the float minimized to its drag header
+            m_logOpaque: false, // pinned opaque — else fades to 0.4 like every dialog
         };
         this.m_flag_mounted = false;
         this.m_logRef = React.createRef();      // Draggable's nodeRef (React 19 — no findDOMNode)
+        this.m_eventlogRef = React.createRef(); // ClssRunEventLog instance (csv export)
+        this.m_logOpacityWired = null;          // the card element the hover-fade is wired on
         this.m_unsubRun = null;
         this.m_unsubOp = null;
         this.m_timer = null;                    // 1 s age refresh
@@ -61,10 +64,12 @@ export class ClssRunView extends React.Component {
         this.m_unsubOp = js_opStore.fn_subscribe(this.fn_update);
         this.m_timer = setInterval(this.fn_update, 1000);
         this.fn_syncMap();
+        this.fn_syncLogOpacity();
     }
 
     componentDidUpdate() {
         this.fn_syncMap();
+        this.fn_syncLogOpacity();
     }
 
     componentWillUnmount() {
@@ -101,6 +106,33 @@ export class ClssRunView extends React.Component {
         if (c_active === true) js_runMapLayer.fn_setRun(this.fn_runId());
     }
 
+    /** the float fades on mouseout like every ClssDialogBase dialog —
+     *  wired imperatively (not via style prop) so the 1 s tick never
+     *  fights a live hover. */
+    fn_syncLogOpacity() {
+        const el = this.m_logRef.current;
+        if (el === null) { this.m_logOpacityWired = null; return; }
+        if (this.m_logOpacityWired === el) return;
+        this.m_logOpacityWired = el;
+        el.style.opacity = this.state.m_logOpaque === true ? '1.0' : '0.4';
+        el.onmouseover = () => { el.style.opacity = '1.0'; };
+        el.onmouseout = () => { el.style.opacity = this.state.m_logOpaque ? '1.0' : '0.4'; };
+    }
+
+    /** the opacity pin — ○/●, same as ClssDialogBase.fn_opacityDialog. */
+    fn_logOpacity() {
+        const opaque = this.state.m_logOpaque !== true;
+        this.setState({ m_logOpaque: opaque });
+        const el = this.m_logRef.current;
+        if (opaque === true && el !== null) el.style.opacity = '1.0';
+    }
+
+    /** csv export lives on the header like the other dialog actions. */
+    fn_logCsv() {
+        const log = this.m_eventlogRef.current;
+        if (log !== null) log.fn_csv();
+    }
+
     render() {
         const c_runId = this.fn_runId();
         const c_run = (c_runId !== '') ? js_runStore.fn_run(c_runId) : null;
@@ -133,10 +165,14 @@ export class ClssRunView extends React.Component {
                     </p>)}
                 {c_run !== null && (
                     <React.Fragment>
-                        <div className="d-flex justify-content-end mb-1" data-role="run-toolbar">
+                        {/* pe-5 clears the overlay's own sticky ✕ — it
+                            floats at this row's top-right corner */}
+                        <div className="d-flex justify-content-end mb-1 pe-5" data-role="run-toolbar">
                             <button type="button"
-                                className="btn btn-sm btn-outline-secondary py-0 px-2"
+                                className={'btn btn-sm py-0 px-2 ' + (this.state.m_log === true
+                                    ? 'btn-info' : 'btn-outline-secondary')}
                                 data-role="run-log-open"
+                                aria-pressed={this.state.m_log === true}
                                 title={fn_T('runLogOpenTip', 'open the run event log in a floating panel')}
                                 onClick={() => this.setState((s) => ({ m_log: !s.m_log }))}>
                                 {fn_T('runLogOpen', 'event log')}
@@ -152,37 +188,61 @@ export class ClssRunView extends React.Component {
                     of dialogService's single-active-dialog host so it stays
                     non-modal alongside the page and any open control dialog */}
                 {this.state.m_log === true && c_run !== null && (
-                    <Draggable nodeRef={this.m_logRef}
-                        handle=".js-draggable-handle"
-                        cancel="button, input, textarea, select, option, a">
-                        <div ref={this.m_logRef} className="card run-eventlog-float txt-theme-aware"
-                            data-role="run-eventlog-float">
-                            <div className="card-header bg-warning text-dark js-draggable-handle">
-                                <strong>{fn_T('runLogTitle', 'event log')}</strong>
-                                <button type="button"
-                                    className="btn btn-sm btn-link text-dark float-end p-0 ms-2"
-                                    data-role="run-log-close"
-                                    title={fn_T('runLogCloseTip', 'close the event log')}
-                                    aria-label={fn_T('runLogCloseTip', 'close the event log')}
-                                    onClick={() => this.setState({ m_log: false })}>
-                                    {DIALOG_ICONS.CLOSE}
-                                </button>
-                                <button type="button"
-                                    className="btn btn-sm btn-link text-dark float-end p-0 ms-2"
-                                    data-role="run-log-minimize"
-                                    title={fn_T('runLogMinTip', 'minimize the event log')}
-                                    aria-label={fn_T('runLogMinTip', 'minimize the event log')}
-                                    onClick={() => this.setState((s) => ({ m_logMin: !s.m_logMin }))}>
-                                    {this.state.m_logMin === true
-                                        ? DIALOG_ICONS.MAXIMIZE : DIALOG_ICONS.MINIMIZE}
-                                </button>
+                    <div className="run-eventlog-container">
+                        <Draggable nodeRef={this.m_logRef}
+                            handle=".js-draggable-handle"
+                            cancel="button, input, textarea, select, option, a">
+                            {/* the card — not the fixed container — carries the
+                                Draggable ref, so its translate never fights the
+                                container's positioning (approval-queue pattern) */}
+                            <div ref={this.m_logRef} className="card run-eventlog-float txt-theme-aware shadow"
+                                data-role="run-eventlog-float">
+                                <div className="card-header d-flex align-items-center py-1 px-2 bg-warning text-dark js-draggable-handle">
+                                    <strong>{fn_T('runLogTitle', 'event log')}</strong>
+                                    {/* ClssDialogBase chrome: extras then
+                                        opacity / minimize / close */}
+                                    <button type="button"
+                                        className="btn btn-sm btn-link text-dark ms-auto p-0"
+                                        data-role="run-log-csv"
+                                        title={fn_T('runLogCsvTip', 'export the filtered rows as csv')}
+                                        aria-label={fn_T('runLogCsvTip', 'export the filtered rows as csv')}
+                                        onClick={() => this.fn_logCsv()}>
+                                        {fn_T('runLogCsv', 'csv')}
+                                    </button>
+                                    <button type="button"
+                                        className="btn btn-sm btn-link text-dark p-0 ms-2"
+                                        data-role="run-log-opacity"
+                                        title={fn_T('runLogOpaqueTip', 'keep the event log opaque')}
+                                        aria-label={fn_T('runLogOpaqueTip', 'keep the event log opaque')}
+                                        onClick={() => this.fn_logOpacity()}>
+                                        {this.state.m_logOpaque === true
+                                            ? DIALOG_ICONS.OPAQUE : DIALOG_ICONS.TRANSPARENT}
+                                    </button>
+                                    <button type="button"
+                                        className="btn btn-sm btn-link text-dark p-0 ms-2"
+                                        data-role="run-log-minimize"
+                                        title={fn_T('runLogMinTip', 'minimize the event log')}
+                                        aria-label={fn_T('runLogMinTip', 'minimize the event log')}
+                                        onClick={() => this.setState((s) => ({ m_logMin: !s.m_logMin }))}>
+                                        {this.state.m_logMin === true
+                                            ? DIALOG_ICONS.MAXIMIZE : DIALOG_ICONS.MINIMIZE}
+                                    </button>
+                                    <button type="button"
+                                        className="btn btn-sm btn-link text-dark p-0 ms-2"
+                                        data-role="run-log-close"
+                                        title={fn_T('runLogCloseTip', 'close the event log')}
+                                        aria-label={fn_T('runLogCloseTip', 'close the event log')}
+                                        onClick={() => this.setState({ m_log: false })}>
+                                        {DIALOG_ICONS.CLOSE}
+                                    </button>
+                                </div>
+                                {this.state.m_logMin !== true && (
+                                    <div className="card-body p-1">
+                                        <ClssRunEventLog ref={this.m_eventlogRef} p_run={c_run} />
+                                    </div>)}
                             </div>
-                            {this.state.m_logMin !== true && (
-                                <div className="card-body p-1">
-                                    <ClssRunEventLog p_run={c_run} />
-                                </div>)}
-                        </div>
-                    </Draggable>)}
+                        </Draggable>
+                    </div>)}
             </div>
         );
     }

@@ -123,12 +123,10 @@ export class ClssRunEventLog extends React.Component {
         const c_selStyle = { fontSize: '11px', width: 'auto' };
         const { m_unit, m_role, m_kind, m_name, m_search, m_pause } = this.state;
         return (
-            <div className="mb-2 p-1 border rounded" data-role="run-eventlog">
+            // no own frame/title — the float's card+header carry them
+            <div data-role="run-eventlog">
                 <div className="d-flex flex-wrap align-items-center gap-1"
                     data-role="run-eventlog-filters">
-                    <span className="text-muted" style={{ fontSize: '11px' }}>
-                        {fn_T('runLogTitle', 'event log')}
-                    </span>
                     <select className="form-select form-select-sm py-0" style={c_selStyle}
                         aria-label={fn_T('runLogUnit', 'unit')}
                         data-role="run-log-unit"
@@ -172,13 +170,6 @@ export class ClssRunEventLog extends React.Component {
                             onChange={(e) => this.setState({ m_pause: e.target.checked })} />
                         {fn_T('runLogPause', 'pause scroll')}
                     </label>
-                    <button type="button"
-                        className="btn btn-sm btn-outline-secondary py-0 px-1"
-                        style={{ fontSize: '11px' }}
-                        data-role="run-log-csv"
-                        onClick={this.fn_csv}>
-                        {fn_T('runLogCsv', 'csv')}
-                    </button>
                     <span className="text-muted" style={{ fontSize: '11px' }}
                         data-role="run-log-count">
                         {c_rows.length}/{c_events.length}

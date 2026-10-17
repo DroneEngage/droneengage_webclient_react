@@ -1631,13 +1631,19 @@ body.theme-vapor .alert-danger {
 }
 
 /* the run event log floats (draggable) instead of docking at the bottom
-   of the Run view so the cards keep the full tab height */
-.run-eventlog-float {
+   of the Run view so the cards keep the full tab height; the container
+   owns the fixed anchor — Draggable translates the card inside it (same
+   split as .approval-queue-container), clear of the run overlay's own
+   sticky close button + toolbar */
+.run-eventlog-container {
   position: fixed;
-  top: 90px;
-  right: 16px;
-  width: min(780px, 92vw);
+  top: 110px;
+  right: 24px;
   z-index: 1005;
+}
+
+.run-eventlog-float {
+  width: min(780px, 92vw);
 }
 
 /* the collective Run view floats over the map area like the unit array
