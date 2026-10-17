@@ -15,9 +15,10 @@
  * p_model ReplayModel) into the runtime story graph, 'fired' edges
  * draw as arrows between unit lanes at their fleet times (dashed when
  * inferred, grey stubs for placeholder ends), 'switch' edges draw as
- * diamond markers, and the ClssRunStory panel under the timeline lists
+ * diamond markers, the ClssRunStory panel under the timeline lists
  * the graph as beats — a click seeks the replay cursor / flashes the
- * unit's lane.
+ * unit's lane — and the same beats are written on the lanes' bars
+ * (fn_storyLaneLabels, the 'labels' toggle).
  */
 import React from 'react';
 
@@ -42,7 +43,9 @@ import {
 } from '../../../js/core/mission/run/runView';
 import { fn_runElapsedText } from './jsc_run_banner.jsx';
 import { C_ENGINE_ICON } from './jsc_run_cards.jsx';
-import { ClssRunStory, fn_storyEdges } from './jsc_run_story.jsx';
+import {
+    ClssRunStory, fn_storyBarInk, fn_storyEdges, fn_storyLaneLabels,
+} from './jsc_run_story.jsx';
 import { ClssRunCollab } from './jsc_run_collab.jsx';
 
 const C_ROW_H = 30;         // nav lane height (badge+name line + role line)
@@ -92,6 +95,7 @@ export class ClssRunTimeline extends React.Component {
             m_update: 0,    // the journal cache's re-render token
             m_flash: null,  // {party, n} — the lane a story beat flashed
             m_diagram: false, // CS-05: the collaboration diagram panel
+            m_labels: true, // story beats written on the lanes' bars
         };
         this.m_flag_mounted = false;
         this.m_unsubJournal = null;
@@ -490,6 +494,26 @@ export class ClssRunTimeline extends React.Component {
             ? fn_storyEdges(c_rg.view, c_laneY, c_xf, c_t0, c_t0 + c_span)
             : [];
 
+        // the beats written on the lanes — each label clipped to the
+        // next one's start on the same lane so texts never overlap
+        const c_laneLabels = new Map();
+        if (c_rg !== null && this.state.m_labels === true) {
+            for (const l of fn_storyLaneLabels(
+                c_rg.view, c_xf, c_t0, c_t0 + c_span)) {
+                let a = c_laneLabels.get(l.unit);
+                if (a === undefined) { a = []; c_laneLabels.set(l.unit, a); }
+                a.push(l);
+            }
+            for (const a of c_laneLabels.values()) {
+                for (let i = 0; i + 1 < a.length; ++i) {
+                    a[i].x1 = Math.min(a[i].x1, a[i + 1].x0 - 2);
+                }
+            }
+            for (const [u, a] of c_laneLabels) {
+                c_laneLabels.set(u, a.filter((l) => l.x1 - l.x0 >= 30));
+            }
+        }
+
         /* TASK-CS-05: the collaboration diagram beside the timeline —
          * joined on the FULL graph; the diagram hides t > cursor itself.
          * Live cursor follows now (a paused/frozen window holds at its
@@ -575,6 +599,16 @@ export class ClssRunTimeline extends React.Component {
                         onClick={() => this.setState((s) => ({ m_diagram: !s.m_diagram }))}>
                         {fn_T('runDiagram', 'Diagram')}
                     </button>
+                    <button type="button"
+                        className={'btn btn-sm py-0 ' + (this.state.m_labels === true
+                            ? 'btn-info' : 'btn-outline-secondary')}
+                        data-role="run-tl-labels"
+                        aria-pressed={this.state.m_labels === true}
+                        title={fn_T('runTlLabelsTip',
+                            'story beats written on the lanes')}
+                        onClick={() => this.setState((s) => ({ m_labels: !s.m_labels }))}>
+                        {fn_T('runTlLabels', 'labels')}
+                    </button>
                     {c_now.tq === 0 &&
                         <span className="badge bg-secondary ms-auto" data-role="run-tl-tq0"
                             title={fn_T('runTq0', 'no fleet clock — relative time shown')}>
@@ -616,6 +650,9 @@ export class ClssRunTimeline extends React.Component {
                                 p_onHover={(e, r) => this.fn_onHover(e, r)}
                                 p_journal={c_journal}
                                 p_now={c_now.t_ms}
+                                p_story={c_laneLabels.get(it.row.party_id)}
+                                p_onSeek={this.props.p_onSeek}
+                                p_onFlashUnit={(p) => this.fn_flashUnit(p)}
                                 p_flash={m_flash !== null &&
                                     m_flash.party === it.row.party_id} />))}
                         {/* SG-07: causal edges between the lanes */}
@@ -719,6 +756,10 @@ export class ClssRunTimeline extends React.Component {
     }
 }
 
+/** the nav-bar's fill opacity — gate/pause sit fainter over missions. */
+const fn_barOpacity = (b) =>
+    (b.kind === 'mission' ? (b.open === true ? 0.85 : 0.65) : 0.45);
+
 /** one unit's row: name column + bars + marks + sensor sub-row. */
 class ClssRunTimelineRow extends React.Component {
     render() {
@@ -732,8 +773,8 @@ class ClssRunTimelineRow extends React.Component {
 
         return (
             <div data-role="run-tl-row" data-party={c_row.party_id}
-                className={'mt-2 ms-1' + (c_row.peer_state === 'lost' ? ' bg-danger-subtle'
-                    : (c_row.peer_state === 'stale' ? ' text-dark bg-warning' : '')) +
+                className={'mt-2 ms-1' + (c_row.peer_state === 'lost' ? ' border border-danger'
+                    : (c_row.peer_state === 'stale' ? ' border border-warning' : '')) +
                     (this.props.p_flash === true ? ' run-tl-flash' : '')}
                 style={{
                     position: 'absolute', left: 0, top: this.props.p_it.y,
@@ -751,7 +792,7 @@ class ClssRunTimelineRow extends React.Component {
                         style={{ fontSize: '9px' }} title={c_row.engine_state || '—'}>
                         <i className={'bi ' + (C_ENGINE_ICON[c_row.engine_state] ?? 'bi-question-circle')} /></span>
                     {c_row.name}
-                    <div className={c_row.peer_state === 'stale' ? 'text-dark' : 'text-muted'}
+                    <div className="text-muted"
                         style={{ fontSize: '10px' }}>{c_row.role}</div>
                 </div>
                 {/* nav bars */}
@@ -764,7 +805,7 @@ class ClssRunTimelineRow extends React.Component {
                             left: c_x(b.t0), width: Math.max(2, c_x(b.t1 ?? this.props.p_now) - c_x(b.t0)),
                             height: C_ROW_H - 8,
                             background: b.color,
-                            opacity: b.kind === 'mission' ? (b.open === true ? 0.85 : 0.65) : 0.45,
+                            opacity: fn_barOpacity(b),
                             borderRadius: 2,
                         }} />))}
                 {/* marks */}
@@ -796,6 +837,50 @@ class ClssRunTimelineRow extends React.Component {
                             background: b.color, opacity: 0.5, borderRadius: 2,
                             border: '1px dashed rgba(255,255,255,.4)',
                         }} />))}
+                {/* SG-07: the story beats written on the lane's bars —
+                    mousedown stops the lane's pan-drag so a click seeks
+                    the beat and flashes the lane like the story panel.
+                    The ink contrasts the bar painted on top at the
+                    label's middle (fn_storyBarInk) */}
+                {(this.props.p_story ?? []).map((l) => {
+                    const c_mid = (l.x0 + l.x1) / 2;
+                    let c_bar = null;
+                    for (let i = c_row.bars.length - 1; i >= 0; --i) {
+                        const b = c_row.bars[i];
+                        if (c_mid >= c_x(b.t0) &&
+                            c_mid <= Math.max(c_x(b.t1 ?? this.props.p_now),
+                                c_x(b.t0) + 2)) {
+                            c_bar = b;
+                            break;
+                        }
+                    }
+                    const c_ink = fn_storyBarInk(c_bar?.color,
+                        (c_bar !== null) ? fn_barOpacity(c_bar) : undefined);
+                    return (
+                        <div key={'l' + l.key}
+                            data-role="run-tl-story" data-node={l.key}
+                            data-unit={c_row.party_id}
+                            className={'de-run-tl-story' +
+                                (l.grey === true ? ' de-run-tl-story-grey' : '')}
+                            title={l.title}
+                            style={{
+                                left: l.x0, width: Math.max(0, l.x1 - l.x0),
+                                color: (l.grey === true) ? c_ink.grey : c_ink.color,
+                                textShadow: c_ink.shadow,
+                            }}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                if (typeof this.props.p_onSeek === 'function') {
+                                    this.props.p_onSeek(l.t_ms);
+                                }
+                                if (typeof this.props.p_onFlashUnit === 'function') {
+                                    this.props.p_onFlashUnit(c_row.party_id);
+                                }
+                            }}>
+                            {l.text}
+                        </div>);
+                })}
             </div>
         );
     }

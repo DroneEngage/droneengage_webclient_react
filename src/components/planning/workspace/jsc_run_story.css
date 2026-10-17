@@ -55,3 +55,30 @@
 .run-tl-flash {
     animation: deRunStoryFlash 1.4s ease-out;
 }
+
+/* a story beat written on its timeline lane (top 4px + 22px = the
+ * C_ROW_H-8 nav-bar band in jsc_run_timeline.jsx) */
+.de-run-tl-story {
+    position: absolute;
+    top: 4px;
+    height: 22px;
+    line-height: 22px;
+    padding: 0 3px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 10px;
+    font-family: var(--bs-font-monospace, monospace);
+    color: #f8f9fa;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .9);
+    cursor: pointer;
+}
+
+.de-run-tl-story:hover {
+    text-decoration: underline;
+}
+
+.de-run-tl-story-grey {
+    color: #adb5bd;
+    font-style: italic;
+}

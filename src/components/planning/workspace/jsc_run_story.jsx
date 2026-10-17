@@ -16,6 +16,8 @@
  * lanes at their fleet times (dashed when inferred — a late any_of
  * arrival or a non-releasing all_of term — and a grey stub when an end
  * is a placeholder), 'switch' edges are diamond markers on the lane.
+ * fn_storyLaneLabels lays the same beats out on the lanes so the
+ * narrative is also written on the bars.
  *
  * Pure helpers and a function component — store/DOM access lives in
  * the mounting timeline.
@@ -359,6 +361,92 @@ export function fn_storyEdges(p_graph, p_laneY, p_x, p_t0, p_t1) {
         });
     }
     return c_out;
+}
+
+/**
+ * The timeline's beat labels — the same beats the panel lists, laid
+ * out on the unit lanes so the story is written on the bars too. A
+ * span node (mission, gate) anchors its label at t_open so the text
+ * sits inside its bar; a point beat anchors at its instant and only
+ * shows while that instant is in the window. Returns descriptors
+ * {key, unit, t_ms, x0, x1, text, grey, title} sorted by x0 — the
+ * caller clips each x1 to the next label's x0 so texts never overlap.
+ */
+export function fn_storyLaneLabels(p_graph, p_x, p_t0, p_t1) {
+    const c_out = [];
+    if (p_graph === null || p_graph === undefined) return c_out;
+    const c_lo = p_x(p_t0);
+    const c_hi = p_x(p_t1);
+    for (const b of fn_storyBeats(p_graph)) {
+        if (b.unit === '' || b.unit === '?') continue;
+        const c_n = p_graph.nodes[b.key];
+        const c_open = c_n?.t_open ?? b.t_ms;
+        const c_close = c_n?.t_close ?? null;
+        const c_span = c_close === null || c_close > c_open;
+        if (c_span !== true && (b.t_ms < p_t0 || b.t_ms > p_t1)) continue;
+        const c_x0 = (c_span === true) ? Math.max(c_lo, p_x(c_open))
+            : p_x(b.t_ms);
+        const c_x1 = Math.min(
+            (c_span === true && c_close !== null) ? p_x(c_close) : c_hi,
+            c_hi);
+        if (c_x1 <= c_lo || c_x0 >= c_hi) continue;
+        c_out.push({
+            key: b.key, unit: b.unit, t_ms: b.t_ms, grey: b.grey,
+            x0: c_x0, x1: c_x1,
+            text: fn_storyBeatText(b), title: b.title,
+        });
+    }
+    c_out.sort((a, b) =>
+        (a.x0 - b.x0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return c_out;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Lane-label ink (contrast over the bar beneath)                     *
+ * ------------------------------------------------------------------ */
+
+const C_LANE_BASE = { r: 33, g: 37, b: 41 };   // the lanes' --bs-body-bg
+
+/** '#rgb' | '#rrggbb' -> {r,g,b} | null. */
+function fn_hexRgb(p_color) {
+    if (typeof p_color !== 'string') return null;
+    const c_m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(p_color.trim());
+    if (c_m === null) return null;
+    const c_h = (c_m[1].length === 3)
+        ? c_m[1].split('').map((c) => c + c).join('') : c_m[1];
+    return {
+        r: parseInt(c_h.slice(0, 2), 16),
+        g: parseInt(c_h.slice(2, 4), 16),
+        b: parseInt(c_h.slice(4, 6), 16),
+    };
+}
+
+/**
+ * The ink a lane label takes: the bar's colour blended at the bar's
+ * render opacity over the lanes' dark base, then dark text when the
+ * result is light enough, light text otherwise — a bright bar at the
+ * 0.45 gate/pause fill still reads dark. `grey` is the unobserved-
+ * beat tone that stays muted but visible on the same background;
+ * p_color null/unparseable -> the dark-lane defaults.
+ */
+export function fn_storyBarInk(p_color, p_opacity) {
+    const c_rgb = fn_hexRgb(p_color);
+    const c_dark = {
+        color: '#f8f9fa', grey: '#adb5bd',
+        shadow: '0 1px 2px rgba(0,0,0,.9)',
+    };
+    if (c_rgb === null) return c_dark;
+    const c_a = Math.min(1, Math.max(0, p_opacity ?? 1));
+    const c_mix = (c, b) => c * c_a + b * (1 - c_a);
+    const c_lum = (0.2126 * c_mix(c_rgb.r, C_LANE_BASE.r) +
+        0.7152 * c_mix(c_rgb.g, C_LANE_BASE.g) +
+        0.0722 * c_mix(c_rgb.b, C_LANE_BASE.b)) / 255;
+    return (c_lum > 0.55)
+        ? {
+            color: '#212529', grey: '#495057',
+            shadow: '0 1px 2px rgba(255,255,255,.45)',
+        }
+        : c_dark;
 }
 
 /* ------------------------------------------------------------------ *

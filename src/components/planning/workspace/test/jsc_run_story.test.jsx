@@ -13,7 +13,8 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../../js/i18n.js';
 import {
-    ClssRunStory, fn_storyBeats, fn_storyBeatText, fn_storyEdges,
+    ClssRunStory, fn_storyBarInk, fn_storyBeats, fn_storyBeatText,
+    fn_storyEdges, fn_storyLaneLabels,
 } from '../jsc_run_story.jsx';
 
 const T0 = 1_700_000_000_000;
@@ -21,7 +22,9 @@ const T0 = 1_700_000_000_000;
 function fn_node(p_id, p_kind, p_unit, p_t, p_extra) {
     return {
         id: p_id, kind: p_kind, unit: p_unit, role: '', tmpl: null,
-        t_open: p_t, t_close: null, state: 'done', observed: true,
+        // point nodes close on their instant like the builder emits
+        // them; open spans pass t_close: null in p_extra
+        t_open: p_t, t_close: p_t, state: 'done', observed: true,
         seen_by: [p_unit].filter((u) => u !== '' && u !== '?'),
         ...(p_extra ?? {}),
     };
@@ -45,6 +48,7 @@ const GRAPH = {
         }),
         's3/sweep#1': fn_node('s3/sweep#1', 'mission', 's3', T0, {
             act: 1, mission: 'sweep', label: 'sweep', state: 'active',
+            t_close: null,
         }),
         's3/sweep#1/w2': fn_node('s3/sweep#1/w2', 'step', 's3', T0 + 41_000, {
             t_close: T0 + 60_000, act: 1, mission: 'sweep', step: 'w2',
@@ -60,6 +64,7 @@ const GRAPH = {
         }),
         's1/return#1': fn_node('s1/return#1', 'mission', 's1', T0 + 70_000, {
             state: 'active', act: 1, mission: 'return', label: 'return',
+            t_close: null,
         }),
         '?consume/s9/x': fn_node('?consume/s9/x', '?', '?', T0 + 62_000, {
             observed: false, candidates: ['s9'], seen_by: ['s1'],
@@ -204,6 +209,87 @@ describe('fn_storyEdges — the sequence-diagram geometry', () => {
     test('edges outside the window are skipped', () => {
         const c_cut = fn_storyEdges(GRAPH, c_laneY, c_x, T0, T0 + 30_000);
         expect(c_cut.length).toBe(0);
+    });
+});
+
+describe('fn_storyLaneLabels — the beats written on the lanes', () => {
+    const c_x = (t) => (t - T0) / 100;     // 1 s -> 10 px
+    const c_labels = fn_storyLaneLabels(GRAPH, c_x, T0, T0 + 90_000);
+
+    test('a span beat fills its bar: t_open -> t_close', () => {
+        const c_w2 = c_labels.find((l) => l.key === 's3/sweep#1/w2');
+        expect(c_w2).not.toBeUndefined();
+        expect(Math.abs(c_w2.x0 - 410)).toBeLessThan(0.01);
+        expect(Math.abs(c_w2.x1 - 600)).toBeLessThan(0.01);
+        // an open span runs to the window edge
+        const c_ret = c_labels.find((l) => l.key === 's1/return#1');
+        expect(Math.abs(c_ret.x0 - 700)).toBeLessThan(0.01);
+        expect(Math.abs(c_ret.x1 - 900)).toBeLessThan(0.01);
+    });
+
+    test('a point beat anchors at its instant', () => {
+        const c_emit = c_labels.find((l) => l.key === 'env/e7');
+        expect(c_emit).not.toBeUndefined();
+        expect(Math.abs(c_emit.x0 - 220)).toBeLessThan(0.01);
+        expect(c_emit.unit).toBe('s1');
+        expect(c_emit.text).toContain('emit drop.ready');
+    });
+
+    test("grey '?' beats get no lane label; labels sort by x0", () => {
+        expect(c_labels.some((l) => l.key === '?emit/spot.done/x'))
+            .toBe(false);
+        expect(c_labels.some((l) => l.key === '?consume/s9/x'))
+            .toBe(false);
+        for (let i = 1; i < c_labels.length; ++i) {
+            expect(c_labels[i].x0).toBeGreaterThanOrEqual(
+                c_labels[i - 1].x0);
+        }
+    });
+
+    test('a cut window drops point beats and clips the spans', () => {
+        const c_cut = fn_storyLaneLabels(GRAPH, c_x,
+            T0 + 30_000, T0 + 90_000);
+        expect(c_cut.some((l) => l.key === 'env/e7')).toBe(false);
+        const c_w2 = c_cut.find((l) => l.key === 's3/sweep#1/w2');
+        expect(c_w2).not.toBeUndefined();
+        const c_search = c_cut.find((l) => l.key === 's1/search#1');
+        // the bar opened before the window — clipped to the left edge
+        expect(Math.abs(c_search.x0 - 300)).toBeLessThan(0.01);
+        expect(Math.abs(c_search.x1 - 700)).toBeLessThan(0.01);
+    });
+
+    test('null graph -> no labels', () => {
+        expect(fn_storyLaneLabels(null, c_x, T0, T0 + 90_000))
+            .toEqual([]);
+    });
+});
+
+describe('fn_storyBarInk — ink contrast over the bar beneath', () => {
+    test('a light bar takes dark ink', () => {
+        const c_ink = fn_storyBarInk('#ffee58', 0.85);
+        expect(c_ink.color).toBe('#212529');
+        expect(c_ink.grey).toBe('#495057');
+        expect(c_ink.shadow).toContain('255,255,255');
+    });
+
+    test('a dark bar takes light ink', () => {
+        const c_ink = fn_storyBarInk('#9c27b0', 0.85);
+        expect(c_ink.color).toBe('#f8f9fa');
+        expect(c_ink.grey).toBe('#adb5bd');
+        expect(c_ink.shadow).toContain('0,0,0');
+    });
+
+    test('a faint bar blends toward the dark lane', () => {
+        // the gate-hold orange at its 0.45 fill is dark enough for
+        // light text even though solid #f0ad4e takes dark ink
+        expect(fn_storyBarInk('#f0ad4e', 0.45).color).toBe('#f8f9fa');
+        expect(fn_storyBarInk('#f0ad4e', 1).color).toBe('#212529');
+    });
+
+    test('no bar or a bad colour -> the dark-lane defaults', () => {
+        expect(fn_storyBarInk(undefined, undefined).color).toBe('#f8f9fa');
+        expect(fn_storyBarInk('not-a-colour', 1).color).toBe('#f8f9fa');
+        expect(fn_storyBarInk('#b0bec5', undefined).color).toBe('#212529');
     });
 });
 
