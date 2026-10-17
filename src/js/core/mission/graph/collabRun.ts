@@ -21,8 +21,10 @@
  *
  * fn_collabFromRun builds a CollabGraph-shaped view from the run alone
  * (no OpGraph): actors are the observed units grouped by role, the
- * messages are the fired edges numbered 1, 2, 3 in received order, and
- * grey '?' producers draw as the '@unknown' actor.
+ * messages are the fired edges merged with the recorded deliveries
+ * (addressed sends + proven receptions) numbered in received order —
+ * broadcast envelopes draw to the '@fleet' actor and grey '?' producers
+ * draw as the '@unknown' actor.
  *
  * fn_planTimes prices each message against a PredictedTimeline — the
  * run view deltas it against the run's first fleet stamp to badge
@@ -250,8 +252,48 @@ export function fn_collabTimes(p_collab: CollabGraph,
         }
     }
 
+    /* sends the plan never expressed — addressed deliveries and proven
+     * receptions no fired edge covers (passive //listen arrivals,
+     * broadcast chatter, sys.* protocol traffic). */
+    const units = fn_unitsByRole(p_run);
+    const roleOf = fn_roleOfUnit(units);
+    const covered = new Set<string>();
+    for (const e of p_run.edges) {
+        if (e.kind !== 'fired' || e.env === undefined || e.env === '') {
+            continue;
+        }
+        covered.add(e.env);
+        covered.add(`${e.env}|${nodes[e.to]?.unit ?? ''}`);
+    }
+    /* a broadcast send is subsumed once a concrete receiver is
+     * proven — by a fired edge above or a 'received' sighting. */
+    const received = new Set<string>();
+    for (const d of p_run.deliveries ?? []) {
+        if (d.via === 'received' && d.env !== undefined && d.env !== '') {
+            received.add(d.env);
+        }
+    }
+    for (const d of p_run.deliveries ?? []) {
+        if (d.env !== undefined && d.env !== '' &&
+            (covered.has(`${d.env}|${d.dst}`) === true ||
+             (d.dst === '@fleet' &&
+              (covered.has(d.env) === true ||
+               received.has(d.env) === true)))) {
+            continue;
+        }
+        extra.push({
+            kind: 'fired', t_ms: d.t_ms,
+            unit: d.src === '?' ? '' : d.src,
+            role: roleOf.get(d.src) ?? '',
+            event: d.event !== '' ? d.event : undefined,
+            to: d.dst === '@fleet' ? '@fleet'
+                : (roleOf.get(d.dst) ?? d.dst),
+            label: d.event !== '' ? d.event : 'event',
+        });
+    }
+
     extra.sort((a, b) => a.t_ms - b.t_ms);
-    return { times, units: fn_unitsByRole(p_run), firedBy, extra };
+    return { times, units, firedBy, extra };
 }
 
 /* ------------------------------------------------------------------ *
@@ -261,10 +303,23 @@ export function fn_collabTimes(p_collab: CollabGraph,
 const C_OBS_EXT_ICONS: Record<string, string> = {
     [COLLAB_ACTOR_OP]: 'op', [COLLAB_ACTOR_OPERATOR]: 'operator',
     [COLLAB_ACTOR_WM]: 'world', [COLLAB_ACTOR_UNKNOWN]: 'unknown',
+    '@fleet': 'world',
 };
+
+/** unit -> its observed role ('' when the unit never reported one). */
+function fn_roleOfUnit(p_units: Record<string, string[]>):
+    Map<string, string> {
+    const out = new Map<string, string>();
+    for (const [role, ids] of Object.entries(p_units)) {
+        for (const u of ids) out.set(u, role);
+    }
+    return out;
+}
 
 export function fn_collabFromRun(p_run: RunGraph): CollabRunObserved {
     const nodes = p_run.nodes;
+    const units = fn_unitsByRole(p_run);
+    const roleOf = fn_roleOfUnit(units);
     const actors = new Map<string, CollabActor>();
     const actorOf = (n: RunGraphNode | undefined): string => {
         if (n === undefined) return COLLAB_ACTOR_UNKNOWN;
@@ -272,6 +327,14 @@ export function fn_collabFromRun(p_run: RunGraph): CollabRunObserved {
         if (n.role !== '') return n.role;
         if (n.unit !== '' && n.unit !== '?') return `unit:${n.unit}`;
         return COLLAB_ACTOR_UNKNOWN;
+    };
+    /** delivery party -> actor: the role it occupies, a 'unit:' actor
+     *  when role-less, '@fleet' for broadcast, '@unknown' for '?'. */
+    const actorForUnit = (p_unit: string): string => {
+        if (p_unit === '' || p_unit === '?') return COLLAB_ACTOR_UNKNOWN;
+        if (roleOf.has(p_unit) === true) return roleOf.get(p_unit) ?? '';
+        if (units[p_unit] !== undefined) return p_unit;
+        return `unit:${p_unit}`;
     };
     const ensure = (p_id: string, p_n?: RunGraphNode): void => {
         if (actors.has(p_id)) return;
@@ -302,32 +365,94 @@ export function fn_collabFromRun(p_run: RunGraph): CollabRunObserved {
         .filter((x) => x.e.kind === 'fired')
         .sort((a, b) => a.e.t_ms - b.e.t_ms || a.i - b.i);
 
-    let num = 0;
-    for (const { e } of fired) {
+    /* message drafts — fired edges plus the recorded deliveries
+     * (addressed sends, proven receptions) no fired edge covers. */
+    const drafts: { t_ms: number; ord: number; from: string; to: string;
+        event: string; firedBy: string }[] = [];
+    /** 'env|party' deliveries a fired edge already represents. */
+    const covered = new Set<string>();
+    for (const { e, i } of fired) {
         const fromN = nodes[e.from];
         const toN = nodes[e.to];
         const from = actorOf(fromN);
         const to = actorOf(toN);
         ensure(from, fromN);
         ensure(to, toN);
-        num += 1;
-        const id = `r${num}`;
-        messages.push({
-            id, num: String(num), from, to, kind: 'release',
-            event: e.event, label: e.event ?? 'event',
-            op_from: null, op_to: null, edge: null,
-            liveness: 'internal', depth: num, dead: false,
+        drafts.push({
+            t_ms: e.t_ms, ord: i, from, to, event: e.event ?? '',
+            firedBy: (fromN !== undefined && fromN.unit !== '' &&
+                fromN.unit !== '?') ? fromN.unit : '',
         });
-        times[id] = e.t_ms;
-        if (fromN !== undefined && fromN.unit !== '' &&
-            fromN.unit !== '?') {
-            firedBy[id] = fromN.unit;
+        if (e.env !== undefined && e.env !== '') {
+            covered.add(e.env);
+            covered.add(`${e.env}|${toN?.unit ?? ''}`);
         }
     }
+    /* a broadcast send is subsumed once a concrete receiver is
+     * proven — by a fired edge above or a 'received' sighting. */
+    const received = new Set<string>();
+    for (const d of p_run.deliveries ?? []) {
+        if (d.via === 'received' && d.env !== undefined && d.env !== '') {
+            received.add(d.env);
+        }
+    }
+    for (const d of p_run.deliveries ?? []) {
+        if (d.env !== undefined && d.env !== '' &&
+            (covered.has(`${d.env}|${d.dst}`) === true ||
+             (d.dst === '@fleet' &&
+              (covered.has(d.env) === true ||
+               received.has(d.env) === true)))) {
+            continue;
+        }
+        const from = actorForUnit(d.src);
+        const to = d.dst === '@fleet' ? '@fleet' : actorForUnit(d.dst);
+        ensure(from);
+        ensure(to);
+        drafts.push({
+            t_ms: d.t_ms, ord: fired.length + drafts.length,
+            from, to, event: d.event,
+            firedBy: (d.src !== '?' && d.src !== '') ? d.src : '',
+        });
+    }
+    drafts.sort((a, b) => a.t_ms - b.t_ms || a.ord - b.ord);
+    /* one arrow per (from, to, event) — repeated sends collapse into a
+     * count on a single arrow instead of a stack of parallel curves;
+     * the arrow's time is its latest occurrence. */
+    const grouped = new Map<string,
+        { ord: number; t0: number; t1: number; n: number;
+          from: string; to: string; event: string; firedBy: string }>();
+    for (const d of drafts) {
+        const key = `${d.from}|${d.to}|${d.event}`;
+        const g = grouped.get(key);
+        if (g === undefined) {
+            grouped.set(key, { ...d, t0: d.t_ms, t1: d.t_ms, n: 1 });
+        } else {
+            g.n += 1;
+            if (d.t_ms >= g.t1) {
+                g.t1 = d.t_ms;
+                if (d.firedBy !== '') g.firedBy = d.firedBy;
+            }
+        }
+    }
+    const lanes = [...grouped.values()].sort(
+        (a, b) => a.t0 - b.t0 || a.ord - b.ord);
+    lanes.forEach((d, i) => {
+        const num = i + 1;
+        const id = `r${num}`;
+        messages.push({
+            id, num: String(num), from: d.from, to: d.to, kind: 'release',
+            event: d.event !== '' ? d.event : undefined,
+            label: d.event !== '' ? d.event : 'event',
+            op_from: null, op_to: null, edge: null,
+            liveness: 'internal', depth: num, dead: false,
+            count: d.n > 1 ? d.n : undefined,
+        });
+        times[id] = d.t1;
+        if (d.firedBy !== '') firedBy[id] = d.firedBy;
+    });
 
     /* observed units that never sent a fired edge still get an actor —
      * the units-by-role panel needs them. */
-    const units = fn_unitsByRole(p_run);
     for (const role of Object.keys(units)) ensure(role);
 
     return {

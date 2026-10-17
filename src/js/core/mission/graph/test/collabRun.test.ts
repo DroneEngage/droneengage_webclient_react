@@ -253,6 +253,110 @@ describe('collabRun — observed-only (no plan)', () => {
         expect(o.graph.actors.some((a) => a.id === COLLAB_ACTOR_UNKNOWN))
             .toBe(true);
     });
+
+    test('a broadcast emit with no proven receiver draws an @fleet ' +
+        'arrow; a released broadcast stays a single arrow', () => {
+        const s = fn_live();
+        s.fn_noteEvent({
+            senderID: 's1', receivedAt: T0 + 850,
+            entry: {
+                v: 1, src: 's1', run: RUN, n: 'ev.free',
+                id: 'e11', t: T0 + 850,
+            },
+        });
+        const g = fn_runGraph(s.fn_run(RUN)!, null);
+        const o = fn_collabFromRun(g);
+        expect(o.graph.messages.length).toBe(2);
+        const m = o.graph.messages.find((c) => c.event === 'ev.free');
+        expect(m).toBeDefined();
+        expect(m!.from).toBe('scout');
+        expect(m!.to).toBe('@fleet');
+        expect(o.graph.actors.some((a) => a.id === '@fleet')).toBe(true);
+        // drop.ready's broadcast send is subsumed by its proven release
+        expect(o.graph.messages
+            .filter((c) => c.event === 'drop.ready').length).toBe(1);
+    });
+
+    test('an addressed emit draws a direct arrow to the target role',
+        () => {
+            const s = fn_live();
+            s.fn_noteEvent({
+                senderID: 's1', receivedAt: T0 + 850,
+                entry: {
+                    v: 1, src: 's1', run: RUN, n: 'ev.direct',
+                    id: 'e12', t: T0 + 850, tgt: 's3',
+                },
+            });
+            const g = fn_runGraph(s.fn_run(RUN)!, null);
+            const o = fn_collabFromRun(g);
+            const m = o.graph.messages.find((c) => c.event === 'ev.direct');
+            expect(m).toBeDefined();
+            expect(m!.from).toBe('scout');
+            expect(m!.to).toBe('searcher');
+            expect(o.firedBy[m!.id]).toBe('s1');
+        });
+
+    test('repeated sends of one event collapse into a single counted ' +
+        'arrow timed at the latest send', () => {
+        const s = fn_live();
+        for (let i = 0; i < 3; ++i) {
+            s.fn_noteEvent({
+                senderID: 's1', receivedAt: T0 + 850 + i * 1000,
+                entry: {
+                    v: 1, src: 's1', run: RUN, n: 'sdr.signal',
+                    id: `es${i}`, t: T0 + 850 + i * 1000,
+                },
+            });
+        }
+        const g = fn_runGraph(s.fn_run(RUN)!, null);
+        const o = fn_collabFromRun(g);
+        const hits = o.graph.messages.filter(
+            (c) => c.event === 'sdr.signal');
+        expect(hits.length).toBe(1);
+        expect(hits[0].count).toBe(3);
+        expect(hits[0].to).toBe('@fleet');
+        expect(o.times[hits[0].id]).toBe(T0 + 2850);
+        // the cursor view counts only sends it has reached
+        const cut = fn_collabFromRun(fn_runGraphAt(g, T0 + 1850));
+        const early = cut.graph.messages.find(
+            (c) => c.event === 'sdr.signal');
+        expect(early).toBeDefined();
+        expect(early!.count).toBe(2);
+        expect(cut.times[early!.id]).toBe(T0 + 1850);
+    });
+
+    test('a replay EVENT_IN sighting draws the proven receiver arrow ' +
+        'and subsumes the broadcast send', () => {
+        const g = fn_runGraphReplay(fn_mergeReplay([
+            {
+                unit: 's1', name: 'S1', role: 'scout',
+                lines: [
+                    `${T0} READY - - RUN boot`,
+                    `${T0 + 500} RUNNING drop 1 EMIT emit drop.ready id=e9`,
+                ],
+            },
+            {
+                unit: 's3', name: 'S3', role: 'searcher',
+                lines: [
+                    `${T0} READY - - RUN boot`,
+                    `${T0 + 800} RUNNING serve 1 ` +
+                        'EVENT_IN event drop.ready id=e9 src=s1',
+                ],
+            },
+        ], RUN, 'sar'), null);
+        const d = (g.deliveries ?? []).find((x) => x.env === 'e9' &&
+            x.via === 'received');
+        expect(d).toBeDefined();
+        expect(d!.src).toBe('s1');
+        expect(d!.dst).toBe('s3');
+        const o = fn_collabFromRun(g);
+        const m = o.graph.messages.find((c) => c.event === 'drop.ready');
+        expect(m).toBeDefined();
+        expect(m!.from).toBe('scout');
+        expect(m!.to).toBe('searcher');
+        expect(o.graph.messages.filter((c) => c.to === '@fleet').length)
+            .toBe(0);
+    });
 });
 
 /* ------------------------------------------------------ cursor ----- */

@@ -142,6 +142,25 @@ export interface RunGraph {
     edges: RunGraphEdge[];
     /** node ids with no static OpGraph match (empty without a graph). */
     divergence: string[];
+    /** observed message deliveries (edges stay causal-only) — an
+     *  addressed send (env.tgt) or a proven reception (a consumer's
+     *  EVENT_IN-style sighting binding the envelope). Optional:
+     *  pre-delivery snapshots/fixtures carry none. */
+    deliveries?: RunDelivery[];
+}
+
+/** one observed delivery between parties. */
+export interface RunDelivery {
+    t_ms: number;
+    /** emitting party ('?' when unknown). */
+    src: string;
+    /** receiver party — '@fleet' for broadcast envelopes. */
+    dst: string;
+    event: string;
+    /** the envelope id when known. */
+    env?: string;
+    /** 'addressed' = env.tgt send; 'received' = consumer latched it. */
+    via: 'addressed' | 'received';
 }
 
 /* ------------------------------------------------------------------ *
@@ -302,6 +321,8 @@ export class CRunGraphBuilder {
     private m_nodes = new Map<string, RunGraphNode>();
     private m_edges: RunGraphEdge[] = [];
     private m_edge_keys = new Map<string, RunGraphEdge>();
+    private m_deliveries: RunDelivery[] = [];
+    private m_delivery_keys = new Set<string>();
     private m_events_seen = 0;
     private m_t0: number | null = null;
     private m_t1 = 0;
@@ -428,10 +449,14 @@ export class CRunGraphBuilder {
             }
         }
         divergence.sort();
+        const deliveries = [...this.m_deliveries].sort((a, b) =>
+            (a.t_ms - b.t_ms) ||
+            (a.src < b.src ? -1 : a.src > b.src ? 1 : 0) ||
+            (a.dst < b.dst ? -1 : a.dst > b.dst ? 1 : 0));
         return {
             schema: RUNGRAPH_SCHEMA, gen: RUNGRAPH_GEN, run: this.m_run,
             t0: this.m_t0, t1: this.m_t0 === null ? null : this.m_t1,
-            nodes, edges, divergence,
+            nodes, edges, divergence, deliveries,
         };
     }
 
@@ -521,6 +546,15 @@ export class CRunGraphBuilder {
         this.m_edges.push(p_e);
     }
 
+    /** a delivery is recorded once per (envelope, receiver). */
+    private fn_delivery(p_d: RunDelivery): void {
+        const key = `${p_d.env ??
+            `${p_d.src}|${p_d.event}|${p_d.t_ms}`}|${p_d.dst}`;
+        if (this.m_delivery_keys.has(key)) return;
+        this.m_delivery_keys.add(key);
+        this.m_deliveries.push(p_d);
+    }
+
     /* ------------------------------------------- event marks ------ */
 
     private fn_mark(p_o: GraphObs): void {
@@ -549,6 +583,15 @@ export class CRunGraphBuilder {
             this.fn_seen(node, m.src);
             return;
         }
+        // every addressed/broadcast envelope is a delivery the collab
+        // view can draw — record it even when nothing releases it
+        this.fn_delivery({
+            t_ms: m.t_ms, src: m.src,
+            dst: m.tgt !== '' ? m.tgt : '@fleet',
+            event: name,
+            env: m.id !== '' ? m.id : undefined,
+            via: 'addressed',
+        });
         if (name.indexOf('sys.alloc.') === 0) {
             this.fn_alloc(m, name);
             return;
@@ -1276,7 +1319,15 @@ export class CRunGraphBuilder {
         if (p_e.cause_id !== undefined && p_e.cause_id !== '') {
             const id = this.m_env.get(p_e.cause_id);
             if (id !== undefined) {
-                this.fn_seen(this.m_nodes.get(id) as RunGraphNode, p_ctx.unit);
+                const n = this.m_nodes.get(id) as RunGraphNode;
+                this.fn_seen(n, p_ctx.unit);
+                if (n.unit !== p_ctx.unit) {
+                    this.fn_delivery({
+                        t_ms: p_e.t_ms, src: n.unit, dst: p_ctx.unit,
+                        event: n.event ?? name, env: p_e.cause_id,
+                        via: 'received',
+                    });
+                }
                 return;
             }
         }
@@ -1290,8 +1341,15 @@ export class CRunGraphBuilder {
             const inbound = !own && n.t_open === p_e.t_ms &&
                 (p_e.cause_id !== undefined ||
                  (p_e.cause_src !== undefined && n.unit === p_e.cause_src));
-            if (own === true || inbound === true) {
+            if (own === true) {
                 this.fn_seen(n, p_ctx.unit);
+            } else if (inbound === true) {
+                this.fn_seen(n, p_ctx.unit);
+                this.fn_delivery({
+                    t_ms: p_e.t_ms, src: n.unit, dst: p_ctx.unit,
+                    event: n.event ?? name, env: n.env,
+                    via: 'received',
+                });
             }
         }
     }
@@ -1418,6 +1476,8 @@ export function fn_runGraphAt(p_graph: RunGraph, p_t_ms: number): RunGraph {
         schema: p_graph.schema, gen: p_graph.gen, run: p_graph.run,
         t0: p_graph.t0, t1: p_graph.t1,
         nodes, edges, divergence,
+        deliveries: (p_graph.deliveries ?? [])
+            .filter((d) => d.t_ms <= p_t_ms),
     };
 }
 

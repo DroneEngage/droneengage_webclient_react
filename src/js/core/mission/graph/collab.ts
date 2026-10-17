@@ -116,6 +116,9 @@ export interface CollabMessage {
     depth: number | null;
     /** dead event or unreachable cause chain. */
     dead: boolean;
+    /** observed-only graphs: sends collapsed into this arrow
+     *  (absent / 1 = a single delivery). */
+    count?: number;
 }
 
 export interface CollabFinding {

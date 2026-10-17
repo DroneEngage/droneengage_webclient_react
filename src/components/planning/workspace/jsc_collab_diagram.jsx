@@ -117,6 +117,17 @@ function fn_actorColor(p_actor) {
     return EXT[p_actor.id] ?? '#adb5bd';
 }
 
+/** brighten a '#rrggbb' toward white by f in [0,1] — the send-count
+ *  heat on repeated arrows. */
+function fn_heatColor(p_color, p_f) {
+    const m = /^#([0-9a-f]{6})$/i.exec(p_color ?? '');
+    if (m === null) return p_color;
+    const v = parseInt(m[1], 16);
+    const f = Math.max(0, Math.min(1, p_f));
+    const ch = (s) => Math.round(s + (255 - s) * f);
+    return `rgb(${ch((v >> 16) & 255)},${ch((v >> 8) & 255)},${ch(v & 255)})`;
+}
+
 /** '+19s' / '-5s' (m when >= 90 s). */
 function fn_deltaText(p_ms) {
     const s = Math.round(p_ms / 1000);
@@ -374,6 +385,7 @@ export class ClssCollabDiagram extends React.Component {
     fn_tooltip(p_m) {
         const parts = [
             p_m.event !== undefined ? p_m.event : p_m.label,
+            (p_m.count ?? 1) > 1 ? `x${p_m.count} sends` : '',
             p_m.timeout !== undefined
                 ? `gate ${p_m.timeout}s -> ${p_m.on_timeout ?? '?'}` : '',
             p_m.approval !== undefined ? `approval ${p_m.approval}` : '',
@@ -494,15 +506,27 @@ export class ClssCollabDiagram extends React.Component {
                     Math.max(0, Math.min(1,
                         (reducedNow - (this.m_appear.get(m.id) ?? reducedNow)) / C_COMET_MS)))
                 : null;
+            /* send-count heat: repeated sends ride one arrow, drawn
+             * brighter + thicker as the count climbs (cap ~x13). */
+            const sends = m.count ?? 1;
+            const baseStroke = m.from === m.to || state === 'unknown'
+                ? undefined : fn_actorColor(actors.get(m.from) ?? {});
+            const arrowStyle = {
+                stroke: sends > 1 && baseStroke !== undefined
+                    ? fn_heatColor(baseStroke, Math.min(sends, 13) * 0.07)
+                    : baseStroke,
+            };
+            if (sends > 1) {
+                arrowStyle.strokeWidth = 1.6 + Math.min(sends - 1, 8) * 0.4;
+            }
             arrows.push(
                 <g key={m.id} className="cb-msg" data-mid={m.id}
                     data-state={state} data-num={m.num}
+                    data-count={sends > 1 ? sends : undefined}
                     onClick={() => this.props.fn_onSelect?.(m.id)}>
                     <title>{this.fn_tooltip(m)}</title>
                     {sel && <path className="cb-arrow cb-glow" d={d} />}
-                    <path className="cb-arrow" d={d}
-                        style={{ stroke: m.from === m.to || state === 'unknown'
-                            ? undefined : fn_actorColor(actors.get(m.from) ?? {}) }} />
+                    <path className="cb-arrow" d={d} style={arrowStyle} />
                     <g className="cb-badge" transform={`translate(${labelAt.x},${labelAt.y})`}>
                         <rect x="-13" y="-8" width="26" height="16" rx="8" />
                         <text x="0" y="4" textAnchor="middle">{m.num}</text>
@@ -521,10 +545,10 @@ export class ClssCollabDiagram extends React.Component {
                     </g>
                     {(m.event !== undefined || self) && (
                         <text className="cb-event" x={labelAt.x}
-                            y={labelAt.y + 16} textAnchor="middle">
+                            y={labelAt.y + 24} textAnchor="middle">
                             {state === 'unknown' && m.from === COLLAB_ACTOR_UNKNOWN
                                 ? `? -> ${m.event ?? m.label}`
-                                : (m.event ?? m.label)}
+                                : `${m.event ?? m.label}${sends > 1 ? ` x${sends}` : ''}`}
                         </text>
                     )}
                     {comet && cometAt !== null && (
