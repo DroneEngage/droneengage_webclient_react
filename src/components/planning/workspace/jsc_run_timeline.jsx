@@ -41,12 +41,18 @@ import { fn_opHash } from '../../../js/core/mission/packageHash';
 import {
     fn_timelineRows, fn_timelineExtent, fn_runBanner,
 } from '../../../js/core/mission/run/runView';
+import {
+    fn_runTimelineSvg, fn_runTimelineMermaid, fn_tlRowH,
+    TL_LABEL_W, TL_ROW_H as TL_EXP_ROW_H, TL_AXIS_H as TL_EXP_AXIS_H,
+} from '../../../js/core/mission/run/runTimelineExport';
+import * as js_helpers from '../../../js/helpers/js_helpers.js';
 import { fn_runElapsedText } from './jsc_run_banner.jsx';
 import { C_ENGINE_ICON } from './jsc_run_cards.jsx';
 import {
     ClssRunStory, fn_storyBarInk, fn_storyEdges, fn_storyLaneLabels,
 } from './jsc_run_story.jsx';
 import { ClssRunCollab } from './jsc_run_collab.jsx';
+import './jsc_run_story.css';
 
 const C_ROW_H = 30;         // nav lane height (badge+name line + role line)
 const C_SUBROW_H = 14;      // sensor lane height
@@ -55,6 +61,32 @@ const C_AXIS_H = 18;        // tick strip height
 const C_DEFAULT_SPAN_MS = 10 * 60 * 1000;
 const C_MIN_SPAN_MS = 10 * 1000;
 const C_FLASH_MS = 1400;    // lane flash after a story-beat click
+
+/* the two drag splitters — the timeline | diagram width share and the
+ * rows-area height above the story — dragged like planning.js' map
+ * split, remembered per browser (same localStorage pattern). */
+const C_COLLAB_PCT_KEY = 'de.runTimeline.collabPercent';
+const C_COLLAB_MIN_PCT = 20;
+const C_COLLAB_MAX_PCT = 65;
+const C_COLLAB_DEF_PCT = 45;
+const C_VIEW_H_KEY = 'de.runTimeline.viewHeight';
+const C_VIEW_H_MIN = 160;
+const C_VIEW_H_MAX = 900;
+const C_VIEW_H_DEF = 420;
+
+function fn_readNum(p_key, p_def, p_min, p_max) {
+    try {
+        const v = parseFloat(window.localStorage.getItem(p_key));
+        if (Number.isFinite(v)) return Math.min(p_max, Math.max(p_min, v));
+    } catch (e) { /* storage unavailable — the split simply isn't kept */ }
+    return p_def;
+}
+
+function fn_writeNum(p_key, p_v) {
+    try {
+        window.localStorage.setItem(p_key, String(p_v));
+    } catch (e) { /* storage unavailable — the split simply isn't kept */ }
+}
 
 let C_svgSeq = 0;           // unique svg marker ids per instance
 
@@ -96,11 +128,18 @@ export class ClssRunTimeline extends React.Component {
             m_flash: null,  // {party, n} — the lane a story beat flashed
             m_diagram: false, // CS-05: the collaboration diagram panel
             m_labels: true, // story beats written on the lanes' bars
+            m_collabW: fn_readNum(C_COLLAB_PCT_KEY, C_COLLAB_DEF_PCT,
+                C_COLLAB_MIN_PCT, C_COLLAB_MAX_PCT),  // diagram width %
+            m_viewH: fn_readNum(C_VIEW_H_KEY, C_VIEW_H_DEF,
+                C_VIEW_H_MIN, C_VIEW_H_MAX),          // rows-area px
         };
         this.m_flag_mounted = false;
         this.m_unsubJournal = null;
         this.m_drag = null;                     // {x0, t0, t1}
         this.m_areaRef = React.createRef();
+        this.m_splitRef = React.createRef();    // the timeline|diagram row
+        this.m_cardRef = React.createRef();     // the timeline card (height ref)
+        this.m_cardH = null;                    // measured card height px
         this.m_flashTimer = null;
         this.m_rowIndex = new Map();            // party_id -> {y, h}
         this.m_svgId = `run-tl-edge-${++C_svgSeq}`;
@@ -110,6 +149,8 @@ export class ClssRunTimeline extends React.Component {
         this.m_join = null;                     // {g, plan, join} — CS-05 memo
         this.fn_update = this.fn_update.bind(this);
         this.fn_onWheel = this.fn_onWheel.bind(this);
+        this.fn_exportSvg = this.fn_exportSvg.bind(this);
+        this.fn_exportMmd = this.fn_exportMmd.bind(this);
     }
 
     componentDidMount() {
@@ -122,6 +163,22 @@ export class ClssRunTimeline extends React.Component {
         // anywhere else on the area scrolls the page normally)
         this.m_areaRef.current?.addEventListener('wheel', this.fn_onWheel,
             { passive: false });
+        this.fn_syncCardH();
+    }
+
+    componentDidUpdate() {
+        this.fn_syncCardH();
+    }
+
+    /** the diagram pane is capped at the timeline card's height so the
+     *  card — not the taller svg — owns the border the h-splitter
+     *  drags; the pane scrolls internally when it overflows. */
+    fn_syncCardH() {
+        const h = this.m_cardRef.current?.offsetHeight;
+        if (typeof h === 'number' && h !== this.m_cardH) {
+            this.m_cardH = h;
+            this.setState({});
+        }
     }
 
     componentWillUnmount() {
@@ -298,6 +355,86 @@ export class ClssRunTimeline extends React.Component {
         }, C_FLASH_MS);
     }
 
+    /* ----------------------------- export ---------------------------- */
+
+    /** the shown window's rows + export-space geometry shared by both
+     *  exporters (svg = what you see, mermaid = the same bars/marks). */
+    fn_exportModel() {
+        const c_run = this.props.p_run;
+        if (c_run === null) return null;
+        const c_now = this.fn_now();
+        const c_extent = this.fn_extent(c_run);
+        const c_t1 = this.fn_t1(c_extent, c_now);
+        const c_t0 = this.fn_t0(c_extent, c_now);
+        const c_span = Math.max(C_MIN_SPAN_MS, c_t1 - c_t0);
+        const c_rows = fn_timelineRows(c_run, c_now.t_ms, c_t0, c_t1, c_now.t_ms);
+        const W = 1200;
+        const xf = (t) => TL_LABEL_W + ((t - c_t0) / c_span) * (W - TL_LABEL_W);
+        /* lane mid-y in export space: axis strip + cumulative row pitch */
+        const laneY = new Map();
+        let y = TL_EXP_AXIS_H;
+        for (const r of c_rows) {
+            laneY.set(r.party_id, y + Math.round(TL_EXP_ROW_H / 2));
+            y += fn_tlRowH(r);
+        }
+        const c_rg = this.fn_runGraphView(c_run, c_now.t_ms);
+        let edges = null;
+        let labels = null;
+        if (c_rg !== null) {
+            edges = fn_storyEdges(c_rg.view, laneY, xf, c_t0, c_t1)
+                .map((a) => (a.kind === 'marker')
+                    ? { kind: 'marker', x1: a.x, y1: a.y, title: a.title }
+                    : a);
+            if (this.state.m_labels === true) {
+                /* the same beat-clipping the render path applies */
+                labels = new Map();
+                for (const l of fn_storyLaneLabels(c_rg.view, xf, c_t0, c_t1)) {
+                    let a = labels.get(l.unit);
+                    if (a === undefined) { a = []; labels.set(l.unit, a); }
+                    a.push({ x0: l.x0, x1: l.x1, text: l.text, grey: l.grey, title: l.title });
+                }
+                for (const a of labels.values()) {
+                    for (let i = 0; i + 1 < a.length; ++i) {
+                        a[i].x1 = Math.min(a[i].x1, a[i + 1].x0 - 2);
+                    }
+                }
+                for (const [u, a] of labels) {
+                    labels.set(u, a.filter((l) => l.x1 - l.x0 >= 30));
+                }
+            }
+        }
+        return { run: c_run, rows: c_rows, t0: c_t0, t1: c_t1,
+            t_end: c_now.t_ms, axis_t0: c_extent?.t0,
+            edges: edges ?? undefined, labels: labels ?? undefined };
+    }
+
+    /** standalone light-theme .svg of the shown window. */
+    fn_exportSvg() {
+        const m = this.fn_exportModel();
+        if (m === null) return;
+        const svg = fn_runTimelineSvg(m.rows, {
+            t0: m.t0, t1: m.t1, t_end: m.t_end, axis_t0: m.axis_t0,
+            width: 1200, title: `run ${m.run.run_id.slice(0, 8)}`,
+            labels: m.labels, edges: m.edges,
+        });
+        js_helpers.fn_saveAs(
+            `<?xml version="1.0" encoding="UTF-8"?>\n${svg}\n`,
+            `run-${m.run.run_id.slice(0, 8)}-timeline.svg`,
+            'image/svg+xml;charset=utf-8');
+    }
+
+    /** Mermaid 'gantt' source of the same rows. */
+    fn_exportMmd() {
+        const m = this.fn_exportModel();
+        if (m === null) return;
+        const mmd = fn_runTimelineMermaid(m.rows, {
+            t_end: m.t_end, title: `run ${m.run.run_id.slice(0, 8)}`,
+        });
+        js_helpers.fn_saveAs(mmd,
+            `run-${m.run.run_id.slice(0, 8)}-timeline.mmd`,
+            'text/plain;charset=utf-8');
+    }
+
     /* ------------------------- window controls ----------------------- */
 
     fn_zoom(p_factor, p_atFrac) {
@@ -346,6 +483,50 @@ export class ClssRunTimeline extends React.Component {
             Math.max(1, c_rect.width - C_LABEL_W);
         if (c_frac < 0 || c_frac > 1) return;
         this.fn_zoom(0.66, c_frac);
+    }
+
+    /* ------------------------- pane splitters ------------------------ */
+
+    /** timeline | diagram — the diagram takes from the pointer to the
+     *  split row's right edge, clamped; persisted on release. */
+    fn_onVSplitDown(e) {
+        e.preventDefault();
+        const c_split = this.m_splitRef.current;
+        if (c_split === null || c_split === undefined) return;
+        const c_rect = c_split.getBoundingClientRect();
+        if (!(c_rect.width > 0)) return;
+        const fn_move = (ev) => {
+            const v = ((c_rect.right - ev.clientX) / c_rect.width) * 100;
+            this.setState({
+                m_collabW: Math.min(C_COLLAB_MAX_PCT,
+                    Math.max(C_COLLAB_MIN_PCT, v)),
+            });
+        };
+        const fn_up = () => {
+            window.removeEventListener('pointermove', fn_move);
+            fn_writeNum(C_COLLAB_PCT_KEY, this.state.m_collabW);
+        };
+        window.addEventListener('pointermove', fn_move);
+        window.addEventListener('pointerup', fn_up, { once: true });
+    }
+
+    /** timeline+diagram | story — drags the rows-area height. */
+    fn_onHSplitDown(e) {
+        e.preventDefault();
+        const c_y0 = e.clientY;
+        const c_h0 = this.state.m_viewH;
+        const fn_move = (ev) => {
+            this.setState({
+                m_viewH: Math.min(C_VIEW_H_MAX,
+                    Math.max(C_VIEW_H_MIN, c_h0 + (ev.clientY - c_y0))),
+            });
+        };
+        const fn_up = () => {
+            window.removeEventListener('pointermove', fn_move);
+            fn_writeNum(C_VIEW_H_KEY, this.state.m_viewH);
+        };
+        window.addEventListener('pointermove', fn_move);
+        window.addEventListener('pointerup', fn_up, { once: true });
     }
 
     fn_onDragStart(e) {
@@ -471,7 +652,7 @@ export class ClssRunTimeline extends React.Component {
             c_items.push({ row: r, y: c_height, h });
             c_height += h;
         }
-        const c_viewH = 420;
+        const c_viewH = this.state.m_viewH;
         const c_visible = c_items.filter(
             (it) => it.y + it.h >= m_scroll && it.y <= m_scroll + c_viewH);
 
@@ -540,6 +721,7 @@ export class ClssRunTimeline extends React.Component {
         const c_dcursor = (c_replay === true)
             ? c_now.t_ms
             : (this.state.m_view !== null ? this.state.m_view.t1 : c_now.t_ms);
+        const c_collabOn = this.state.m_diagram === true && c_join !== null;
 
         const c_ticks = [];
         const n = 6;
@@ -555,11 +737,19 @@ export class ClssRunTimeline extends React.Component {
 
         return (
             <React.Fragment>
-            {/* CS-05: side-by-side on wide screens, stacked on narrow */}
-            <div className="d-flex flex-wrap gap-2" data-role="run-tl-split">
+            {/* CS-05: side-by-side on wide screens, stacked on narrow —
+                the vertical splitter shares the row's width, the flex
+                grow ratio doubles as the wrap/full-width fallback */}
+            <div className="d-flex flex-wrap gap-1" data-role="run-tl-split"
+                ref={this.m_splitRef}>
             <div className="border rounded mb-2" data-role="run-timeline"
                 data-journal-v={js_runJournal.fn_getSnapshot().v}
-                style={{ position: 'relative', flex: '1 1 560px', minWidth: 0 }}>
+                ref={this.m_cardRef}
+                style={{ position: 'relative',
+                    flex: c_collabOn === true
+                        ? `${100 - this.state.m_collabW} 1 0`
+                        : '1 1 560px',
+                    minWidth: 'min(420px, 100%)' }}>
                 {/* controls */}
                 <div className="d-flex align-items-center gap-1 p-1 border-bottom"
                     data-role="run-timeline-bar" role="toolbar"
@@ -613,6 +803,19 @@ export class ClssRunTimeline extends React.Component {
                         <span className="badge bg-secondary ms-auto" data-role="run-tl-tq0"
                             title={fn_T('runTq0', 'no fleet clock — relative time shown')}>
                             {fn_T('runLocalClock', 'local clock')}</span>}
+                    {/* export the shown window — same dark-glass chip
+                        the collab diagram floats on its canvas
+                        (.cb-export), pinned inline at the bar's right */}
+                    <div className="cb-export tl-export" data-role="run-tl-export">
+                        <button type="button"
+                            data-role="run-tl-exp-svg"
+                            title={fn_T('runTlExpSvg', 'download the timeline as .svg')}
+                            onClick={this.fn_exportSvg}>svg</button>
+                        <button type="button"
+                            data-role="run-tl-exp-mmd"
+                            title={fn_T('runTlExpMmd', 'download a Mermaid gantt (.mmd)')}
+                            onClick={this.fn_exportMmd}>mmd</button>
+                    </div>
                 </div>
 
                 {/* scrollable rows area */}
@@ -639,6 +842,17 @@ export class ClssRunTimeline extends React.Component {
                             </span>))}
                     </div>
                     <div style={{ height: c_height, position: 'relative' }}>
+                        {/* faint dotted gridlines at each tick — the
+                            Chrome-style time slices under the lanes */}
+                        {c_ticks.map((tick) => (
+                            <div key={'g' + tick.t} aria-hidden="true"
+                                data-role="run-tl-grid"
+                                style={{
+                                    position: 'absolute', top: 0, bottom: 0,
+                                    left: C_LABEL_W + tick.frac * (c_areaW - C_LABEL_W),
+                                    borderLeft: '1px dotted rgba(255,255,255,.16)',
+                                    pointerEvents: 'none',
+                                }} />))}
                         {c_visible.map((it) => (
                             <ClssRunTimelineRow
                                 key={it.row.party_id +
@@ -733,9 +947,17 @@ export class ClssRunTimeline extends React.Component {
                         </div>)}
                 </div>
             </div>
-            {this.state.m_diagram === true && c_join !== null && (
+            {c_collabOn === true && (
+                <div className="run-tl-vsplit" data-role="run-tl-vsplit"
+                    role="separator" aria-orientation="vertical"
+                    title={fn_T('runTlSplitWidth', 'drag to resize — timeline | diagram')}
+                    onPointerDown={(e) => this.fn_onVSplitDown(e)} />)}
+            {c_collabOn === true && (
                 <div data-role="run-collab-side" className="mb-2"
-                    style={{ flex: '1 1 460px', minWidth: 0 }}>
+                    style={{ flex: `${this.state.m_collabW} 1 0`,
+                        minWidth: 'min(320px, 100%)',
+                        maxHeight: this.m_cardH ?? undefined,
+                        overflowY: 'auto' }}>
                     <ClssRunCollab
                         p_model={c_join}
                         p_cursor={c_dcursor}
@@ -745,6 +967,12 @@ export class ClssRunTimeline extends React.Component {
                         p_onFlashUnit={(p) => this.fn_flashUnit(p)} />
                 </div>)}
             </div>
+            {/* the horizontal splitter — drags the timeline's height,
+                the story panel takes the room below it */}
+            <div className="run-tl-hsplit" data-role="run-tl-hsplit"
+                role="separator" aria-orientation="horizontal"
+                title={fn_T('runTlSplitHeight', 'drag to resize the timeline')}
+                onPointerDown={(e) => this.fn_onHSplitDown(e)} />
             {/* SG-07: the run graph's narrative beats — seeks the replay
                 cursor (p_onSeek) and flashes lanes (fn_flashUnit) */}
             <ClssRunStory
@@ -758,7 +986,11 @@ export class ClssRunTimeline extends React.Component {
 
 /** the nav-bar's fill opacity — gate/pause sit fainter over missions. */
 const fn_barOpacity = (b) =>
-    (b.kind === 'mission' ? (b.open === true ? 0.85 : 0.65) : 0.45);
+    (b.kind === 'mission' ? (b.open === true ? 0.95 : 0.8) : 0.65);
+
+/** a soft sheen over the lane bars — lighter crown, shaded foot. */
+const C_BAR_SHEEN =
+    'linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,0) 45%, rgba(0,0,0,.14))';
 
 /** one unit's row: name column + bars + marks + sensor sub-row. */
 class ClssRunTimelineRow extends React.Component {
@@ -773,13 +1005,16 @@ class ClssRunTimelineRow extends React.Component {
 
         return (
             <div data-role="run-tl-row" data-party={c_row.party_id}
-                className={'mt-2 ms-1' + (c_row.peer_state === 'lost' ? ' border border-danger'
+                className={'mt-2 ms-1 rounded' + (c_row.peer_state === 'lost' ? ' border border-danger'
                     : (c_row.peer_state === 'stale' ? ' border border-warning' : '')) +
                     (this.props.p_flash === true ? ' run-tl-flash' : '')}
                 style={{
-                    position: 'absolute', left: 0, top: this.props.p_it.y,
-                    height: this.props.p_it.h, width: '100%',
-                    borderBottom: '1px solid rgba(128,128,128,.15)',
+                    position: 'absolute', left: 0, top: this.props.p_it.y + 2,
+                    height: this.props.p_it.h - 4, width: '100%',
+                    // default lane: a faint hairline frame — the status
+                    // borders (danger/warning, !important) replace it
+                    ...(c_row.peer_state !== 'lost' && c_row.peer_state !== 'stale'
+                        ? { border: '1px solid rgba(255,255,255,.14)' } : null),
                 }}
                 onMouseMove={(e) => this.props.p_onHover(e, c_row)}>
                 {/* name column */}
@@ -805,8 +1040,9 @@ class ClssRunTimelineRow extends React.Component {
                             left: c_x(b.t0), width: Math.max(2, c_x(b.t1 ?? this.props.p_now) - c_x(b.t0)),
                             height: C_ROW_H - 8,
                             background: b.color,
+                            backgroundImage: C_BAR_SHEEN,
                             opacity: fn_barOpacity(b),
-                            borderRadius: 2,
+                            borderRadius: 3,
                         }} />))}
                 {/* marks */}
                 {c_row.marks.map((m, i) => {
@@ -834,7 +1070,8 @@ class ClssRunTimelineRow extends React.Component {
                             position: 'absolute', top: C_ROW_H + 2,
                             left: c_x(b.t0), width: Math.max(2, c_x(b.t1 ?? this.props.p_now) - c_x(b.t0)),
                             height: C_SUBROW_H - 6,
-                            background: b.color, opacity: 0.5, borderRadius: 2,
+                            background: b.color, backgroundImage: C_BAR_SHEEN,
+                            opacity: 0.7, borderRadius: 3,
                             border: '1px dashed rgba(255,255,255,.4)',
                         }} />))}
                 {/* SG-07: the story beats written on the lane's bars —

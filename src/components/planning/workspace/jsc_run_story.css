@@ -56,6 +56,53 @@
     animation: deRunStoryFlash 1.4s ease-out;
 }
 
+/* the draggable pane splitters — a faint grip line that brightens on
+ * hover (timeline | diagram vertical, panes | story horizontal) */
+.run-tl-vsplit {
+    flex: 0 0 8px;
+    align-self: stretch;
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.run-tl-vsplit::before {
+    content: '';
+    display: block;
+    width: 3px;
+    height: 100%;
+    margin: 0 auto;
+    background: rgba(255, 255, 255, .14);
+    border-radius: 2px;
+}
+
+.run-tl-hsplit {
+    height: 8px;
+    margin: -2px 0 4px;
+    cursor: row-resize;
+    touch-action: none;
+}
+
+.run-tl-hsplit::before {
+    content: '';
+    display: block;
+    height: 3px;
+    margin: 2px 0;
+    background: rgba(255, 255, 255, .14);
+    border-radius: 2px;
+}
+
+.run-tl-vsplit:hover::before,
+.run-tl-hsplit:hover::before {
+    background: rgba(255, 255, 255, .38);
+}
+
+/* the timeline's svg/mmd chip — same dark-glass pills as the collab
+ * diagram's .cb-export (jsc_collab_diagram.css), but pinned inline in
+ * the toolbar instead of floating on the canvas */
+.cb-export.tl-export {
+    position: static;
+}
+
 /* a story beat written on its timeline lane (top 4px + 22px = the
  * C_ROW_H-8 nav-bar band in jsc_run_timeline.jsx) */
 .de-run-tl-story {
