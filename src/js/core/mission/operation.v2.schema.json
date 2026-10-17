@@ -514,6 +514,19 @@
                               "description": "Optional cam_id the perceiver must serve; a mismatch makes the configure fail." }
             }
         },
+        "trackSpec": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "MP-0217 — a sensor step's tracker lock: exactly one of target | trk | cls. 'target' names a declared target class — the step waits until a confirmed world-model target of that class carries a member detection reported by this unit, then sends 'visual_tracker.lock' with that detection's trk routed to the tracker of the observation's cam_id. 'trk'/'cls' send the lock directly. The pass exit (end/abort/preempt) sends 'visual_tracker.unlock' — lock-on only, never a flight command.",
+            "properties": {
+                "target": { "type": "string", "minLength": 1,
+                            "description": "A declared target class — resolves to this unit's trk on the confirmed world-model target." },
+                "trk":    { "type": "integer", "minimum": 1,
+                            "description": "An explicit detector track id." },
+                "cls":    { "type": "string", "minLength": 1,
+                            "description": "A detector class label — the tracker holds its first confirmed track of it." }
+            }
+        },
         "branchSpec": {
             "type": "object",
             "required": ["if_event", "then"],
@@ -548,7 +561,7 @@
             "type": "object",
             "required": ["id"],
             "additionalProperties": true,
-            "description": "Exactly one of nav | set | gate | emit | branch | do | perceive discriminates the step kind (enforced by the validator). 'do' runs a capability action and is sensor-mission only; 'perceive' scopes the unit's detector configuration to the step (MP-0215, sensor-mission only).",
+            "description": "Exactly one of nav | set | gate | emit | branch | do | perceive | track discriminates the step kind (enforced by the validator). 'do' runs a capability action and is sensor-mission only; 'perceive' scopes the unit's detector configuration to the step (MP-0215, sensor-mission only); 'track' locks the unit's de_tracker on a confirmed target (MP-0217, sensor-mission only).",
             "properties": {
                 "id":            { "$ref": "#/$defs/stepId" },
                 "nav":           { "$ref": "#/$defs/navKind" },
@@ -558,6 +571,7 @@
                 "branch":        { "$ref": "#/$defs/branchSpec" },
                 "do":            { "$ref": "#/$defs/eventName", "description": "Capability action id — a sensor-mission step kind (no FC item)." },
                 "perceive":      { "$ref": "#/$defs/perceiveSpec" },
+                "track":         { "$ref": "#/$defs/trackSpec" },
                 "with":          { "type": "object" },
                 "on_error":      { "$ref": "#/$defs/doOnError" },
                 "pos":           { "$ref": "#/$defs/pos" },

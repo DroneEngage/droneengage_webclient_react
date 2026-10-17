@@ -74,24 +74,29 @@ function fn_missionActionNamespaces(p_m: Mission): Set<string> {
 }
 
 /** namespaces a sensor mission claims = first token of each do/on_exit
- *  (+ 'perceive' for a perceive step — it invokes perceive.configure). */
+ *  (+ 'perceive' for a perceive step — it invokes perceive.configure;
+ *  + 'visual_tracker' for a track step — it invokes visual_tracker.lock,
+ *  MP-0217). */
 function fn_missionClaims(p_m: Mission): Set<string> {
     const ns = new Set<string>();
     (p_m.steps ?? []).forEach((s) => {
         if ('do' in s) ns.add(s.do.split('.')[0]);
         else if ('perceive' in s) ns.add('perceive');
+        else if ('track' in s) ns.add('visual_tracker');
     });
     (p_m.on_exit ?? []).forEach((x) => ns.add(x.do.split('.')[0]));
     return ns;
 }
 
 /** every do-id of a sensor mission (steps + on_exit; a perceive step
- *  counts as perceive.configure). */
+ *  counts as perceive.configure, a track step as visual_tracker.lock —
+ *  MP-0217). */
 function fn_missionDoIds(p_m: Mission): string[] {
     const ids: string[] = [];
     (p_m.steps ?? []).forEach((s) => {
         if ('do' in s) ids.push(s.do);
         else if ('perceive' in s) ids.push('perceive.configure');
+        else if ('track' in s) ids.push('visual_tracker.lock');
     });
     (p_m.on_exit ?? []).forEach((x) => ids.push(x.do));
     return ids;

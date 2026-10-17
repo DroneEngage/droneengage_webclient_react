@@ -315,6 +315,100 @@ describe('perceive steps (MP-0215)', () => {
     });
 });
 
+describe('track steps (MP-0217)', () => {
+    // a target event declares its class so track.target can resolve it
+    const TRACK_OP_EXTRA = {
+        events: {
+            'ev.one': {},
+            'rf.hit': { payload: { pos: 'geo' } },
+            'rf.found': {},
+            'detect.person': { target: 'person', payload: { pos: 'geo', conf: 'number' } },
+        },
+    };
+    const TRACK_TARGET_MISSION = {
+        trigger: 'manual',
+        steps: [
+            { id: 'lock', track: { target: 'person' } },
+        ],
+        end: 'hold',
+    };
+
+    it('track {target} compiles to a k-track step, claims visual_tracker and bumps the schema to 2.6', () => {
+        const res = compile(opLib({ m1: TRACK_TARGET_MISSION }, TRACK_OP_EXTRA), { role: 'r', vehicle: 'copter' });
+        expect(res.errors).toEqual([]);
+        expect(res.package?.schema).toBe('de.package/2.6');
+        const m = sensorEntry(res, 'm1');
+        expect(m?.steps).toEqual([
+            { id: 'lock', k: 'track', target: 'person', timeout: 10, on_error: 'end' },
+        ]);
+        expect(m?.claims).toEqual(['visual_tracker']);
+        expect(res.package?.requires).toEqual(['visual_tracker']);
+    });
+
+    it('track {trk} and track {cls} compile; timeout/on_error ride along', () => {
+        const res = compile(opLib({
+            m1: {
+                trigger: 'manual',
+                steps: [
+                    { id: 'a', track: { trk: 7 }, timeout: 20, on_error: 'continue' },
+                    { id: 'b', track: { cls: 'person' } },
+                ],
+                end: 'hold',
+            },
+        }, TRACK_OP_EXTRA), { role: 'r', vehicle: 'copter' });
+        expect(res.errors).toEqual([]);
+        expect(sensorEntry(res, 'm1')?.steps).toEqual([
+            { id: 'a', k: 'track', trk: 7, timeout: 20, on_error: 'continue' },
+            { id: 'b', k: 'track', cls: 'person', timeout: 10, on_error: 'end' },
+        ]);
+        expect(res.package?.schema).toBe('de.package/2.6');
+    });
+
+    it('an unknown target class is rejected', () => {
+        const res = compile(opLib({
+            m1: {
+                trigger: 'manual',
+                steps: [
+                    { id: 'lock', track: { target: 'sasquatch' } },
+                ],
+                end: 'hold',
+            },
+        }, TRACK_OP_EXTRA), { role: 'r', vehicle: 'copter' });
+        expect(res.errors.some((e) => e.path.endsWith('.track.target') && e.message.includes('sasquatch'))).toBe(true);
+        expect(res.package).toBeUndefined();
+    });
+
+    it('a track step needs exactly one selector', () => {
+        const res = compile(opLib({
+            m1: {
+                trigger: 'manual',
+                steps: [
+                    { id: 'a', track: { trk: 7, cls: 'person' } },
+                    { id: 'b', track: {} },
+                ],
+                end: 'hold',
+            },
+        }, TRACK_OP_EXTRA), { role: 'r', vehicle: 'copter' });
+        expect(res.errors.filter((e) => e.path.endsWith('.track') && e.message.includes('exactly one')).length).toBe(2);
+        expect(res.package).toBeUndefined();
+    });
+
+    it('a track step in a flight mission is rejected (sensor only)', () => {
+        const res = compile(opLib({
+            m1: {
+                trigger: 'manual',
+                steps: [
+                    { id: 'n', nav: 'takeoff' },
+                    { id: 'l', track: { trk: 7 } },
+                ],
+                end: 'hold',
+            },
+        }, TRACK_OP_EXTRA), { role: 'r', vehicle: 'copter' });
+        expect(res.errors.some((e) => e.message.includes('sensor missions only'))).toBe(true);
+        expect(res.package).toBeUndefined();
+    });
+});
+
 describe('lanes and the schema switch', () => {
     const flightSteps = [
         { id: 't', nav: 'takeoff', alt: 30 },

@@ -307,6 +307,21 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
                 on_error: step.on_error ?? 'end',
             });
             claims.add('perceive');
+        } else if ('track' in step) {
+            // MP-0217 — the tracker lock compiles to a dedicated step
+            // kind: the supervisor resolves the target's trk/cam from the
+            // confirmed world-model detection, sends visual_tracker.lock,
+            // and visual_tracker.unlock on pass end/abort.
+            const t = step.track;
+            steps.push({
+                id: step.id, k: 'track',
+                ...(t.target !== undefined ? { target: t.target } : {}),
+                ...(t.trk !== undefined ? { trk: t.trk } : {}),
+                ...(t.cls !== undefined ? { cls: t.cls } : {}),
+                timeout: step.timeout ?? 10,
+                on_error: step.on_error ?? 'end',
+            });
+            claims.add('visual_tracker');
         } else if ('gate' in step) {
             for (const ev of fn_gateCondEvents(step.gate)) markEvent(ev);
             // P4A-02 — the simple form keeps `event` (SU-02 reads it);
@@ -498,6 +513,10 @@ function fn_usesFleetFeature(op: Operation): boolean {
                     }
                     if (fn_gateCondEvents(g).some(isSys)) return true;
                 } else if ('branch' in s && isSys(s.branch.if_event)) {
+                    return true;
+                } else if ('track' in s) {
+                    // MP-0217 — the step resolves a world-model target;
+                    // the model runs only on the 1090 fleet bus
                     return true;
                 }
             }
@@ -878,6 +897,16 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         (m as SensorMissionSegment).steps.some((s) => s.k === 'perceive'));
     if (hasPerceiveStep) {
         pkg.schema = 'de.package/2.5';
+    }
+
+    // MP-0217 — de.package/2.6: sensor 'track' steps (de_tracker lock-on
+    // only). Bumps only when a mission carries one — a de_comm that
+    // predates it fails the schema, as intended.
+    const hasTrackStep = Object.values(pkg.missions).some((m) =>
+        (m as SensorMissionSegment).sensor === true &&
+        (m as SensorMissionSegment).steps.some((s) => s.k === 'track'));
+    if (hasTrackStep) {
+        pkg.schema = 'de.package/2.6';
     }
 
     if (errors.length > 0) {

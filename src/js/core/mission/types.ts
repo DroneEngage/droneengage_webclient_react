@@ -430,7 +430,33 @@ export interface PerceiveStep extends StepBase {
     on_error?: DoOnError;
 }
 
-export type Step = NavStep | SetStep | GateStep | EmitStep | BranchStep | DoStep | PatternStep | PerceiveStep;
+/**
+ * MP-0217 — a `track` step: a sensor-mission step kind that locks the
+ * bound unit's de_tracker on a perceived track. Exactly one selector:
+ * `target` names a declared target class — the step waits until a
+ * confirmed world-model target of that class carries a tracked member
+ * detection, then resolves that detection's trk/cam and invokes
+ * visual_tracker.lock on the observing unit's matching tracker. `trk`/`cls`
+ * invoke the lock directly on this unit. The pass exit (end/abort/preempt)
+ * sends visual_tracker.unlock once — lock-on only, it never commands flight.
+ */
+export interface TrackSpec {
+    /** a declared target class — resolves to this unit's trk/cam on the confirmed target. */
+    target?: string;
+    /** an explicit detector track id. */
+    trk?: number;
+    /** a detector class label — the tracker holds its first confirmed track of it. */
+    cls?: string;
+}
+
+export interface TrackStep extends StepBase {
+    track: TrackSpec;
+    /** seconds > 0; default 10 (the resolve-or-lock deadline). */
+    timeout?: number;
+    on_error?: DoOnError;
+}
+
+export type Step = NavStep | SetStep | GateStep | EmitStep | BranchStep | DoStep | PatternStep | PerceiveStep | TrackStep;
 
 export type RoleCount = number | { min: number; max: number };
 
@@ -797,6 +823,8 @@ export type SensorStep =
         timeout: number; on_error: 'continue' | 'end' }
     | { id: string; k: 'perceive'; classes: string[]; min_conf: number;
         cam?: string; timeout: number; on_error: 'continue' | 'end' }
+    | { id: string; k: 'track'; target?: string; trk?: number; cls?: string;
+        timeout: number; on_error: 'continue' | 'end' }
     | { id: string; k: 'gate';   event?: string; cond?: GateCond; timeout: number;
         on_timeout: 'continue' | 'end'; when?: unknown; max_age_s?: number }
     | { id: string; k: 'branch'; event: string; timeout: number; then: string; else: string;
@@ -979,9 +1007,11 @@ export interface Package {
      *                    bumps only when a declaration carries `classes`.
      * 'de.package/2.5' — a sensor mission carries a 'perceive' step
      *                    (MP-0215); bumps only when one exists.
+     * 'de.package/2.6' — a sensor mission carries a 'track' step
+     *                    (MP-0217); bumps only when one exists.
      */
     schema: 'de.package/2' | 'de.package/2.1' | 'de.package/2.2' | 'de.package/2.3' |
-            'de.package/2.4' | 'de.package/2.5';
+            'de.package/2.4' | 'de.package/2.5' | 'de.package/2.6';
     op: string;
     /**
      * P4A-02 — "sha256:" + canonical JSON of the whole operation document

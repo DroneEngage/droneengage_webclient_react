@@ -234,6 +234,23 @@ function fn_collectUse(p_op: Operation, p_role: string): RoleUse {
                         }
                         : undefined,
                     spath, mid);
+            } else if ('track' in s) {
+                // MP-0217 — the step compiles to a visual_tracker.lock
+                // invoke (unlock is the supervisor's exit cleanup);
+                // registering it gives CAP-001 the namespace check —
+                // cam-scoped 'visual_tracker_<cam>' family members count
+                // through fn_regAction — and CAP-002 the param
+                // type-check. 'target' resolves trk/cam at run time, so
+                // it registers a bare lock.
+                const t = s.track;
+                pushAction('visual_tracker.lock',
+                    (t !== null && typeof t === 'object')
+                        ? {
+                            ...(t.trk !== undefined ? { trk: t.trk } : {}),
+                            ...(t.cls !== undefined ? { class: t.cls } : {}),
+                        }
+                        : undefined,
+                    spath, mid);
             } else if ('emit' in s) {
                 pushEmit(s.emit, `${spath}.emit`);
             } else if ('gate' in s) {

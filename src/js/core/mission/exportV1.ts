@@ -430,6 +430,8 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
             warnings.push(`branch step '${step.id}' dropped (v1 supports one linear mission)`);
         } else if ('perceive' in step) {
             warnings.push(`perceive step '${step.id}' dropped (v1 has no detector configuration scope)`);
+        } else if ('track' in step) {
+            warnings.push(`track step '${step.id}' dropped (v1 has no tracker lock scope)`);
         }
     }
 

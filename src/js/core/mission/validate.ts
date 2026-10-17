@@ -152,6 +152,8 @@ const PATTERN_KINDS = fn_enumSet('patternKind');
 const PATTERN_FOOTPRINT_KEYS = fn_allowedKeys('patternFootprint');
 /** MP-0215 — the perceive {classes, min_conf, cam?} block's keys. */
 const PERCEIVE_SPEC_KEYS = fn_allowedKeys('perceiveSpec');
+/** MP-0217 — the track {target|trk|cls} block's keys. */
+const TRACK_SPEC_KEYS = fn_allowedKeys('trackSpec');
 
 /** P4B-03A — cam_trigger {dist_m} object keys and lane_actions lists. */
 const CAM_TRIGGER_OBJ_KEYS: ReadonlySet<string> = new Set(['dist_m']);
@@ -554,6 +556,12 @@ interface EventCtx {
      * need one of these as the trigger.
      */
     targetEvents: ReadonlySet<string>;
+    /**
+     * MP-0217 — the operation's declared target classes (events with a
+     * `target` declaration): the set a track step's `target` selector
+     * resolves against.
+     */
+    targetClasses: ReadonlySet<string>;
     /** P4B-01 — the operation declares its search `area` (allocate 'op.area' check). */
     hasArea: boolean;
     /** P4B-09 — seconds before a pending approval is denied (params.approval_timeout_s, default 120). */
@@ -1144,6 +1152,53 @@ function fn_validatePerceiveStep(step: Record<string, unknown>, path: string, ct
     }
 }
 
+/**
+ * MP-0217 — a `track` step: a sensor-mission step kind that locks the
+ * bound unit's de_tracker on a perceived track ({track:{target|trk|cls},
+ * timeout?, on_error?}). `target` names a declared target class — the
+ * step waits for a confirmed world-model target; `trk`/`cls` lock
+ * directly. Shape only — the tracker advert check is CAP-001's.
+ */
+function fn_validateTrackStep(step: Record<string, unknown>, path: string, ctx: StepCtx, err: Sink): void {
+    if (!ctx.sensor) {
+        err(path, 'track steps are for sensor missions only');
+        return;
+    }
+    const t = step.track;
+    if (!fn_isObject(t)) {
+        err(`${path}.track`, 'track must be an object {target|trk|cls}');
+        return;
+    }
+    for (const k of Object.keys(t)) {
+        if (!TRACK_SPEC_KEYS.has(k)) {
+            err(`${path}.track.${k}`, `unknown key '${k}' in track — allowed: ${[...TRACK_SPEC_KEYS].join(', ')}`);
+        }
+    }
+    const sels = ['target', 'trk', 'cls'].filter((k) => t[k] !== undefined);
+    if (sels.length !== 1) {
+        err(`${path}.track`, `track needs exactly one of target|trk|cls (found ${sels.length === 0 ? 'none' : sels.join('+')})`);
+    }
+    if (t.target !== undefined) {
+        if (typeof t.target !== 'string' || !RE_ID.test(t.target)) {
+            err(`${path}.track.target`, `target must be a target class name matching ${RE_ID.source}`);
+        } else if (!ctx.targetClasses.has(t.target)) {
+            err(`${path}.track.target`, `unknown target '${t.target}' — no event declares it as a target class`);
+        }
+    }
+    if (t.trk !== undefined && (!fn_isInt(t.trk) || t.trk < 1)) {
+        err(`${path}.track.trk`, 'trk must be an integer >= 1');
+    }
+    if (t.cls !== undefined && (typeof t.cls !== 'string' || t.cls.length === 0)) {
+        err(`${path}.track.cls`, 'cls must be a non-empty detector label string');
+    }
+    if (step.timeout !== undefined && (!fn_isNum(step.timeout) || step.timeout <= 0)) {
+        err(`${path}.timeout`, 'track timeout must be a number > 0 (seconds; default 10)');
+    }
+    if (step.on_error !== undefined && (typeof step.on_error !== 'string' || !DO_ON_ERROR.has(step.on_error))) {
+        err(`${path}.on_error`, `on_error must be one of ${[...DO_ON_ERROR].join('|')}`);
+    }
+}
+
 /* ------------------------------------------------------------------ *
  *  P4B-03A — pattern steps                                             *
  * ------------------------------------------------------------------ */
@@ -1564,9 +1619,9 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
         ctx.stepIds.add(id);
     }
 
-    const kinds = ['nav', 'set', 'gate', 'emit', 'branch', 'do', 'perceive', 'pattern'].filter((k) => step[k] !== undefined);
+    const kinds = ['nav', 'set', 'gate', 'emit', 'branch', 'do', 'perceive', 'track', 'pattern'].filter((k) => step[k] !== undefined);
     if (kinds.length !== 1) {
-        err(path, `step '${JSON.stringify(id)}' must have exactly one of nav|set|gate|emit|branch|do|perceive|pattern (found ${kinds.length === 0 ? 'none' : kinds.join('+')})`);
+        err(path, `step '${JSON.stringify(id)}' must have exactly one of nav|set|gate|emit|branch|do|perceive|track|pattern (found ${kinds.length === 0 ? 'none' : kinds.join('+')})`);
     }
     if (step.actions !== undefined && step.nav === undefined && step.pattern === undefined) {
         err(`${path}.actions`, 'actions are allowed on nav and pattern steps only');
@@ -1590,8 +1645,8 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
     if (step.payload_from !== undefined && kinds[0] !== 'emit') {
         warn(`${path}.payload_from`, 'payload_from applies to emit steps only — ignored');
     }
-    if (step.on_error !== undefined && kinds[0] !== 'do' && kinds[0] !== 'perceive') {
-        warn(`${path}.on_error`, 'on_error applies to do and perceive steps only — ignored');
+    if (step.on_error !== undefined && kinds[0] !== 'do' && kinds[0] !== 'perceive' && kinds[0] !== 'track') {
+        warn(`${path}.on_error`, 'on_error applies to do, perceive and track steps only — ignored');
     }
     if (step.with !== undefined && kinds[0] !== 'do') {
         warn(`${path}.with`, 'with applies to do steps only — ignored');
@@ -1629,6 +1684,7 @@ function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: Ste
         case 'branch': fn_validateBranchStep(step, path, ctx, err, warn); break;
         case 'do':     fn_validateDoStep(step, path, ctx, err, warn); break;
         case 'perceive': fn_validatePerceiveStep(step, path, ctx, err); break;
+        case 'track':   fn_validateTrackStep(step, path, ctx, err); break;
         case 'pattern': fn_validatePatternStep(step, path, ctx, err, warn); break;
     }
 }
@@ -2855,6 +2911,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     roleMax,
                     registry,
                     targetEvents,
+                    targetClasses,
                     hasArea,
                     approvalTimeoutS,
                     roleRequires: fn_isObject(roleObj)
@@ -2971,7 +3028,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     }
     // P4A-02 — phases/end rules check wait events at root scope (no
     // roleRequires — they are not inside a role library).
-    const rootCtx: EventCtx = { declared, sticky, roles: roleNames, roleMax, registry, targetEvents, hasArea, approvalTimeoutS };
+    const rootCtx: EventCtx = { declared, sticky, roles: roleNames, roleMax, registry, targetEvents, targetClasses, hasArea, approvalTimeoutS };
 
     // Phases (no execution semantics in P1 — carried to the package).
     if (doc.phases !== undefined) {
