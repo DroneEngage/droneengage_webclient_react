@@ -466,6 +466,24 @@ describe('ClssFlowView — the running plan (SG-03)', () => {
             .not.toContain('load or import one on the Map tab');
     });
 
+    test('a row-absent reply (mission: null) settles as "not archived"', () => {
+        mockFacade = { API_loadMission: jest.fn() };
+        fn_seedRun(c_runHash, 'flow_test');
+        const { view } = renderFlow();
+        act(() => { view.querySelector('[data-role="flow-load-run"]').click(); });
+        const c_rq = mockFacade.API_loadMission.mock.calls[0][2].rq;
+        act(() => {
+            // the storage server's miss reply — {s:'OK', mission:null, rq}
+            js_eventEmitter.fn_dispatch(js_event.EE_Mission_Loaded, {
+                rq: c_rq, s: 'OK', mission: null,
+            });
+        });
+        expect(view.querySelector('[data-role="flow-run-missing"]')).not.toBeNull();
+        // the button re-arms — nothing stays stuck on 'loading…'
+        expect(view.querySelector('[data-role="flow-load-run"]')
+            .textContent).toContain('load its plan');
+    });
+
     test('a different op loaded -> the mismatch strip; offline -> the offline note', () => {
         const { view } = renderFlow();
         act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });

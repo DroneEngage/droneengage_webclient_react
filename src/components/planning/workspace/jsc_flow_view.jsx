@@ -187,14 +187,24 @@ export function ClssFlowView(p_props) {
         && (c_op === null || c_wsHash !== c_runHash);
     const c_readOnly = c_view !== null;
 
-    const m_runLoadRef = useRef(null);                      // {rq, run, op_hash} | null
-    const [m_runLoadMsg, setRunLoadMsg] = useState(null);   // 'loading' | 'missing' | 'offline'
+    const m_runLoadRef = useRef(null);                      // {rq, run, op_hash, timer} | null
+    const [m_runLoadMsg, setRunLoadMsg] = useState(null);   // 'loading' | 'missing' | 'offline' | 'noreply'
 
     // a different run clears a stale load status + pending correlation
     useEffect(() => {
         setRunLoadMsg(null);
-        m_runLoadRef.current = null;
+        if (m_runLoadRef.current !== null) {
+            clearTimeout(m_runLoadRef.current.timer);
+            m_runLoadRef.current = null;
+        }
     }, [c_runHash]);
+
+    // unmount — a pending timer must not fire setState on a dead view
+    useEffect(() => () => {
+        if (m_runLoadRef.current !== null) {
+            clearTimeout(m_runLoadRef.current.timer);
+        }
+    }, []);
 
     // the snapshot row reply — rq-correlated (fn_rowPayload, same as templates)
     useEventSubscription(js_event.EE_Mission_Loaded, (p_payload) => {
@@ -202,6 +212,7 @@ export function ClssFlowView(p_props) {
         if (c_pend === null) return;
         const c_row = fn_rowPayload(p_payload, c_pend.rq);
         if (c_row === null) return;                         // not our request
+        clearTimeout(c_pend.timer);
         m_runLoadRef.current = null;
         if (c_row.error !== undefined || c_row.doc === null || c_row.doc === undefined) {
             setRunLoadMsg('missing');
@@ -225,7 +236,13 @@ export function ClssFlowView(p_props) {
             return;
         }
         const c_rq = 'sgv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-        m_runLoadRef.current = { rq: c_rq, run: c_activeRun.run_id, op_hash: c_runHash };
+        // the archive may silently drop the request — settle on timeout
+        const c_timer = setTimeout(() => {
+            if (m_runLoadRef.current === null || m_runLoadRef.current.rq !== c_rq) return;
+            m_runLoadRef.current = null;
+            setRunLoadMsg('noreply');
+        }, 8000);
+        m_runLoadRef.current = { rq: c_rq, run: c_activeRun.run_id, op_hash: c_runHash, timer: c_timer };
         setRunLoadMsg('loading');
         c_facade.API_loadMission('_general_', fn_opsnapMissionId(c_runHash), { rq: c_rq });
     }, [c_activeRun, c_runHash]);
@@ -1146,7 +1163,10 @@ export function ClssFlowView(p_props) {
         : (m_runLoadMsg === 'offline')
             ? <span className="text-warning" data-role="flow-run-offline">
                 {fn_T('flowRunOffline', 'offline — cannot reach the archive')}</span>
-            : null;
+            : (m_runLoadMsg === 'noreply')
+                ? <span className="text-warning" data-role="flow-run-noreply">
+                    {fn_T('flowRunNoReply', 'no reply from the archive — try again')}</span>
+                : null;
 
     if (c_op === null || c_layout === null) {
         return (

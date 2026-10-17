@@ -94,13 +94,21 @@ export function fn_isTemplateRow(p_row) {
 /** extract a {rq}-matched single-row payload into {missionId, doc}. */
 export function fn_rowPayload(p_payload, p_rq) {
     if (p_payload === null || p_payload === undefined) return null;
-    if (p_payload.rq != null && p_payload.rq !== p_rq) return null;
+    if (typeof p_payload === 'string') {
+        // the comm server's bare-text failures carry no rq to match
+        return p_payload.startsWith('Error') ? { error: p_payload } : null;
+    }
+    if (p_payload.rq !== p_rq) return null;
+    if (p_payload.list === true) return null;
     const c_s = p_payload.s;
     if (typeof c_s === 'string' && c_s.startsWith('ERROR')) {
         return { error: c_s.slice(5).replace(/^:/, '') };
     }
     const m = p_payload.mission;
-    if (m === null || m === undefined || typeof m !== 'object') return null;
+    if (m === null || m === undefined || typeof m !== 'object') {
+        // a matched reply carrying no row — 'not archived', not noise
+        return { missionId: p_payload.missionId ?? null, doc: null };
+    }
     return {
         missionId: m.missionId || m.id,
         name: m.name,
