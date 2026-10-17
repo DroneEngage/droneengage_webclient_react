@@ -800,27 +800,32 @@ export class ClssRunTimeline extends React.Component {
                         {fn_T('runTlLabels', 'labels')}
                     </button>
                     {c_now.tq === 0 &&
-                        <span className="badge bg-secondary ms-auto" data-role="run-tl-tq0"
+                        <span className="badge bg-secondary" data-role="run-tl-tq0"
                             title={fn_T('runTq0', 'no fleet clock — relative time shown')}>
                             {fn_T('runLocalClock', 'local clock')}</span>}
-                    {/* export the shown window — same dark-glass chip
-                        the collab diagram floats on its canvas
-                        (.cb-export), pinned inline at the bar's right */}
-                    <div className="cb-export tl-export" data-role="run-tl-export">
-                        <button type="button"
-                            data-role="run-tl-exp-svg"
-                            title={fn_T('runTlExpSvg', 'download the timeline as .svg')}
-                            onClick={this.fn_exportSvg}>svg</button>
-                        <button type="button"
-                            data-role="run-tl-exp-mmd"
-                            title={fn_T('runTlExpMmd', 'download a Mermaid gantt (.mmd)')}
-                            onClick={this.fn_exportMmd}>mmd</button>
-                    </div>
+                </div>
+                {/* export the shown window — the same dark-glass chip
+                    the collab diagram floats on its canvas
+                    (.cb-export), anchored to the card's top-right */}
+                <div className="cb-export" data-role="run-tl-export">
+                    <button type="button"
+                        data-role="run-tl-exp-svg"
+                        title={fn_T('runTlExpSvg', 'download the timeline as .svg')}
+                        onClick={this.fn_exportSvg}>svg</button>
+                    <button type="button"
+                        data-role="run-tl-exp-mmd"
+                        title={fn_T('runTlExpMmd', 'download a Mermaid gantt (.mmd)')}
+                        onClick={this.fn_exportMmd}>mmd</button>
                 </div>
 
                 {/* scrollable rows area */}
                 <div ref={this.m_areaRef} data-role="run-timeline-area"
-                    style={{ height: c_viewH + C_AXIS_H, overflowY: 'auto', position: 'relative' }}
+                    // overflowY:'auto' alone computes overflow-x to
+                    // auto too — a bar/mark/gridline 1px past the right
+                    // edge then pops a horizontal scrollbar track that
+                    // reads as a stray line; x overflow must clip
+                    style={{ height: c_viewH + C_AXIS_H, overflowY: 'auto',
+                        overflowX: 'hidden', position: 'relative' }}
                     onScroll={(e) => this.setState({ m_scroll: e.currentTarget.scrollTop })}
                     onDoubleClick={(e) => this.fn_onDblClick(e)}
                     onMouseDown={(e) => this.fn_onDragStart(e)}
@@ -876,6 +881,9 @@ export class ClssRunTimeline extends React.Component {
                                 style={{
                                     position: 'absolute', left: 0, top: 0,
                                     zIndex: 1, pointerEvents: 'none',
+                                    // same clip as the lanes — no edge
+                                    // strokes under the name column
+                                    clipPath: `inset(0 0 0 ${C_LABEL_W}px)`,
                                 }}>
                                 <defs>
                                     <marker id={`${this.m_svgId}-h`}
@@ -1030,6 +1038,14 @@ class ClssRunTimelineRow extends React.Component {
                     <div className="text-muted"
                         style={{ fontSize: '10px' }}>{c_row.role}</div>
                 </div>
+                {/* lane content — clip-path keeps bars/marks whose
+                    x lands left of the name column (started before
+                    the window) from painting under the labels */}
+                <div style={{
+                    position: 'absolute', top: 0, left: 0,
+                    right: 0, bottom: 0,
+                    clipPath: `inset(0 0 0 ${C_LABEL_W}px)`,
+                }}>
                 {/* nav bars */}
                 {c_row.bars.map((b, i) => (
                     <div key={'b' + i}
@@ -1118,6 +1134,7 @@ class ClssRunTimelineRow extends React.Component {
                             {l.text}
                         </div>);
                 })}
+                </div>
             </div>
         );
     }

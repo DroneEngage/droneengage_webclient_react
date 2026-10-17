@@ -685,7 +685,7 @@ export class ClssCollabDiagram extends React.Component {
                             onClick={this.fn_exportSvg}>svg</button>
                         <button type="button" data-role="cb-exp-mmd"
                             title={fn_T('collab.exp.mmd', 'download a Mermaid flowchart (.mmd)')}
-                            onClick={this.fn_exportMmd}>mermaid</button>
+                            onClick={this.fn_exportMmd}>mmd</button>
                     </div>)}
                 <svg className="cb-svg" viewBox={`0 0 ${C_W} ${C_H}`}
                     xmlns="http://www.w3.org/2000/svg"

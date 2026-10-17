@@ -96,13 +96,6 @@
     background: rgba(255, 255, 255, .38);
 }
 
-/* the timeline's svg/mmd chip — same dark-glass pills as the collab
- * diagram's .cb-export (jsc_collab_diagram.css), but pinned inline in
- * the toolbar instead of floating on the canvas */
-.cb-export.tl-export {
-    position: static;
-}
-
 /* a story beat written on its timeline lane (top 4px + 22px = the
  * C_ROW_H-8 nav-bar band in jsc_run_timeline.jsx) */
 .de-run-tl-story {
