@@ -158,15 +158,6 @@
     stroke-width: 2.4;
 }
 
-/* faint parallel strokes beside an arrow when its role is carried by
- * several live units (the 'many' cue, matching the actor's stack rings) */
-.cb-msg .cb-echo {
-    fill: none;
-    stroke: #868e96;
-    stroke-width: 1;
-    opacity: 0.35;
-}
-
 /* a fat invisible stroke under each arrow so thin/overlapping
  * curves stay clickable */
 .cb-msg .cb-hit {
@@ -232,7 +223,6 @@
 .cb-legend .cb-lg.dead   { background: repeating-linear-gradient(90deg, #ff6b6b 0 4px, transparent 4px 7px); }
 .cb-legend .cb-lg.comet  { background: radial-gradient(circle, #fff 40%, transparent 60%); }
 .cb-legend .cb-lg.ring   { background: transparent; border: 1.5px solid #adb5bd; border-radius: 50%; height: 10px; width: 10px; }
-.cb-legend .cb-lg.echo   { background: repeating-linear-gradient(180deg, rgba(173, 181, 189, 0.45) 0 1px, transparent 1px 3px); height: 7px; }
 
 @media (prefers-reduced-motion: reduce) {
     .cb-pulse { animation: none; display: none; }

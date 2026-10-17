@@ -335,7 +335,7 @@ describe('ClssCollabDiagram', () => {
         expect(view.querySelector('[data-role="cb-exp-mmd"]')).not.toBeNull();
     });
 
-    test('a role carried by several units draws stack rings + faint echo strokes; chips stay', () => {
+    test('a role carried by several units draws stack rings + chips; no echo strokes', () => {
         const g = fn_graph();
         const times = fn_times(g);
         const role = g.actors.find((a) => a.kind === 'role');
@@ -349,14 +349,8 @@ describe('ClssCollabDiagram', () => {
         const chips = [...actor.querySelectorAll('.cb-units [data-unit]')]
             .map((el) => el.getAttribute('data-unit')).sort();
         expect(chips).toEqual(['s1', 's2', 's3']);
-        // every arrow touching the role gets two faint echoes; others none
-        const touching = new Set(g.messages
-            .filter((m) => m.from === role.id || m.to === role.id)
-            .map((m) => m.id));
-        expect(touching.size).toBeGreaterThan(0);
-        for (const el of view.querySelectorAll('.cb-msg')) {
-            const want = touching.has(el.getAttribute('data-mid')) ? 2 : 0;
-            expect(el.querySelectorAll('.cb-echo').length).toBe(want);
-        }
+        // no faint echo strokes on the arrows — the stack rings and the
+        // unit chips already carry the 'many' cue
+        expect(view.querySelectorAll('.cb-echo').length).toBe(0);
     });
 });

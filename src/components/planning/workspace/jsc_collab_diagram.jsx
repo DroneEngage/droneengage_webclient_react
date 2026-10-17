@@ -96,7 +96,6 @@ const C_STATIC_CSS = `
 .cb-msg[data-state="dead"] .cb-badge rect{stroke:#e03131}
 .cb-msg[data-state="forming"] .cb-arrow{stroke-width:2.4}
 .cb-msg[data-dim="1"]{opacity:.14}
-.cb-msg .cb-echo{fill:none;stroke:#adb5bd;stroke-width:1;opacity:.35}
 .cb-msg[data-focus="1"] .cb-event{fill:#212529;font-weight:600}
 .cb-msg .cb-hit{display:none}
 .cb-delta{fill:#0ca678;font-size:8.5px;stroke:none}
@@ -543,22 +542,6 @@ export class ClssCollabDiagram extends React.Component {
             if (sends > 1) {
                 arrowStyle.strokeWidth = 1.6 + Math.min(sends - 1, 8) * 0.4;
             }
-            /* multi-unit role on either end: faint echo strokes beside
-             * the arrow hint the traffic rides several units (cap 2,
-             * matching the two stack circles on the actor). */
-            const unitsAt = (id) => this.props.p_unitsByRole?.[id]?.length ?? 0;
-            const c_echo = Math.min(Math.max(unitsAt(m.from), unitsAt(m.to)) - 1, 2);
-            let c_echoTf = null;
-            if (c_echo > 0) {
-                const dx = to.x - from.x;
-                const dy = to.y - from.y;
-                const len = Math.hypot(dx, dy);
-                const [nx, ny] = len > 0 ? [-dy / len, dx / len] : [0.7, -0.7];
-                c_echoTf = [];
-                for (let k = 1; k <= c_echo; k++) {
-                    c_echoTf.push(`translate(${nx * k * 5},${ny * k * 5})`);
-                }
-            }
             arrows.push(
                 <g key={m.id} className="cb-msg" data-mid={m.id}
                     data-state={state} data-num={m.num}
@@ -571,9 +554,6 @@ export class ClssCollabDiagram extends React.Component {
                     }}>
                     <title>{this.fn_tooltip(m)}</title>
                     {sel && <path className="cb-arrow cb-glow" d={d} />}
-                    {c_echoTf !== null && c_echoTf.map((tf, k) => (
-                        <path key={k} className="cb-echo" d={d} transform={tf}
-                            style={{ stroke: baseStroke ?? undefined }} />))}
                     <path className="cb-arrow" d={d} style={arrowStyle} />
                     <path className="cb-hit" d={d} />
                     <g className="cb-badge" transform={`translate(${labelAt.x},${labelAt.y})`}>
@@ -714,7 +694,6 @@ export class ClssCollabDiagram extends React.Component {
                     <span><i className="cb-lg grey" />{fn_T('collab.lg.unknown', 'sender not reported')}</span>
                     <span><i className="cb-lg dead" />{fn_T('collab.lg.dead', 'never fires')}</span>
                     <span><i className="cb-lg ring" />{fn_T('collab.lg.count', 'role x count')}</span>
-                    <span><i className="cb-lg echo" />{fn_T('collab.lg.echo', 'many units on a role')}</span>
                 </div>
             </div>);
     }
