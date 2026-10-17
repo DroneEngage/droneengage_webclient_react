@@ -55,12 +55,19 @@ const fn_deltaBadge = (p_ms) => {
 export class ClssRunCollab extends React.Component {
     constructor(props) {
         super(props);
-        this.state = { m_sel: null };   // message id / 'x<index>' extra
+        this.state = { m_sel: null, m_selActor: null };   // message id / actor id
     }
 
-    /** arrow/row click — seek the replay cursor or flash the lane. */
+    /** arrow/row click — seek the replay cursor or flash the lane.
+     *  Clicking the selected one again (or the canvas) releases the
+     *  focus: the diagram's arrows return to normal. */
     fn_select(p_id, p_t, p_unit) {
-        this.setState({ m_sel: p_id });
+        if (p_id === null || p_id === undefined ||
+            p_id === this.state.m_sel) {
+            this.setState({ m_sel: null, m_selActor: null });
+            return;
+        }
+        this.setState({ m_sel: p_id, m_selActor: null });
         if (typeof p_t === 'number' &&
             typeof this.props.p_onSeek === 'function') {
             this.props.p_onSeek(p_t);
@@ -68,6 +75,11 @@ export class ClssRunCollab extends React.Component {
             p_unit !== '?' && typeof this.props.p_onFlashUnit === 'function') {
             this.props.p_onFlashUnit(p_unit);
         }
+    }
+
+    /** actor click — isolate its incident arrows (toggle off on re-click). */
+    fn_selectActor(p_id) {
+        this.setState({ m_sel: null, m_selActor: p_id ?? null });
     }
 
     /** the freshest formed message — the panel reports it 'arriving'. */
@@ -168,6 +180,8 @@ export class ClssRunCollab extends React.Component {
                     p_cursor={c_cursor}
                     p_showFuture={false}
                     p_selected={c_sel}
+                    p_actorSel={this.state.m_selActor}
+                    fn_onActorSelect={(id) => this.fn_selectActor(id)}
                     p_unitsByRole={c_model.units}
                     p_firedBy={new Map(Object.entries(c_model.firedBy ?? {}))}
                     p_deltas={c_model.deltas}

@@ -151,6 +151,23 @@ describe('ClssRunCollab mount', () => {
         expect(lane.className).toContain('run-tl-flash');
     });
 
+    test('clicking the selected row again releases the arrow focus', () => {
+        const run = fn_run();
+        const { view } = render({ p_run: run });
+        act(() => {
+            view.querySelector('[data-role="run-tl-diagram"]')
+                .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        const row = view.querySelector('[data-role="rcb-row"]');
+        act(() => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(row.className).toContain('sel');
+        expect(view.querySelector('.cb-msg[data-focus="1"]')).not.toBeNull();
+        act(() => { row.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(row.className).not.toContain('sel');
+        expect(view.querySelector('.cb-msg[data-focus="1"]')).toBeNull();
+        expect(view.querySelector('.cb-msg[data-dim="1"]')).toBeNull();
+    });
+
     test('in replay a row click seeks the cursor (p_onSeek)', () => {
         const run = fn_run();
         const seeks = [];

@@ -15,7 +15,10 @@
  *     p_showFuture   plan: ghost the not-yet-formed arrows; live: hide
  *                    them entirely (no arrow/badge/comet after cursor)
  *     p_selected     selected message id (glow)
- *     fn_onSelect    (id) on arrow click
+ *     fn_onSelect    (id | null) on arrow click
+ *     p_actorSel     focused actor id — its incident arrows stay lit,
+ *                    every other arrow fades; click again clears
+ *     fn_onActorSelect (id | null) on actor click
  *     p_flags        optional Map<id -> 'warn'|'dead'> — a finding badge
  *                    ('!') drawn on the arrow's number badge (CS-04)
  *     p_unitsByRole  optional {role -> [unitId]} — run mode chips
@@ -71,6 +74,7 @@ const C_STATIC_CSS = `
 .cb-actor .cb-dot{fill:#f8f9fa;stroke-width:2}
 .cb-actor .cb-stack{fill:#e9ecef;stroke:#adb5bd;stroke-width:1}
 .cb-actor[data-dim="1"]{opacity:.4}
+.cb-actor[data-focus="1"] .cb-dot{stroke-width:4}
 .cb-actor .cb-name{fill:#212529;font-size:11px;font-weight:600}
 .cb-actor .cb-sub{fill:#868e96;font-size:9px}
 .cb-actor .cb-units rect{fill:#e9ecef;stroke:#adb5bd}
@@ -91,6 +95,10 @@ const C_STATIC_CSS = `
 .cb-msg[data-state="dead"] .cb-arrow{stroke:#e03131;stroke-dasharray:4 4}
 .cb-msg[data-state="dead"] .cb-badge rect{stroke:#e03131}
 .cb-msg[data-state="forming"] .cb-arrow{stroke-width:2.4}
+.cb-msg[data-dim="1"]{opacity:.14}
+.cb-msg .cb-echo{fill:none;stroke:#adb5bd;stroke-width:1;opacity:.35}
+.cb-msg[data-focus="1"] .cb-event{fill:#212529;font-weight:600}
+.cb-msg .cb-hit{display:none}
 .cb-delta{fill:#0ca678;font-size:8.5px;stroke:none}
 .cb-delta-warn{fill:#e8590c}
 .cb-comet,.cb-pulse{display:none}
@@ -445,6 +453,21 @@ export class ClssCollabDiagram extends React.Component {
         const cur = this.fn_current(g.messages, cursor);
         const reducedNow = reduced ? 0 : (this.state.m_now || performance.now());
 
+        /* focus: the selected message, plus every arrow touching the
+         * focused actor — those stay lit on top, the rest fade */
+        const selId = this.props.p_selected ?? null;
+        const actorSel = this.props.p_actorSel ?? null;
+        const focusIds = (selId === null && actorSel === null) ? null
+            : new Set(g.messages
+                .filter((m) => m.id === selId ||
+                    (actorSel !== null && (m.from === actorSel || m.to === actorSel)))
+                .map((m) => m.id));
+        /* actors an incident arrow still leads to — kept lit too */
+        const focusActors = actorSel === null ? null
+            : new Set([actorSel, ...g.messages
+                .filter((m) => m.from === actorSel || m.to === actorSel)
+                .flatMap((m) => [m.from, m.to])]);
+
         /* per directed actor pair: a deterministic slot so paired
          * arrows bend to opposite sides and same-direction arrows fan */
         const dirCount = new Map();
@@ -500,6 +523,7 @@ export class ClssCollabDiagram extends React.Component {
                 cometCurve = cv;
             }
             const sel = this.props.p_selected === m.id;
+            const dimmed = focusIds !== null && !focusIds.has(m.id);
             const comet = state === 'forming' && cometCurve !== null;
             const cometAt = comet
                 ? this.fn_bezier(cometCurve,
@@ -519,14 +543,39 @@ export class ClssCollabDiagram extends React.Component {
             if (sends > 1) {
                 arrowStyle.strokeWidth = 1.6 + Math.min(sends - 1, 8) * 0.4;
             }
+            /* multi-unit role on either end: faint echo strokes beside
+             * the arrow hint the traffic rides several units (cap 2,
+             * matching the two stack circles on the actor). */
+            const unitsAt = (id) => this.props.p_unitsByRole?.[id]?.length ?? 0;
+            const c_echo = Math.min(Math.max(unitsAt(m.from), unitsAt(m.to)) - 1, 2);
+            let c_echoTf = null;
+            if (c_echo > 0) {
+                const dx = to.x - from.x;
+                const dy = to.y - from.y;
+                const len = Math.hypot(dx, dy);
+                const [nx, ny] = len > 0 ? [-dy / len, dx / len] : [0.7, -0.7];
+                c_echoTf = [];
+                for (let k = 1; k <= c_echo; k++) {
+                    c_echoTf.push(`translate(${nx * k * 5},${ny * k * 5})`);
+                }
+            }
             arrows.push(
                 <g key={m.id} className="cb-msg" data-mid={m.id}
                     data-state={state} data-num={m.num}
                     data-count={sends > 1 ? sends : undefined}
-                    onClick={() => this.props.fn_onSelect?.(m.id)}>
+                    data-dim={dimmed ? '1' : '0'}
+                    data-focus={sel ? '1' : undefined}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        this.props.fn_onSelect?.(sel ? null : m.id);
+                    }}>
                     <title>{this.fn_tooltip(m)}</title>
                     {sel && <path className="cb-arrow cb-glow" d={d} />}
+                    {c_echoTf !== null && c_echoTf.map((tf, k) => (
+                        <path key={k} className="cb-echo" d={d} transform={tf}
+                            style={{ stroke: baseStroke ?? undefined }} />))}
                     <path className="cb-arrow" d={d} style={arrowStyle} />
+                    <path className="cb-hit" d={d} />
                     <g className="cb-badge" transform={`translate(${labelAt.x},${labelAt.y})`}>
                         <rect x="-13" y="-8" width="26" height="16" rx="8" />
                         <text x="0" y="4" textAnchor="middle">{m.num}</text>
@@ -563,20 +612,41 @@ export class ClssCollabDiagram extends React.Component {
                 </g>);
         }
 
+        /* focused arrows repaint last — on top of the faded fan */
+        if (focusIds !== null) {
+            const litArr = [];
+            const dimArr = [];
+            for (const el of arrows) {
+                (focusIds.has(el.props['data-mid']) ? litArr : dimArr).push(el);
+            }
+            arrows.length = 0;
+            arrows.push(...dimArr, ...litArr);
+        }
+
         const body = [];
         for (const a of g.actors) {
             const p = pos.get(a.id);
             if (p === undefined) continue;
             const n = fn_countOf(a.count);
             const color = fn_actorColor(a);
-            const dim = lit.size > 0 && !lit.has(a.id);
+            const dim = (lit.size > 0 && !lit.has(a.id)) ||
+                (focusActors !== null && !focusActors.has(a.id));
             const units = this.props.p_unitsByRole?.[a.id] ?? null;
+            /* the 'many' stack shows for a declared count (plan) AND for
+             * several live units sharing the role (run chips s1/s2/s3) */
+            const multi = Math.max(n, units !== null ? units.length : 0);
             body.push(
                 <g key={a.id} className="cb-actor" data-actor={a.id}
                     data-dim={dim ? '1' : '0'}
-                    transform={`translate(${p.x},${p.y})`}>
-                    {n > 1 && <circle className="cb-stack" cx="-3.5" cy="-3.5" r={C_ACTOR_R} />}
-                    {n > 1 && <circle className="cb-stack" cx="3.5" cy="3.5" r={C_ACTOR_R} />}
+                    data-focus={a.id === actorSel ? '1' : undefined}
+                    transform={`translate(${p.x},${p.y})`}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        this.props.fn_onActorSelect?.(
+                            a.id === actorSel ? null : a.id);
+                    }}>
+                    {multi > 1 && <circle className="cb-stack" cx="-3.5" cy="-3.5" r={C_ACTOR_R} />}
+                    {multi > 1 && <circle className="cb-stack" cx="3.5" cy="3.5" r={C_ACTOR_R} />}
                     <circle className="cb-dot" r={C_ACTOR_R}
                         style={{ stroke: color, color }} />
                     <g style={{ color }}>{fn_icon(a.icon)}</g>
@@ -620,6 +690,10 @@ export class ClssCollabDiagram extends React.Component {
                 <svg className="cb-svg" viewBox={`0 0 ${C_W} ${C_H}`}
                     xmlns="http://www.w3.org/2000/svg"
                     ref={(e) => { this.m_svg = e; }}
+                    onClick={() => {
+                        this.props.fn_onSelect?.(null);
+                        this.props.fn_onActorSelect?.(null);
+                    }}
                     role="img" aria-label="collaboration diagram">
                     {c_static && <style>{C_STATIC_CSS}</style>}
                     <defs>
@@ -640,6 +714,7 @@ export class ClssCollabDiagram extends React.Component {
                     <span><i className="cb-lg grey" />{fn_T('collab.lg.unknown', 'sender not reported')}</span>
                     <span><i className="cb-lg dead" />{fn_T('collab.lg.dead', 'never fires')}</span>
                     <span><i className="cb-lg ring" />{fn_T('collab.lg.count', 'role x count')}</span>
+                    <span><i className="cb-lg echo" />{fn_T('collab.lg.echo', 'many units on a role')}</span>
                 </div>
             </div>);
     }

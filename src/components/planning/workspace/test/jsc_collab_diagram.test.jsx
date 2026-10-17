@@ -112,6 +112,82 @@ describe('ClssCollabDiagram', () => {
         expect(sel).toBe(picked.id);
     });
 
+    test('selection focuses one arrow: it paints last, others dim; click-away resets', () => {
+        const g = fn_graph();
+        const times = fn_times(g);
+        const sel = g.messages[0].id;
+        let got = 'unset';
+        const { view } = render({
+            p_graph: g, p_times: times, p_cursor: 999999,
+            p_showFuture: true, p_selected: sel,
+            fn_onSelect: (id) => { got = id; },
+        });
+        const dimmed = [...view.querySelectorAll('.cb-msg[data-dim="1"]')];
+        const lit = [...view.querySelectorAll('.cb-msg[data-dim="0"]')];
+        expect(dimmed.length).toBe(g.messages.length - 1);
+        expect(lit.length).toBe(1);
+        expect(lit[0].getAttribute('data-mid')).toBe(sel);
+        // the focused arrow paints last inside .cb-arrows (on top)
+        const last = view.querySelector('.cb-arrows').lastElementChild;
+        expect(last.getAttribute('data-mid')).toBe(sel);
+        // clicking the selected arrow releases the focus (null)
+        act(() => {
+            lit[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(got).toBeNull();
+        // and so does a bare click on the canvas / an actor
+        got = 'unset';
+        act(() => {
+            view.querySelector('.cb-svg')
+                .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(got).toBeNull();
+    });
+
+    test('actor focus: its incident arrows stay lit on top, the rest fade', () => {
+        const g = fn_graph();
+        const times = fn_times(g);
+        const counts = new Map();
+        for (const m of g.messages) {
+            counts.set(m.from, (counts.get(m.from) ?? 0) + 1);
+            counts.set(m.to, (counts.get(m.to) ?? 0) + 1);
+        }
+        const actor = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+        const incident = new Set(g.messages
+            .filter((m) => m.from === actor || m.to === actor)
+            .map((m) => m.id));
+        let got = 'unset';
+        const { view } = render({
+            p_graph: g, p_times: times, p_cursor: 999999,
+            p_showFuture: true, p_actorSel: actor,
+            fn_onActorSelect: (id) => { got = id; },
+        });
+        const lit = [...view.querySelectorAll('.cb-msg[data-dim="0"]')]
+            .map((el) => el.getAttribute('data-mid'));
+        expect(new Set(lit)).toEqual(incident);
+        expect(view.querySelector(`.cb-actor[data-actor="${actor}"]`)
+            .getAttribute('data-focus')).toBe('1');
+        // lit arrows paint after the dimmed ones (on top)
+        const kids = [...view.querySelector('.cb-arrows').children];
+        const dimTail = kids.findIndex(
+            (el) => el.getAttribute('data-dim') === '0');
+        expect(kids.slice(0, dimTail).every(
+            (el) => el.getAttribute('data-dim') === '1')).toBe(true);
+        // clicking the focused actor again releases the focus
+        act(() => {
+            view.querySelector(`.cb-actor[data-actor="${actor}"]`)
+                .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(got).toBeNull();
+        // clicking another actor switches the focus
+        const other = g.actors.find((a) => a.id !== actor);
+        act(() => {
+            view.querySelector(`.cb-actor[data-actor="${other.id}"]`)
+                .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(got).toBe(other.id);
+    });
+
     test('live mode renders nothing past the cursor', () => {
         const g = fn_graph();
         const times = fn_times(g);
@@ -257,5 +333,30 @@ describe('ClssCollabDiagram', () => {
         });
         expect(view.querySelector('[data-role="cb-exp-svg"]')).not.toBeNull();
         expect(view.querySelector('[data-role="cb-exp-mmd"]')).not.toBeNull();
+    });
+
+    test('a role carried by several units draws stack rings + faint echo strokes; chips stay', () => {
+        const g = fn_graph();
+        const times = fn_times(g);
+        const role = g.actors.find((a) => a.kind === 'role');
+        const { view } = render({
+            p_graph: g, p_times: times, p_cursor: 999999, p_showFuture: true,
+            p_unitsByRole: { [role.id]: ['s1', 's2', 's3'] },
+        });
+        // the 'many' stack rings behind the dot + the unit chips kept
+        const actor = view.querySelector(`.cb-actor[data-actor="${role.id}"]`);
+        expect(actor.querySelectorAll('.cb-stack').length).toBe(2);
+        const chips = [...actor.querySelectorAll('.cb-units [data-unit]')]
+            .map((el) => el.getAttribute('data-unit')).sort();
+        expect(chips).toEqual(['s1', 's2', 's3']);
+        // every arrow touching the role gets two faint echoes; others none
+        const touching = new Set(g.messages
+            .filter((m) => m.from === role.id || m.to === role.id)
+            .map((m) => m.id));
+        expect(touching.size).toBeGreaterThan(0);
+        for (const el of view.querySelectorAll('.cb-msg')) {
+            const want = touching.has(el.getAttribute('data-mid')) ? 2 : 0;
+            expect(el.querySelectorAll('.cb-echo').length).toBe(want);
+        }
     });
 });

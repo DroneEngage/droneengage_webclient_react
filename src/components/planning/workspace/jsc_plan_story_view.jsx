@@ -176,12 +176,13 @@ export function ClssPlanStoryView() {
     const [m_speed, setSpeed] = useState(10);
     const [m_ghost, setGhost] = useState(true);
     const [m_sel, setSel] = useState(null);
+    const [m_selActor, setSelActor] = useState(null);
     const m_raf = useRef(0);
     const m_last = useRef(0);
 
     /* a new document drops the playback + override state */
     useEffect(() => {
-        setCursor(0); setSel(null); setOver({}); setPlaying(false);
+        setCursor(0); setSel(null); setSelActor(null); setOver({}); setPlaying(false);
     }, [c_op]);
 
     const c_endMs = c_model === null ? 0
@@ -243,9 +244,11 @@ export function ClssPlanStoryView() {
         fn_seek(prev ?? 0);
     };
     const fn_select = (id) => {
-        setSel(id);
+        const next = id === m_sel ? null : id;
+        setSel(next);
+        setSelActor(null);
         const t = times[id];
-        if (typeof t === 'number') fn_seek(t);
+        if (next !== null && typeof t === 'number') fn_seek(t);
     };
 
     /* ---- timeline geometry -------------------------------------------- */
@@ -485,6 +488,8 @@ export function ClssPlanStoryView() {
                     <ClssCollabDiagram p_graph={collab} p_times={times}
                         p_cursor={m_cursor} p_showFuture={m_ghost}
                         p_selected={m_sel} fn_onSelect={fn_select}
+                        p_actorSel={m_selActor}
+                        fn_onActorSelect={(id) => { setSelActor(id); setSel(null); }}
                         p_flags={flags}
                         p_export={`collab-${collab.op || 'op'}`} />
                 </div>

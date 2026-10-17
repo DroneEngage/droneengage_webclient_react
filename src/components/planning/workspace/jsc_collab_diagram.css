@@ -55,6 +55,15 @@
     opacity: 0.35;
 }
 
+.cb-actor {
+    cursor: pointer;
+}
+
+/* actor focus ring — clicking a node isolates its incident arrows */
+.cb-actor[data-focus="1"] .cb-dot {
+    stroke-width: 4;
+}
+
 .cb-actor .cb-name {
     fill: #e9ecef;
     font-size: 11px;
@@ -149,6 +158,35 @@
     stroke-width: 2.4;
 }
 
+/* faint parallel strokes beside an arrow when its role is carried by
+ * several live units (the 'many' cue, matching the actor's stack rings) */
+.cb-msg .cb-echo {
+    fill: none;
+    stroke: #868e96;
+    stroke-width: 1;
+    opacity: 0.35;
+}
+
+/* a fat invisible stroke under each arrow so thin/overlapping
+ * curves stay clickable */
+.cb-msg .cb-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 12;
+    pointer-events: stroke;
+    cursor: pointer;
+}
+
+/* focus: the selected arrow stays lit on top; the rest fade back */
+.cb-msg[data-dim="1"] {
+    opacity: 0.14;
+}
+
+.cb-msg[data-focus="1"] .cb-event {
+    fill: #e9ecef;
+    font-weight: 600;
+}
+
 .cb-comet-dot {
     fill: #ffffff;
 }
@@ -194,6 +232,7 @@
 .cb-legend .cb-lg.dead   { background: repeating-linear-gradient(90deg, #ff6b6b 0 4px, transparent 4px 7px); }
 .cb-legend .cb-lg.comet  { background: radial-gradient(circle, #fff 40%, transparent 60%); }
 .cb-legend .cb-lg.ring   { background: transparent; border: 1.5px solid #adb5bd; border-radius: 50%; height: 10px; width: 10px; }
+.cb-legend .cb-lg.echo   { background: repeating-linear-gradient(180deg, rgba(173, 181, 189, 0.45) 0 1px, transparent 1px 3px); height: 7px; }
 
 @media (prefers-reduced-motion: reduce) {
     .cb-pulse { animation: none; display: none; }
