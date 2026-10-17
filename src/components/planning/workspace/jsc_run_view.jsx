@@ -21,6 +21,7 @@ import React from 'react';
 import Draggable from 'react-draggable';
 
 import i18n from '../../../js/i18n.js';
+import { DIALOG_ICONS } from '../../../js/config/assets.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { js_runStore } from '../../../js/fleet/js_runStore.js';
 import { js_runMapLayer } from '../../../js/fleet/js_runMapLayer.js';
@@ -43,6 +44,7 @@ export class ClssRunView extends React.Component {
             m_pick: '',     // operator override: '' = the deploy/active run
             m_update: 0,    // store/clock refresh token
             m_log: false,   // the event log floats open only on demand
+            m_logMin: false, // the float minimized to its drag header
         };
         this.m_flag_mounted = false;
         this.m_logRef = React.createRef();      // Draggable's nodeRef (React 19 — no findDOMNode)
@@ -136,7 +138,7 @@ export class ClssRunView extends React.Component {
                                 className="btn btn-sm btn-outline-secondary py-0 px-2"
                                 data-role="run-log-open"
                                 title={fn_T('runLogOpenTip', 'open the run event log in a floating panel')}
-                                onClick={() => this.setState({ m_log: true })}>
+                                onClick={() => this.setState((s) => ({ m_log: !s.m_log }))}>
                                 {fn_T('runLogOpen', 'event log')}
                             </button>
                         </div>
@@ -146,24 +148,39 @@ export class ClssRunView extends React.Component {
                         <ClssRunTimeline p_run={c_run} />
                         <ClssRunCards p_run={c_run} />
                     </React.Fragment>)}
+                {/* the event log floats as a draggable dialog — kept out
+                    of dialogService's single-active-dialog host so it stays
+                    non-modal alongside the page and any open control dialog */}
                 {this.state.m_log === true && c_run !== null && (
-                    <Draggable nodeRef={this.m_logRef} handle=".js-draggable-handle">
+                    <Draggable nodeRef={this.m_logRef}
+                        handle=".js-draggable-handle"
+                        cancel="button, input, textarea, select, option, a">
                         <div ref={this.m_logRef} className="card run-eventlog-float txt-theme-aware"
                             data-role="run-eventlog-float">
-                            <div className="card-header d-flex align-items-center py-1 px-2 js-draggable-handle">
-                                <span className="fw-bold">{fn_T('runLogTitle', 'event log')}</span>
+                            <div className="card-header bg-warning text-dark js-draggable-handle">
+                                <strong>{fn_T('runLogTitle', 'event log')}</strong>
                                 <button type="button"
-                                    className="btn btn-outline-secondary btn-sm ms-auto py-0"
+                                    className="btn btn-sm btn-link text-dark float-end p-0 ms-2"
                                     data-role="run-log-close"
                                     title={fn_T('runLogCloseTip', 'close the event log')}
                                     aria-label={fn_T('runLogCloseTip', 'close the event log')}
                                     onClick={() => this.setState({ m_log: false })}>
-                                    ✕
+                                    {DIALOG_ICONS.CLOSE}
+                                </button>
+                                <button type="button"
+                                    className="btn btn-sm btn-link text-dark float-end p-0 ms-2"
+                                    data-role="run-log-minimize"
+                                    title={fn_T('runLogMinTip', 'minimize the event log')}
+                                    aria-label={fn_T('runLogMinTip', 'minimize the event log')}
+                                    onClick={() => this.setState((s) => ({ m_logMin: !s.m_logMin }))}>
+                                    {this.state.m_logMin === true
+                                        ? DIALOG_ICONS.MAXIMIZE : DIALOG_ICONS.MINIMIZE}
                                 </button>
                             </div>
-                            <div className="card-body p-1">
-                                <ClssRunEventLog p_run={c_run} />
-                            </div>
+                            {this.state.m_logMin !== true && (
+                                <div className="card-body p-1">
+                                    <ClssRunEventLog p_run={c_run} />
+                                </div>)}
                         </div>
                     </Draggable>)}
             </div>
