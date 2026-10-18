@@ -39,8 +39,8 @@ import type {
  * (and differs from the party palette the alloc view/preview use).
  */
 export const MAP_MISSION_COLORS: readonly string[] = [
-    '#00bcd4', '#ff9800', '#8bc34a', '#e91e63', '#9c27b0',
-    '#ffee58', '#03a9f4', '#66bb6a', '#ff7043', '#b0bec5',
+    '#00bcd4', '#ff9800', '#8bc34a', '#e53935', '#9c27b0',
+    '#fdd835', '#03a9f4', '#66bb6a', '#ff5722', '#b0bec5',
 ];
 
 export function fn_mapMissionColor(p_role: string, p_mission: string): string {
