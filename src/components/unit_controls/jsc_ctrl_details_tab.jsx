@@ -11,6 +11,7 @@ import { fn_changeUDPPort } from '../../js/app/js_main.js';
 import { ClssRX_MESSAGE } from '../gadgets/jsc_ctrl_rx_message_control.jsx';
 import { ClssModuleDetails } from '../gadgets/jsc_ctrl_unit_module_details.jsx';
 import { ClssAndruavExtraData } from '../gadgets/mobile/jsc_ctrl_andruav_extra_data.jsx';
+import { CONST_CPU_USAGE_WARNING_PCT, CONST_CPU_USAGE_DANGER_PCT } from '../../js/config/constants.js';
 
 class ClssCtrlUnitDetails extends React.Component {
     constructor(props) {
@@ -120,7 +121,6 @@ class ClssCtrlUnitDetails extends React.Component {
                             </span>
                         )}
                         {module.d === true && <span className='blink_alert animate_iteration_5s'>&nbsp;{t('offline')}</span>}
-                        {p_pu != null && <span className='text-muted small'>&nbsp;{t('cpu_colon')}&nbsp;{p_pu}%</span>}
                         {p_isBusy === true && <span className='badge bg-warning text-dark ms-1'>{t('busy')}</span>}
                     </span>
 
@@ -430,6 +430,26 @@ class ClssCtrlUnitDetails extends React.Component {
                 </div>
                 {v_andruavUnit.fn_isAndruav() && (
                     <ClssAndruavExtraData key={this.key + 'extra_data'} p_unit={v_andruavUnit} t={t} />
+                )}
+                {typeof v_andruavUnit.m_cpu?.usage === 'number' && (
+                    <div key={v_andruavUnit.getPartyID() + 'settings_cpu'} className='row css_margin_zero padding_zero '>
+                        <div key={v_andruavUnit.getPartyID() + 'settings_cpu1'} className="col-12">
+                            <p className="textunit_w135 user-select-all m-0 no-wrap">
+                                <span>
+                                    <small>
+                                        <b>{t('cpu_colon')}&nbsp;
+                                            <span className={
+                                                v_andruavUnit.m_cpu.usage >= CONST_CPU_USAGE_DANGER_PCT ? 'text-danger'
+                                                    : v_andruavUnit.m_cpu.usage > CONST_CPU_USAGE_WARNING_PCT ? 'text-warning' : ''
+                                            }>
+                                                {v_andruavUnit.m_cpu.usage}%
+                                            </span>
+                                        </b>
+                                    </small>
+                                </span>
+                            </p>
+                        </div>
+                    </div>
                 )}
                 <div key={v_andruavUnit.getPartyID() + 'settings_2'} className='row css_margin_zero padding_zero '>
                     <div key={v_andruavUnit.getPartyID() + 'settings_21'} className="col-12 ">

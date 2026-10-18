@@ -25,7 +25,7 @@ import {
 } from '../../js/app/js_main.js'
 
 import { flightPath_colors } from '../../js/config/assets.js'
-
+import { CONST_CPU_USAGE_WARNING_PCT, CONST_CPU_USAGE_DANGER_PCT } from '../../js/config/constants.js'
 
 
 /**
@@ -135,6 +135,24 @@ class ClssCtrlUnitMainBar extends React.Component {
   }
 
   /**
+   * CPU badge visibility: shown while the unit reports busy, or whenever the
+   * last reported unit usage crossed the warning band.
+   */
+  fn_cpuBadgeVisible(p_andruavUnit) {
+    const cpu = p_andruavUnit.m_cpu;
+    if (!cpu) return false;
+    if (cpu.busy === true) return true;
+    return typeof cpu.usage === 'number' && cpu.usage > CONST_CPU_USAGE_WARNING_PCT;
+  }
+
+  fn_cpuBadgeClass(p_andruavUnit) {
+    const usage = p_andruavUnit.m_cpu?.usage;
+    return typeof usage === 'number' && usage >= CONST_CPU_USAGE_DANGER_PCT
+      ? 'badge bg-danger ms-1'
+      : 'badge bg-warning text-dark ms-1';
+  }
+
+  /**
    * Tooltip for the CPU badge: unit % on the first line, then one line per
    * board from the MI=3 summary (id, %, busy and stale flags).
    */
@@ -142,8 +160,12 @@ class ClssCtrlUnitMainBar extends React.Component {
     const { t } = this.props;
     const cpu = p_andruavUnit.m_cpu;
     if (!cpu) return '';
+    const super_busy = cpu.busy === true
+      || (typeof cpu.usage === 'number' && cpu.usage >= CONST_CPU_USAGE_DANGER_PCT);
     const lines = [
-      t('unitBar:cpuBusyTooltip', { defaultValue: 'Unit CPU is super busy' })
+      (super_busy
+        ? t('unitBar:cpuBusyTooltip', { defaultValue: 'Unit CPU is super busy' })
+        : t('unitBar:cpuLoadTooltip', { defaultValue: 'Unit CPU load' }))
         + (typeof cpu.usage === 'number' ? ` - ${cpu.usage}%` : ''),
     ];
     for (const b of cpu.boards || []) {
@@ -422,13 +444,13 @@ class ClssCtrlUnitMainBar extends React.Component {
             <strong>{v_andruavUnit.m_unitName} </strong>
             {sys_id}
             <span className={' ' + online_class}>{online_text}</span>
-            {v_andruavUnit.m_cpu?.busy === true && (
+            {this.fn_cpuBadgeVisible(v_andruavUnit) && (
               <span
-                className="badge bg-warning text-dark ms-1"
+                className={this.fn_cpuBadgeClass(v_andruavUnit)}
+                style={{ padding: '0.1em 0.4em' }}
                 title={this.fn_cpuTooltip(v_andruavUnit)}
               >
                 {t('unitBar:cpuBusy', { defaultValue: 'CPU busy' })}
-                {typeof v_andruavUnit.m_cpu.usage === 'number' ? ` ${v_andruavUnit.m_cpu.usage}%` : ''}
               </span>
             )}
           </p>
@@ -468,13 +490,13 @@ class ClssCtrlUnitMainBar extends React.Component {
           >
             <strong>{v_andruavUnit.m_unitName + ' '}</strong>
             <span className={' ' + online_class}>{online_text}</span>
-            {v_andruavUnit.m_cpu?.busy === true && (
+            {this.fn_cpuBadgeVisible(v_andruavUnit) && (
               <span
-                className="badge bg-warning text-dark ms-1"
+                className={this.fn_cpuBadgeClass(v_andruavUnit)}
+                style={{ padding: '0.1em 0.4em' }}
                 title={this.fn_cpuTooltip(v_andruavUnit)}
               >
                 {t('unitBar:cpuBusy', { defaultValue: 'CPU busy' })}
-                {typeof v_andruavUnit.m_cpu.usage === 'number' ? ` ${v_andruavUnit.m_cpu.usage}%` : ''}
               </span>
             )}
           </p>
