@@ -17,6 +17,7 @@ import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
 import { js_worldModel } from '../../../js/fleet/js_worldModel.js';
+import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_missionPlanLayer } from '../../../js/fleet/js_missionPlanLayer.js';
 
 function makeUnit(sv) {
@@ -296,6 +297,50 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         spyConfirm.mockRestore();
         spyFacade.mockRestore();
         expect(typeof fn_do_modal_confirmation).toBe('function');
+    });
+
+    // P4A-09 — a fleet (2.2) package refuses the plain 1086 start; the
+    // tab must route Start/Start-with through js_opDeploy's 1094 cycle
+    test('fleet package (sv.bus present): Start-with goes through the 1094 deploy', () => {
+        const unit = makeUnit({ ...V2, st: 'STOPPED', role: 'sdr_scout',
+            missions: ['sweep', 'listen'], bus: { out: 3, in: 7 } });
+        const sent = [];
+        const fleetCalls = [];
+        const spyFacade = jest.spyOn(js_session, 'fn_getAndruavFacade')
+            .mockReturnValue({ API_supervisorAction: (u, a, x) => sent.push({ a, x }) });
+        const spyConfirm = jest.spyOn(require('../../../js/app/js_main.js'), 'fn_do_modal_confirmation')
+            .mockImplementation((title, msg, cb) => cb(true));
+        const spyFleet = jest.spyOn(js_opDeploy, 'fn_startFleet')
+            .mockImplementation((m) => { fleetCalls.push(m); return { ok: true }; });
+        act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
+        const sel = container.querySelector('select[data-role="activate"]');
+        act(() => { sel.value = 'sweep'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+        act(() => {
+            [...container.querySelectorAll('button')].find((b) => b.textContent === 'Start with').click();
+        });
+        expect(sent.find((c) => c.a === 'start')).toBeUndefined();
+        expect(fleetCalls).toEqual([{ sdr_scout: 'sweep' }]);
+        expect(container.querySelector('[data-role="sv-start-err"]')).toBeNull();
+        spyFleet.mockRestore();
+        spyConfirm.mockRestore();
+        spyFacade.mockRestore();
+    });
+
+    test('fleet start failure surfaces the deploy errors in the panel', () => {
+        const unit = makeUnit({ ...V2, st: 'STOPPED', role: 'r',
+            bus: { out: 0, in: 0 } });
+        const spyConfirm = jest.spyOn(require('../../../js/app/js_main.js'), 'fn_do_modal_confirmation')
+            .mockImplementation((title, msg, cb) => cb(true));
+        const spyFleet = jest.spyOn(js_opDeploy, 'fn_startFleet')
+            .mockReturnValue({ ok: false, errors: [{ path: 'operation', message: 'no operation loaded' }] });
+        act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
+        act(() => {
+            [...container.querySelectorAll('button')].find((b) => b.textContent === 'Start').click();
+        });
+        expect(container.querySelector('[data-role="sv-start-err"]').textContent)
+            .toContain('no operation loaded');
+        spyFleet.mockRestore();
+        spyConfirm.mockRestore();
     });
 
     test('mission map gadget: map toggle / Unload - Unload removes the whole package', () => {

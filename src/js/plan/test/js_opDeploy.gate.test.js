@@ -133,7 +133,9 @@ afterEach(() => {
     js_opVerify.m_dyn = null;
     js_opVerify.m_dynRunning = false;
     js_opDeploy.m_session = null;
+    js_opDeploy.m_fleetStart = null;
     js_opDeploy.m_compile = null;
+    UNITS.u1.m_isArmed = false;
     if (js_opDeploy.m_timer !== null) {
         clearInterval(js_opDeploy.m_timer);
         js_opDeploy.m_timer = null;
@@ -223,6 +225,50 @@ describe('fn_prepare — the deploy verdict gates PREPARE', () => {
         const res = js_opDeploy.fn_prepare();
         expect(res.ok).toBe(false);
         expect(res.errors.some((e) => /SAF-020/.test(e.message))).toBe(true);
+        expect(AndruavClientFacade.API_sendOpControl).not.toHaveBeenCalled();
+    });
+});
+
+/* ---------------------------------------------------- fn_startFleet - */
+
+describe('fn_startFleet — the unit-tab fleet start (P4A-09)', () => {
+    test('prepares a fresh run, then STARTs once the unit reports ready', () => {
+        UNITS.u1.m_isArmed = true;   // 'main' is a flight mission (needsArm)
+        fn_arm(OP_PLAIN, { solo: ['u1'] });
+        const res = js_opDeploy.fn_startFleet({ solo: 'main' });
+        expect(res.ok).toBe(true);
+        const run = js_opDeploy.fn_runId();
+        expect(typeof run).toBe('string');
+        expect(AndruavClientFacade.API_sendOpControl)
+            .toHaveBeenCalledWith('u1', expect.objectContaining({ a: 'prepare', run }));
+        // nothing fired yet - the START waits for the ready reply
+        expect(AndruavClientFacade.API_sendOpControl).not.toHaveBeenCalledWith(
+            'u1', expect.objectContaining({ a: 'start' }));
+        js_opDeploy.fn_noteReply({ unit: UNITS.u1, senderID: 'u1',
+            entry: { a: 'ready', run } });
+        expect(AndruavClientFacade.API_sendOpControl)
+            .toHaveBeenCalledWith('u1', expect.objectContaining({
+                a: 'start', run, start: { solo: 'main' } }));
+        expect(js_opDeploy.m_fleetStart).toBeNull();
+    });
+
+    test('a fail reply drops the pending start - no START on the wire', () => {
+        UNITS.u1.m_isArmed = true;
+        fn_arm(OP_PLAIN, { solo: ['u1'] });
+        expect(js_opDeploy.fn_startFleet({}).ok).toBe(true);
+        const run = js_opDeploy.fn_runId();
+        js_opDeploy.fn_noteReply({ unit: UNITS.u1, senderID: 'u1',
+            entry: { a: 'fail', run, why: 'bad package' } });
+        expect(AndruavClientFacade.API_sendOpControl).not.toHaveBeenCalledWith(
+            'u1', expect.objectContaining({ a: 'start' }));
+        expect(js_opDeploy.m_fleetStart).toBeNull();
+    });
+
+    test('a failed prepare reports its verdict errors, nothing pending', () => {
+        js_operation.m_operation = null;          // no op -> verdict fails
+        const res = js_opDeploy.fn_startFleet({});
+        expect(res.ok).toBe(false);
+        expect(js_opDeploy.m_fleetStart).toBeNull();
         expect(AndruavClientFacade.API_sendOpControl).not.toHaveBeenCalled();
     });
 });

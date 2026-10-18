@@ -21,6 +21,7 @@ import { js_allocCoord } from '../../js/fleet/js_allocCoord.js';
 import { fn_fleetOpStatus } from '../../js/core/fleet/fleetOpStatus';
 import { fn_dePilotBlocksPlan } from '../../js/core/mission/dePilot';
 import { js_worldModel } from '../../js/fleet/js_worldModel.js';
+import { js_opDeploy } from '../../js/plan/js_opDeploy.js';
 import { js_operatorActions } from '../../js/fleet/js_operatorActions.js';
 import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadgets/jsc_ctrl_supervisor_mission_map.jsx';
 
@@ -67,6 +68,7 @@ class ClssCtrlSupervisor extends React.Component {
             m_fire: '',
             m_activate: '',
             m_downloading: false,
+            m_startErr: null,   // a local (pre-wire) fleet-start failure
         };
         this.m_flag_mounted = false;
         this.m_unsubs = [];
@@ -124,6 +126,45 @@ class ClssCtrlSupervisor extends React.Component {
         fn_do_modal_confirmation(p_title, p_message, function (p_approved) {
             if (p_approved !== true) return;
             me.fn_svAction(p_action, p_extra);
+        }, undefined, 'bg-danger txt-theme-aware');
+    }
+
+    /** 1087 "bus" is emitted for de.package/2.2 (fleet) packages only. */
+    fn_isFleetPackage(p_sv) {
+        return p_sv !== null && typeof p_sv === 'object' &&
+            p_sv.bus !== null && typeof p_sv.bus === 'object';
+    }
+
+    /**
+     * P4A-09 — Start on a fleet package: the plain 1086 'start' is
+     * refused by the unit ("fleet package: start via DE_OP_CONTROL"),
+     * so it rides the 1094 two-phase deploy instead - js_opDeploy
+     * re-PREPAREs the stored binding under a fresh run id and STARTs
+     * once the fleet reports ready. p_mission is the Start-with pick,
+     * mapped to this unit's role.
+     */
+    fn_startConfirmed(p_title, p_message, p_mission) {
+        const me = this;
+        fn_do_modal_confirmation(p_title, p_message, function (p_approved) {
+            if (p_approved !== true) return;
+            const sv = me.props.p_unit.m_Supervisor;
+            if (me.fn_isFleetPackage(sv) !== true) {
+                me.fn_svAction('start',
+                    typeof p_mission === 'string' && p_mission !== ''
+                        ? { mission: p_mission } : undefined);
+                return;
+            }
+            const roles = {};
+            if (typeof p_mission === 'string' && p_mission !== '' &&
+                typeof sv.role === 'string' && sv.role !== '') {
+                roles[sv.role] = p_mission;
+            }
+            const res = js_opDeploy.fn_startFleet(roles);
+            me.setState({
+                m_startErr: (res.ok === true) ? null
+                    : (res.errors ?? [{ message: res.error }])
+                        .map((e) => e.message ?? String(e)).join('; '),
+            });
         }, undefined, 'bg-danger txt-theme-aware');
     }
 
@@ -514,6 +555,13 @@ class ClssCtrlSupervisor extends React.Component {
                         <span className="text-muted">{sv.aerr.a}:</span> {sv.aerr.text}
                     </div>}
 
+                {/* a fleet start that failed before any wire send (no
+                    binding, verdict gate) - same slot as the unit's aerr */}
+                {this.state.m_startErr !== null &&
+                    <div className="mb-1 text-warning" data-role="sv-start-err">
+                        <span className="text-muted">start:</span> {this.state.m_startErr}
+                    </div>}
+
                 {Array.isArray(sv.stack) && sv.stack.length > 0 &&
                     <div className="mb-1">
                         <span className="text-muted">{t('stack')}:</span>
@@ -531,7 +579,7 @@ class ClssCtrlSupervisor extends React.Component {
                         <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-success"
                             disabled={!startable}
                             title={t('startTitle')}
-                            onClick={() => this.fn_svActionConfirmed(t('confirmStartTitle'), t('confirmStartMsg'), 'start')}>
+                            onClick={() => this.fn_startConfirmed(t('confirmStartTitle'), t('confirmStartMsg'), '')}>
                             {t('start')}
                         </button>
                         <button type="button" className={'btn btn-sm flgtctrlbtn flex-grow-1 btn-warning' + (paused && !holding ? ' active' : '')}
@@ -602,7 +650,7 @@ class ClssCtrlSupervisor extends React.Component {
                         onClick={() => (startable
                             // no run yet: begin a new run with this mission (activate
                             // only works inside a running run)
-                            ? this.fn_svActionConfirmed(t('confirmStartWithTitle'), t('confirmStartWithMsg', { mission: activateName }), 'start', { mission: activateName })
+                            ? this.fn_startConfirmed(t('confirmStartWithTitle'), t('confirmStartWithMsg', { mission: activateName }), activateName)
                             : this.fn_svActionConfirmed(t('confirmActivateTitle'), t('confirmActivateMsg', { mission: activateName }), 'activate', { mission: activateName }))}>
                         {startable ? t('startWith') : t('activate')}
                     </button>

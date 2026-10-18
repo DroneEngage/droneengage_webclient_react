@@ -50,7 +50,7 @@ import { fn_opFenceAppliesToRole } from './js_op_fence.js';
 import {
     CDeploySession, fn_prepareMsg, fn_startMsg, fn_abortMsg, fn_statusMsg,
     fn_sanitizeSession, fn_buildGrant, fn_authorizeMsg, fn_revokeLaunchMsg,
-    DEPLOY_START_IN_MS,
+    DEPLOY_START_IN_MS, DEPLOY_PREPARE_TIMEOUT_MS,
 } from '../core/mission/deploy/deploySession';
 import { fn_launchView } from '../core/mission/deploy/launchAuth';
 import { js_andruavAuth } from '../protocol/auth/js_andruav_auth.js';
@@ -93,6 +93,9 @@ class ClssOpDeploy {
         this.m_archived = false; // cloud archive already done for this run
         this.m_lastStatusAt = 0; // last {a:"status"} renewal send
         this.m_startAborted = false;  // L1: abort already sent for this run
+        // a unit-tab fleet start pending its units' READY replies:
+        // {missions: {role:mission}, deadline} - see fn_startFleet
+        this.m_fleetStart = null;
         // P4F-06 — in-flight authorize/revoke resend loops (never persisted)
         this.m_grantPending = new Map();  // party -> {kind, sends, exhausted, timer}
         // P4F-06 — the unit whose envelope is previewed on the map (null = none)
@@ -123,6 +126,7 @@ class ClssOpDeploy {
                 if (c_hash !== this.m_session.fn_data().opHash) {
                     this.fn_sendAbort('operation changed');
                     this.m_session = null;
+                    this.m_fleetStart = null;
                     this.m_archived = false;
                     this.fn_grantClearAll();
                 }
@@ -262,6 +266,7 @@ class ClssOpDeploy {
         if (c_hadSession) {
             this.fn_sendAbort('binding changed');
             this.m_session = null;
+            this.m_fleetStart = null;
             this.m_archived = false;
             this.m_startAborted = false;
             this.fn_grantClearAll();
@@ -448,6 +453,7 @@ class ClssOpDeploy {
             // re-PREPARE — a new run every time; the old run is aborted
             this.fn_sendAbort('redeploy');
             this.m_session = null;
+            this.m_fleetStart = null;   // a fresh PREPARE cancels a pending tab start
             this.m_archived = false;
             this.m_startAborted = false;
             this.fn_grantClearAll();
@@ -618,6 +624,55 @@ class ClssOpDeploy {
         return { ok: true, tStart: t_start };
     }
 
+    /**
+     * P4A-09 — a fleet start from outside the wizard (the unit tab's
+     * Start/Start-with): a de.package/2.2 package refuses the plain
+     * 1086 'start', so this runs the 1094 cycle instead - fn_prepare
+     * mints a FRESH run id (fleet runs are single-use, so a restart is
+     * always a re-PREPARE over the stored binding) and fn_sendStart
+     * fires the moment every bound unit reports ready+armed, driven by
+     * fn_driveFleetStart on the tick and each 1094 reply.
+     * p_startMissions = {role: mission} overrides (the tab's pick);
+     * absent roles take the package's op.start mission.
+     * Returns {ok, errors?|error?} - ok only means PREPARE went out;
+     * the START outcome surfaces on the deploy matrix like the wizard's.
+     */
+    fn_startFleet(p_startMissions) {
+        const res = this.fn_prepare();
+        if (res.ok !== true) return res;
+        this.m_fleetStart = {
+            missions: (p_startMissions !== null &&
+                       typeof p_startMissions === 'object')
+                ? { ...p_startMissions } : {},
+            deadline: Date.now() + DEPLOY_PREPARE_TIMEOUT_MS + C_TICK_MS,
+        };
+        this.fn_driveFleetStart();
+        return { ok: true };
+    }
+
+    /** fires a pending unit-tab fleet start once the fleet is READY. */
+    fn_driveFleetStart() {
+        const p = this.m_fleetStart;
+        if (p === null || this.m_session === null) return;
+        this.fn_syncArmed();
+        if (this.m_session.fn_canStart()) {
+            this.m_fleetStart = null;
+            const res = this.fn_sendStart(p.missions);
+            if (res.ok !== true) {
+                js_gcsJournal.fn_noteOperator(this.m_session.fn_run(),
+                    `fleet start: ${res.error ?? 'start failed'}`);
+            }
+            return;
+        }
+        const failed = this.m_session.fn_prepareSettled() &&
+            !this.m_session.fn_units().every((u) => u.phase === 'ready');
+        if (failed === true || Date.now() > p.deadline) {
+            this.m_fleetStart = null;
+            js_gcsJournal.fn_noteOperator(this.m_session.fn_run(),
+                'fleet start: not all units ready - START not sent');
+        }
+    }
+
     /** ABORT every bound vehicle. */
     fn_sendAbort(p_why) {
         if (this.m_session === null) return;
@@ -641,6 +696,7 @@ class ClssOpDeploy {
         if (this.m_session !== null) {
             this.fn_sendAbort(p_why ?? (c_res.run !== '' ? c_res.run : 'operator'));
             this.m_session = null;
+            this.m_fleetStart = null;
         }
         this.fn_grantClearAll();
         this.m_compile = null;
@@ -879,6 +935,7 @@ class ClssOpDeploy {
                 }
             }
             this.fn_checkStartBroken();
+            this.fn_driveFleetStart();
             if (this.m_session.fn_allStarted()
                 && this.fn_deploy().step !== 'run') {
                 this.fn_setDeploy(fn_deployAllStarted(this.fn_deploy()));
@@ -953,6 +1010,7 @@ class ClssOpDeploy {
     fn_reset() {
         if (this.m_session !== null) this.fn_sendAbort('new deploy');
         this.m_session = null;
+        this.m_fleetStart = null;
         this.fn_grantClearAll();
         this.m_compile = null;
         this.m_archived = false;
@@ -972,6 +1030,7 @@ class ClssOpDeploy {
         const flipped = this.m_session.fn_tickTimeouts(Date.now());
         this.fn_syncArmed();
         this.fn_checkStartBroken();
+        this.fn_driveFleetStart();
         if (this.m_session.fn_prepareSettled() &&
             this.m_session.fn_units().every((u) => u.phase === 'ready')) {
             this.fn_archive();
@@ -1120,6 +1179,7 @@ class ClssOpDeploy {
             return true;
         } catch (e) {
             this.m_session = null;
+            this.m_fleetStart = null;
             return false;
         }
     }
