@@ -325,6 +325,8 @@ export function fn_collabFromRun(p_run: RunGraph): CollabRunObserved {
         if (n === undefined) return COLLAB_ACTOR_UNKNOWN;
         if (n.observed === false || n.kind === '?') return COLLAB_ACTOR_UNKNOWN;
         if (n.role !== '') return n.role;
+        // journal 'self' = the unit's own world-model (sys.* locals)
+        if (n.unit === 'self') return COLLAB_ACTOR_WM;
         if (n.unit !== '' && n.unit !== '?') return `unit:${n.unit}`;
         return COLLAB_ACTOR_UNKNOWN;
     };
@@ -332,6 +334,7 @@ export function fn_collabFromRun(p_run: RunGraph): CollabRunObserved {
      *  when role-less, '@fleet' for broadcast, '@unknown' for '?'. */
     const actorForUnit = (p_unit: string): string => {
         if (p_unit === '' || p_unit === '?') return COLLAB_ACTOR_UNKNOWN;
+        if (p_unit === 'self') return COLLAB_ACTOR_WM;
         if (roleOf.has(p_unit) === true) return roleOf.get(p_unit) ?? '';
         if (units[p_unit] !== undefined) return p_unit;
         return `unit:${p_unit}`;

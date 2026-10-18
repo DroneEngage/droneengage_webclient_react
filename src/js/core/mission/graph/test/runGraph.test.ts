@@ -647,3 +647,32 @@ describe('runGraph — runtime-only nodes', () => {
         expect(wm.t_close).toBe(T0 + 200);
     });
 });
+
+/* ----------------------------------------------------- deliveries - */
+
+describe('runGraph — deliveries', () => {
+    test('an id-less inbound sighting binds even when the receiver ' +
+        'sorts before the envelope src', () => {
+        // a1 < s1: at equal t/rank a1's 'event … latched' entry used
+        // to process before its own mark (the mark's obs unit is the
+        // src, s1), so the node it binds was never there — cam1/sdr1
+        const g = fn_runGraphReplay(fn_mergeReplay([
+            {
+                unit: 's1', role: 'sdr',
+                lines: [
+                    `${T0} RUNNING sweep 1 EMIT emit sdr.signal`,
+                ],
+            },
+            {
+                unit: 'a1', role: 'cam',
+                lines: [
+                    `${T0} RUNNING - - EVENT_IN event sdr.signal latched (from s1)`,
+                ],
+            },
+        ], RUN, 'sar'), null);
+        const got = (g.deliveries ?? []).filter((d) =>
+            d.via === 'received' && d.src === 's1' && d.dst === 'a1' &&
+            d.event === 'sdr.signal');
+        expect(got.length).toBe(1);
+    });
+});

@@ -132,7 +132,8 @@ function fn_beatMain(p_n) {
             return [{ text: `operator ${p_n.label ?? ''}`.trim() }];
         case 'approval':
             return [{
-                text: `approval ${p_n.label ?? ''}`.trim() +
+                text: `approval ${(p_n.label ?? '')
+                    .replace(/^(?:approval|APPROVAL_\w+)\s+/i, '')}`.trim() +
                     (p_n.outcome !== undefined ? ` -> ${p_n.outcome}` : ''),
             }];
         case 'sep':

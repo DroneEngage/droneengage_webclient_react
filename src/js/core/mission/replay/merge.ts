@@ -602,7 +602,9 @@ export function fn_foldUnit(p_unit: string, p_stamped: readonly ReplayStampedLin
                         cause_id: REPLAY_CAUSE_KINDS[kind] === true
                             ? (fn_kv(text, 'id') ?? undefined) : undefined,
                         cause_src: REPLAY_CAUSE_KINDS[kind] === true
-                            ? (fn_kv(text, 'src') ?? undefined) : undefined,
+                            ? (fn_kv(text, 'src') ??
+                                /\((?:from)\s+(\S+)\)/.exec(text)?.[1] ??
+                                undefined) : undefined,
                     });
                 }
                 break;

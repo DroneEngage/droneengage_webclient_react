@@ -186,6 +186,7 @@ export class ClssRunCollab extends React.Component {
                     p_firedBy={new Map(Object.entries(c_model.firedBy ?? {}))}
                     p_deltas={c_model.deltas}
                     p_export={`collab-run-${this.props.p_run?.run_id?.slice(0, 8) || 'live'}`}
+                    p_t0={c_t0}
                     fn_onSelect={(id) => this.fn_select(id, c_times[id],
                         c_model.firedBy?.[id] ??
                         (c_model.units?.[c_msgById.get(id)?.from] ?? [])[0])} />

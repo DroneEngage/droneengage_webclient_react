@@ -292,11 +292,14 @@ export class ClssRunTimeline extends React.Component {
         if (p_run === null) return null;
         const c_op = this.fn_opGraphRef();
         const c_model = this.props.p_model ?? null;
-        // SG-11 — a stored de_rungraph snapshot beats the rebuild:
-        // merged first (it resolves the placeholders the live feed
-        // could not), then the live row
+        // SG-11 — a stored de_rungraph snapshot beats the rebuild, but
+        // only the 'merged' variant (journal fidelity): the 'live' row
+        // carries only what the 1087/1090 feed saw — sensor-lane causes
+        // and trigger binds it never had — while fn_noteModel below
+        // rebuilds them from the journals in hand
         if (c_model !== null) {
-            const c_snap = js_replayCollect.fn_runGraph(p_run.run_id);
+            const c_snap = js_replayCollect.fn_runGraphRow(p_run.run_id,
+                'merged');
             if (c_snap !== null) {
                 const c_full = c_snap.graph;
                 return (this.fn_replay() === true)

@@ -234,6 +234,32 @@ describe('ClssCollabDiagram', () => {
         expect(actor.getAttribute('data-dim')).toBe('1');
     });
 
+    test('live mode keeps an unsent actor lit; plan mode fades it', () => {
+        const g = fn_graph();
+        // a participant with no arrows at all — e.g. a unit flying a
+        // mission that emits nothing (orbit_found on a live run)
+        const gm = {
+            ...g,
+            actors: [...g.actors, {
+                id: 'idle_scout', kind: 'role', name: 'idle_scout',
+                icon: 'unit',
+            }],
+        };
+        const times = fn_times(gm);
+        const { view: live } = render({
+            p_graph: gm, p_times: times, p_cursor: 999999,
+            p_showFuture: false,
+        });
+        expect(live.querySelector('.cb-actor[data-actor="idle_scout"]')
+            .getAttribute('data-dim')).toBe('0');
+        const { view: plan } = render({
+            p_graph: gm, p_times: times, p_cursor: 999999,
+            p_showFuture: true,
+        });
+        expect(plan.querySelector('.cb-actor[data-actor="idle_scout"]')
+            .getAttribute('data-dim')).toBe('1');
+    });
+
     test('prefers-reduced-motion renders no comet', () => {
         const prev = window.matchMedia;
         window.matchMedia = (q) => ({

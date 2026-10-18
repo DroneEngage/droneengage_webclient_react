@@ -147,6 +147,9 @@ describe('CRunStore — status intake + history', () => {
         expect(kinds).toContain('fault');
         expect(kinds).toContain('approval');
         expect(kinds).toContain('sep');
+        // summary already leads with the kind — no 'activate activate'
+        const appr = h.find((e) => e.kind === 'approval');
+        expect(appr?.text).toBe('approval activate search');
     });
 
     test('history stays bounded at RUN_HISTORY_MAX_PER_UNIT', () => {

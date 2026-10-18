@@ -357,6 +357,59 @@ describe('collabRun — observed-only (no plan)', () => {
         expect(o.graph.messages.filter((c) => c.to === '@fleet').length)
             .toBe(0);
     });
+
+    test('a replay EVENT_IN "(from X)" sighting (no src= token) also ' +
+        'draws the proven receiver arrow', () => {
+        const g = fn_runGraphReplay(fn_mergeReplay([
+            {
+                unit: 's1', name: 'S1', role: 'scout',
+                lines: [
+                    `${T0} READY - - RUN boot`,
+                    `${T0 + 500} RUNNING drop 1 EMIT emit drop.ready id=e9`,
+                ],
+            },
+            {
+                unit: 's3', name: 'S3', role: 'searcher',
+                lines: [
+                    `${T0} READY - - RUN boot`,
+                    `${T0 + 800} RUNNING serve 1 ` +
+                        'EVENT_IN event drop.ready latched (from s1)',
+                ],
+            },
+        ], RUN, 'sar'), null);
+        const d = (g.deliveries ?? []).find((x) => x.via === 'received');
+        expect(d).toBeDefined();
+        expect(d!.src).toBe('s1');
+        expect(d!.dst).toBe('s3');
+        const o = fn_collabFromRun(g);
+        const m = o.graph.messages.find((c) => c.event === 'drop.ready' &&
+            c.to === 'searcher');
+        expect(m).toBeDefined();
+        expect(m!.from).toBe('scout');
+    });
+
+    test('a "(from self)" EVENT_IN — the unit\'s own world-model — ' +
+        'draws from @wm, not a bogus unit:self actor', () => {
+        const g = fn_runGraphReplay(fn_mergeReplay([
+            {
+                unit: 's3', name: 'S3', role: 'searcher',
+                lines: [
+                    `${T0} READY - - RUN boot`,
+                    `${T0 + 800} RUNNING orbit 1 ` +
+                        'EVENT_IN event sys.target_new latched (from self)',
+                    `${T0 + 800} RUNNING orbit 1 ` +
+                        'TRIGGER sys.target_new -> mission orbit src=self',
+                ],
+            },
+        ], RUN, 'sar'), null);
+        const o = fn_collabFromRun(g);
+        const m = o.graph.messages.find((c) => c.event === 'sys.target_new' &&
+            c.to === 'searcher');
+        expect(m).toBeDefined();
+        expect(m!.from).toBe('@wm');
+        expect(o.graph.actors.some((a) => a.id === 'unit:self'))
+            .toBe(false);
+    });
 });
 
 /* ------------------------------------------------------ cursor ----- */

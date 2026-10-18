@@ -262,10 +262,13 @@ function fn_collabActorClass(p_collab: CollabGraph,
  * A de.collab/1 -> 'flowchart LR' text: actor nodes in declaration
  * order, one labelled edge per numbered message ('2.1 target.found').
  * `p_times` (message id -> ms, null = unobserved) appends '+Ns' when
- * numeric — plan times and run times both work.
+ * numeric — plan times and run times both work; `p_t0_ms` is the run
+ * origin the '+N' is measured from (absolute fleet ms without it read
+ * as billions of seconds).
  */
 export function fn_collabMermaid(p_collab: CollabGraph,
-    p_times?: Record<string, number | null> | null): string {
+    p_times?: Record<string, number | null> | null,
+    p_t0_ms?: number | null): string {
     const c_ids = fn_mermaidIds(p_collab.actors.map((a) => a.id));
 
     const decls = [...c_ids.keys()].sort().map((id) => {
@@ -279,7 +282,7 @@ export function fn_collabMermaid(p_collab: CollabGraph,
         if (f === undefined || t === undefined) return null;
         const tMs = p_times?.[m.id];
         const when = (typeof tMs === 'number')
-            ? ` +${Math.round(tMs / 1000)}s` : '';
+            ? ` +${Math.round((tMs - (p_t0_ms ?? 0)) / 1000)}s` : '';
         return fn_arrow(f, t,
             fn_edgeLabel(`${m.num} ${m.event ?? m.label}${when}`));
     }).filter((e): e is string => e !== null);

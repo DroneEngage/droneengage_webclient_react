@@ -233,4 +233,20 @@ describe('mermaid — fn_collabMermaid', () => {
         expect(withT.some((l) => l.endsWith('+5s'))).toBe(true);
         fn_expectFlowchart(m);
     });
+
+    test('p_t0_ms renders absolute run ms as run-relative +Ns', () => {
+        const c = fn_sarCollab();
+        const times: Record<string, number | null> = {};
+        c.messages.forEach((m, i) => {
+            times[m.id] = T0 + (i + 1) * 5000;
+        });
+        const m = fn_collabMermaid(c, times, T0);
+        const labels = [...m.matchAll(/-->\|([^|]*)\|/g)].map((x) => x[1]);
+        const withT = labels.filter((l) => /\+\d+s$/.test(l));
+        expect(withT.length).toBe(c.messages.length);
+        expect(withT.some((l) => l.endsWith('+5s'))).toBe(true);
+        // the same absolute times without a t0 read as epoch seconds
+        expect(fn_collabMermaid(c, times)).not.toEqual(m);
+        fn_expectFlowchart(m);
+    });
 });

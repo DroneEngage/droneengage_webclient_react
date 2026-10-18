@@ -31,6 +31,8 @@
  *                    alone; suppresses the export chip and the comet
  *     p_export       CS-06 — download basename ('collab' default);
  *                    false hides the svg/mermaid export chip
+ *     p_t0           fleet ms (optional): the run origin — the .mmd
+ *                    export's '+Ns' labels are measured from it
  *
  *   message data-state
  *     formed   t <= cursor — solid arrow
@@ -436,7 +438,7 @@ export class ClssCollabDiagram extends React.Component {
     fn_exportMmd() {
         js_helpers.fn_saveAs(
             fn_collabMermaid(this.props.p_graph,
-                this.props.p_times ?? null),
+                this.props.p_times ?? null, this.props.p_t0 ?? null),
             `${this.fn_exportName()}.mmd`, 'text/plain;charset=utf-8');
     }
 
@@ -609,7 +611,14 @@ export class ClssCollabDiagram extends React.Component {
             if (p === undefined) continue;
             const n = fn_countOf(a.count);
             const color = fn_actorColor(a);
-            const dim = (lit.size > 0 && !lit.has(a.id)) ||
+            /* unlit-actor fade belongs to the plan view ('not reached
+             * yet' reads beside ghosted future arrows); in run/live
+             * mode (no future arrows) an unlit actor is a real
+             * participant that simply hasn't sent - keep it fully
+             * drawn or an orbiting drone vanishes from its own
+             * collaboration picture */
+            const dim = (showFuture === true && lit.size > 0 &&
+                !lit.has(a.id)) ||
                 (focusActors !== null && !focusActors.has(a.id));
             const units = this.props.p_unitsByRole?.[a.id] ?? null;
             /* the 'many' stack shows for a declared count (plan) AND for

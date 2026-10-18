@@ -500,11 +500,16 @@ export class CRunGraphBuilder {
     }
 
     /** the deterministic stream order: t, emit-before-release rank,
-     *  fleet order (unit id), journal index. */
+     *  marks before journal sightings (a receiver's own mark carries
+     *  the envelope's src as unit and would otherwise sort after the
+     *  receiver's 'event … latched' entry — leaving it unbound), then
+     *  fleet order (unit id), then the journal index. */
     private fn_process(p_obs: GraphObs[]): void {
         p_obs.sort((a, b) =>
             (a.t_ms - b.t_ms) ||
             (a.rank - b.rank) ||
+            (((a.mark !== undefined) ? 0 : 1) -
+             ((b.mark !== undefined) ? 0 : 1)) ||
             (a.unit < b.unit ? -1 : a.unit > b.unit ? 1 : 0) ||
             (a.index - b.index));
         for (const o of p_obs) {

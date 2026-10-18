@@ -495,7 +495,10 @@ export class CRunStore {
                 if (prev_set.has(a.req) === true) continue;
                 this.fn_push(run, unit, {
                     kind: 'approval', event: a.kind,
-                    text: `approval ${a.kind} ${a.summary}`,
+                    // a.summary already leads with the verb
+                    // ('activate orbit_found…') — don't repeat it
+                    text: `approval ${a.summary.startsWith(`${a.kind} `)
+                        ? a.summary : `${a.kind} ${a.summary}`}`,
                     mission: a.mission,
                 }, t_ms, clock);
             }
