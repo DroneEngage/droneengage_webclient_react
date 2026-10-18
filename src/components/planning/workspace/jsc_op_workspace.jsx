@@ -38,6 +38,7 @@ import { ClssVerifyFindings } from '../mission/jsc_ctrl_verify_findings.jsx'
 import { ClssFlowView } from './jsc_flow_view.jsx'
 import { ClssLibraryView } from './jsc_library_view.jsx'
 import { ClssOpMapPanel } from './jsc_op_map_panel.jsx'
+import { ClssPlacesPanel } from './jsc_places_panel.jsx'
 import { ClssDeployWizard } from './jsc_deploy_wizard.jsx'
 import { ClssPlanStoryView } from './jsc_plan_story_view.jsx'
 import { ClssRunView } from './jsc_run_view.jsx'
@@ -330,6 +331,7 @@ export function ClssOpWorkspace() {
                              *  panel's own Verify list is suppressed here: the
                              *  workspace's findings drawer shows it on every tab. */}
                             <ClssOpMapPanel p_active={m_tab === 'map'} />
+                            <ClssPlacesPanel p_active={m_tab === 'map'} />
                             <ClssMain_Control_Buttons p_hideVerify={true} p_workspace={true} />
                         </>)}
                         {c_t.id === 'flow' && (

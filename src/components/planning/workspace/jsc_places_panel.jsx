@@ -1,0 +1,374 @@
+/**
+ * MP-0302 (AIM-D1a) — ClssPlacesPanel: named places on the workspace
+ * Map tab.
+ *
+ * A place is a named, typed geometry that lives on the op model
+ * (op.places — MP-0297) and can be referenced by '@name' from steps,
+ * fences and generators. This panel draws them (point / polygon /
+ * circle / route / polyline), names them, sets their hint and locks
+ * them. File I/O (de.site/1 export/import) is D1b — not here.
+ *
+ * Scope discipline: everything rides public surfaces — the store's
+ * generic 'commit' action, js_leafletmap.m_Map + fn_pickMapPoint, and
+ * the pub/sub EE_opMapShapeCreated (armed with a 'place' tag the op
+ * map editor and pattern layer both ignore). No core/mission or
+ * js/plan edits.
+ *
+ * Draw flow: enableDraw/pick → deOpMapEdit:'place' → the editor hides
+ * the scaffold layer (it hides every workspace draw) → this panel
+ * extracts the geometry and commits → the store repaints the real
+ * layer here. 'route' vs 'polyline' draw as the same geoman Line; the
+ * armed kind disambiguates. 'locked' rides the place record
+ * (additionalProperties:true) — a locked layer never gets pm:edit.
+ */
+import React, { useEffect, useMemo } from 'react';
+import L from 'leaflet';
+
+import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
+import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
+import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
+import { js_opStore } from '../../../js/core/mission/workspace/opStore';
+import { useOpStore } from '../../../js/hooks/useOpStore.js';
+import schemaJson from '../../../js/core/mission/operation.v2.schema.json';
+import i18n from '../../../js/i18n.js';
+
+function fn_T(p_key, p_default, p_params) {
+    return i18n.t(p_key, {
+        ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_params ?? {}),
+    });
+}
+
+/** placeHint enum + the name pattern, schema-sourced (same discipline). */
+const C_HINTS = schemaJson.$defs.placeHint.enum;
+const C_RE_NAME = new RegExp(schemaJson.$defs.stepId.pattern);
+const C_PLACE_COLOR = '#9c27b0';   // distinct from fences '#f57c00'
+const C_DRAW_TAG = 'place';
+
+/** geoman draw shape per place kind ('point' picks, never draws). */
+const C_DRAW_SHAPE = {
+    polygon: 'Polygon', circle: 'Circle',
+    polyline: 'Line', route: 'Line',
+};
+
+/* ------------------------------------------------------------------ *
+ *  Module-level draw/paint peer (Leaflet, outside React state)        *
+ * ------------------------------------------------------------------ */
+
+const m_map = {
+    pendingKind: null,          // the kind armed by the last draw click
+    layers: new Map(),          // place name -> painted L layer
+    pickTarget: null,           // 'new' | place name being re-picked
+};
+
+/** Read the live op; create a bare document first when none is open
+ *  (same contract as the map editor's draw tools). */
+function fn_op() {
+    if (js_opStore.fn_getSnapshot().op === null) {
+        js_opStore.fn_dispatch({ type: 'newFromTemplate' });
+    }
+    return js_opStore.fn_getSnapshot().op;
+}
+
+/** Write a new places map as one 'commit' action. */
+function fn_commitPlaces(p_places) {
+    const c_op = fn_op();
+    if (c_op === null) return;
+    js_opStore.fn_dispatch({
+        type: 'commit',
+        op: { ...c_op, places: p_places },
+    });
+}
+
+/** 'place_1', 'place_2', … — first id not already declared. */
+function fn_newPlaceName(p_places) {
+    let i = 1;
+    while (p_places[`place_${i}`] !== undefined) i += 1;
+    return `place_${i}`;
+}
+
+/** Extract the place record for p_kind off a freshly drawn layer. */
+function fn_placeFromLayer(p_kind, p_layer) {
+    if (p_kind === 'circle') {
+        const c = p_layer.getLatLng();
+        return {
+            type: 'circle',
+            center: [c.lat, c.lng],
+            radius_m: Math.round(p_layer.getRadius() * 100) / 100,
+        };
+    }
+    const c_lls = (p_kind === 'polygon')
+        ? (p_layer.getLatLngs()?.[0] ?? [])
+        : p_layer.getLatLngs();
+    return {
+        type: p_kind,
+        points: c_lls.map((p) => [p.lat, p.lng]),
+    };
+}
+
+/** EE_opMapShapeCreated handler — only 'place'-tagged draws are ours. */
+function fn_onShapeCreated(p_layer) {
+    if (p_layer?.options?.deOpMapEdit !== C_DRAW_TAG) return;
+    const c_kind = m_map.pendingKind;
+    m_map.pendingKind = null;
+    if (c_kind === null || c_kind === 'point') return;
+    const c_places = { ...(fn_op()?.places ?? {}) };
+    const c_name = fn_newPlaceName(c_places);
+    c_places[c_name] = fn_placeFromLayer(c_kind, p_layer);
+    fn_commitPlaces(c_places);
+}
+
+/** Commit a point place at a picked map point (new or re-pick). */
+function fn_onPicked(p_ll) {
+    const c_places = { ...(fn_op()?.places ?? {}) };
+    const c_name = (m_map.pickTarget === 'new' || m_map.pickTarget === null)
+        ? fn_newPlaceName(c_places)
+        : m_map.pickTarget;
+    m_map.pickTarget = null;
+    const c_old = c_places[c_name];
+    c_places[c_name] = {
+        ...(c_old ?? { type: 'point' }),
+        type: 'point',
+        pos: [p_ll.lat, p_ll.lng],
+    };
+    fn_commitPlaces(c_places);
+}
+
+/** Geometry off a painted (pm-edited) layer back into its record. */
+function fn_layerGeometry(p_layer, p_place) {
+    if (p_place.type === 'circle') {
+        const c = p_layer.getLatLng();
+        return {
+            center: [c.lat, c.lng],
+            radius_m: Math.round(p_layer.getRadius() * 100) / 100,
+        };
+    }
+    const c_lls = (p_place.type === 'polygon')
+        ? (p_layer.getLatLngs()?.[0] ?? [])
+        : p_layer.getLatLngs();
+    return { points: c_lls.map((p) => [p.lat, p.lng]) };
+}
+
+/** One painted layer per place; pm:edit unless the record is locked. */
+function fn_paintPlace(p_name, p_place) {
+    const c_editable = p_place.locked !== true && p_place.type !== 'point';
+    const c_style = {
+        color: C_PLACE_COLOR, weight: 2, pmIgnore: !c_editable,
+        dashArray: (p_place.locked === true) ? '4 4' : undefined,
+    };
+    let c_layer = null;
+    if (p_place.type === 'point') {
+        if (!Array.isArray(p_place.pos)) return null;
+        c_layer = L.circleMarker([p_place.pos[0], p_place.pos[1]],
+            { ...c_style, radius: 7, fillOpacity: 0.8 });
+    } else if (p_place.type === 'circle') {
+        if (!Array.isArray(p_place.center) || typeof p_place.radius_m !== 'number') return null;
+        c_layer = L.circle(p_place.center, { ...c_style, radius: p_place.radius_m });
+    } else if (p_place.type === 'polygon') {
+        if (!Array.isArray(p_place.points)) return null;
+        c_layer = L.polygon(p_place.points, c_style);
+    } else {
+        if (!Array.isArray(p_place.points)) return null;
+        c_layer = L.polyline(p_place.points, c_style);
+    }
+    c_layer.m_placeName = p_name;
+    c_layer.bindTooltip(
+        `@${p_name} · ${p_place.type}${p_place.hint !== undefined ? ` · ${p_place.hint}` : ''}`,
+        { sticky: true });
+    if (c_editable) {
+        // geoman edit → one commit; locked places never arm pm
+        c_layer.on('pm:edit', () => {
+            const c_places = { ...(fn_op()?.places ?? {}) };
+            const c_cur = c_places[p_name];
+            if (c_cur === undefined) return;
+            c_places[p_name] = { ...c_cur, ...fn_layerGeometry(c_layer, c_cur) };
+            fn_commitPlaces(c_places);
+        });
+    }
+    return c_layer;
+}
+
+/** Reconcile painted layers with the op's places (create/update/drop). */
+function fn_syncPlaces(p_places) {
+    const c_map = js_leafletmap.m_Map;
+    if (c_map === null || c_map === undefined) return;
+    const c_seen = new Set();
+    for (const c_name of Object.keys(p_places ?? {})) {
+        const c_place = p_places[c_name];
+        c_seen.add(c_name);
+        const c_layer = fn_paintPlace(c_name, c_place);
+        if (c_layer === null) continue;
+        const c_old = m_map.layers.get(c_name);
+        if (c_old !== undefined) js_leafletmap.fn_hideItem(c_old);
+        m_map.layers.set(c_name, c_layer);
+        c_layer.addTo(c_map);
+        if (c_layer.options.pmIgnore !== true) c_layer.pm?.enable();
+    }
+    for (const [c_name, c_layer] of m_map.layers.entries()) {
+        if (!c_seen.has(c_name)) {
+            js_leafletmap.fn_hideItem(c_layer);
+            m_map.layers.delete(c_name);
+        }
+    }
+}
+
+/** Drop every painted layer (tab switch / unmount). */
+function fn_clearPlaces() {
+    for (const c_layer of m_map.layers.values()) {
+        js_leafletmap.fn_hideItem(c_layer);
+    }
+    m_map.layers.clear();
+}
+
+/* ------------------------------------------------------------------ *
+ *  The panel                                                         *
+ * ------------------------------------------------------------------ */
+
+export function ClssPlacesPanel({ p_active }) {
+    const c_state = useOpStore();
+    const c_places = useMemo(() => c_state.op?.places ?? {}, [c_state.op]);
+
+    // subscribe the draw pipeline for the component's lifetime
+    useEffect(() => {
+        const c_self = {};
+        const c_cb = (_me, p_layer) => fn_onShapeCreated(p_layer);
+        js_eventEmitter.fn_subscribe(js_event.EE_opMapShapeCreated, c_self, c_cb);
+        return () => {
+            js_eventEmitter.fn_unsubscribe(js_event.EE_opMapShapeCreated, c_self);
+            fn_clearPlaces();
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- install once
+    }, []);
+
+    // repaint whenever the op (or this tab's activity) changes
+    useEffect(() => {
+        if (p_active === true) fn_syncPlaces(c_places);
+        else fn_clearPlaces();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- the op drives the paint
+    }, [c_state.op, p_active]);
+
+    const c_names = useMemo(() => Object.keys(c_places).sort(), [c_places]);
+
+    /** Arm a draw (or a one-shot pick for 'point'). */
+    const fn_draw = (p_kind) => {
+        const c_map = js_leafletmap.m_Map;
+        if (c_map === null || c_map === undefined) return;
+        c_map.pm.disableDraw();
+        if (p_kind === 'point') {
+            m_map.pickTarget = 'new';
+            js_leafletmap.fn_pickMapPoint(fn_onPicked);
+            return;
+        }
+        m_map.pendingKind = p_kind;
+        c_map.pm.enableDraw(C_DRAW_SHAPE[p_kind], {
+            tooltips: true,
+            pathOptions: { deOpMapEdit: C_DRAW_TAG, color: C_PLACE_COLOR },
+        });
+    };
+
+    const fn_cancelDraw = () => {
+        js_leafletmap.m_Map?.pm.disableDraw();
+        m_map.pendingKind = null;
+        m_map.pickTarget = null;
+    };
+
+    const fn_patch = (p_name, p_changes) => {
+        const c_places = { ...(fn_op()?.places ?? {}) };
+        if (c_places[p_name] === undefined) return;
+        c_places[p_name] = { ...c_places[p_name], ...p_changes };
+        if (p_changes.hint === '') delete c_places[p_name].hint;
+        fn_commitPlaces(c_places);
+    };
+
+    /** Rename = re-key (the '@name' ref is the name itself). */
+    const fn_rename = (p_name, p_new) => {
+        if (p_new === p_name || !C_RE_NAME.test(p_new)) return;
+        const c_places = { ...(fn_op()?.places ?? {}) };
+        if (c_places[p_name] === undefined || c_places[p_new] !== undefined) return;
+        c_places[p_new] = c_places[p_name];
+        delete c_places[p_name];
+        fn_commitPlaces(c_places);
+    };
+
+    const fn_remove = (p_name) => {
+        const c_places = { ...(fn_op()?.places ?? {}) };
+        delete c_places[p_name];
+        fn_commitPlaces(c_places);
+    };
+
+    const fn_repick = (p_name) => {
+        m_map.pickTarget = p_name;
+        js_leafletmap.fn_pickMapPoint(fn_onPicked);
+    };
+
+    return (
+        <div className="border rounded p-1 mt-1" data-role="places-panel">
+            <div className="d-flex flex-wrap align-items-center gap-1">
+                <strong className="smaller2" data-role="places-title">
+                    {fn_T('placesTitle', 'places')}</strong>
+                {[...Object.keys(C_DRAW_SHAPE), 'point'].map((c_kind) => (
+                    <button key={`pl-draw-${c_kind}`} type="button"
+                        className="btn btn-outline-info btn-sm py-0"
+                        data-role={`place-draw-${c_kind}`}
+                        title={fn_T(`placeDraw.${c_kind}Tip`, `draw a ${c_kind} place on the map`)}
+                        onClick={() => fn_draw(c_kind)}>
+                        {fn_T(`placeDraw.${c_kind}`, c_kind)}</button>))}
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                    data-role="place-draw-cancel"
+                    title={fn_T('placeDrawCancelTip', 'cancel the current draw')}
+                    onClick={fn_cancelDraw}>
+                    {fn_T('placeDrawCancel', 'cancel')}</button>
+            </div>
+
+            {c_names.length === 0 && (
+                <div className="text-muted smaller2 mt-1" data-role="places-empty">
+                    {fn_T('placesEmpty', 'no places — draw one to reference it by @name')}</div>)}
+
+            {c_names.map((c_name) => {
+                const c_place = c_places[c_name];
+                return (
+                    <div key={`pl-${c_name}`}
+                        className="d-flex flex-wrap align-items-center gap-1 mt-1"
+                        data-role="place-row" data-place={c_name}>
+                        <input type="text" className="form-control form-control-sm"
+                            style={{ width: '110px' }}
+                            data-role="place-name" defaultValue={c_name}
+                            title={fn_T('placeNameTip', 'the @name other fields reference')}
+                            onBlur={(e) => fn_rename(c_name, e.target.value.trim())}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') e.target.blur();
+                            }} />
+                        <span className="badge" style={{ background: C_PLACE_COLOR }}
+                            data-role="place-type">{c_place.type}</span>
+                        <select className="form-select form-select-sm d-inline-block"
+                            style={{ width: 'auto' }} data-role="place-hint"
+                            title={fn_T('placeHintTip', 'advisory hint (guides the AI summary)')}
+                            value={c_place.hint ?? ''}
+                            onChange={(e) => fn_patch(c_name, { hint: e.target.value })}>
+                            <option value="">{fn_T('placeHintNone', '—')}</option>
+                            {C_HINTS.map((h) => <option key={h} value={h}>{h}</option>)}
+                        </select>
+                        <label className="smaller2 margin_zero" data-role="place-locked"
+                            title={fn_T('placeLockTip', 'locked places cannot be moved on the map')}>
+                            <input type="checkbox" className="me-1"
+                                checked={c_place.locked === true}
+                                onChange={(e) => fn_patch(c_name, { locked: e.target.checked })} />
+                            {fn_T('placeLock', 'lock')}</label>
+                        {c_place.type === 'point' && (
+                            <button type="button"
+                                className="btn btn-outline-secondary btn-sm py-0"
+                                data-role="place-repick"
+                                title={fn_T('placeRepickTip', 'click the map to move this point')}
+                                onClick={() => fn_repick(c_name)}>
+                                {fn_T('placeRepick', 're-pick')}</button>)}
+                        <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                            data-role="place-delete"
+                            title={fn_T('placeDeleteTip', 'remove this place')}
+                            onClick={() => fn_remove(c_name)}>
+                            {'×'}</button>
+                    </div>);
+            })}
+        </div>
+    );
+}
+
+export default ClssPlacesPanel;
