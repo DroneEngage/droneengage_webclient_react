@@ -1461,9 +1461,9 @@ export class CAndruavUnitObject {
 
     this.m_moduleHealth = {};
 
-    // CPU busy/free state patched by 1008 MI (message_ID) events;
-    // null until the first one arrives.
-    this.m_cpuBusy = null;
+    // Unit CPU summary patched by 1008 MI/CP events
+    // {usage, busy, boards, receivedAt}; null until the first one arrives.
+    this.m_cpu = null;
 
 
   }

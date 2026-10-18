@@ -33,6 +33,8 @@ const ClssMobileModuleDetailsPanel = ({ p_unit, p_isOpen, p_onClose }) => {
   // change event and stays unfiltered.
   const _partyId = p_unit?.getPartyID();
   useUnitField(_partyId, 'm_modules.m_list');
+  // CPU summary (1008 MI=3 / CP): highlights the busy module per board.
+  useUnitField(_partyId, 'm_cpu');
 
   // Build the set of module health keys to watch from the current module
   // list, then imperatively subscribe to each (dynamic keys can't use
@@ -96,6 +98,21 @@ const ClssMobileModuleDetailsPanel = ({ p_unit, p_isOpen, p_onClose }) => {
   const subModules = Array.isArray(v_andruavUnit.m_modules.m_list) ? v_andruavUnit.m_modules.m_list : [];
   const modules = [mainModule, ...subModules];
 
+  // Busy modules = the highest-pu module on each board the CPU summary
+  // reports as busy. Keys are module keys ('comm' for the de_comm core).
+  const busyModuleKeys = new Set();
+  const v_cpu = v_andruavUnit.m_cpu;
+  if (v_cpu && Array.isArray(v_cpu.boards)) {
+    for (const board of v_cpu.boards) {
+      if (board.busy !== true || !Array.isArray(board.modules) || board.modules.length === 0) continue;
+      let top = null;
+      for (const m of board.modules) {
+        if (top === null || m[1] > top[1]) top = m;
+      }
+      if (top !== null) busyModuleKeys.add(top[0]);
+    }
+  }
+
   const fn_toggleExpand = (id) => {
     setExpandedModule(prev => prev === id ? null : id);
   };
@@ -126,13 +143,18 @@ const ClssMobileModuleDetailsPanel = ({ p_unit, p_isOpen, p_onClose }) => {
               const healthTrendIcon = health ? (health.trend === 1 ? 'bi-arrow-up text-warning' : health.trend === 2 ? 'bi-arrow-down text-success' : 'bi-arrow-left-right text-muted') : null;
               const healthStatusColor = health ? (health.status === 2 ? 'text-danger' : health.status === 1 ? 'text-warning' : 'text-success') : null;
               const healthStatusText = health ? (health.status === 2 ? t('critical') : health.status === 1 ? t('warning') : t('ok')) : null;
+              const isBusyModule = busyModuleKeys.has(healthKey);
 
               return (
-                <div key={rowId} className="mobile-module-row">
+                <div key={rowId} className={`mobile-module-row${isBusyModule ? ' bg-warning bg-opacity-25' : ''}`}>
                   <div className="mobile-module-row-header" onClick={() => fn_toggleExpand(rowId)}>
                     <span className={`mobile-module-status-dot ${isOffline ? 'offline' : 'online'}`} />
                     <span className="mobile-module-name">{module.i}</span>
                     <span className={`mobile-module-version ${statusColor}`}>{module.v}</span>
+                    {health && health.rss != null && (
+                      <span className="mobile-module-memory text-muted small ms-1">{`${health.rss.toFixed(1)} MB`}</span>
+                    )}
+                    {isBusyModule && <span className="badge bg-warning text-dark ms-1">{t('busy', { defaultValue: 'busy' })}</span>}
                     {isOffline && <span className="mobile-module-offline-badge">{t('offline')}</span>}
                     {needsUpgrade && !isOffline && <i className="bi bi-exclamation-circle-fill text-warning" title={t('module_needs_upgrade')} />}
                     <i className={`bi ${isExpanded ? 'bi-chevron-up' : 'bi-chevron-down'} mobile-module-chevron`} />

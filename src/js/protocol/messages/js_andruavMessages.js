@@ -63,6 +63,15 @@ export const CONST_ERROR_SYSTEM_LOAD                 = 30;
  */
 export const CONST_MESSAGE_ID_CPU_SUPER_BUSY         = 1;
 export const CONST_MESSAGE_ID_CPU_FREE               = 2;
+export const CONST_MESSAGE_ID_CPU_SUMMARY            = 3;
+
+/**
+ * Board/unit state values inside the optional CP object on
+ * CONST_TYPE_AndruavMessage_Error (CP.s, CP.b[].s).
+ * Must match de_common messages.hpp CPU_BOARD_STATE_*.
+ */
+export const CONST_CPU_BOARD_STATE_FREE              = 0;
+export const CONST_CPU_BOARD_STATE_SUPER_BUSY        = 1;
 
 
 

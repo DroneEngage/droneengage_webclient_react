@@ -111,7 +111,18 @@ export interface ErrorPayload {
     DS: string;                 // description
     ph?: string;                // plan_hash echo (DE plan applied report)
     pm?: string;                // plan-hash source: "fcb" | "comm"
-    MI?: number;                // message_ID: machine-readable id (CPU busy/free); absent on older senders
+    MI?: number;                // message_ID: machine-readable id (CPU busy/free/summary); absent on older senders
+    CP?: {                      // CPU detail, present only when MI is a CPU id
+        u: number;              // unit CPU % (max over boards)
+        s: number;              // unit state (CPU_BOARD_STATE_*)
+        b?: {                   // per-board entries
+            id: string;         // board id
+            u: number;          // board CPU %
+            s: number;          // board state (CPU_BOARD_STATE_*)
+            st?: boolean;       // stale - no fresh report
+            m?: [string, number][]; // [module_id, process CPU %] pairs
+        }[];
+    };
 }
 
 /** CONST_TYPE_AndruavMessage_GEOFenceHit — fence breach. */

@@ -266,9 +266,21 @@ export interface CAndruavUnit {
     m_groupName: string;
     m_delayedTimeout?: ReturnType<typeof setTimeout> | null;
     m_moduleHealth: Record<string, any>;
-    // Unit CPU busy/free state patched by 1008 MI (message_ID) events;
-    // null until the first CPU event arrives.
-    m_cpuBusy: { busy: boolean; since: number } | null;
+    // Unit CPU summary patched by 1008 MI/CP events (MI 1/2 unit-level
+    // busy/free transitions, MI 3 periodic summary); usage is the max over
+    // boards. null until the first CPU event arrives.
+    m_cpu: {
+        usage: number | null;
+        busy: boolean;
+        boards: {
+            id: string;
+            usage: number;
+            busy: boolean;
+            stale: boolean;
+            modules: [string, number][];   // [module_key, process CPU %]
+        }[];
+        receivedAt: number;
+    } | null;
 
     // Sub-objects
     m_GPS_Info1: CGpsInfo;

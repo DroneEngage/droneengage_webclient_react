@@ -49,6 +49,7 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TASHKEEL_SERB_NO_SWARM,
          CONST_MESSAGE_ID_CPU_SUPER_BUSY,
          CONST_MESSAGE_ID_CPU_FREE,
+         CONST_MESSAGE_ID_CPU_SUMMARY,
          CONST_Unknown_Telemetry } from '../../../protocol/messages/js_andruavMessages.js';
 import { EVENTS as js_event } from '../../../events/js_eventList.js';
 
@@ -826,7 +827,7 @@ describe('TASK-02 fn_setByPath / fn_getByPath', () => {
 
     // --- TASK-21 / WC-0030: optional MI (message_ID) on 1008 ---
 
-    test('Error: MI=CPU_SUPER_BUSY patches m_cpuBusy and emits EE_unitUpdated', () => {
+    test('Error: MI=CPU_SUPER_BUSY patches m_cpu and emits EE_unitUpdated', () => {
         const receivedAt = 1700000009999;
         const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
             EN: 30, IT: 33, NT: 4, DS: 'CPU super busy 96%',
@@ -836,8 +837,8 @@ describe('TASK-02 fn_setByPath / fn_getByPath', () => {
         const result = fn_reduce(unit, fn_decode(raw, receivedAt));
 
         expect(result.patches).toHaveLength(1);
-        expect(result.patches[0].path).toBe('m_cpuBusy');
-        expect(result.patches[0].value).toEqual({ busy: true, since: receivedAt });
+        expect(result.patches[0].path).toBe('m_cpu');
+        expect(result.patches[0].value).toEqual({ usage: null, busy: true, boards: [], receivedAt });
         expect(result.events).toHaveLength(2);
         expect(result.events[0].name).toBe(js_event.EE_andruavUnitError);
         expect(result.events[0].payload.err.messageID).toBe(CONST_MESSAGE_ID_CPU_SUPER_BUSY);
@@ -854,9 +855,127 @@ describe('TASK-02 fn_setByPath / fn_getByPath', () => {
         const result = fn_reduce(makeUnit(), fn_decode(raw, receivedAt));
 
         expect(result.patches).toHaveLength(1);
-        expect(result.patches[0].value).toEqual({ busy: false, since: receivedAt });
+        expect(result.patches[0].value).toEqual({ usage: null, busy: false, boards: [], receivedAt });
         expect(result.events.map(e => e.name)).toEqual([
             js_event.EE_andruavUnitError, js_event.EE_unitUpdated,
+        ]);
+    });
+
+    // --- WC-0031: MI=3 CPU summary + CP per-board detail ---
+
+    test('Error: MI=CPU_SUMMARY with CP patches m_cpu, emits EE_unitUpdated, NOT EE_andruavUnitError', () => {
+        const receivedAt = 1700000029999;
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 30, IT: 33, NT: 3, DS: 'unit CPU 96%',
+            MI: CONST_MESSAGE_ID_CPU_SUMMARY,
+            CP: {
+                u: 96, s: 1,
+                b: [
+                    { id: 'pi5', u: 96, s: 1, m: [['comm', 12], ['mavlink', 55]] },
+                    { id: 'companion', u: 41, s: 0, m: [['camera', 30]] },
+                ],
+            },
+        });
+        const unit = makeUnit();
+        const result = fn_reduce(unit, fn_decode(raw, receivedAt));
+
+        expect(result.patches).toHaveLength(1);
+        expect(result.patches[0].path).toBe('m_cpu');
+        expect(result.patches[0].value).toEqual({
+            usage: 96,
+            busy: true,
+            boards: [
+                { id: 'pi5', usage: 96, busy: true, stale: false, modules: [['comm', 12], ['mavlink', 55]] },
+                { id: 'companion', usage: 41, busy: false, stale: false, modules: [['camera', 30]] },
+            ],
+            receivedAt,
+        });
+        expect(result.events.map(e => e.name)).toEqual([js_event.EE_unitUpdated]);
+    });
+
+    test('Error: MI=CPU_SUMMARY marks a board with st=true as stale', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 30, IT: 33, NT: 3, DS: 'unit CPU 12%',
+            MI: CONST_MESSAGE_ID_CPU_SUMMARY,
+            CP: {
+                u: 12, s: 0,
+                b: [
+                    { id: 'pi5', u: 12, s: 0 },
+                    { id: 'old-board', u: 77, s: 1, st: true },
+                ],
+            },
+        });
+        const result = fn_reduce(makeUnit(), fn_decode(raw, 1));
+
+        const boards = result.patches[0].value.boards;
+        expect(boards[0].stale).toBe(false);
+        expect(boards[1]).toEqual({ id: 'old-board', usage: 77, busy: true, stale: true, modules: [] });
+    });
+
+    test('Error: MI=CPU_SUPER_BUSY with CP sets busy=true and still emits EE_andruavUnitError', () => {
+        const receivedAt = 1700000039999;
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 30, IT: 33, NT: 4, DS: 'CPU super busy - mavlink on pi5',
+            MI: CONST_MESSAGE_ID_CPU_SUPER_BUSY,
+            CP: { u: 98, s: 1, b: [{ id: 'pi5', u: 98, s: 1, m: [['mavlink', 70]] }] },
+        });
+        const result = fn_reduce(makeUnit(), fn_decode(raw, receivedAt));
+
+        expect(result.patches[0].value).toEqual({
+            usage: 98,
+            busy: true,
+            boards: [{ id: 'pi5', usage: 98, busy: true, stale: false, modules: [['mavlink', 70]] }],
+            receivedAt,
+        });
+        expect(result.events.map(e => e.name)).toEqual([
+            js_event.EE_andruavUnitError, js_event.EE_unitUpdated,
+        ]);
+    });
+
+    test('Error: MI=CPU_FREE with CP sets busy=false', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 30, IT: 33, NT: 5, DS: 'CPU free',
+            MI: CONST_MESSAGE_ID_CPU_FREE,
+            CP: { u: 22, s: 0, b: [{ id: 'pi5', u: 22, s: 0 }] },
+        });
+        const result = fn_reduce(makeUnit(), fn_decode(raw, 1));
+
+        expect(result.patches[0].value.busy).toBe(false);
+        expect(result.patches[0].value.usage).toBe(22);
+        expect(result.events.map(e => e.name)).toEqual([
+            js_event.EE_andruavUnitError, js_event.EE_unitUpdated,
+        ]);
+    });
+
+    test('Error: MI=CPU_SUMMARY without CP produces no patch and no events', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 30, IT: 33, NT: 3, DS: 'unit CPU summary',
+            MI: CONST_MESSAGE_ID_CPU_SUMMARY,
+        });
+        const result = fn_reduce(makeUnit(), fn_decode(raw, 1));
+
+        expect(result.patches).toHaveLength(0);
+        expect(result.events).toHaveLength(0);
+    });
+
+    test('Error: MI alert without CP keeps the previous summary usage/boards', () => {
+        const unit = makeUnit();
+        const summary = fn_reduce(unit, fn_decode(frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 30, IT: 33, NT: 3, DS: 'unit CPU 55%',
+            MI: CONST_MESSAGE_ID_CPU_SUMMARY,
+            CP: { u: 55, s: 0, b: [{ id: 'pi5', u: 55, s: 0, m: [['camera', 8]] }] },
+        }), 1));
+        summary.patches.forEach(p => fn_setByPath(unit, p.path, p.value));
+
+        const alert = fn_reduce(unit, fn_decode(frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 30, IT: 33, NT: 4, DS: 'CPU super busy',
+            MI: CONST_MESSAGE_ID_CPU_SUPER_BUSY,
+        }), 2));
+
+        expect(alert.patches[0].value.busy).toBe(true);
+        expect(alert.patches[0].value.usage).toBe(55);
+        expect(alert.patches[0].value.boards).toEqual([
+            { id: 'pi5', usage: 55, busy: false, stale: false, modules: [['camera', 8]] },
         ]);
     });
 

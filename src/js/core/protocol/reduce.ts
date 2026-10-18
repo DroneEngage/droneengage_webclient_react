@@ -77,6 +77,8 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_SDR_ACTION_TRIGGER,
          CONST_MESSAGE_ID_CPU_SUPER_BUSY,
          CONST_MESSAGE_ID_CPU_FREE,
+         CONST_MESSAGE_ID_CPU_SUMMARY,
+         CONST_CPU_BOARD_STATE_SUPER_BUSY,
          VIEWLINK_STATUS_GIMBAL_ATTITUDE,
          VIEWLINK_STATUS_ALL,
          CONST_TASHKEEL_SERB_NO_SWARM,
@@ -980,20 +982,42 @@ function reduceTelnetStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
 // ---------------------------------------------------------------------------
 function reduceError(unit: CAndruavUnit, msg: Message): ReduceResult {
     const p = msg.payload as ErrorPayload;
+    const isCpuSummary = p.MI === CONST_MESSAGE_ID_CPU_SUMMARY;
+    const isCpuAlert = p.MI === CONST_MESSAGE_ID_CPU_SUPER_BUSY || p.MI === CONST_MESSAGE_ID_CPU_FREE;
     // MI (message_ID) is optional on the wire; only surface it when present
     // so 1008 without MI produces the exact same err payload as before.
     const err: Record<string, any> = { errorNo: p.EN, infoType: p.IT, notification_Type: p.NT, Description: p.DS };
     if (typeof p.MI === 'number') err.messageID = p.MI;
-    const events: Dispatch[] = [{
-        name: js_event.EE_andruavUnitError,
-        payload: { unit, err },
-    }];
+    const events: Dispatch[] = [];
+    if (!isCpuSummary) {
+        // MI=3 is the periodic unit CPU summary - telemetry, not an alert:
+        // no message-log line, no speech.
+        events.push({
+            name: js_event.EE_andruavUnitError,
+            payload: { unit, err },
+        });
+    }
     const patches: FieldPatch[] = [];
-    if (p.MI === CONST_MESSAGE_ID_CPU_SUPER_BUSY || p.MI === CONST_MESSAGE_ID_CPU_FREE) {
-        // unit CPU busy/free state (GL-0033 sends one edge per transition)
+    if (isCpuAlert || (isCpuSummary && p.CP != null)) {
+        const cp = p.CP;
+        const prev = unit.m_cpu;
+        // unit CPU state patched on MI 1/2 transitions and the MI 3 summary;
+        // when CP is absent (alert only) the last summary's usage/boards
+        // are kept so one m_cpu object stays the single source of truth.
         patches.push({
-            path: 'm_cpuBusy',
-            value: { busy: p.MI === CONST_MESSAGE_ID_CPU_SUPER_BUSY, since: msg.receivedAt },
+            path: 'm_cpu',
+            value: {
+                usage: cp != null && typeof cp.u === 'number' ? cp.u : (prev ? prev.usage : null),
+                busy: isCpuAlert ? p.MI === CONST_MESSAGE_ID_CPU_SUPER_BUSY : cp != null && cp.s === CONST_CPU_BOARD_STATE_SUPER_BUSY,
+                boards: cp != null && Array.isArray(cp.b) ? cp.b.map((b) => ({
+                    id: b.id,
+                    usage: b.u,
+                    busy: b.s === CONST_CPU_BOARD_STATE_SUPER_BUSY,
+                    stale: b.st === true,
+                    modules: Array.isArray(b.m) ? b.m : [],
+                })) : (prev ? prev.boards : []),
+                receivedAt: msg.receivedAt,
+            },
         });
         events.push({ name: js_event.EE_unitUpdated, payload: unit });
     }

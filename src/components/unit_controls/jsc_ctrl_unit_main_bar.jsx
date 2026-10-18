@@ -69,7 +69,7 @@ class ClssCtrlUnitMainBar extends React.Component {
         'm_modules.m_list',
         'm_Permissions',
         'm_pathColor',
-        'm_cpuBusy',
+        'm_cpu',
       ];
       for (const fp of fields) {
         this.m_unsubs.push(subscribeUnitField(partyId, fp, () => this.fn_onUpdate(this.props.p_unit)));
@@ -132,6 +132,27 @@ class ClssCtrlUnitMainBar extends React.Component {
       }
     }
     js_session.fn_getAndruavFacade().API_requestCameraList(p_andruavUnit, fn_callback);
+  }
+
+  /**
+   * Tooltip for the CPU badge: unit % on the first line, then one line per
+   * board from the MI=3 summary (id, %, busy and stale flags).
+   */
+  fn_cpuTooltip(p_andruavUnit) {
+    const { t } = this.props;
+    const cpu = p_andruavUnit.m_cpu;
+    if (!cpu) return '';
+    const lines = [
+      t('unitBar:cpuBusyTooltip', { defaultValue: 'Unit CPU is super busy' })
+        + (typeof cpu.usage === 'number' ? ` - ${cpu.usage}%` : ''),
+    ];
+    for (const b of cpu.boards || []) {
+      let line = `${b.id}: ${b.usage}%`;
+      if (b.busy === true) line += ` ${t('unitBar:cpuBoardBusy', { defaultValue: 'busy' })}`;
+      if (b.stale === true) line += ` ${t('unitBar:cpuBoardStale', { defaultValue: '(stale)' })}`;
+      lines.push(line);
+    }
+    return lines.join('\n');
   }
 
   fn_onUpdate(p_andruavUnit) {
@@ -401,12 +422,13 @@ class ClssCtrlUnitMainBar extends React.Component {
             <strong>{v_andruavUnit.m_unitName} </strong>
             {sys_id}
             <span className={' ' + online_class}>{online_text}</span>
-            {v_andruavUnit.m_cpuBusy?.busy === true && (
+            {v_andruavUnit.m_cpu?.busy === true && (
               <span
                 className="badge bg-warning text-dark ms-1"
-                title={t('unitBar:cpuBusyTooltip', { defaultValue: 'Unit CPU is super busy' })}
+                title={this.fn_cpuTooltip(v_andruavUnit)}
               >
                 {t('unitBar:cpuBusy', { defaultValue: 'CPU busy' })}
+                {typeof v_andruavUnit.m_cpu.usage === 'number' ? ` ${v_andruavUnit.m_cpu.usage}%` : ''}
               </span>
             )}
           </p>
@@ -446,12 +468,13 @@ class ClssCtrlUnitMainBar extends React.Component {
           >
             <strong>{v_andruavUnit.m_unitName + ' '}</strong>
             <span className={' ' + online_class}>{online_text}</span>
-            {v_andruavUnit.m_cpuBusy?.busy === true && (
+            {v_andruavUnit.m_cpu?.busy === true && (
               <span
                 className="badge bg-warning text-dark ms-1"
-                title={t('unitBar:cpuBusyTooltip', { defaultValue: 'Unit CPU is super busy' })}
+                title={this.fn_cpuTooltip(v_andruavUnit)}
               >
                 {t('unitBar:cpuBusy', { defaultValue: 'CPU busy' })}
+                {typeof v_andruavUnit.m_cpu.usage === 'number' ? ` ${v_andruavUnit.m_cpu.usage}%` : ''}
               </span>
             )}
           </p>
