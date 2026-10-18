@@ -1,7 +1,7 @@
-
 import React from 'react';
 
 import ClssMission_Container from './mission/jsc_ctrl_mission_items_control.jsx'
+import { ClssAiImportDialog } from './workspace/jsc_ai_import_dialog.jsx'
 
 
 /**
@@ -14,6 +14,7 @@ export default class ClssMain_Control_Buttons extends React.Component {
         super(props);
         this.state = {
             m_update: 0,
+            m_aiImport: false,
         };
 
         this.m_flag_mounted = false;
@@ -30,6 +31,19 @@ export default class ClssMain_Control_Buttons extends React.Component {
         return (
             <div className="col-12 padding_zero">
                 <div id="c_missioncontrol_section" className="col-12">
+                    {/* MP-0305 — Import AI mission: paste/load an
+                     *  AI-authored operation (+optional site file),
+                     *  validate, then load into the workspace. */}
+                    <div className="col col-sm-12 margin_zero">
+                        <button type="button" className="btn btn-outline-info btn-sm py-0"
+                            data-role="ai-import-open"
+                            title="import an AI-authored operation (paste or file, + optional site file)"
+                            onClick={() => this.setState({ m_aiImport: this.state.m_aiImport !== true })}>
+                            {'AI mission…'}</button>
+                        {this.state.m_aiImport === true && (
+                            <ClssAiImportDialog
+                                p_onClose={() => this.setState({ m_aiImport: false })} />)}
+                    </div>
                     <div id="c_missioncontrol" className="col col-sm-12 container-fluid localcontainer margin_zero css_margin_top_small">
                         <div className="row margin_zero">
                             <div className="col col-sm-12">
