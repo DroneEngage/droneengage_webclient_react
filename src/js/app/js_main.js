@@ -20,6 +20,7 @@ import * as js_helpers from '../helpers/js_helpers.js'
 import { CONST_MAP_WIND_ARROW_REFRESH_MS } from '../config/mapStyle.js';
 import { planes_icon, quad_icon, rover_icon, boat_icon, flightPath_colors, swarm_quad_location_icon, swarm_plane_location_icon } from '../config/assets.js';
 import { EVENTS as js_event } from '../events/js_eventList.js'
+import { fn_waypointsEvent } from '../events/eventPayloads.js'
 import { js_speak } from '../js_speak'
 import * as js_common from '../helpers/js_common.js'
 import * as js_andruavUnit from '../model/js_andruavUnit.js'
@@ -2520,9 +2521,15 @@ var EVT_msgFromUnit_WayPoints = function (me, data) {
 	var LngLatPoints = [];
 
 	deleteWayPointsofDrone(p_andruavUnit, wayPointArray);
+	// remember how this set was drawn so a home-change redraw keeps
+	// preview semantics (EVT_HomePointChanged -> fn_reanchorMissionHome)
+	p_andruavUnit.m_wayPoint.m_preview = v_preview;
 	const layers = js_unitLayerRegistry.fn_getOrCreate(p_andruavUnit.getPartyID());
 
 	if (wayPointArray.length === 0) return;
+	// a report pushed after the home settled (e.g. post-arm read-back)
+	// may still carry the stale synthesized seq-0 home - re-anchor it
+	fn_applyHomeToSeq0(p_andruavUnit, wayPointArray);
 	let latlng = null;
 	for (let i = 0; i < wayPointArray.length; ++i) {
 		let subIcon = false;
@@ -2641,6 +2648,55 @@ var EVT_msgFromUnit_WayPoints = function (me, data) {
 	js_map3d.fn_syncMissionWaypoints(p_andruavUnit, wayPointArray, flightPath_colors[p_andruavUnit.m_index % 4]);
 }
 
+
+/**
+ * The report's seq-0 step is the FC home as it was when the mission was
+ * synthesized, which can predate the real home. When a valid home is
+ * already known it is the right anchor: overwrite the reported seq-0 so
+ * every draw - including read-backs pushed after takeoff - keeps the
+ * first leg starting at home. Returns true when the step was moved.
+ */
+function fn_applyHomeToSeq0(p_andruavUnit, c_wps) {
+	const c_home = p_andruavUnit.m_Geo_Tags?.p_HomePoint;
+	if (c_home === null || c_home === undefined || c_home.m_isValid !== true) return false;
+	if (!Number.isFinite(c_home.lat) || !Number.isFinite(c_home.lng)) return false;
+	if (!Array.isArray(c_wps) || c_wps.length === 0) return false;
+
+	const c_homeStep = c_wps[0];
+	if (c_homeStep === null || c_homeStep === undefined
+		|| c_homeStep.waypointType !== js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP
+		|| Number(c_homeStep.m_Sequence) !== 0) return false;
+
+	const v_dLat = Number(c_homeStep.Latitude) - c_home.lat;
+	const v_dLng = Number(c_homeStep.Longitude) - c_home.lng;
+	if (!Number.isFinite(v_dLat) || !Number.isFinite(v_dLng)) return false;
+	if (Math.abs(v_dLat) < 1e-7 && Math.abs(v_dLng) < 1e-7) return false;	// already anchored at this home
+
+	c_homeStep.Latitude = c_home.lat;
+	c_homeStep.Longitude = c_home.lng;
+	return true;
+}
+
+/**
+ * A plan read before the FC had set its real home keeps the seq-0 home
+ * item at a stale position - the map then draws the first leg from that
+ * spot instead of the drone's home. When the home arrives or moves,
+ * re-anchor the stored seq-0 step at it and re-draw the same waypoint
+ * set; no new mission read is needed.
+ */
+function fn_reanchorMissionHome(p_andruavUnit) {
+	if (p_andruavUnit.m_IsGCS === true) return;
+
+	if (fn_applyHomeToSeq0(p_andruavUnit, p_andruavUnit.m_wayPoint?.wayPointPath) === false) return;
+
+	// call the draw path directly - dispatching EE_msgFromUnit_WayPoints
+	// would also feed the operation panel's Read-FC tracker
+	EVT_msgFromUnit_WayPoints(
+		null,
+		fn_waypointsEvent(p_andruavUnit,
+			p_andruavUnit.m_wayPoint.wayPointPath,
+			p_andruavUnit.m_wayPoint.m_preview));
+}
 
 
 function EVT_andruavUnitFCBUpdated(me, p_andruavUnit) {
@@ -3194,7 +3250,9 @@ var EVT_HomePointChanged = function (me, p_andruavUnit) {
 		p_andruavUnit.m_Geo_Tags.p_HomePoint.lng
 	);
 
-
+	// a mission may have been drawn before this home was known - its
+	// seq-0 home item sits at a stale spot; re-anchor and re-draw it
+	fn_reanchorMissionHome(p_andruavUnit);
 
 };
 
