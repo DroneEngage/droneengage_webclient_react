@@ -100,6 +100,7 @@ export default class ClssModuleDetails extends React.Component {
                                 <div className="col-12 mb-1 d-flex align-items-center justify-content-between">
                                     <p className="card-title mb-1 cursor_hand me-2">
                                         <strong>{module.i}</strong>
+                                        {this.props.p_busy === true && <span className="badge bg-warning text-dark ms-1">{t('busy')}</span>}
                                     </p>
                                     {this.props.p_unit.fn_getIsDE() && <div id={`MD_CB${this.key}`} className='d-flex'>
                                         <button id={this.key + 'restart'} key={this.key + 'restart'} className='btn al_c btn-danger cursor_hand text-white textunit_nowidth me-2' onClick={(e) => this.fn_shutdownModule(module.k)}>{this.props.t('restart')}</button>
@@ -159,6 +160,14 @@ export default class ClssModuleDetails extends React.Component {
                                         </span>
                                     </div>
                                 </div>
+                                {this.props.p_pu != null && (
+                                    <div className="col-6">
+                                        <div className="d-flex align-items-center">
+                                            <small className="text-muted me-2 text-capitalize">{t('cpu_colon')}</small>
+                                            <span className="fw-bold text-muted">{this.props.p_pu}%</span>
+                                        </div>
+                                    </div>
+                                )}
                                 <div className="col-12">
                                     <div className="d-flex align-items-center">
                                         <small className="text-muted me-2 text-capitalize">{t('latest_version_colon')}</small>

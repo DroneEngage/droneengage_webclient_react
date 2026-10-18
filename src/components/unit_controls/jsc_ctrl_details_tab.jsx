@@ -20,7 +20,8 @@ class ClssCtrlUnitDetails extends React.Component {
             m_message: [],
             m_update: 0,
             expandedModule: null, // State to track which module is expanded
-            expandedCaps: null    // TASK-P3-02: expanded capability namespace
+            expandedCaps: null,   // TASK-P3-02: expanded capability namespace
+            activeBoard: null     // WC-0032: active per-board tab in module list
         };
 
         this.m_flag_mounted = false;
@@ -46,7 +47,7 @@ class ClssCtrlUnitDetails extends React.Component {
         // subscription covers all three displayed message-accounting fields.
         const partyId = this.props.p_unit?.getPartyID();
         if (partyId) {
-            const fields = ['m_Messages.m_received_msg', 'm_modules.m_list', 'm_Video.m_total_transfer_bytes', 'm_Capabilities'];
+            const fields = ['m_Messages.m_received_msg', 'm_modules.m_list', 'm_Video.m_total_transfer_bytes', 'm_Capabilities', 'm_cpu'];
             for (const fp of fields) {
                 this.m_unsubs.push(subscribeUnitField(partyId, fp, () => this.fn_refresh()));
             }
@@ -87,6 +88,46 @@ class ClssCtrlUnitDetails extends React.Component {
         this.setState(prevState => ({
             expandedCaps: prevState.expandedCaps === ns ? null : ns
         }));
+    }
+
+    // WC-0032: switch the active per-board tab in the module list
+    fn_setActiveBoard(p_key) {
+        this.setState({ activeBoard: p_key });
+    }
+
+    /**
+     * WC-0032: one module row (expandable header + ClssModuleDetails card).
+     * p_pu is the module's process CPU % from the CPU summary (null when the
+     * unit reports none); p_isBusy marks the highest-pu module of a busy board.
+     */
+    fn_renderModuleRow(t, module, index, p_pu, p_isBusy) {
+        const isExpanded = this.state.expandedModule === module.i;
+        const needsUpgrade = module.z === -1;
+        return (
+            <div key={this.key + 'module_' + index} className='row'>
+                <div id={this.key + module.i} key={this.key + module.i} onClick={() => this.fn_toggleModuleExpansion(module.i)} style={{ width: '100%' }}>
+                    <span>
+                        {isExpanded ? '\u00a0-\u00a0' : '\u00a0+\u00a0'}
+                        {module.d === true ? (
+                            <span className='text-danger'>{module.i}&nbsp;{module.v}</span>
+                        ) : (
+                            <span
+                                className={needsUpgrade ? 'text-warning' : 'text-success'}
+                                title={needsUpgrade ? t('module_needs_upgrade') : t('version_ok')}
+                            >
+                                {module.i}&nbsp;{module.v}
+                                {needsUpgrade && <>&nbsp;<i className="bi-exclamation-circle-fill"></i></>}
+                            </span>
+                        )}
+                        {module.d === true && <span className='blink_alert animate_iteration_5s'>&nbsp;{t('offline')}</span>}
+                        {p_pu != null && <span className='text-muted small'>&nbsp;{t('cpu_colon')}&nbsp;{p_pu}%</span>}
+                        {p_isBusy === true && <span className='badge bg-warning text-dark ms-1'>{t('busy')}</span>}
+                    </span>
+
+                </div>
+                <ClssModuleDetails key={this.key + 'mod_' + index} module={module} p_unit={this.props.p_unit} isExpanded={isExpanded} t={t} p_pu={p_pu} p_busy={p_isBusy} />
+            </div>
+        );
     }
 
     /**
@@ -209,65 +250,79 @@ class ClssCtrlUnitDetails extends React.Component {
         if (expected_main_version && mainModule.v != null && mainModule.v !== 'unknown') {
             mainModule.z = v_andruavUnit.m_modules.compareVersions(mainModule.v, expected_main_version);
         }
-        const main_module_needs_upgrade = (mainModule.v != null) && (mainModule.v !== 'unknown') && (mainModule.z === -1);
-        const isExpanded = this.state.expandedModule === mainModule.i;
-        
+
         if (js_siteConfig.CONST_FEATURE.DISABLE_VERSION_NOTIFICATION !== true) {
-            const main_module = (<div key={this.key + 'main_module'} className='row'>
-                <div id={this.key + mainModule.i} key={this.key + mainModule.i} onClick={() => this.fn_toggleModuleExpansion(mainModule.i)} style={{ width: '100%' }}>
-                    <span>
-                        {isExpanded ? '\u00a0-\u00a0' : '\u00a0+\u00a0'}
-                        {mainModule.d === true ? (
-                            <span className='text-danger'>{mainModule.i}&nbsp;{mainModule.v}</span>
-                        ) : (
-                            <span
-                                className={main_module_needs_upgrade ? 'text-warning' : 'text-success'}
-                                title={main_module_needs_upgrade ? t('module_needs_upgrade') : t('version_ok')}
-                            >
-                                {mainModule.i}&nbsp;{mainModule.v}
-                                {main_module_needs_upgrade && <>&nbsp;<i className="bi-exclamation-circle-fill"></i></>}
-                            </span>
-                        )}
-                        {mainModule.d === true && <span className='blink_alert animate_iteration_5s'>&nbsp;{t('offline')}</span>}
-                    </span>
-
-                </div>
-                <ClssModuleDetails key={this.key + 'mod_' + mainModule.i} module={mainModule} p_unit={this.props.p_unit} isExpanded={isExpanded} t={t} s />
-            </div>);
-            module_version.push(main_module);
-        }
-
-        if (v_andruavUnit.m_modules.m_list.length === 0) {
-            module_version.push(<span key={this.key + 'set_nm'} className='text-warning'>&nbsp;{t('no_modules_connected')} </span>);
-        } else {
-            if (js_siteConfig.CONST_FEATURE.DISABLE_VERSION_NOTIFICATION !== true) {
-                const modules = v_andruavUnit.m_modules.m_list.map((module, index) => {
-                    const isExpanded = this.state.expandedModule === module.i;
-                    return (
-                        <div key={this.key + 'module_' + index} className='row'>
-                            <div id={this.key + module.i} key={this.key + module.i} onClick={() => this.fn_toggleModuleExpansion(module.i)} style={{ width: '100%' }}>
-                                <span>
-                                    {isExpanded ? '\u00a0-\u00a0' : '\u00a0+\u00a0'}
-                                    {module.d === true ? (
-                                        <span className='text-danger'>{module.i}&nbsp;{module.v}</span>
-                                    ) : (
-                                        <span
-                                            className={module.z === -1 ? 'text-warning' : 'text-success'}
-                                            title={module.z === -1 ? t('module_needs_upgrade') : t('version_ok')}
-                                        >
-                                            {module.i}&nbsp;{module.v}
-                                            {module.z === -1 && <>&nbsp;<i className="bi-exclamation-circle-fill"></i></>}
-                                        </span>
-                                    )}
-                                    {module.d === true && <span className='blink_alert animate_iteration_5s'>&nbsp;{t('offline')}</span>}
-                                </span>
-
-                            </div>
-                            <ClssModuleDetails key={this.key + 'mod_' + module.i} module={module} p_unit={this.props.p_unit} isExpanded={isExpanded} t={t} />
-                        </div>
-                    );
+            // WC-0032: when the unit reports a CPU summary (m_cpu.boards),
+            // group the modules into one tab per board; modules not listed
+            // under any board go into a single 'Unassigned' tab. Matching key
+            // is the module key k ('comm' for the de_comm core).
+            const v_cpu = v_andruavUnit.m_cpu;
+            const boards = (v_cpu && Array.isArray(v_cpu.boards)) ? v_cpu.boards : [];
+            const fn_keyOf = (m) => (m && m.k) ? m.k : 'comm';
+            if (boards.length > 0) {
+                const groups = boards.map((b) => ({ board: b, modules: [] }));
+                const boardByModuleKey = new Map();
+                const busyModuleKeys = new Set();
+                boards.forEach((b, bi) => {
+                    if (!Array.isArray(b.modules)) return;
+                    let top = null;
+                    for (const e of b.modules) {
+                        if (!Array.isArray(e)) continue;
+                        if (!boardByModuleKey.has(e[0])) boardByModuleKey.set(e[0], { group: groups[bi], pu: e[1] });
+                        if (top === null || e[1] > top[1]) top = e;
+                    }
+                    if (b.busy === true && top !== null) busyModuleKeys.add(top[0]);
                 });
-                module_version.push(...modules);
+                const unassigned = [];
+                for (const m of [mainModule, ...v_andruavUnit.m_modules.m_list]) {
+                    const mem = boardByModuleKey.get(fn_keyOf(m));
+                    if (mem) mem.group.modules.push({ module: m, pu: mem.pu });
+                    else unassigned.push({ module: m, pu: null });
+                }
+                const tabDefs = groups.map((g, i) => ({
+                    key: `b${i}`,
+                    title: `${g.board.id}${typeof g.board.usage === 'number' ? ` ${g.board.usage}%` : ''}`,
+                    board: g.board,
+                    modules: g.modules,
+                }));
+                if (unassigned.length > 0) {
+                    tabDefs.push({ key: 'unassigned', title: t('unassigned'), board: null, modules: unassigned });
+                }
+                const activeKey = tabDefs.some((td) => td.key === this.state.activeBoard) ? this.state.activeBoard : (tabDefs.length > 0 ? tabDefs[0].key : null);
+                module_version.push(
+                    <ul key={this.key + 'cpu_board_tabs'} className="nav nav-tabs">
+                        {tabDefs.map((td) => (
+                            <li key={this.key + 'tab_' + td.key} className="nav-item">
+                                <button
+                                    type="button"
+                                    className={`nav-link user-select-none small py-1 px-2 ${td.key === activeKey ? 'active' : ''} ${td.board && td.board.busy === true ? 'text-warning' : ''} ${td.board && td.board.stale === true ? 'text-muted' : ''}`}
+                                    onClick={() => this.fn_setActiveBoard(td.key)}
+                                >
+                                    {td.title}{td.board && td.board.stale === true ? ` (${t('stale')})` : ''}
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                );
+                const activeTab = tabDefs.find((td) => td.key === activeKey);
+                if (activeTab) {
+                    activeTab.modules.forEach((entry, index) => {
+                        module_version.push(this.fn_renderModuleRow(t, entry.module, entry.module.i + '_' + index, entry.pu, busyModuleKeys.has(fn_keyOf(entry.module))));
+                    });
+                }
+            } else {
+                module_version.push(this.fn_renderModuleRow(t, mainModule, 'main', null, false));
+                if (v_andruavUnit.m_modules.m_list.length === 0) {
+                    module_version.push(<span key={this.key + 'set_nm'} className='text-warning'>&nbsp;{t('no_modules_connected')} </span>);
+                } else {
+                    v_andruavUnit.m_modules.m_list.forEach((module, index) => {
+                        module_version.push(this.fn_renderModuleRow(t, module, index, null, false));
+                    });
+                }
+            }
+        } else {
+            if (v_andruavUnit.m_modules.m_list.length === 0) {
+                module_version.push(<span key={this.key + 'set_nm'} className='text-warning'>&nbsp;{t('no_modules_connected')} </span>);
             }
         }
 

@@ -93,6 +93,10 @@
   "restart": "restart",
   "config": "config",
   "configure_module": "Configure Module",
+  "cpu_colon": "CPU:",
+  "unassigned": "Unassigned",
+  "stale": "stale",
+  "busy": "busy",
   "depilot": {
     "title": "DE-P:",
     "label": "DE-PILOT",

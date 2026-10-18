@@ -88,6 +88,10 @@
   "restart": "إعادة تشغيل",
   "config": "إعدادات",
   "configure_module": "تكوين الوحدة",
+  "cpu_colon": "CPU:",
+  "unassigned": "Unassigned",
+  "stale": "stale",
+  "busy": "busy",
   "gcs_chat": {
     "title": "دردشة GCS",
     "no_messages": "لا توجد رسائل بعد",
