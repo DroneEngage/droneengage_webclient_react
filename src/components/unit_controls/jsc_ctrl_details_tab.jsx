@@ -252,14 +252,20 @@ class ClssCtrlUnitDetails extends React.Component {
         }
 
         if (js_siteConfig.CONST_FEATURE.DISABLE_VERSION_NOTIFICATION !== true) {
-            // WC-0032: when the unit reports a CPU summary (m_cpu.boards),
-            // group the modules into one tab per board; modules not listed
-            // under any board go into a single 'Unassigned' tab. Matching key
-            // is the module key k ('comm' for the de_comm core).
+            // WC-0032: a multi-board unit (m_cpu.boards) groups its modules
+            // into one nav-tab per board; modules not listed under any board
+            // go into a single 'Unassigned' tab. A single-board unit falls
+            // back to the flat list - one board tab adds nothing and the
+            // default board id is a raw machine-id hash. Matching key is the
+            // module key k ('comm' for the de_comm core).
             const v_cpu = v_andruavUnit.m_cpu;
             const boards = (v_cpu && Array.isArray(v_cpu.boards)) ? v_cpu.boards : [];
             const fn_keyOf = (m) => (m && m.k) ? m.k : 'comm';
-            if (boards.length > 0) {
+            // Board ids default to /etc/machine-id (32-char hash) when
+            // DE_BOARD_ID is unset - shorten those for the tab label; the
+            // full id stays in the button tooltip.
+            const fn_boardLabel = (id) => (typeof id === 'string' && id.length > 12) ? id.slice(0, 8) + '…' : id;
+            if (boards.length > 1) {
                 const groups = boards.map((b) => ({ board: b, modules: [] }));
                 const boardByModuleKey = new Map();
                 const busyModuleKeys = new Set();
@@ -281,7 +287,7 @@ class ClssCtrlUnitDetails extends React.Component {
                 }
                 const tabDefs = groups.map((g, i) => ({
                     key: `b${i}`,
-                    title: `${g.board.id}${typeof g.board.usage === 'number' ? ` ${g.board.usage}%` : ''}`,
+                    title: `${fn_boardLabel(g.board.id)}${typeof g.board.usage === 'number' ? ` ${g.board.usage}%` : ''}`,
                     board: g.board,
                     modules: g.modules,
                 }));
@@ -295,6 +301,7 @@ class ClssCtrlUnitDetails extends React.Component {
                             <li key={this.key + 'tab_' + td.key} className="nav-item">
                                 <button
                                     type="button"
+                                    title={td.board ? td.board.id : ''}
                                     className={`nav-link user-select-none small py-1 px-2 ${td.key === activeKey ? 'active' : ''} ${td.board && td.board.busy === true ? 'text-warning' : ''} ${td.board && td.board.stale === true ? 'text-muted' : ''}`}
                                     onClick={() => this.fn_setActiveBoard(td.key)}
                                 >
@@ -311,12 +318,27 @@ class ClssCtrlUnitDetails extends React.Component {
                     });
                 }
             } else {
-                module_version.push(this.fn_renderModuleRow(t, mainModule, 'main', null, false));
+                // flat list: no m_cpu, or a single board (nothing to group).
+                // Per-module pu / busy badge still apply when the one board
+                // listed the module.
+                const puByModuleKey = new Map();
+                const busyModuleKeys = new Set();
+                if (boards.length === 1 && Array.isArray(boards[0].modules)) {
+                    let top = null;
+                    for (const e of boards[0].modules) {
+                        if (!Array.isArray(e)) continue;
+                        if (!puByModuleKey.has(e[0])) puByModuleKey.set(e[0], e[1]);
+                        if (top === null || e[1] > top[1]) top = e;
+                    }
+                    if (boards[0].busy === true && top !== null) busyModuleKeys.add(top[0]);
+                }
+                module_version.push(this.fn_renderModuleRow(t, mainModule, 'main', puByModuleKey.get('comm') ?? null, busyModuleKeys.has('comm')));
                 if (v_andruavUnit.m_modules.m_list.length === 0) {
                     module_version.push(<span key={this.key + 'set_nm'} className='text-warning'>&nbsp;{t('no_modules_connected')} </span>);
                 } else {
                     v_andruavUnit.m_modules.m_list.forEach((module, index) => {
-                        module_version.push(this.fn_renderModuleRow(t, module, index, null, false));
+                        const k = fn_keyOf(module);
+                        module_version.push(this.fn_renderModuleRow(t, module, index, puByModuleKey.get(k) ?? null, busyModuleKeys.has(k)));
                     });
                 }
             }
