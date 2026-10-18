@@ -8,10 +8,12 @@
  * geometry view — what the resolve pass (AIM-A2c) and the site codec
  * (AIM-A2b) consume — plus the '@name' reference predicate.
  *
- * DOM-free, Node-runnable, no imports beyond types.ts.
+ * DOM-free, Node-runnable.
  */
 
 import type { Place, PlaceKind, PlaceRef, Pos } from '../types';
+import { fn_canonicalJson } from '../canonicalJson';
+import { fn_sha256Hex } from '../sha256';
 
 /** '@name' reference pattern ($defs.placeRef) — whole value only. */
 export const PLACE_REF_RE = /^@[a-z][a-z0-9_]*$/;
@@ -62,6 +64,16 @@ export function fn_placeGeometry(p_place: Place): PlaceGeometry | null {
                 ? { type: p_place.type, points: p_place.points }
                 : null;
     }
+}
+
+/**
+ * The bound_hash convention: "sha256:" + canonical JSON of the bound
+ * geometry (fn_placeGeometry's output — the resolve pass recomputes
+ * this exact string for the moved-place warning).
+ */
+export function fn_placeBoundHash(p_place: Place): string | null {
+    const g = fn_placeGeometry(p_place);
+    return g === null ? null : `sha256:${fn_sha256Hex(fn_canonicalJson(g))}`;
 }
 
 /** Which step/fence geometry kinds a place kind may feed. */

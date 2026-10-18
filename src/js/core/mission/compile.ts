@@ -18,6 +18,7 @@ import { fn_opHash, fn_packageHash } from './packageHash';
 import { fn_makeDiag, Diag } from './errors';
 import { fn_compileNavStep, fn_compileSetStep, fn_frame, Emitted } from './compileNav';
 import { fn_expandPatterns } from './patterns/expandPatterns';
+import { fn_resolvePlaces } from './places/resolve';
 import {
     fn_compileBranchStep, fn_compileGateStep, fn_gateCondEvents, fn_gateCondition,
 } from './compileGates';
@@ -540,7 +541,18 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         errors.push(...v.errors);
         return { ok: false, errors, warnings, ...provenance };
     }
-    const authoredOp = v.operation;
+    // MP-0299 — bind named places: every '@name' reference takes its
+    // declaration's bound geometry and the places/assumptions machinery
+    // is stripped, so the hash, the expansion and the packages below see
+    // exactly the doc an author would write inline (same op_hash, same
+    // package hash — the places are a pure authoring aid).
+    const c_resolved = fn_resolvePlaces(v.operation);
+    warnings.push(...c_resolved.warnings);
+    if (!c_resolved.ok || c_resolved.op === undefined) {
+        errors.push(...c_resolved.errors);
+        return { ok: false, errors, warnings, ...provenance };
+    }
+    const authoredOp = c_resolved.op;
 
     // P4A-02 — hash the AUTHORED operation doc once (the `pattern` step is
     // what is saved and shown in the editor); every bound package carries
