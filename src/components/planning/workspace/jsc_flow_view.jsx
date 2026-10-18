@@ -127,7 +127,12 @@ function fn_stepSummary(p_step) {
     if (p_step.nav !== undefined) {
         const bits = [p_step.nav];
         if (p_step.alt !== undefined) bits.push(`alt ${p_step.alt}`);
-        if (p_step.pos !== undefined) bits.push(`pos ${Number(p_step.pos[0]).toFixed(4)},${Number(p_step.pos[1]).toFixed(4)}`);
+        // MP-0250 — a '@name' place ref renders the name, never NaN coords
+        if (p_step.pos !== undefined) {
+            bits.push(typeof p_step.pos === 'string'
+                ? `at ${p_step.pos}`
+                : `pos ${Number(p_step.pos[0]).toFixed(4)},${Number(p_step.pos[1]).toFixed(4)}`);
+        }
         if (p_step.time !== undefined) bits.push(`${p_step.time}s`);
         if (p_step.unlim === true) bits.push('unlim');
         if (p_step.turns !== undefined) bits.push(`${p_step.turns} turns`);
@@ -144,8 +149,61 @@ function fn_stepSummary(p_step) {
     }
     if (p_step.emit !== undefined) return `emit ${p_step.emit}`;
     if (p_step.do !== undefined) return `do ${p_step.do}`;
-    if (p_step.pattern !== undefined) return `pattern ${p_step.pattern}`;
+    if (p_step.pattern !== undefined) {
+        // MP-0250 — pattern geometry may be a '@name' place ref
+        const c_geo = [p_step.area, p_step.path, p_step.center]
+            .find((v) => typeof v === 'string');
+        return `pattern ${p_step.pattern}` + (c_geo !== undefined ? ` at ${c_geo}` : '');
+    }
     return '?';
+}
+
+/* MP-0250 — the 'Build with AI' starter prompt, copied to clipboard.
+ *  Written for any LLM: roles → missions → named places, emit the
+ *  de.operation/2 doc with '@name' refs and an assumptions list. */
+const C_STARTER_PROMPT = 'Build me a DroneEngage operation. Interview me for anything you need: the vehicles (roles), what each one does (missions made of nav, gate, branch, emit, do and pattern steps), and where things happen — name places like patrol_area or drone_pad instead of coordinates. Emit a de.operation/2 JSON that uses "@name" place references for positions, and list everything you assumed under "assumptions".';
+
+/** Copy the starter prompt; show 'copied' briefly. */
+function fn_copyStarterPrompt(p_setCopied) {
+    p_setCopied(true);
+    setTimeout(() => p_setCopied(false), 1500);
+    if (navigator.clipboard !== undefined && navigator.clipboard !== null) {
+        navigator.clipboard.writeText(C_STARTER_PROMPT).catch(() => {});
+    }
+}
+
+/** '@name' badges for the op's declared places (purple, matching the
+ *  places panel's map color). Shared look for flow + story views. */
+function fn_placeBadges(p_op, p_role) {
+    const c_names = Object.keys(p_op?.places ?? {}).sort();
+    if (c_names.length === 0) return null;
+    return (
+        <span className="d-inline-flex align-items-center gap-1" data-role={`${p_role}-places`}>
+            {c_names.map((n) => {
+                const c_p = p_op.places[n];
+                return (
+                    <span key={`${p_role}-pl-${n}`} className="badge"
+                        style={{ background: '#9c27b0' }}
+                        title={`${c_p.type}${c_p.hint !== undefined ? ` · ${c_p.hint}` : ''}`}>
+                        {`@${n}`}</span>);
+            })}
+        </span>);
+}
+
+/** The 'Build with AI' link + copy-starter-prompt button pair. */
+function fn_aiHelp(p_role, p_copied, p_setCopied) {
+    return (
+        <span className="d-inline-flex align-items-center gap-1" data-role={`${p_role}-ai-help`}>
+            <a href="/how_to_build_a_mission" target="_blank" rel="noreferrer"
+                className="small" data-role={`${p_role}-ai-link`}
+                title={fn_T('aiHelpTip', 'how to have an LLM author an operation for you')}>
+                {fn_T('aiHelp', 'build with AI')}</a>
+            <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                data-role={`${p_role}-ai-copy`}
+                title={fn_T('aiCopyTip', 'copy a starter prompt for your LLM')}
+                onClick={() => fn_copyStarterPrompt(p_setCopied)}>
+                {p_copied === true ? fn_T('aiCopied', 'copied') : fn_T('aiCopy', 'copy prompt')}</button>
+        </span>);
 }
 
 export function ClssFlowView(p_props) {
@@ -164,6 +222,7 @@ export function ClssFlowView(p_props) {
     const [m_gateOnTimeout, setGateOnTimeout] = useState('continue');
     const [m_hover, setHover] = useState(null);         // event name — path highlight
     const [m_saveTpl, setSaveTpl] = useState(null);     // {role, mission} — P6-04 save-as-template
+    const [m_promptCopied, setPromptCopied] = useState(false);
     const [m_diag, setDiag] = useState([]);
     const [m_geom, setGeom] = useState({});
     const m_gridRef = useRef(null);
@@ -1195,6 +1254,10 @@ export function ClssFlowView(p_props) {
                     title={fn_T('flowSearchTip', 'filter missions and events')}
                     value={m_search}
                     onChange={(e) => setSearch(e.target.value)} />
+                {/* MP-0250 — declared places as '@name' badges + the
+                 *  'build with AI' link / copyable starter prompt */}
+                {fn_placeBadges(c_op, 'flow')}
+                {fn_aiHelp('flow', m_promptCopied, setPromptCopied)}
                 {c_overlay !== null && (
                     <span className="text-muted" data-role="flow-run-overlay"
                         title={fn_T('flowOverlayTip', 'painted with the observed run')}>

@@ -37,6 +37,49 @@ function fn_T(p_key, p_default, p_opts) {
 
 const C_SPEEDS = [10, 60, 120];
 
+/* MP-0250 — the 'Build with AI' starter prompt, copied to clipboard.
+ *  Written for any LLM: roles → missions → named places, emit the
+ *  de.operation/2 doc with '@name' refs and an assumptions list. */
+const C_STARTER_PROMPT = 'Build me a DroneEngage operation. Interview me for anything you need: the vehicles (roles), what each one does (missions made of nav, gate, branch, emit, do and pattern steps), and where things happen — name places like patrol_area or drone_pad instead of coordinates. Emit a de.operation/2 JSON that uses "@name" place references for positions, and list everything you assumed under "assumptions".';
+
+/** '@name' badges for the op's declared places + the AI help pair. */
+function fn_placeBadges(p_op) {
+    const c_names = Object.keys(p_op?.places ?? {}).sort();
+    if (c_names.length === 0) return null;
+    return (
+        <span className="d-inline-flex align-items-center gap-1" data-role="psv-places">
+            {c_names.map((n) => {
+                const c_p = p_op.places[n];
+                return (
+                    <span key={`psv-pl-${n}`} className="badge"
+                        style={{ background: '#9c27b0' }}
+                        title={`${c_p.type}${c_p.hint !== undefined ? ` · ${c_p.hint}` : ''}`}>
+                        {`@${n}`}</span>);
+            })}
+        </span>);
+}
+
+function fn_aiHelp(p_copied, p_setCopied) {
+    return (
+        <span className="d-inline-flex align-items-center gap-1" data-role="psv-ai-help">
+            <a href="/how_to_build_a_mission" target="_blank" rel="noreferrer"
+                className="small" data-role="psv-ai-link"
+                title={fn_T('aiHelpTip', 'how to have an LLM author an operation for you')}>
+                {fn_T('aiHelp', 'build with AI')}</a>
+            <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                data-role="psv-ai-copy"
+                title={fn_T('aiCopyTip', 'copy a starter prompt for your LLM')}
+                onClick={() => {
+                    p_setCopied(true);
+                    setTimeout(() => p_setCopied(false), 1500);
+                    if (navigator.clipboard !== undefined && navigator.clipboard !== null) {
+                        navigator.clipboard.writeText(C_STARTER_PROMPT).catch(() => {});
+                    }
+                }}>
+                {p_copied === true ? fn_T('aiCopied', 'copied') : fn_T('aiCopy', 'copy prompt')}</button>
+        </span>);
+}
+
 /* ------------------------- timeline geometry ------------------------ */
 
 const C_TL_W = 860;         // svg viewBox width
@@ -167,6 +210,7 @@ export function ClssPlanStoryView() {
     const c_op = c_state.op;
     const c_findings = c_state.checks?.findings ?? [];
     const [m_over, setOver] = useState({});   // CS-04b assumption overrides (key -> t_s)
+    const [m_promptCopied, setPromptCopied] = useState(false);
     const c_model = useMemo(
         () => (c_op === null ? null : fn_storyModel(c_op, c_findings, m_over)),
         [c_op, c_findings, m_over]);
@@ -361,6 +405,10 @@ export function ClssPlanStoryView() {
         <div className="psv" data-role="plan-story-view">
             <div className="psv-mode" data-role="psv-design-badge">
                 {fn_T('storyDesignBadge', 'DESIGN · predicted from the op only, no vehicles')}
+                {/* MP-0250 — declared places as '@name' badges + the
+                 *  'build with AI' link / copyable starter prompt */}
+                {fn_placeBadges(c_op)}
+                {fn_aiHelp(m_promptCopied, setPromptCopied)}
             </div>
 
             {/* playback bar */}
