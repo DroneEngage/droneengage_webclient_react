@@ -152,6 +152,73 @@ export const MANUAL_TRIGGER = 'manual';
 /** [lat, lng] or [lat, lng, alt] — alt in metres. */
 export type Pos = [number, number] | [number, number, number];
 
+/* ------------------------------------------------------------------ *
+ *  MP-0297 (AIM-A2a) — named places: op.places declarations, '@name'  *
+ *  references and the assumptions list. The geometry itself lives in   *
+ *  places/places.ts (value types the site file / resolve pass use).    *
+ * ------------------------------------------------------------------ */
+
+/**
+ * MP-0297 — a '@name' reference to a declared place ($defs.placeRef,
+ * /^@[a-z][a-z0-9_]*$/). Whole value only — no interpolation.
+ * Authoring-time syntax: the resolve pass substitutes geometry before
+ * compile, so a PlaceRef never reaches the wire.
+ */
+export type PlaceRef = string;
+
+/**
+ * MP-0297 — the schema's '@name'-accepting geometry slots, authoring
+ * (pre-resolution) view. The compile-facing step fields stay strictly
+ * numeric (`Step.pos` is `Pos`): AIM-A2b's validator rules and AIM-A2c's
+ * resolve pass operate on these slot types and substitute declarations
+ * before compile — so the resolved `Operation` needs no widening.
+ */
+export type PosField = Pos | PlaceRef;
+export type PointsField = [number, number][] | PlaceRef;
+
+/** MP-0297 — place geometry kinds ($defs.placeKind). */
+export type PlaceKind = 'point' | 'polygon' | 'polyline' | 'route' | 'circle';
+
+/**
+ * MP-0297 — advisory hint vocabulary ($defs.placeHint): guides the LLM
+ * site summary, panel styling/lock and 'offer as fence'. Never compiled.
+ */
+export type PlaceHint = 'home' | 'pad' | 'keep_out' | 'patrol' | 'search' | 'staging';
+
+/**
+ * MP-0297 — one declared place in `op.places`. `type` is required; the
+ * geometry keys are OPTIONAL on the declaration (the de.site/1 site file
+ * or the places panel supplies them at bind). `placeholder:true` marks
+ * provisional geometry — the resolve pass refuses while it is set.
+ * `bound_hash` stamps sha256(canonicalJson(geometry)) at bind time for
+ * the moved-place warning. Metric only — non-metric inputs are
+ * normalized to metres at bind time.
+ */
+export interface Place {
+    type: PlaceKind;
+    hint?: PlaceHint;
+    placeholder?: boolean;
+    bound_hash?: string;
+    /** point only. */
+    pos?: Pos;
+    /** circle only. */
+    center?: [number, number];
+    /** circle only, metres > 0. */
+    radius_m?: number;
+    /** polygon/polyline/route only ([lat,lng] vertices). */
+    points?: [number, number][];
+}
+
+/**
+ * MP-0297 — one AI-authored assumption (top-level `assumptions[]`):
+ * the operator must acknowledge each before deploy (D4a ack-gated
+ * warning). Stripped by the resolve pass.
+ */
+export interface OpAssumption {
+    id: string;
+    text: string;
+}
+
 /** Literal constants; ${...} expressions are reserved for Phase 4B. */
 export type ParamValue = number | string | boolean;
 
@@ -654,7 +721,17 @@ export type FenceKeep = 'inside' | 'outside';
 export interface OpFence {
     /** unique across fences; the wire `n` name. */
     id: string;
-    shape: FenceShape;
+    /**
+     * Inline geometry shape — exactly one of `shape` | `place`
+     * (validator-enforced). Absent while the fence is a '@name' place
+     * reference; the resolve pass fills it before compile.
+     */
+    shape?: FenceShape;
+    /**
+     * MP-0297 — a '@name' place supplying this fence's geometry
+     * (polygon|circle|polyline|route). Mutually exclusive with `shape`.
+     */
+    place?: PlaceRef;
     points?: [number, number][];
     /** circle only. */
     center?: [number, number];
@@ -704,6 +781,18 @@ export interface Operation {
     end?: OperationEnd;
     /** P4A-12 — operation geofences; compiled into each package role-filtered. */
     fences?: OpFence[];
+    /**
+     * MP-0297 — named place declarations (name -> Place): the operation
+     * declares the names + types it needs; the site file / places panel
+     * supplies geometry at bind time. Stripped by the resolve pass —
+     * never on the wire.
+     */
+    places?: Record<string, Place>;
+    /**
+     * MP-0297 — AI-authored assumptions the operator must acknowledge
+     * before deploy (D4a ack-gated warnings). Stripped by the resolve pass.
+     */
+    assumptions?: OpAssumption[];
     handlers?: {
         comm_lost?: HandlerAction;
         battery_low?: HandlerAction;

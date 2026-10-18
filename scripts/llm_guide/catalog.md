@@ -383,12 +383,13 @@ compiler accept.
 | (operation root) | `fileType`, `schema`, `op` |
 | allocSpec | `policy`, `split`, `region`, `max_n`, `bid_window_s` |
 | altLayers | `base`, `step`, `count` |
+| assumption | `id`, `text` |
 | branchSpec | `if_event`, `then` |
 | condTermObj | `event` |
 | countRange | `min`, `max` |
 | eachPoint | `actions` |
 | endBackstop | `timeout`, `then` |
-| fence | `id`, `shape`, `keep`, `hard` |
+| fence | `id`, `keep`, `hard` |
 | genSpec | `type` |
 | mission | `trigger`, `end` |
 | onExitAction | `do` |
@@ -396,6 +397,7 @@ compiler accept.
 | patternFootprint | `hfov_deg`, `side_overlap` |
 | perceiveSpec | `classes`, `min_conf` |
 | phase | `id`, `missions` |
+| place | `type` |
 | role | `count` |
 | roleLaunch | `sources`, `missions`, `area`, `max_alt_m`, `max_range_m`, `max_flight_s` |
 | step | `id` |

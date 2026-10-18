@@ -1,0 +1,74 @@
+/**
+ * MP-0297 (AIM-A2a) — named places: geometry value types.
+ *
+ * An operation declares the places it needs in `op.places` (type + hint
+ * only); geometry arrives at bind time from a de.site/1 site file or the
+ * places panel. The declaration shape lives in types.ts (`Place`,
+ * `PlaceRef`, `PlaceKind`, `PlaceHint`); this module holds the *bound*
+ * geometry view — what the resolve pass (AIM-A2c) and the site codec
+ * (AIM-A2b) consume — plus the '@name' reference predicate.
+ *
+ * DOM-free, Node-runnable, no imports beyond types.ts.
+ */
+
+import type { Place, PlaceKind, PlaceRef, Pos } from '../types';
+
+/** '@name' reference pattern ($defs.placeRef) — whole value only. */
+export const PLACE_REF_RE = /^@[a-z][a-z0-9_]*$/;
+
+/** `v` is a '@name' place reference. */
+export function fn_isPlaceRef(p_v: unknown): p_v is PlaceRef {
+    return typeof p_v === 'string' && PLACE_REF_RE.test(p_v);
+}
+
+/** '@name' -> declaration name ('@home_pad' -> 'home_pad'). */
+export function fn_placeRefName(p_v: PlaceRef): string {
+    return p_v.slice(1);
+}
+
+/**
+ * The bound geometry of a place, discriminated by kind — strict types,
+ * no coercions (a circle is never a point). The resolve pass copies the
+ * matching fields into the operation's inline geometry slots.
+ */
+export type PlaceGeometry =
+    | { type: 'point';    pos: Pos }
+    | { type: 'polygon';  points: [number, number][] }
+    | { type: 'polyline'; points: [number, number][] }
+    | { type: 'route';    points: [number, number][] }
+    | { type: 'circle';   center: [number, number]; radius_m: number };
+
+/**
+ * Extract the bound geometry from a place declaration. Returns null
+ * when the declaration carries no geometry yet or is incomplete for
+ * its kind (unbound or provisional-only places) — the resolve pass
+ * turns that into its own diagnostic.
+ */
+export function fn_placeGeometry(p_place: Place): PlaceGeometry | null {
+    switch (p_place.type) {
+        case 'point':
+            return Array.isArray(p_place.pos)
+                ? { type: 'point', pos: p_place.pos }
+                : null;
+        case 'circle':
+            return (Array.isArray(p_place.center)
+                    && typeof p_place.radius_m === 'number' && p_place.radius_m > 0)
+                ? { type: 'circle', center: p_place.center, radius_m: p_place.radius_m }
+                : null;
+        case 'polygon':
+        case 'polyline':
+        case 'route':
+            return Array.isArray(p_place.points) && p_place.points.length >= 2
+                ? { type: p_place.type, points: p_place.points }
+                : null;
+    }
+}
+
+/** Which step/fence geometry kinds a place kind may feed. */
+export const PLACE_KIND_FEEDS: Record<PlaceKind, readonly string[]> = {
+    point:    ['pos', 'center'],
+    polygon:  ['area', 'fence:polygon'],
+    polyline: ['path', 'fence:line'],
+    route:    ['path', 'fence:line'],
+    circle:   ['fence:circle'],
+};

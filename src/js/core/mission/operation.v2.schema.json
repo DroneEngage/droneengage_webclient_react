@@ -77,6 +77,17 @@
             "type": "array",
             "items": { "$ref": "#/$defs/fence" },
             "description": "P4A-12 — operation geofences compiled into every bound package in the v1 wire form (de_comm installs them through the existing DE fence path). Additive: presence does NOT bump the schema version — older loaders ignore it and simply install no fences."
+        },
+        "places": {
+            "type": "object",
+            "propertyNames": { "$ref": "#/$defs/stepId" },
+            "additionalProperties": { "$ref": "#/$defs/place" },
+            "description": "MP-0297 (AIM-A2a) — named place declarations: the operation declares the names + types it needs; the de.site/1 site file (or the places panel) supplies the geometry at bind time. Geometry keys MAY appear on a declaration as provisional geometry ('placeholder':true) or as the bound snapshot. Stripped by the resolve pass — never on the wire. Additive: no version bump."
+        },
+        "assumptions": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/assumption" },
+            "description": "MP-0297 (AIM-A2a) — AI-authored assumptions the operator must acknowledge before deploy (one ack-gated warning finding each, D4a). Stripped by the resolve pass. Additive: no version bump."
         }
     },
     "$defs": {
@@ -94,6 +105,46 @@
             "type": "string",
             "pattern": "^v1\\.[0-9]+$",
             "description": "Legacy integer channel events imported from de_plan v1, e.g. v1.42."
+        },
+        "placeRef": {
+            "type": "string",
+            "pattern": "^@[a-z][a-z0-9_]*$",
+            "description": "MP-0297 (AIM-A2a) — a '@name' reference to an op.places declaration. Whole value only (no interpolation — same rule as ${…} and {{name}}). MVP accepting fields: step pos/area/path/center, fence.place, gen.params geometry fields; op.area/allocate.region/clip/role.launch.area are deferred (DE-0001)."
+        },
+        "placeKind": {
+            "enum": ["point", "polygon", "polyline", "route", "circle"],
+            "description": "MP-0297 — place geometry kinds. point→pos, polygon/polyline/route→points, circle→center+radius_m. 'route' is a navigable ordered line (patrol paths), 'polyline' a passive line — distinct kinds so the LLM authors whatever the panel can draw."
+        },
+        "placeHint": {
+            "enum": ["home", "pad", "keep_out", "patrol", "search", "staging"],
+            "description": "MP-0297 — advisory hint vocabulary: guides the LLM site summary, panel styling/lock and 'offer as fence' (keep_out). Never compiled."
+        },
+        "place": {
+            "type": "object",
+            "required": ["type"],
+            "additionalProperties": true,
+            "description": "MP-0297 — one named place declaration. Geometry keys are OPTIONAL on the declaration (the site file supplies them); 'placeholder':true marks provisional geometry (resolve refuses while set); 'bound_hash' stamps sha256(canonicalJson(geometry)) at bind time for the moved-place warning. Distances are metres — inputs in other units are normalized at bind time.",
+            "properties": {
+                "type":        { "$ref": "#/$defs/placeKind" },
+                "hint":        { "$ref": "#/$defs/placeHint" },
+                "placeholder": { "type": "boolean" },
+                "bound_hash":  { "type": "string" },
+                "pos":         { "$ref": "#/$defs/pos",     "description": "point only" },
+                "center":      { "$ref": "#/$defs/pos",     "description": "circle only" },
+                "radius_m":    { "type": "number", "exclusiveMinimum": 0, "description": "circle only" },
+                "points":      { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 2,
+                                 "description": "polygon/polyline/route only (polygon needs >= 3, validator-enforced)" }
+            }
+        },
+        "assumption": {
+            "type": "object",
+            "required": ["id", "text"],
+            "additionalProperties": true,
+            "description": "MP-0297 — one AI-authored assumption: id for the ack key, text the human-readable statement.",
+            "properties": {
+                "id":   { "$ref": "#/$defs/stepId" },
+                "text": { "type": "string", "minLength": 1 }
+            }
         },
         "reservedEventName": {
             "type": "string",
@@ -574,7 +625,8 @@
                 "track":         { "$ref": "#/$defs/trackSpec" },
                 "with":          { "type": "object" },
                 "on_error":      { "$ref": "#/$defs/doOnError" },
-                "pos":           { "$ref": "#/$defs/pos" },
+                "pos":           { "anyOf": [ { "$ref": "#/$defs/pos" }, { "$ref": "#/$defs/placeRef" } ],
+                                   "description": "[lat,lng(,alt)] or a '@name' place reference (point place — MP-0297)" },
                 "alt":           { "type": "number", "exclusiveMinimum": 0 },
                 "frame":         { "$ref": "#/$defs/frameKind", "default": "rel" },
                 "accept_radius": { "type": "number", "exclusiveMinimum": 0 },
@@ -591,10 +643,19 @@
                 "payload":       { "type": "object" },
                 "payload_from":  { "type": "string", "description": "Sensor emit only: '<step id>' copies the payload of an earlier gate/branch event; 'trigger' copies the activation event's payload." },
                 "pattern":       { "$ref": "#/$defs/patternKind" },
-                "area":          { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 3 },
-                "path":          { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 2 },
+                "area":          { "anyOf": [
+                                     { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 3 },
+                                     { "$ref": "#/$defs/placeRef" }
+                                   ],
+                                   "description": "pattern area polygon or a '@name' place reference (polygon place — MP-0297)" },
+                "path":          { "anyOf": [
+                                     { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 2 },
+                                     { "$ref": "#/$defs/placeRef" }
+                                   ],
+                                   "description": "corridor polyline or a '@name' place reference (polyline|route place — MP-0297)" },
                 "width":         { "type": "number", "exclusiveMinimum": 0 },
-                "center":        { "$ref": "#/$defs/fencePoint" },
+                "center":        { "anyOf": [ { "$ref": "#/$defs/fencePoint" }, { "$ref": "#/$defs/placeRef" } ],
+                                   "description": "[lat,lng] or a '@name' place reference (point place — MP-0297)" },
                 "r":             { "type": "number", "exclusiveMinimum": 0 },
                 "step":          { "type": "number", "exclusiveMinimum": 0 },
                 "max_r":         { "type": "number", "minimum": 0 },
@@ -741,12 +802,14 @@
         },
         "fence": {
             "type": "object",
-            "required": ["id", "shape", "keep", "hard"],
+            "required": ["id", "keep", "hard"],
             "additionalProperties": true,
-            "description": "P4A-12 — one operation geofence: the v1 DE fence fields under readable names. polygon needs >= 3 points, line >= 2 (validator-enforced); circle needs center + radius_m. `roles` absent = all flying roles.",
+            "description": "P4A-12 — one operation geofence: the v1 DE fence fields under readable names. polygon needs >= 3 points, line >= 2 (validator-enforced); circle needs center + radius_m. `roles` absent = all flying roles. MP-0297 — exactly one of shape|place (validator-enforced): 'place' pulls the geometry from a named place (polygon|circle|polyline|route); the resolved fence is identical to the inline form.",
             "properties": {
                 "id":      { "$ref": "#/$defs/stepId", "description": "unique across fences; the wire `n` name." },
                 "shape":   { "$ref": "#/$defs/fenceShape" },
+                "place":   { "$ref": "#/$defs/placeRef",
+                             "description": "MP-0297 — a '@name' place supplying this fence's geometry (polygon→shape'polygon', circle→shape'circle'+radius, polyline|route→shape'line'). Mutually exclusive with the inline shape/points/center/radius_m keys." },
                 "points":  { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 2 },
                 "center":  { "$ref": "#/$defs/fencePoint" },
                 "radius_m": { "type": "number", "exclusiveMinimum": 0, "description": "circle only, metres — fills the wire `r`." },

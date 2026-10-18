@@ -28,6 +28,8 @@ the file.
 | `phases` | array | — | grouping, carried to the package; no execution semantics in P1 |
 | `handlers` | object | — | contingency actions |
 | `fences` | array | — | operation geofences (P4A-12, Appendix I) — compiled into every package |
+| `places` | object | — | **MP-0297** — named place declarations (`name → place`); geometry bound from a `de.site/1` site file or the places panel; stripped at resolve, never on the wire |
+| `assumptions` | array | — | **MP-0297** — AI-authored assumptions (`{id, text}`) the operator acknowledges before deploy; stripped at resolve |
 
 `*` `roles` may be omitted only when `missions` is omitted too (an empty op
 is legal). If `missions.<role>` exists, `roles.<role>` must be declared.
@@ -63,6 +65,26 @@ events: `tid`, `cls`, `pos`, `unc_m`, `conf`, `st`), `self` (`pos`,
 `alloc` — **only inside a template that declares `allocate`**
 (`sector`, `index`, `n`, `layer`, `layer_alt`). Sensor expressions never
 see `alloc`.
+
+### Reserved `@name` syntax (MP-0297)
+
+A string value that is **exactly** `"@name"` (`^@[a-z][a-z0-9_]*$`) is a
+**place reference**: it names a declaration in `op.places`. Like `${…}`
+there is no interpolation — the ref must span the whole value. The
+operation declares only `type` (+ optional `hint`); geometry is bound
+from a `de.site/1` site file or the places panel, and a pure resolve
+pass substitutes it **before compile** — a `@name` never reaches the
+wire, so a named-place op compiles identically to its inline-coordinate
+equivalent.
+
+MVP acceptance points: nav/gate/branch step `pos`, pattern `area` /
+`path` / `center`, `fences[].place`, and `gen.params` geometry fields.
+`op.area`, `allocate.region`, `clip` and `role.launch.area` are deferred
+(TASK-106). Place kinds: `point` (`pos`), `polygon` / `polyline` /
+`route` (`points`), `circle` (`center` + `radius_m`); hints are
+advisory only (`home`, `pad`, `keep_out`, `patrol`, `search`,
+`staging`). A declaration marked `"placeholder": true` carries
+provisional geometry for editing — resolve refuses until it is bound.
 
 ### Reserved namespaces
 
@@ -1423,7 +1445,8 @@ load/PREPARE, and the Phase 5 verifier checks geometry against them.
 | field | type | req | meaning |
 |---|---|---|---|
 | `id` | id | yes | unique across fences (`^[a-z][a-z0-9_]*$`); the wire `n` name |
-| `shape` | `polygon` \| `circle` \| `line` | yes | geometry kind |
+| `shape` | `polygon` \| `circle` \| `line` | one-of | geometry kind — exactly one of `shape` \| `place` |
+| `place` | `@name` | one-of | **MP-0297** — a named place supplies the geometry: `polygon`→polygon, `circle`→circle + `radius_m`, `polyline`/`route`→line |
 | `points` | `[lat,lng][]` | shape | polygon ≥ 3, line ≥ 2 vertices |
 | `center` | `[lat,lng]` | circle | circle centre |
 | `radius_m` | number > 0 | circle | circle radius, metres |
