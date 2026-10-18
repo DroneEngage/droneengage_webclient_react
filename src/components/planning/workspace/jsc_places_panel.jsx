@@ -21,7 +21,7 @@
  * armed kind disambiguates. 'locked' rides the place record
  * (additionalProperties:true) — a locked layer never gets pm:edit.
  */
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 
 import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
@@ -29,6 +29,10 @@ import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { useOpStore } from '../../../js/hooks/useOpStore.js';
+import { fn_parseSite, fn_serializeSite } from '../../../js/core/mission/places/siteFile';
+import { fn_placeGeometry } from '../../../js/core/mission/places/places';
+import * as js_helpers from '../../../js/helpers/js_helpers.js';
+import { fn_do_modal_alert } from '../../../js/app/js_main.js';
 import schemaJson from '../../../js/core/mission/operation.v2.schema.json';
 import i18n from '../../../js/i18n.js';
 
@@ -247,6 +251,64 @@ export function ClssPlacesPanel({ p_active }) {
     }, [c_state.op, p_active]);
 
     const c_names = useMemo(() => Object.keys(c_places).sort(), [c_places]);
+    const m_siteFileRef = useRef(null);
+
+    /** MP-0303 — export the bound places as a de.site/1 file. */
+    const fn_exportSite = () => {
+        const c_site = { places: {} };
+        let c_skipped = 0;
+        for (const c_name of Object.keys(c_places)) {
+            if (fn_placeGeometry(c_places[c_name]) !== null) {
+                c_site.places[c_name] = c_places[c_name];
+            } else {
+                c_skipped += 1;
+            }
+        }
+        if (Object.keys(c_site.places).length === 0) {
+            fn_do_modal_alert('Export Site', 'No bound places to export — draw a place first.');
+            return;
+        }
+        js_helpers.fn_saveAs(fn_serializeSite(c_site),
+            `site_${Date.now()}.desite`, 'application/json;charset=utf-8');
+        if (c_skipped > 0) {
+            fn_do_modal_alert('Export Site',
+                `Exported; ${c_skipped} unbound place(s) were skipped (no geometry).`);
+        }
+    };
+
+    /** MP-0303 — import a de.site/1 file; named entries merge over the
+     *  current places (a same-name entry keeps its lock flag). */
+    const fn_onSiteFile = (e) => {
+        const files = e.target.files;
+        e.target.value = '';   // the same file must re-fire onChange
+        if (files === null || files === undefined || files.length === 0) return;
+        const reader = new FileReader();
+        reader.onloadend = function (evt) {
+            if (evt.target.readyState !== FileReader.DONE) return;
+            let text;
+            try {
+                text = new TextDecoder('utf-8').decode(evt.target.result);
+            } catch (ex) {
+                fn_do_modal_alert('Import Site', 'Please select a valid file!');
+                return;
+            }
+            const c_res = fn_parseSite(text);
+            if (c_res.ok !== true) {
+                fn_do_modal_alert('Import Site',
+                    c_res.errors.map((d) => (d.path !== '' ? d.path + ' — ' : '') + d.message).join('\n'));
+                return;
+            }
+            const c_places2 = { ...(fn_op()?.places ?? {}) };
+            for (const c_name of Object.keys(c_res.site.places)) {
+                c_places2[c_name] = {
+                    ...(c_places2[c_name]?.locked === true ? { locked: true } : {}),
+                    ...c_res.site.places[c_name],
+                };
+            }
+            fn_commitPlaces(c_places2);
+        };
+        reader.readAsArrayBuffer(files[0]);
+    };
 
     /** Arm a draw (or a one-shot pick for 'point'). */
     const fn_draw = (p_kind) => {
@@ -317,6 +379,19 @@ export function ClssPlacesPanel({ p_active }) {
                     title={fn_T('placeDrawCancelTip', 'cancel the current draw')}
                     onClick={fn_cancelDraw}>
                     {fn_T('placeDrawCancel', 'cancel')}</button>
+                <button type="button" className="btn btn-outline-primary btn-sm py-0"
+                    data-role="places-export"
+                    title={fn_T('placesExportTip', 'export bound places to a .desite site file')}
+                    onClick={fn_exportSite}>
+                    {fn_T('placesExport', 'export site')}</button>
+                <button type="button" className="btn btn-outline-primary btn-sm py-0"
+                    data-role="places-import"
+                    title={fn_T('placesImportTip', 'import a .desite site file')}
+                    onClick={() => m_siteFileRef.current?.click()}>
+                    {fn_T('placesImport', 'import site')}</button>
+                <input type="file" accept=".desite,.json" className="hidden"
+                    ref={m_siteFileRef} data-role="places-import-input"
+                    onChange={fn_onSiteFile} />
             </div>
 
             {c_names.length === 0 && (
