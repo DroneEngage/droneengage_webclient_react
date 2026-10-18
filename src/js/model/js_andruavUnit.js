@@ -1005,6 +1005,8 @@ class C_Modules {
     this.has_telnet_alive = false;
     this.has_precision_landing = false;
     this.has_precision_landing_alive = false;
+    this.has_ir_camera = false;
+    this.has_ir_camera_alive = false;
 
     this.m_old_version = false;
 
@@ -1170,6 +1172,24 @@ class C_Modules {
           module.z = js_siteConfig.CONST_MODULE_VERSIONS.pl ? this.compareVersions(module.v, js_siteConfig.CONST_MODULE_VERSIONS.pl.version) : 0;
           module.version_info = js_siteConfig.CONST_MODULE_VERSIONS.pl;
           old_module = old_module || (module.z == -1);
+          break;
+
+        case js_andruavMessages.TYPE_MODULE_CLASS_COMM:
+          module.z = js_siteConfig.CONST_MODULE_VERSIONS.comm ? this.compareVersions(module.v, js_siteConfig.CONST_MODULE_VERSIONS.comm.version) : 0;
+          module.version_info = js_siteConfig.CONST_MODULE_VERSIONS.comm;
+          old_module = old_module || (module.z == -1);
+          break;
+
+        case js_andruavMessages.TYPE_MODULE_CLASS_IR_CAMERA:
+          this.has_ir_camera = true;
+          this.has_ir_camera_alive = module.d === false;
+          module.z = js_siteConfig.CONST_MODULE_VERSIONS.ir ? this.compareVersions(module.v, js_siteConfig.CONST_MODULE_VERSIONS.ir.version) : 0;
+          module.version_info = js_siteConfig.CONST_MODULE_VERSIONS.ir;
+          old_module = old_module || (module.z == -1);
+          break;
+
+        case js_andruavMessages.TYPE_MODULE_CLASS_GENERIC:
+          module.z = 0;
           break;
 
         default:
@@ -1440,6 +1460,10 @@ export class CAndruavUnitObject {
     this.m_Capabilities = null;
 
     this.m_moduleHealth = {};
+
+    // CPU busy/free state patched by 1008 MI (message_ID) events;
+    // null until the first one arrives.
+    this.m_cpuBusy = null;
 
 
   }

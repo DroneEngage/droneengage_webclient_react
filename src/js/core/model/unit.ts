@@ -266,6 +266,9 @@ export interface CAndruavUnit {
     m_groupName: string;
     m_delayedTimeout?: ReturnType<typeof setTimeout> | null;
     m_moduleHealth: Record<string, any>;
+    // Unit CPU busy/free state patched by 1008 MI (message_ID) events;
+    // null until the first CPU event arrives.
+    m_cpuBusy: { busy: boolean; since: number } | null;
 
     // Sub-objects
     m_GPS_Info1: CGpsInfo;

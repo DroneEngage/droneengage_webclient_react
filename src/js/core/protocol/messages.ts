@@ -111,6 +111,7 @@ export interface ErrorPayload {
     DS: string;                 // description
     ph?: string;                // plan_hash echo (DE plan applied report)
     pm?: string;                // plan-hash source: "fcb" | "comm"
+    MI?: number;                // message_ID: machine-readable id (CPU busy/free); absent on older senders
 }
 
 /** CONST_TYPE_AndruavMessage_GEOFenceHit — fence breach. */

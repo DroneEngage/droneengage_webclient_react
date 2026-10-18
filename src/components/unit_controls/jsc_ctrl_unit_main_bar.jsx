@@ -69,6 +69,7 @@ class ClssCtrlUnitMainBar extends React.Component {
         'm_modules.m_list',
         'm_Permissions',
         'm_pathColor',
+        'm_cpuBusy',
       ];
       for (const fp of fields) {
         this.m_unsubs.push(subscribeUnitField(partyId, fp, () => this.fn_onUpdate(this.props.p_unit)));
@@ -400,6 +401,14 @@ class ClssCtrlUnitMainBar extends React.Component {
             <strong>{v_andruavUnit.m_unitName} </strong>
             {sys_id}
             <span className={' ' + online_class}>{online_text}</span>
+            {v_andruavUnit.m_cpuBusy?.busy === true && (
+              <span
+                className="badge bg-warning text-dark ms-1"
+                title={t('unitBar:cpuBusyTooltip', { defaultValue: 'Unit CPU is super busy' })}
+              >
+                {t('unitBar:cpuBusy', { defaultValue: 'CPU busy' })}
+              </span>
+            )}
           </p>
         </div>
       );
@@ -437,6 +446,14 @@ class ClssCtrlUnitMainBar extends React.Component {
           >
             <strong>{v_andruavUnit.m_unitName + ' '}</strong>
             <span className={' ' + online_class}>{online_text}</span>
+            {v_andruavUnit.m_cpuBusy?.busy === true && (
+              <span
+                className="badge bg-warning text-dark ms-1"
+                title={t('unitBar:cpuBusyTooltip', { defaultValue: 'Unit CPU is super busy' })}
+              >
+                {t('unitBar:cpuBusy', { defaultValue: 'CPU busy' })}
+              </span>
+            )}
           </p>
         </div>
       );

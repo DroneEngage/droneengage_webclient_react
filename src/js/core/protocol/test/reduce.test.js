@@ -47,6 +47,8 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_WayPoint_TYPE_TAKEOFF,
          CONST_WayPoint_TYPE_CIRCLE,
          CONST_TASHKEEL_SERB_NO_SWARM,
+         CONST_MESSAGE_ID_CPU_SUPER_BUSY,
+         CONST_MESSAGE_ID_CPU_FREE,
          CONST_Unknown_Telemetry } from '../../../protocol/messages/js_andruavMessages.js';
 import { EVENTS as js_event } from '../../../events/js_eventList.js';
 
@@ -820,6 +822,67 @@ describe('TASK-02 fn_setByPath / fn_getByPath', () => {
 
         expect(result.events).toHaveLength(1);
         expect(result.events[0].name).toBe(js_event.EE_andruavUnitError);
+    });
+
+    // --- TASK-21 / WC-0030: optional MI (message_ID) on 1008 ---
+
+    test('Error: MI=CPU_SUPER_BUSY patches m_cpuBusy and emits EE_unitUpdated', () => {
+        const receivedAt = 1700000009999;
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 30, IT: 33, NT: 4, DS: 'CPU super busy 96%',
+            MI: CONST_MESSAGE_ID_CPU_SUPER_BUSY,
+        });
+        const unit = makeUnit();
+        const result = fn_reduce(unit, fn_decode(raw, receivedAt));
+
+        expect(result.patches).toHaveLength(1);
+        expect(result.patches[0].path).toBe('m_cpuBusy');
+        expect(result.patches[0].value).toEqual({ busy: true, since: receivedAt });
+        expect(result.events).toHaveLength(2);
+        expect(result.events[0].name).toBe(js_event.EE_andruavUnitError);
+        expect(result.events[0].payload.err.messageID).toBe(CONST_MESSAGE_ID_CPU_SUPER_BUSY);
+        expect(result.events[1].name).toBe(js_event.EE_unitUpdated);
+        expect(result.events[1].payload).toBe(unit);
+    });
+
+    test('Error: MI=CPU_FREE clears busy state', () => {
+        const receivedAt = 1700000019999;
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 30, IT: 33, NT: 5, DS: 'CPU free 41%',
+            MI: CONST_MESSAGE_ID_CPU_FREE,
+        });
+        const result = fn_reduce(makeUnit(), fn_decode(raw, receivedAt));
+
+        expect(result.patches).toHaveLength(1);
+        expect(result.patches[0].value).toEqual({ busy: false, since: receivedAt });
+        expect(result.events.map(e => e.name)).toEqual([
+            js_event.EE_andruavUnitError, js_event.EE_unitUpdated,
+        ]);
+    });
+
+    test('Error: without MI the err payload is unchanged (no messageID, no patch)', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 0, IT: 0, NT: 1, DS: 'some notice',
+        });
+        const result = fn_reduce(makeUnit(), fn_decode(raw, 1));
+
+        expect(result.patches).toHaveLength(0);
+        expect(result.events).toHaveLength(1);
+        expect(result.events[0].payload.err).toEqual({
+            errorNo: 0, infoType: 0, notification_Type: 1, Description: 'some notice',
+        });
+    });
+
+    test('Error: MI + ph still emits EE_unitDEPlanApplied after the CPU update', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
+            EN: 30, IT: 33, NT: 4, DS: 'CPU super busy 96%',
+            MI: CONST_MESSAGE_ID_CPU_SUPER_BUSY, ph: 'e2554fc1', pm: 'comm',
+        });
+        const result = fn_reduce(makeUnit(), fn_decode(raw, 1));
+
+        expect(result.events.map(e => e.name)).toEqual([
+            js_event.EE_andruavUnitError, js_event.EE_unitUpdated, js_event.EE_unitDEPlanApplied,
+        ]);
     });
 });
 

@@ -52,6 +52,18 @@ export const CONST_ERROR_OLD_APP_VERSION             = 999; // legacy, not used 
 export const CONST_ERROR_UNKNOWN                     = 999;
 export const CONST_ERROR_DATA_UNKNOWN_ERROR          = 999;
 
+// unit system-load notices on 1008 (EN field) — must match de_common
+// messages.hpp ERROR_SYSTEM_LOAD
+export const CONST_ERROR_SYSTEM_LOAD                 = 30;
+
+/**
+ * Optional MI (message_ID) values on CONST_TYPE_AndruavMessage_Error —
+ * machine-readable id so the GCS can act without parsing DS text.
+ * 0 = none. Must match de_common messages.hpp MESSAGE_ID_*.
+ */
+export const CONST_MESSAGE_ID_CPU_SUPER_BUSY         = 1;
+export const CONST_MESSAGE_ID_CPU_FREE               = 2;
+
 
 
 /**
@@ -899,3 +911,4 @@ export const TYPE_MODULE_CLASS_AI_RECOGNITION = "ai_rec";
 export const TYPE_MODULE_CLASS_VIEW_LINK = "vlk";
 export const TYPE_MODULE_CLASS_GENERIC = "gen";
 export const TYPE_MODULE_CLASS_TELNET = "tel";
+export const TYPE_MODULE_CLASS_IR_CAMERA = "ir";

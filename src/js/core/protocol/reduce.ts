@@ -75,6 +75,8 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_SDR_ACTION_SDR_INFO,
          CONST_SDR_ACTION_LIST_SDR_DEVICES,
          CONST_SDR_ACTION_TRIGGER,
+         CONST_MESSAGE_ID_CPU_SUPER_BUSY,
+         CONST_MESSAGE_ID_CPU_FREE,
          VIEWLINK_STATUS_GIMBAL_ATTITUDE,
          VIEWLINK_STATUS_ALL,
          CONST_TASHKEEL_SERB_NO_SWARM,
@@ -978,10 +980,23 @@ function reduceTelnetStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
 // ---------------------------------------------------------------------------
 function reduceError(unit: CAndruavUnit, msg: Message): ReduceResult {
     const p = msg.payload as ErrorPayload;
+    // MI (message_ID) is optional on the wire; only surface it when present
+    // so 1008 without MI produces the exact same err payload as before.
+    const err: Record<string, any> = { errorNo: p.EN, infoType: p.IT, notification_Type: p.NT, Description: p.DS };
+    if (typeof p.MI === 'number') err.messageID = p.MI;
     const events: Dispatch[] = [{
         name: js_event.EE_andruavUnitError,
-        payload: { unit, err: { errorNo: p.EN, infoType: p.IT, notification_Type: p.NT, Description: p.DS } },
+        payload: { unit, err },
     }];
+    const patches: FieldPatch[] = [];
+    if (p.MI === CONST_MESSAGE_ID_CPU_SUPER_BUSY || p.MI === CONST_MESSAGE_ID_CPU_FREE) {
+        // unit CPU busy/free state (GL-0033 sends one edge per transition)
+        patches.push({
+            path: 'm_cpuBusy',
+            value: { busy: p.MI === CONST_MESSAGE_ID_CPU_SUPER_BUSY, since: msg.receivedAt },
+        });
+        events.push({ name: js_event.EE_unitUpdated, payload: unit });
+    }
     if (typeof p.ph === 'string') {
         // plan-hash echo from de_mavlink ("fcb") or de_comm ("comm")
         events.push({
@@ -990,7 +1005,7 @@ function reduceError(unit: CAndruavUnit, msg: Message): ReduceResult {
         });
     }
     return {
-        patches: [],
+        patches,
         events,
     };
 }
