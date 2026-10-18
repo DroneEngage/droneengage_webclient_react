@@ -195,9 +195,16 @@ function fn_live(): CRunStore {
     s.fn_noteStatus('s3', fn_sv('s3', 'searcher', {
         st: 'RUNNING', mis: 'serve', mst: 'ACTIVE', step: 'w', seq: 3,
         rel: { st: 'g1', by: 'drop.ready', id: 'e9', src: 's1', t: T0 + 800 },
+        // P4A-04: the 1087 event log proves the envelope latched here —
+        // the live graph's 'received' delivery (the journal's EVENT_IN)
+        seen: [{ n: 'drop.ready', src: 's1', t: T0 + 700, eid: 'e9' }],
     }), T0 + 800, T0 + 800);
     s.fn_noteStatus('s1', fn_sv('s1', 'scout', { st: 'COMPLETED' }), T0 + 3000, T0 + 3000);
-    s.fn_noteStatus('s3', fn_sv('s3', 'searcher', { st: 'COMPLETED' }), T0 + 3000, T0 + 3000);
+    // the 1087 'seen' list is cumulative — later statuses re-report it
+    s.fn_noteStatus('s3', fn_sv('s3', 'searcher', {
+        st: 'COMPLETED',
+        seen: [{ n: 'drop.ready', src: 's1', t: T0 + 700, eid: 'e9' }],
+    }), T0 + 3000, T0 + 3000);
     return s;
 }
 
@@ -219,6 +226,7 @@ function fn_journals(): ReplayJournalSource[] {
                 `${T0} READY - - RUN boot`,
                 `${T0 + 400} RUNNING serve 1 ACTIVATE activating mission serve`,
                 `${T0 + 600} RUNNING serve 2 GATE_OPEN g1 waiting drop.ready`,
+                `${T0 + 700} RUNNING serve 2 EVENT_IN event drop.ready latched id=e9 (from s1)`,
                 `${T0 + 800} RUNNING serve 3 GATE_RELEASE gate g1 released by drop.ready id=e9 src=s1`,
                 `${T0 + 3000} COMPLETED - - RUN done`,
             ],
@@ -263,6 +271,19 @@ describe('runGraph — LIVE == REPLAY', () => {
         expect(g.nodes['s3/serve#1/g1'].state).toBe('done');
         expect(g.schema).toBe(RUNGRAPH_SCHEMA);
     });
+
+    test('a 1087 seen sighting binds the emit envelope as a received ' +
+        'delivery (the live feed\'s reception proof)', () => {
+        const g = fn_runGraph(fn_live().fn_run(RUN)!, OPG);
+        const d = (g.deliveries ?? []).find(
+            (x) => x.via === 'received' && x.dst === 's3');
+        expect(d).toBeDefined();
+        expect(d!.src).toBe('s1');
+        expect(d!.event).toBe('drop.ready');
+        expect(d!.env).toBe('e9');
+        expect(d!.t_ms).toBe(T0 + 700);
+        expect(g.nodes['env/e9'].seen_by).toContain('s3');
+    });
 });
 
 /* ------------------------------------------------- grey producers - */
@@ -271,8 +292,10 @@ describe('runGraph — partial observation', () => {
     test('a release whose emitter was never observed binds a grey ' +
         'placeholder labelled by the OpGraph trigger edge', () => {
         const srcs = fn_journals();
-        // s1's emit never reaches the collection
+        // s1's emit never reaches the collection — neither its own EMIT
+        // nor the receiver's EVENT_IN sighting (both observe it)
         srcs[0].lines = srcs[0].lines.filter((l) => l.indexOf('EMIT') < 0);
+        srcs[1].lines = srcs[1].lines.filter((l) => l.indexOf('EVENT_IN') < 0);
         const g = fn_runGraphReplay(fn_mergeReplay(srcs, RUN, 'sar'), OPG);
         const node = g.nodes['env/e9'];
         expect(node).toBeDefined();
@@ -288,6 +311,7 @@ describe('runGraph — partial observation', () => {
     test('with no OpGraph the grey placeholder reports \'?\'', () => {
         const srcs = fn_journals();
         srcs[0].lines = srcs[0].lines.filter((l) => l.indexOf('EMIT') < 0);
+        srcs[1].lines = srcs[1].lines.filter((l) => l.indexOf('EVENT_IN') < 0);
         const g = fn_runGraphReplay(fn_mergeReplay(srcs, RUN, 'sar'), null);
         expect(g.nodes['env/e9'].observed).toBe(false);
         expect(g.nodes['env/e9'].candidates).toEqual(['?']);

@@ -19,6 +19,7 @@
 
 import type {
     SupervisorApproval,
+    SupervisorEventSeen,
     SupervisorRelease,
     SupervisorSensorStatus,
     SupervisorStackFrame,
@@ -122,6 +123,9 @@ export interface RunUnitStatus {
     fences: number | null;          // sv.fences
     caps_ok: boolean | null;        // sv.caps_ok
     wm_div: string[];               // sv.wm.div
+    /** P4A-04: the unit's event log (sv.seen) — envelopes its world
+     *  model latched; the live graph's reception proof. */
+    seen: SupervisorEventSeen[];
     status_rx_ms: number;           // local receive stamp of the last 1087
     status_fleet_ms: number | null; // fleet stamp of the last 1087
 }
@@ -239,6 +243,7 @@ function fn_statusInit(): RunUnitStatus {
         sensors: [], sep: [], approvals: [],
         launch: null,
         bus: null, fences: null, caps_ok: null, wm_div: [],
+        seen: [],
         status_rx_ms: 0, status_fleet_ms: null,
     };
 }
@@ -400,6 +405,7 @@ export class CRunStore {
         s.caps_ok = (typeof p_sv.caps_ok === 'boolean') ? p_sv.caps_ok : null;
         s.wm_div = (p_sv.wm !== null && typeof p_sv.wm === 'object' &&
             Array.isArray(p_sv.wm.div)) ? p_sv.wm.div : [];
+        s.seen = Array.isArray(p_sv.seen) ? p_sv.seen : [];
         s.status_rx_ms = p_rx_ms;
         s.status_fleet_ms = p_fleet_ms;
 

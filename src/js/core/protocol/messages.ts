@@ -423,6 +423,24 @@ export interface SupervisorApproval {
 }
 
 /**
+ * P4A-04 — one event-bus sighting inside the 1087 `seen` list: an
+ * envelope the unit's world model latched (reception proof; `eid`
+ * names the 1090 envelope the emit mark carries).
+ */
+export interface SupervisorEventSeen {
+    n: string;                  // event name
+    src: string;                // emitter party id
+    role?: string;              // emitter role
+    at?: number;                // unit-local ms the envelope latched
+    t?: number;                 // fleet ms the envelope latched
+    tgt?: string;               // addressed target ('' = fleet)
+    p?: any;                    // payload
+    eid?: string;               // 1090 envelope uuid
+    rl?: string;                // relayed-copy marker
+    via?: string;               // transport ('srv' | 'p2p' | …)
+}
+
+/**
  * CONST_TYPE_AndruavMessage_DE_Supervisor_Status (1087) — TASK-P2-12.
  * Field names follow PROTOCOL.md exactly; all optional (the wire omits
  * absent values).
@@ -486,6 +504,9 @@ export interface SupervisorStatusPayload {
     };
     /** P4A-08 W9 — the unit's world model: {n, det, dg, div:[party…]}. */
     wm?: { n?: number; det?: number; dg?: string; div?: string[] };
+    /** P4A-04 — the unit's event log: envelopes its world model has
+     *  latched so far (the live feed's reception proof). */
+    seen?: SupervisorEventSeen[];
     /** P4F-05 — the launch-grant block (grant state + standby preflight);
      *  absent while the loaded role has no launch envelope */
     launch?: {

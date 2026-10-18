@@ -283,6 +283,9 @@ interface GraphUnitCtx {
     name: string;
     /** absolute count of history entries consumed (incl. dropped). */
     seen: number;
+    /** P4A-04: sv.seen sighting keys already folded (the list is
+     *  re-reported in full on every 1087). */
+    seen_evs: Set<string>;
     cur_act: string | null;      // nav-lane activation node id
     cur_mission: string | null;
     cur_seq: number | null;
@@ -346,6 +349,18 @@ export class CRunGraphBuilder {
         if (p_run === null || p_run === undefined) return;
         if (this.m_run === '') this.m_run = p_run.run_id;
         const obs: GraphObs[] = [];
+        const events_base = p_run.events_dropped;
+        const events_start = Math.max(0, Math.max(this.m_events_seen, events_base)
+            - events_base);
+        // envelopes this flush will register — 'seen' sightings may test
+        // against both the registered ids and this batch's marks
+        const batch_env = new Set<string>();
+        const batch_names = new Set<string>();
+        for (let i = events_start; i < p_run.events.length; ++i) {
+            const m = p_run.events[i];
+            if (m.id !== '') batch_env.add(m.id);
+            if (m.name !== '') batch_names.add(m.name);
+        }
         for (const unit of p_run.units.values()) {
             const ctx = this.fn_unitCtx(unit.party_id, unit);
             const base = unit.history_dropped;
@@ -358,10 +373,43 @@ export class CRunGraphBuilder {
                 });
             }
             ctx.seen = base + unit.history.length;
+            // P4A-04: the 1087 'seen' list is the live feed's reception
+            // proof — each entry's eid binds the exact emit envelope.
+            const sv_seen = unit.status.seen;
+            for (let i = 0; i < sv_seen.length; ++i) {
+                const se = sv_seen[i];
+                const key = (se.eid !== undefined && se.eid !== '')
+                    ? se.eid
+                    : `${se.n}|${se.src}|${se.t}`;
+                if (ctx.seen_evs.has(key)) continue;
+                // a sighting consumed before its emit mark lands can
+                // never bind — hold it for the next flush instead
+                const known = (se.eid !== undefined && se.eid !== '')
+                    ? (this.m_env.has(se.eid) || batch_env.has(se.eid))
+                    : (this.m_by_event.has(se.n ?? '') ||
+                       batch_names.has(se.n ?? ''));
+                if (!known) continue;
+                ctx.seen_evs.add(key);
+                const t_ms = (typeof se.t === 'number' && se.t > 0)
+                    ? se.t
+                    : ((typeof se.at === 'number' && se.at > 0)
+                        ? se.at : (unit.status.status_fleet_ms ?? 0));
+                obs.push({
+                    t_ms, unit: unit.party_id,
+                    index: base + unit.history.length + i,
+                    rank: OBS_EMIT,
+                    entry: {
+                        t_ms, clock: 'fleet', kind: 'event',
+                        text: `event ${se.n} seen (from ${se.src})`,
+                        event: se.n,
+                        cause_id: (se.eid !== undefined && se.eid !== '')
+                            ? se.eid : undefined,
+                        cause_src: (se.src !== undefined && se.src !== '')
+                            ? se.src : undefined,
+                    },
+                });
+            }
         }
-        const events_base = p_run.events_dropped;
-        const events_start = Math.max(0, Math.max(this.m_events_seen, events_base)
-            - events_base);
         for (let i = events_start; i < p_run.events.length; ++i) {
             const m = p_run.events[i];
             obs.push({
@@ -471,6 +519,7 @@ export class CRunGraphBuilder {
         if (ctx === undefined) {
             ctx = {
                 unit: p_unit, role: '', name: p_unit, seen: 0,
+                seen_evs: new Set(),
                 cur_act: null, cur_mission: null, cur_seq: null,
                 open_act: new Map(), act_n: new Map(), open_step: new Map(),
                 pending: [], sensors: new Set(), appr_open: [], appr_n: 0,

@@ -990,6 +990,14 @@ export function fn_replayRun(p_model: ReplayModel, p_t_ms: number): RunState {
             fences: null,
             caps_ok: null,
             wm_div: [],
+            // the journal's envelope sightings are the replay 'seen' list
+            seen: f.history.filter((e) => e.kind === 'event' &&
+                e.t_ms <= p_t_ms &&
+                (e.cause_id !== undefined || e.cause_src !== undefined))
+                .map((e) => ({
+                    n: e.event ?? '', src: e.cause_src ?? '',
+                    t: e.t_ms, eid: e.cause_id,
+                })),
             status_rx_ms: Math.min(p_t_ms, last_t),
             status_fleet_ms: f.first_t > 0 ? f.first_t : null,
         };
