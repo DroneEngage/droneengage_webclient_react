@@ -325,7 +325,12 @@ export class ClssRunTimeline extends React.Component {
             g.builder.fn_noteRun(p_run);
             let c_hist = 0;
             for (const u of p_run.units.values()) c_hist += u.history.length;
-            c_sig = `${c_hist}:${p_run.events.length}`;
+            // the builder's mutation count catches changes that leave
+            // history/events untouched — a deferred sv.seen sighting
+            // finally binding its envelope (a passive receiver's
+            // 'received' delivery) mutates the graph without a new
+            // input row, so the counts alone would keep a stale graph
+            c_sig = `${c_hist}:${p_run.events.length}:${g.builder.fn_ver()}`;
         }
         if (g.full === null || g.sig !== c_sig) {
             g.full = g.builder.fn_graph();

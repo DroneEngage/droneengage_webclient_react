@@ -111,9 +111,10 @@ export function ClssReplayView(p_props) {
 
     const c_journal = useMemo(() => fn_replayJournalProvider(c_model), [c_model]);
 
-    // SG-11 — the run graph + its completeness: the stored merged/live
-    // de_rungraph snapshot wins over the journal rebuild, the count
-    // diffs against the live row when it is in hand
+    // SG-11 — the run graph + its completeness: the stored merged
+    // de_rungraph snapshot wins over the journal rebuild (the 'live'
+    // row never does — it lacks journal fidelity), the count diffs
+    // against the live row when it is in hand
     const c_roster = c_units.map((u) => ({ unit: u.party, role: u.role ?? '' }));
     const c_missingJ = c_units
         .filter((u) => u.lines === null || u.lines === undefined)

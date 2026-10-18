@@ -461,9 +461,15 @@ export class CRunStore {
                         mission: s.mission_id ?? undefined,
                     }, t_ms, clock);
                 } else {
+                    // no matching rel block (the hold closed for another
+                    // reason) — still name the step that closed, so the
+                    // graph binds the release to the real open step node
+                    // instead of minting an anonymous one
+                    const held_step = prev.wait_key!.split('|')[0];
                     this.fn_push(run, unit, {
                         kind: 'gate', gate: 'release',
-                        text: `gate released`,
+                        text: `gate ${held_step} released`,
+                        step: held_step,
                         mission: s.mission_id ?? undefined,
                     }, t_ms, clock);
                 }

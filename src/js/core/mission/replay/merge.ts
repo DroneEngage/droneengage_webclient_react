@@ -807,6 +807,22 @@ export function fn_mergeReplay(p_sources: readonly ReplayJournalSource[],
         };
     };
 
+    // per-writer EMIT event names — a receiver's id-less EVENT_IN line
+    // mints no mark of its own when the sender's own journal already
+    // emitted that event (the sender's node represents the envelope;
+    // the receiver's sighting entry binds it by name + src). Without
+    // this, every journal that observed the same envelope would mint
+    // a duplicate emit node for it.
+    const emit_names = new Map<string, Set<string>>();
+    for (const e of stream) {
+        if (e.line.kind !== 'EMIT') continue;
+        const nm = fn_eventName(e.line.text) ?? fn_kv(e.line.text, 'n');
+        if (nm === null) continue;
+        let s = emit_names.get(e.unit);
+        if (s === undefined) { s = new Set(); emit_names.set(e.unit, s); }
+        s.add(nm);
+    }
+
     for (const e of stream) {
         const { line, t_ms, clock, unit } = e;
         const kind = line.kind;
@@ -817,10 +833,14 @@ export function fn_mergeReplay(p_sources: readonly ReplayJournalSource[],
             const name = fn_eventName(text) ?? fn_kv(text, 'n') ?? kind;
             const src = fn_kv(text, 'src') ?? /\(from (\S+)\)/.exec(text)?.[1] ?? unit;
             const id = fn_kv(text, 'id') ?? '';
-            events.push({
-                t_ms, clock, src, name, id, relayed: false,
-                summary: text, tgt: fn_kv(text, 'tgt') ?? '',
-            });
+            const covered = kind === 'EVENT_IN' && id === '' &&
+                emit_names.get(src)?.has(name) === true;
+            if (covered !== true) {
+                events.push({
+                    t_ms, clock, src, name, id, relayed: false,
+                    summary: text, tgt: fn_kv(text, 'tgt') ?? '',
+                });
+            }
         }
 
         // data-link pins (photo/detect payloads — mostly the GCS journal)

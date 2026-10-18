@@ -329,6 +329,10 @@ export class CRunGraphBuilder {
     private m_events_seen = 0;
     private m_t0: number | null = null;
     private m_t1 = 0;
+    /** bumps on every mutation (node/edge/delivery/seen_by) — a view
+     *  memo can detect a graph that changed without new input rows
+     *  (e.g. a deferred 'seen' sighting finally binding its envelope). */
+    private m_ver = 0;
     /** envelope id -> emit node id (grey placeholders share the key and
      *  upgrade in place when the emit's journal arrives). */
     private m_env = new Map<string, string>();
@@ -477,6 +481,12 @@ export class CRunGraphBuilder {
 
     /* --------------------------------------------- output --------- */
 
+    /** the mutation count — unchanged between two calls means the
+     *  materialized graph is still current. */
+    fn_ver(): number {
+        return this.m_ver;
+    }
+
     /** the materialized graph (deterministic edge/node ordering). */
     fn_graph(): RunGraph {
         const nodes: Record<string, RunGraphNode> = {};
@@ -575,6 +585,7 @@ export class CRunGraphBuilder {
         if (p_n.seen_by.indexOf(p_unit) < 0) {
             p_n.seen_by.push(p_unit);
             p_n.seen_by.sort();
+            this.m_ver++;
         }
     }
 
@@ -583,6 +594,7 @@ export class CRunGraphBuilder {
         if (n === undefined) {
             n = p_init;
             this.m_nodes.set(p_id, n);
+            this.m_ver++;
         }
         return n;
     }
@@ -598,6 +610,7 @@ export class CRunGraphBuilder {
         p_e.seen_by = [p_seen];
         this.m_edge_keys.set(key, p_e);
         this.m_edges.push(p_e);
+        this.m_ver++;
     }
 
     /** a delivery is recorded once per (envelope, receiver). */
@@ -607,6 +620,7 @@ export class CRunGraphBuilder {
         if (this.m_delivery_keys.has(key)) return;
         this.m_delivery_keys.add(key);
         this.m_deliveries.push(p_d);
+        this.m_ver++;
     }
 
     /* ------------------------------------------- event marks ------ */
@@ -661,6 +675,29 @@ export class CRunGraphBuilder {
             id = prev ?? `emit/${m.src}/${name}/${m.t_ms}`;
             if (prev === undefined) this.m_emit_key.set(key, id);
         }
+        // one node per envelope: an id-carrying observation (the GCS
+        // journal's EVENT_IN, a 1090 relay) folds onto the id-less node
+        // the sender's own EMIT already minted — same unit + event, the
+        // latest at-or-before this observation — instead of minting a
+        // second node for the same envelope
+        if (m.id !== '' && this.m_env.has(m.id) !== true) {
+            const fold = this.fn_emitFold(m.src, name, m.t_ms);
+            if (fold !== null) {
+                fold.env = m.id;
+                if (fold.tmpl === null) {
+                    fold.tmpl = this.fn_emitTmpl(ctx, name);
+                    this.m_ver++;
+                }
+                this.fn_seen(fold, m.src);
+                if (m.relayed === true) {
+                    fold.relayed = (fold.relayed ?? 0) + 1;
+                    this.m_ver++;
+                }
+                this.m_env.set(m.id, fold.id);
+                this.m_ver++;
+                return;
+            }
+        }
         const node = this.fn_node(id, {
             id, kind: 'emit', unit: m.src, role: ctx.role, tmpl: null,
             t_open: m.t_ms, t_close: m.t_ms,
@@ -678,17 +715,42 @@ export class CRunGraphBuilder {
             node.t_close = m.t_ms;
             node.candidates = undefined;
             node.tmpl = this.fn_emitTmpl(ctx, name);
+            this.m_ver++;
         } else if (node.tmpl === null) {
             node.tmpl = this.fn_emitTmpl(ctx, name);
+            this.m_ver++;
         }
         this.fn_seen(node, m.src);
         if (m.relayed === true) {
             node.relayed = (node.relayed ?? 0) + 1;
+            this.m_ver++;
         }
-        if (m.id !== '') this.m_env.set(m.id, id);
+        if (m.id !== '' && this.m_env.has(m.id) !== true) {
+            this.m_env.set(m.id, id);
+            this.m_ver++;
+        }
         let arr = this.m_by_event.get(name);
         if (arr === undefined) { arr = []; this.m_by_event.set(name, arr); }
         if (arr.indexOf(id) < 0) arr.push(id);
+    }
+
+    /**
+     * The id-less observed emit node an id-carrying observation of the
+     * same (unit, event) folds onto: the latest one at-or-before the
+     * observation's instant (a receipt can only follow its emission).
+     * Null when the sender's own emission was never observed id-less.
+     */
+    private fn_emitFold(p_unit: string, p_event: string,
+        p_t_ms: number): RunGraphNode | null {
+        let best: RunGraphNode | null = null;
+        for (const id of this.m_by_event.get(p_event) ?? []) {
+            const n = this.m_nodes.get(id);
+            if (n === undefined || n.observed !== true) continue;
+            if (n.kind !== 'emit' || n.unit !== p_unit) continue;
+            if (n.env !== undefined || n.t_open > p_t_ms) continue;
+            if (best === null || n.t_open >= best.t_open) best = n;
+        }
+        return best;
     }
 
     /** a counter shared by alloc/takeover nodes (deterministic, append-only). */
@@ -1386,33 +1448,57 @@ export class CRunGraphBuilder {
             }
         }
         if (name === '') return;
-        // the emitter's own 'emit <n>' line is its sighting; inbound
-        // sightings bind by name + instant
+        // the emitter's own 'emit <n>' line is its sighting (same
+        // instant); an inbound sighting binds the LATEST same-name emit
+        // of its cause src at-or-before the latch — a latch can only
+        // follow its emission, and the receiver's journal line is
+        // stamped at its own latch instant, not the emit's
+        let own: RunGraphNode | null = null;
+        let inb: RunGraphNode | null = null;
         for (const id of this.m_by_event.get(name) ?? []) {
             const n = this.m_nodes.get(id);
             if (n === undefined) continue;
-            const own = n.unit === p_ctx.unit && n.t_open === p_e.t_ms;
-            const inbound = !own && n.t_open === p_e.t_ms &&
-                (p_e.cause_id !== undefined ||
-                 (p_e.cause_src !== undefined && n.unit === p_e.cause_src));
-            if (own === true) {
-                this.fn_seen(n, p_ctx.unit);
-            } else if (inbound === true) {
-                this.fn_seen(n, p_ctx.unit);
-                this.fn_delivery({
-                    t_ms: p_e.t_ms, src: n.unit, dst: p_ctx.unit,
-                    event: n.event ?? name, env: n.env,
-                    via: 'received',
-                });
+            if (n.unit === p_ctx.unit && n.t_open === p_e.t_ms) {
+                own = n;
+                continue;
             }
+            const src_ok =
+                (p_e.cause_src !== undefined && n.unit === p_e.cause_src) ||
+                (p_e.cause_src === undefined && p_e.cause_id !== undefined &&
+                 n.t_open === p_e.t_ms);
+            if (src_ok !== true || n.t_open > p_e.t_ms) continue;
+            if (inb === null || n.t_open >= inb.t_open) inb = n;
+        }
+        if (own !== null) {
+            this.fn_seen(own, p_ctx.unit);
+        } else if (inb !== null) {
+            this.fn_seen(inb, p_ctx.unit);
+            this.fn_delivery({
+                t_ms: p_e.t_ms, src: inb.unit, dst: p_ctx.unit,
+                event: inb.event ?? name, env: inb.env,
+                via: 'received',
+            });
         }
     }
 
     /** an emit whose delivery failed — the consumer stays grey. */
     private fn_undelivered(p_ctx: GraphUnitCtx, p_party: string,
         p_t_ms: number): void {
-        // bind the newest observed emit — its consumers never reported
+        // bind the newest observed emit — its consumers never reported.
+        // When the plan knows the failed party's role, prefer the
+        // newest emit of an event that role consumes; 'UNDELIVERED'
+        // names only the receiver, never the envelope, so a wrong
+        // newest-emit would draw a false causal arrow.
+        const role = this.fn_unitCtx(p_party, null).role;
+        const consumes = (p_ev: string): boolean => {
+            if (this.m_op.nodes.size === 0 || role === '') return false;
+            for (const cid of this.m_op.consumers.get(p_ev) ?? []) {
+                if (this.m_op.nodes.get(cid)?.role === role) return true;
+            }
+            return false;
+        };
         let best: string | null = null;
+        let best_consumed: string | null = null;
         for (const n of this.m_nodes.values()) {
             if (n.kind !== 'emit' || n.observed === false) continue;
             if (n.t_open > p_t_ms) continue;
@@ -1420,9 +1506,15 @@ export class CRunGraphBuilder {
                 n.t_open >= (this.m_nodes.get(best)?.t_open ?? 0)) {
                 best = n.id;
             }
+            if (consumes(n.event ?? '') === true &&
+                (best_consumed === null || n.t_open >=
+                    (this.m_nodes.get(best_consumed)?.t_open ?? 0))) {
+                best_consumed = n.id;
+            }
         }
-        if (best === null) return;
-        const emit = this.m_nodes.get(best) as RunGraphNode;
+        const emit_id = best_consumed ?? best;
+        if (emit_id === null) return;
+        const emit = this.m_nodes.get(emit_id) as RunGraphNode;
         const consumers = this.m_op.consumers.get(emit.event ?? '') ?? ['?'];
         const id = `?consume/${p_party}/${p_t_ms}`;
         const grey = this.fn_node(id, {

@@ -699,4 +699,158 @@ describe('runGraph — deliveries', () => {
             d.event === 'sdr.signal');
         expect(got.length).toBe(1);
     });
+
+    test('one envelope observed by sender + GCS + receiver journals ' +
+        'is ONE emit node (the real vehicle-journal grammar)', () => {
+        // the writer emits 'emit <n> (row N)' with no id=, the vehicle
+        // EVENT_IN 'latched (from X)' with no id= — only the GCS journal
+        // line carries id=. One emission must not fragment into one
+        // node per observing journal.
+        const g = fn_runGraphReplay(fn_mergeReplay([
+            {
+                unit: 's1', role: 'sdr',
+                lines: [
+                    `${T0} RUNNING sweep 1 EMIT emit sdr.signal (row 3)`,
+                ],
+            },
+            {
+                unit: 'gcs',
+                lines: [
+                    `${T0 + 40} - - - EVENT_IN event sdr.signal src=s1 id=e9`,
+                ],
+            },
+            {
+                unit: 'a1', role: 'cam',
+                lines: [
+                    `${T0 + 150} RUNNING - - EVENT_IN event sdr.signal latched (from s1)`,
+                ],
+            },
+        ], RUN, 'sar'), null);
+        const emits = Object.values(g.nodes)
+            .filter((n) => n.kind === 'emit' || n.env !== undefined);
+        expect(emits.length).toBe(1);
+        // the id-carrying observation folded onto the sender's node:
+        // it carries the envelope id and the receiver's sighting
+        expect(emits[0].env).toBe('e9');
+        expect(emits[0].unit).toBe('s1');
+        expect(emits[0].seen_by).toContain('a1');
+        const got = (g.deliveries ?? []).filter((d) =>
+            d.via === 'received' && d.src === 's1' && d.dst === 'a1');
+        expect(got.length).toBe(1);
+        expect(got[0].env).toBe('e9');
+    });
+
+    test('an id-carrying mark after a matching id-less EMIT folds onto ' +
+        'it, keeping the sender emit time', () => {
+        const g = fn_runGraphReplay(fn_mergeReplay([
+            {
+                unit: 's1', role: 'scout',
+                lines: [
+                    `${T0 + 100} RUNNING drop 1 EMIT emit drop.ready (row 1)`,
+                ],
+            },
+            {
+                unit: 'gcs',
+                lines: [
+                    `${T0 + 140} - - - EVENT_IN event drop.ready src=s1 id=e9`,
+                ],
+            },
+        ], RUN, 'sar'), null);
+        const emits = Object.values(g.nodes).filter((n) => n.kind === 'emit');
+        expect(emits.length).toBe(1);
+        expect(emits[0].t_open).toBe(T0 + 100);
+        expect(emits[0].env).toBe('e9');
+    });
+
+    test('an undelivered report binds the emit the failed party\'s role ' +
+        'consumes, not the globally newest one', () => {
+        // two emits in flight: ev.x (older, consumed by role 'alpha')
+        // and ev.y (newer, consumed by role 'beta') — UNDELIVERED names
+        // a1 whose role is alpha, so ev.x is the envelope that failed
+        const OPG2: OpGraph = {
+            schema: OPGRAPH_SCHEMA, gen: 1, op: 'two', op_hash: 'sha256:t',
+            nodes: [
+                { id: '@op', kind: 'op' },
+                { id: 'scout', kind: 'role', role: 'scout' },
+                { id: 'alpha', kind: 'role', role: 'alpha' },
+                { id: 'beta', kind: 'role', role: 'beta' },
+                { id: 'alpha/am', kind: 'mission', role: 'alpha',
+                    mission: 'am', trigger: { type: 'manual' } },
+                { id: 'beta/bm', kind: 'mission', role: 'beta',
+                    mission: 'bm', trigger: { type: 'manual' } },
+                { id: 'scout/sm/ex', kind: 'emit', role: 'scout',
+                    mission: 'sm', step: 'ex', event: 'ev.x', seq: [1, 1] },
+                { id: 'scout/sm/ey', kind: 'emit', role: 'scout',
+                    mission: 'sm', step: 'ey', event: 'ev.y', seq: [2, 2] },
+            ],
+            edges: [
+                { kind: 'trigger', from: 'scout/sm/ex', to: 'alpha/am',
+                    event: 'ev.x' },
+                { kind: 'trigger', from: 'scout/sm/ey', to: 'beta/bm',
+                    event: 'ev.y' },
+            ],
+            events: {}, cycles: [],
+        };
+        const g = fn_runGraphReplay(fn_mergeReplay([
+            {
+                unit: 's1', role: 'scout',
+                lines: [
+                    `${T0 + 100} RUNNING sm 1 EMIT emit ev.x id=ex`,
+                    `${T0 + 200} RUNNING sm 1 EMIT emit ev.y id=ey`,
+                    `${T0 + 300} RUNNING sm 1 UNDELIVERED UNDELIVERED run-x:a1:5`,
+                ],
+            },
+            {
+                unit: 'a1', role: 'alpha',
+                lines: [
+                    `${T0} RUNNING am 1 ACTIVATE activating mission am`,
+                ],
+            },
+        ], RUN, 'two'), OPG2);
+        const grey = Object.values(g.nodes).find((n) => n.observed === false);
+        expect(grey).toBeDefined();
+        expect(fn_fired(g).some((e) => e.from === 'env/ex' &&
+            e.to === grey!.id)).toBe(true);
+        expect(fn_fired(g).some((e) => e.from === 'env/ey' &&
+            e.to === grey!.id)).toBe(false);
+    });
+
+    test('a sighting that lands on an otherwise-unchanged 1087 bumps ' +
+        'the builder version without new input rows', () => {
+        // the view memo keys on history/events counts; a passive
+        // receiver latching an already-delivered envelope changes
+        // neither — the sighting must still be detectable (fn_ver) or
+        // the rendered graph goes stale until an unrelated change lands
+        const s = new CRunStore();
+        s.fn_noteStatus('s3', fn_sv('s3', 'searcher', {
+            st: 'RUNNING', mis: 'serve', mst: 'ACTIVE', step: 'g1', seq: 2,
+            wait: { step: 'g1', event: 'drop.ready', since: 0 },
+        }), T0 + 600, T0 + 600);
+        s.fn_noteEvent({
+            senderID: 's1', receivedAt: T0 + 700,
+            entry: { v: 1, src: 's1', run: RUN, n: 'drop.ready', id: 'e9', t: T0 + 700 },
+        });
+        const b = new CRunGraphBuilder(null);
+        b.fn_noteRun(s.fn_run(RUN)!);
+        const v_before = b.fn_ver();
+        const rows_before = s.fn_run(RUN)!.events.length +
+            [...s.fn_run(RUN)!.units.values()]
+                .reduce((n, u) => n + u.history.length, 0);
+        // the next 1087 is identical except the 'seen' list grew
+        s.fn_noteStatus('s3', fn_sv('s3', 'searcher', {
+            st: 'RUNNING', mis: 'serve', mst: 'ACTIVE', step: 'g1', seq: 2,
+            wait: { step: 'g1', event: 'drop.ready', since: 0 },
+            seen: [{ n: 'drop.ready', src: 's1', t: T0 + 700, eid: 'e9' }],
+        }), T0 + 900, T0 + 900);
+        const rows_after = s.fn_run(RUN)!.events.length +
+            [...s.fn_run(RUN)!.units.values()]
+                .reduce((n, u) => n + u.history.length, 0);
+        expect(rows_after).toBe(rows_before);   // no new rows…
+        b.fn_noteRun(s.fn_run(RUN)!);
+        expect(b.fn_ver()).toBeGreaterThan(v_before);  // …but a change
+        const d = (b.fn_graph().deliveries ?? []).find((x) =>
+            x.via === 'received' && x.dst === 's3');
+        expect(d).toBeDefined();
+        expect(d!.env).toBe('e9');
+    });
 });

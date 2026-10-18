@@ -699,13 +699,15 @@ class CReplayCollect {
 
     /**
      * The replay's preferred RunGraph for a run: the 'merged' snapshot
-     * first, then 'live'; null while neither row is in hand — the
-     * caller rebuilds from the journals meanwhile (and re-reads once
-     * the load lands).
+     * only — the 'live' row carries just what the 1087/1090 feed saw
+     * (no sensor-lane causes, no journal-side trigger binds), so when
+     * the journals are in hand their rebuild is the higher-fidelity
+     * source and must not be shadowed by a live row. Null while the
+     * merged row is not in hand — the caller rebuilds from the
+     * journals meanwhile (and re-reads once the load lands).
      */
     fn_runGraph(p_run) {
-        return this.fn_runGraphRow(p_run, 'merged') ??
-            this.fn_runGraphRow(p_run, 'live');
+        return this.fn_runGraphRow(p_run, 'merged');
     }
 
     /** run ids a collection job exists for (picked or cloud-loaded). */

@@ -130,6 +130,11 @@ describe('CRunStore — status intake + history', () => {
         expect(last.kind).toBe('gate');
         expect(last.gate).toBe('release');
         expect(last.cause_id).toBe(undefined);
+        // the fallback still names the step whose hold closed — the
+        // graph binds the release to the real open step node instead
+        // of minting an anonymous one
+        expect(last.step).toBe('h');
+        expect(last.text).toBe('gate h released');
     });
 
     test('pause + fault + approvals + sep land as entries', () => {

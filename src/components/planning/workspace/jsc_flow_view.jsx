@@ -372,8 +372,10 @@ export function ClssFlowView(p_props) {
     const c_runGraph = useMemo(() => {
         if (c_opGraph === null) return null;
         if (c_replayBound === true && c_replayModel !== null) {
-            // SG-11 — a stored de_rungraph snapshot beats the rebuild:
-            // merged first, then live
+            // SG-11 — a stored de_rungraph snapshot beats the rebuild,
+            // but only the 'merged' variant (journal fidelity): the
+            // 'live' row lacks sensor-lane causes and trigger binds
+            // the model in hand rebuilds
             const c_snap = js_replayCollect.fn_runGraph(c_replayModel.run);
             if (c_snap !== null) return c_snap.graph;
             const c_b = new CRunGraphBuilder(c_opGraph);
