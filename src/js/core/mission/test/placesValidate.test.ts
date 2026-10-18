@@ -1,0 +1,245 @@
+/**
+ * MP-0298 (AIM-A2b) — place-reference validator rules.
+ *
+ *   valid — a fully-bound places op (all five kinds, '@name' on step
+ *       pos/area/path/center + fence.place + gen.params geo) validates
+ *       clean.
+ *   E_PLACE_UNKNOWN — a ref with no declaration, on the expected path.
+ *   E_PLACE_TYPE — a declared kind the slot does not accept (polygon
+ *       used as a point).
+ *   E_PLACE_UNBOUND — a declared place with no confirmed geometry
+ *       (placeholder set / geometry absent).
+ *   E_PLACE_REF — a malformed '@' literal; a fence carrying both
+ *       shape and place.
+ *   E_PLACE_DECL — a malformed declaration (bad type/hint/geometry).
+ *   assumptions — {id, text} shape, duplicates.
+ */
+
+import { validateOperation, ValidationResult } from '../validate';
+
+// jest injects describe/it/expect at runtime; no @types/jest (tsconfig
+// "types": [] — see validate.test.ts).
+/* eslint-disable no-unused-vars -- declaration signatures only */
+declare function describe(name: string, fn: () => void): void;
+declare function it(name: string, fn: () => void): void;
+declare const expect: (actual: any) => {
+    toBe(expected: unknown): void;
+    toEqual(expected: unknown): void;
+    toBeTruthy(): void;
+    toBeFalsy(): void;
+    toContain(needle: unknown): void;
+};
+/* eslint-enable no-unused-vars */
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function clone(v: any): any {
+    return JSON.parse(JSON.stringify(v));
+}
+
+function expectErrCode(res: ValidationResult, code: string, path?: string): void {
+    expect(res.ok).toBe(false);
+    const hit = res.errors.find((e) => e.message.includes(code)
+        && (path === undefined || e.path === path));
+    expect(hit !== undefined).toBeTruthy();
+}
+
+/* ------------------------------------------------------------------ *
+ *  Fixtures                                                           *
+ * ------------------------------------------------------------------ */
+
+const VALID_OP = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'home_guard',
+    places: {
+        // 3-element pos — wp/loiter/guided need alt through the ref
+        home_pad:     { type: 'point',    hint: 'home',     pos: [30.0444, 31.2357, 30] },
+        yard:         { type: 'polygon',  hint: 'patrol',
+                        points: [[30.0, 31.2], [30.01, 31.2], [30.01, 31.21]] },
+        fence_line:   { type: 'polyline', hint: 'keep_out',
+                        points: [[30.0, 31.19], [30.02, 31.19]] },
+        patrol_route: { type: 'route',    hint: 'patrol',
+                        points: [[30.0, 31.2], [30.01, 31.21]] },
+        neighbor_lot: { type: 'circle',   hint: 'keep_out',
+                        center: [30.03, 31.24], radius_m: 25 },
+    },
+    roles: {
+        rover: { count: 1, vehicle: 'rover', requires: ['camera'] },
+        drone: { count: 1, vehicle: 'copter', requires: ['camera'] },
+    },
+    missions: {
+        rover: {
+            patrol: {
+                trigger: 'op.start',
+                steps: [
+                    { id: 's1', pattern: 'survey', area: '@yard', spacing: 20, alt: 30 },
+                    { id: 'p1', pattern: 'corridor', path: '@patrol_route', width: 8, spacing: 20, alt: 30 },
+                ],
+                end: 'hold',
+            },
+        },
+        drone: {
+            respond: {
+                trigger: 'op.start',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'w1', nav: 'wp', pos: '@home_pad' },
+                    { id: 'o1', pattern: 'orbit', center: '@home_pad', r: 20, turns: 2, alt: 30 },
+                    { id: 'g1', gate: { event: 'op.start' }, timeout: 60, on_timeout: 'rtl', pos: '@home_pad' },
+                ],
+                end: 'rtl',
+            },
+        },
+    },
+    fences: [
+        { id: 'f1', place: '@fence_line', keep: 'inside', hard: false },
+        { id: 'f2', place: '@neighbor_lot', keep: 'outside', hard: true },
+    ],
+    assumptions: [
+        { id: 'a1', text: 'the yard polygon bounds the whole patrol area' },
+    ],
+};
+
+/* ------------------------------------------------------------------ */
+
+describe('MP-0298 place-reference validation', () => {
+
+    it('a fully-bound places op validates clean', () => {
+        const res = validateOperation(clone(VALID_OP));
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('gen.params pos/poly fields accept @name', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.respond = {
+            gen: {
+                type: 'orbit',
+                params: { center: '@home_pad', r: 20, turns: 2, alt: 30 },
+            },
+            trigger: 'op.start',
+        };
+        const res = validateOperation(op);
+        expect(res.errors.filter((e) => e.path.includes('gen.params'))).toEqual([]);
+    });
+
+    it('E_PLACE_UNKNOWN — ref with no declaration, at the ref path', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.respond.steps[1].pos = '@nowhere';
+        expectErrCode(validateOperation(op), 'E_PLACE_UNKNOWN',
+            'missions.drone.respond.steps[1].pos');
+    });
+
+    it('E_PLACE_UNKNOWN — an undeclared fence place', () => {
+        const op = clone(VALID_OP);
+        op.fences[0].place = '@ghost_fence';
+        expectErrCode(validateOperation(op), 'E_PLACE_UNKNOWN', 'fences[0].place');
+    });
+
+    it('E_PLACE_TYPE — a polygon used where a point is required', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.respond.steps[1].pos = '@yard';
+        expectErrCode(validateOperation(op), 'E_PLACE_TYPE',
+            'missions.drone.respond.steps[1].pos');
+    });
+
+    it('E_PLACE_TYPE — a point used as a survey area', () => {
+        const op = clone(VALID_OP);
+        op.missions.rover.patrol.steps[0].area = '@home_pad';
+        expectErrCode(validateOperation(op), 'E_PLACE_TYPE',
+            'missions.rover.patrol.steps[0].area');
+    });
+
+    it('E_PLACE_TYPE — a point place cannot be a fence', () => {
+        const op = clone(VALID_OP);
+        op.fences[0].place = '@home_pad';
+        expectErrCode(validateOperation(op), 'E_PLACE_TYPE', 'fences[0].place');
+    });
+
+    it('E_PLACE_UNBOUND — a placeholder place referenced by a step', () => {
+        const op = clone(VALID_OP);
+        // placeholder:true + provisional geometry — still unbound
+        op.places.drone_pad = { type: 'point', placeholder: true, pos: [30.0, 31.2, 30] };
+        op.missions.drone.respond.steps[1].pos = '@drone_pad';
+        expectErrCode(validateOperation(op), 'E_PLACE_UNBOUND',
+            'missions.drone.respond.steps[1].pos');
+    });
+
+    it('E_PLACE_UNBOUND — a declaration with no geometry at all', () => {
+        const op = clone(VALID_OP);
+        op.places.landing_zone = { type: 'polygon' };
+        op.missions.rover.patrol.steps[0].area = '@landing_zone';
+        expectErrCode(validateOperation(op), 'E_PLACE_UNBOUND',
+            'missions.rover.patrol.steps[0].area');
+    });
+
+    it('E_PLACE_REF — a malformed @ literal', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.respond.steps[1].pos = '@BAD-NAME';
+        expectErrCode(validateOperation(op), 'E_PLACE_REF',
+            'missions.drone.respond.steps[1].pos');
+    });
+
+    it('E_PLACE_REF — a fence carrying both shape and place', () => {
+        const op = clone(VALID_OP);
+        op.fences[0].shape = 'line';
+        op.fences[0].points = [[30.0, 31.19], [30.02, 31.19]];
+        expectErrCode(validateOperation(op), 'E_PLACE_REF', 'fences[0].shape');
+    });
+
+    it('E_PLACE_DECL — a bad place type', () => {
+        const op = clone(VALID_OP);
+        op.places.weird = { type: 'blob' };
+        expectErrCode(validateOperation(op), 'E_PLACE_DECL', 'places.weird.type');
+    });
+
+    it('E_PLACE_DECL — a bad hint', () => {
+        const op = clone(VALID_OP);
+        op.places.home_pad.hint = 'anywhere';
+        expectErrCode(validateOperation(op), 'E_PLACE_DECL', 'places.home_pad.hint');
+    });
+
+    it('E_PLACE_DECL — a polygon with too few points', () => {
+        const op = clone(VALID_OP);
+        op.places.yard.points = [[30.0, 31.2], [30.01, 31.2]];
+        // the declaration is now unbound too — the survey ref reports both
+        expectErrCode(validateOperation(op), 'E_PLACE_DECL', 'places.yard.points');
+    });
+
+    it('a point place without alt still fails wp needs-alt through the ref', () => {
+        const op = clone(VALID_OP);
+        op.places.home_pad.pos = [30.0444, 31.2357];
+        const res = validateOperation(op);
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.drone.respond.steps[1].pos'
+            && e.message.includes('no alt'))).toBeTruthy();
+    });
+
+    it('an unreferenced unbound declaration stays silent', () => {
+        const op = clone(VALID_OP);
+        op.places.spare_pad = { type: 'point' };
+        const res = validateOperation(op);
+        expect(res.errors.filter((e) => e.path.startsWith('places.spare_pad'))).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('assumptions: malformed entries error, valid list stays clean', () => {
+        const op = clone(VALID_OP);
+        op.assumptions.push({ id: 'a1', text: 'dup id' });
+        op.assumptions.push({ id: 'b1' });
+        const res = validateOperation(op);
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'assumptions[1].id')).toBeTruthy();
+        expect(res.errors.some((e) => e.path === 'assumptions[2].text')).toBeTruthy();
+    });
+
+    it('gen.params @name gets the same rules (unknown → E_PLACE_UNKNOWN)', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.respond = {
+            gen: { type: 'orbit', params: { center: '@ghost', r: 20, turns: 2, alt: 30 } },
+            trigger: 'op.start',
+        };
+        expectErrCode(validateOperation(op), 'E_PLACE_UNKNOWN',
+            'missions.drone.respond.gen.params.center');
+    });
+});
