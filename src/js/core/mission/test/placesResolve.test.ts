@@ -12,7 +12,7 @@
  */
 
 import { fn_resolvePlaces } from '../places/resolve';
-import { compileOperation } from '../compile';
+import { compileOperation, type RoleBinding } from '../compile';
 import { fn_packageHash } from '../packageHash';
 import { fn_placeBoundHash } from '../places/places';
 import type { Operation } from '../types';
@@ -113,7 +113,7 @@ const INLINE_OP = {
     ],
 };
 
-const BINDING = { role: 'drone', vehicle: 'copter' };
+const BINDING: RoleBinding = { role: 'drone', vehicle: 'copter' };
 
 describe('MP-0299 resolve pass', () => {
 
