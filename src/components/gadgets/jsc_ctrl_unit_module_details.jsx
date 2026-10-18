@@ -160,14 +160,6 @@ export default class ClssModuleDetails extends React.Component {
                                         </span>
                                     </div>
                                 </div>
-                                {this.props.p_pu != null && (
-                                    <div className="col-6">
-                                        <div className="d-flex align-items-center">
-                                            <small className="text-muted me-2 text-capitalize">{t('cpu_colon')}</small>
-                                            <span className="fw-bold text-muted">{this.props.p_pu}%</span>
-                                        </div>
-                                    </div>
-                                )}
                                 <div className="col-12">
                                     <div className="d-flex align-items-center">
                                         <small className="text-muted me-2 text-capitalize">{t('latest_version_colon')}</small>
@@ -216,8 +208,17 @@ export default class ClssModuleDetails extends React.Component {
                                         )}
                                     </div>
                                 </div>
+                              
                                 {health && (
                                     <>
+                                    {this.props.p_pu != null && (
+                                    <div className="col-6">
+                                        <div className="d-flex align-items-center">
+                                            <small className="text-muted me-2 text-capitalize">{t('cpu_colon')}</small>
+                                            <span className="fw-bold text-muted">{this.props.p_pu}%</span>
+                                        </div>
+                                    </div>
+                                    )}
                                         <div className="col-6">
                                             <div className="d-flex align-items-center">
                                                 <small className="text-muted me-2 text-capitalize">{t('memory_colon')}</small>
