@@ -30,6 +30,7 @@ import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { fn_parseSite, fn_serializeSite } from '../../../js/core/mission/places/siteFile';
+import { fn_siteSummary } from '../../../js/core/mission/places/siteSummary';
 import { fn_placeGeometry } from '../../../js/core/mission/places/places';
 import * as js_helpers from '../../../js/helpers/js_helpers.js';
 import { fn_do_modal_alert } from '../../../js/app/js_main.js';
@@ -276,6 +277,23 @@ export function ClssPlacesPanel({ p_active }) {
         }
     };
 
+    /** MP-0304 — download the A3b coordinate-free LLM summary of the
+     *  bound places (types/sizes/distances, never a coordinate). */
+    const fn_exportSummary = () => {
+        const c_site = { places: {} };
+        for (const c_name of Object.keys(c_places)) {
+            if (fn_placeGeometry(c_places[c_name]) !== null) {
+                c_site.places[c_name] = c_places[c_name];
+            }
+        }
+        if (Object.keys(c_site.places).length === 0) {
+            fn_do_modal_alert('LLM Summary', 'No bound places to summarize — draw a place first.');
+            return;
+        }
+        js_helpers.fn_saveAs(JSON.stringify(fn_siteSummary(c_site), null, 2),
+            `site_summary_${Date.now()}.json`, 'application/json;charset=utf-8');
+    };
+
     /** MP-0303 — import a de.site/1 file; named entries merge over the
      *  current places (a same-name entry keeps its lock flag). */
     const fn_onSiteFile = (e) => {
@@ -389,6 +407,11 @@ export function ClssPlacesPanel({ p_active }) {
                     title={fn_T('placesImportTip', 'import a .desite site file')}
                     onClick={() => m_siteFileRef.current?.click()}>
                     {fn_T('placesImport', 'import site')}</button>
+                <button type="button" className="btn btn-outline-primary btn-sm py-0"
+                    data-role="places-summary"
+                    title={fn_T('placesSummaryTip', 'download the coordinate-free LLM summary (types, sizes, distances — no coordinates)')}
+                    onClick={fn_exportSummary}>
+                    {fn_T('placesSummary', 'LLM summary')}</button>
                 <input type="file" accept=".desite,.json" className="hidden"
                     ref={m_siteFileRef} data-role="places-import-input"
                     onChange={fn_onSiteFile} />
