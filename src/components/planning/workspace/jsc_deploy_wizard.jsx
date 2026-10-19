@@ -14,7 +14,13 @@
  *           dynamic Worker checks at the deploy anchor count — the
  *           deploy gate accepts nothing below the full 20, so a lighter
  *           editor run shows as a VER-002 error row) — errors block,
- *           warnings need a tick, infos collapse
+ *           warnings need a tick, infos collapse. MP-0310 (AIM-D4b):
+ *           the MP-0309 authoring-gate findings render here like any
+ *           other rule — a PLC-001 unbound-place error blocks deploy
+ *           and carries a "place it" jump to the Map tab (where the
+ *           places panel binds it), a PLC-002 moved-place warning is
+ *           ack-gated like every warning and offers the same jump to
+ *           rebind, an ASM-001 AI assumption is a pure ack.
  *   prepare per-role package summary (hash/size/schema/fences) + the
  *           sent/READY/FAIL/armed/clock matrix with per-unit Retry
  *   start   per-role start-mission pickers, arm exemptions, fleet-clock
@@ -210,6 +216,15 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
         fn_repaint();
     }, [c_deploy.binding]);
 
+    /**
+     * MP-0310 (AIM-D4b) — jump the workspace to the Map tab: a PLC
+     * place finding is fixed in the places panel (draw/bind the place,
+     * then Re-verify here).
+     */
+    const fn_onGotoMap = useCallback(() => {
+        if (typeof p_onSwitchTab === 'function') p_onSwitchTab('map');
+    }, [p_onSwitchTab]);
+
     const fn_onStart = useCallback(() => {
         const c_fc = js_fleetClock.fn_nowFleet();
         const c_unsynced = c_fc.tq === 0;
@@ -350,7 +365,18 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
             {c_errors.length > 0 && (
                 <div className="alert alert-danger py-1 small" data-role="verify-errors">
                     {c_errors.map((f, i) => (
-                        <div key={i}>{`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}</div>))}
+                        <div key={i} className="d-flex align-items-center gap-1"
+                            data-role="verify-error-row">
+                            <span>{`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}</span>
+                            {f.rule === 'PLC-001' && (
+                                <button type="button"
+                                    className="btn btn-outline-danger btn-sm py-0 border-0"
+                                    data-role="verify-place-it"
+                                    title={fn_T('verifyPlaceTip',
+                                        'open the Map tab and draw or bind the place, then Re-verify')}
+                                    onClick={fn_onGotoMap}>
+                                    {fn_T('verifyPlaceIt', 'place it')}</button>)}
+                        </div>))}
                 </div>)}
             {c_warnings.length > 0 && (
                 <div className="alert alert-warning py-1 small" data-role="verify-warnings">
@@ -358,13 +384,23 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                         {fn_T('verifyAckTip', 'acknowledge each warning before deploy — the keys are stored with the package')}
                     </div>
                     {c_warnings.map((f, i) => (
-                        <label key={i} className="form-check-label d-flex align-items-center gap-1 text-dark"
-                            data-role="verify-ack-row">
-                            <input type="checkbox" className="form-check-input mt-0"
-                                checked={js_opVerify.fn_isAcked(f)}
-                                onChange={(e) => js_opVerify.fn_setAck(f, e.target.checked)} />
-                            {`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}
-                        </label>))}
+                        <div key={i} className="d-flex align-items-center gap-1">
+                            <label className="form-check-label d-flex align-items-center gap-1 text-dark"
+                                data-role="verify-ack-row">
+                                <input type="checkbox" className="form-check-input mt-0"
+                                    checked={js_opVerify.fn_isAcked(f)}
+                                    onChange={(e) => js_opVerify.fn_setAck(f, e.target.checked)} />
+                                {`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}
+                            </label>
+                            {f.rule === 'PLC-002' && (
+                                <button type="button"
+                                    className="btn btn-outline-warning btn-sm py-0 border-0"
+                                    data-role="verify-rebind-place"
+                                    title={fn_T('verifyRebindTip',
+                                        'open the Map tab and re-bind the moved place (an ack keeps the old position)')}
+                                    onClick={fn_onGotoMap}>
+                                    {fn_T('verifyRebind', 'rebind on map')}</button>)}
+                        </div>))}
                 </div>)}
             {c_infos.length > 0 && (
                 <details className="small text-muted" data-role="verify-infos">
