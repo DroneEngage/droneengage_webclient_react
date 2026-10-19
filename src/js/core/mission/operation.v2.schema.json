@@ -32,11 +32,14 @@
             "additionalProperties": { "$ref": "#/$defs/eventDecl" }
         },
         "area": {
-            "type": "array",
-            "items": { "$ref": "#/$defs/fencePoint" },
-            "minItems": 3,
-            "maxItems": 200,
-            "description": "P4B-01 — the operation's convex search boundary [[lat,lng],…] (3..200 points, <= 20 km across; validator-enforced). Templates clip to it ('op.area'). Concave areas are Phase 7."
+            "anyOf": [
+                { "type": "array",
+                  "items": { "$ref": "#/$defs/fencePoint" },
+                  "minItems": 3,
+                  "maxItems": 200 },
+                { "$ref": "#/$defs/placeRef" }
+            ],
+            "description": "P4B-01 — the operation's convex search boundary [[lat,lng],…] (3..200 points, <= 20 km across; validator-enforced), or since DE-0001 a '@name' polygon place — the resolve pass substitutes the plain polygon before compile. Templates clip to it ('op.area'). Concave areas are Phase 7."
         },
         "alt_layers": {
             "$ref": "#/$defs/altLayers",
@@ -109,7 +112,7 @@
         "placeRef": {
             "type": "string",
             "pattern": "^@[a-z][a-z0-9_]*$",
-            "description": "MP-0297 (AIM-A2a) — a '@name' reference to an op.places declaration. Whole value only (no interpolation — same rule as ${…} and {{name}}). MVP accepting fields: step pos/area/path/center, fence.place, gen.params geometry fields; op.area/allocate.region/clip/role.launch.area are deferred (DE-0001)."
+            "description": "MP-0297 (AIM-A2a) — a '@name' reference to an op.places declaration. Whole value only (no interpolation — same rule as ${…} and {{name}}). Accepting fields: step pos/area/path/center, fence.place, gen.params geometry fields; DE-0001 adds op.area and allocate.region/clip (a bound polygon place resolves to its plain points before compile — byte-identical packages). role.launch.area is still deferred."
         },
         "placeKind": {
             "enum": ["point", "polygon", "polyline", "route", "circle"],
@@ -297,12 +300,20 @@
             "type": "object",
             "required": ["policy", "split", "region", "max_n", "bid_window_s"],
             "additionalProperties": true,
-            "description": "P4B-01 — an allocated template's sector partition: region is a '${…}' polygon expression (or 'op.area'), evaluated per trigger event; 'alloc.*' roots are NOT available inside allocate itself.",
+            "description": "P4B-01 — an allocated template's sector partition: region is a '${…}' polygon expression (or 'op.area'), evaluated per trigger event; 'alloc.*' roots are NOT available inside allocate itself. DE-0001: region/clip also accept a '@name' polygon place or an inline polygon array — a place ref resolves to the plain points before compile.",
             "properties": {
                 "policy":        { "const": "partition" },
                 "split":         { "$ref": "#/$defs/splitKind" },
-                "region":        { "type": "string" },
-                "clip":          { "type": "string", "description": "optional clip polygon — 'op.area' or a '${…}' expression" },
+                "region":        { "anyOf": [
+                    { "type": "string" },
+                    { "$ref": "#/$defs/placeRef" },
+                    { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 3 }
+                ] },
+                "clip":          { "anyOf": [
+                    { "type": "string" },
+                    { "$ref": "#/$defs/placeRef" },
+                    { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 3 }
+                ], "description": "optional clip polygon — 'op.area', a '${…}' expression, a '@name' polygon place or an inline polygon (DE-0001)" },
                 "max_n":         { "type": "integer", "minimum": 1 },
                 "bid_window_s":  { "type": "number", "exclusiveMinimum": 0 }
             }

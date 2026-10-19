@@ -2,8 +2,8 @@
  * MP-0298 (AIM-A2b) — place-reference validator rules.
  *
  *   valid — a fully-bound places op (all five kinds, '@name' on step
- *       pos/area/path/center + fence.place + gen.params geo) validates
- *       clean.
+ *       pos/area/path/center + fence.place + gen.params geo + op.area
+ *       + allocate.region/clip, DE-0001) validates clean.
  *   E_PLACE_UNKNOWN — a ref with no declaration, on the expected path.
  *   E_PLACE_TYPE — a declared kind the slot does not accept (polygon
  *       used as a point).
@@ -63,6 +63,8 @@ const VALID_OP = {
         neighbor_lot: { type: 'circle',   hint: 'keep_out',
                         center: [30.03, 31.24], radius_m: 25 },
     },
+    // DE-0001 — op.area may be a '@name' polygon place
+    area: '@yard',
     roles: {
         rover: { count: 1, vehicle: 'rover', requires: ['camera'] },
         drone: { count: 1, vehicle: 'copter', requires: ['camera'] },
@@ -88,6 +90,23 @@ const VALID_OP = {
                     { id: 'g1', gate: { event: 'op.start' }, timeout: 60, on_timeout: 'rtl', pos: '@home_pad' },
                 ],
                 end: 'rtl',
+            },
+            // DE-0001 — an allocated template with '@name' region/clip
+            scan: {
+                trigger: 'op.start',
+                priority: 30,
+                allocate: {
+                    policy: 'partition',
+                    split: 'strips',
+                    region: '@yard',
+                    clip: '@yard',
+                    max_n: 3,
+                    bid_window_s: 5,
+                },
+                gen: { type: 'lawnmower',
+                       // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                       params: { area: '${alloc.sector}', spacing: 20, alt: 30 } },
+                end: 'hold',
             },
         },
     },
@@ -241,5 +260,85 @@ describe('MP-0298 place-reference validation', () => {
         };
         expectErrCode(validateOperation(op), 'E_PLACE_UNKNOWN',
             'missions.drone.respond.gen.params.center');
+    });
+
+    /* ---------------- DE-0001 — op.area + allocate.region/clip ----- */
+
+    it('DE-0001 — a point place cannot be op.area (E_PLACE_TYPE)', () => {
+        const op = clone(VALID_OP);
+        op.area = '@home_pad';
+        expectErrCode(validateOperation(op), 'E_PLACE_TYPE', 'area');
+    });
+
+    it('DE-0001 — an unknown op.area ref (E_PLACE_UNKNOWN)', () => {
+        const op = clone(VALID_OP);
+        op.area = '@ghost';
+        expectErrCode(validateOperation(op), 'E_PLACE_UNKNOWN', 'area');
+    });
+
+    it('DE-0001 — an unbound op.area ref (E_PLACE_UNBOUND)', () => {
+        const op = clone(VALID_OP);
+        op.places.spare_zone = { type: 'polygon' };
+        op.area = '@spare_zone';
+        expectErrCode(validateOperation(op), 'E_PLACE_UNBOUND', 'area');
+    });
+
+    it('DE-0001 — op.area rejects a concave place polygon like an inline one', () => {
+        const op = clone(VALID_OP);
+        // bow-tie: non-convex self-intersecting quad
+        op.places.bowtie = { type: 'polygon',
+            points: [[30.0, 31.2], [30.01, 31.21], [30.0, 31.21], [30.01, 31.2]] };
+        op.area = '@bowtie';
+        const res = validateOperation(op);
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'area'
+            && e.message.includes('convex'))).toBeTruthy();
+    });
+
+    it('DE-0001 — a point place cannot be allocate.region (E_PLACE_TYPE)', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.scan.allocate.region = '@home_pad';
+        expectErrCode(validateOperation(op), 'E_PLACE_TYPE',
+            'missions.drone.scan.allocate.region');
+    });
+
+    it('DE-0001 — an unknown allocate.clip ref (E_PLACE_UNKNOWN)', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.scan.allocate.clip = '@ghost';
+        expectErrCode(validateOperation(op), 'E_PLACE_UNKNOWN',
+            'missions.drone.scan.allocate.clip');
+    });
+
+    it('DE-0001 — an unbound allocate.region ref (E_PLACE_UNBOUND)', () => {
+        const op = clone(VALID_OP);
+        op.places.spare_zone = { type: 'polygon' };
+        op.missions.drone.scan.allocate.region = '@spare_zone';
+        expectErrCode(validateOperation(op), 'E_PLACE_UNBOUND',
+            'missions.drone.scan.allocate.region');
+    });
+
+    it('DE-0001 — a malformed @ literal on allocate.region (E_PLACE_REF)', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.scan.allocate.region = '@BAD-NAME';
+        expectErrCode(validateOperation(op), 'E_PLACE_REF',
+            'missions.drone.scan.allocate.region');
+    });
+
+    it('DE-0001 — inline polygons on region/clip validate clean', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.scan.allocate.region = [[30.0, 31.2], [30.01, 31.2], [30.01, 31.21]];
+        op.missions.drone.scan.allocate.clip = [[30.0, 31.2], [30.01, 31.2], [30.01, 31.21]];
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('DE-0001 — a short inline region is not a polygon', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.scan.allocate.region = [[30.0, 31.2], [30.01, 31.2]];
+        const res = validateOperation(op);
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'missions.drone.scan.allocate.region'
+            && e.message.includes('inline polygon'))).toBeTruthy();
     });
 });

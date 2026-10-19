@@ -9,6 +9,13 @@
  *   unknown / wrong-kind / unbound (placeholder) refs refuse;
  *   a bound_hash mismatch warns (moved place);
  *   an op without places passes through untouched.
+ *
+ * DE-0001 — op.area and allocate.region/clip:
+ *   a '@name' polygon place may serve the operation boundary and the
+ *       allocation specs; refs resolve to the plain points array and
+ *       the compiled packages are byte-identical to the inline-polygon
+ *       equivalent (same package hash + op_hash);
+ *   wrong-kind / unknown / unbound refs refuse with the TASK-88 codes.
  */
 
 import { fn_resolvePlaces } from '../places/resolve';
@@ -219,5 +226,199 @@ describe('MP-0299 resolve pass', () => {
         const res = fn_resolvePlaces(op);
         expect(res.ok).toBe(true);
         expect(res.op).toBe(op);   // untouched — same object
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ * DE-0001 — op.area + allocate.region/clip                             *
+ * ------------------------------------------------------------------ */
+
+const ZONE_PTS: [number, number][] = [
+    [30.04, 31.04], [30.052, 31.04], [30.052, 31.052], [30.04, 31.052],
+];
+
+/** an allocated template op referencing a polygon place on every
+ * DE-0001 slot: op.area + allocate.region + allocate.clip. */
+const ALLOC_REF_OP = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'zone_scan',
+    places: {
+        search_zone: { type: 'polygon', hint: 'search', points: ZONE_PTS },
+    },
+    area: '@search_zone',
+    alt_layers: { base: 40, step: 6, count: 8 },
+    events: {
+        'detect.phone': {
+            target: 'phone',
+            payload: { pos: 'geo', unc_m: 'number', conf: 'number' },
+        },
+    },
+    roles: {
+        searcher: { count: 3, vehicle: 'copter', requires: ['camera'], layer: 1 },
+    },
+    missions: {
+        searcher: {
+            sector_scan: {
+                trigger: {
+                    event: 'sys.target_new',
+                    // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                    when: "${target.cls == 'phone'}",
+                    once_per: 'target',
+                },
+                priority: 30,
+                // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                precheck: ['${self.bat >= 40}'],
+                allocate: {
+                    policy: 'partition',
+                    split: 'strips',
+                    region: '@search_zone',
+                    clip: '@search_zone',
+                    max_n: 6,
+                    bid_window_s: 5,
+                },
+                gen: {
+                    type: 'lawnmower',
+                    params: {
+                        // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                        area: '${alloc.sector}',
+                        // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                        spacing: '${footprint_spacing(alloc.layer_alt, 62.2, 0.3)}',
+                        // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                        alt: '${alloc.layer_alt}',
+                    },
+                },
+                approval: 'auto',
+                end: 'hold',
+                end_backstop: { timeout: 120, then: 'rtl' },
+            },
+        },
+    },
+};
+
+/** the same op written with inline polygons — the byte-identity target. */
+const ALLOC_INLINE_OP = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'zone_scan',
+    area: ZONE_PTS,
+    alt_layers: { base: 40, step: 6, count: 8 },
+    events: {
+        'detect.phone': {
+            target: 'phone',
+            payload: { pos: 'geo', unc_m: 'number', conf: 'number' },
+        },
+    },
+    roles: {
+        searcher: { count: 3, vehicle: 'copter', requires: ['camera'], layer: 1 },
+    },
+    missions: {
+        searcher: {
+            sector_scan: {
+                trigger: {
+                    event: 'sys.target_new',
+                    // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                    when: "${target.cls == 'phone'}",
+                    once_per: 'target',
+                },
+                priority: 30,
+                // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                precheck: ['${self.bat >= 40}'],
+                allocate: {
+                    policy: 'partition',
+                    split: 'strips',
+                    region: ZONE_PTS,
+                    clip: ZONE_PTS,
+                    max_n: 6,
+                    bid_window_s: 5,
+                },
+                gen: {
+                    type: 'lawnmower',
+                    params: {
+                        // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                        area: '${alloc.sector}',
+                        // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                        spacing: '${footprint_spacing(alloc.layer_alt, 62.2, 0.3)}',
+                        // eslint-disable-next-line no-template-curly-in-string -- intentional literal
+                        alt: '${alloc.layer_alt}',
+                    },
+                },
+                approval: 'auto',
+                end: 'hold',
+                end_backstop: { timeout: 120, then: 'rtl' },
+            },
+        },
+    },
+};
+
+const ALLOC_BINDING: RoleBinding = { role: 'searcher', vehicle: 'copter' };
+
+describe('DE-0001 resolve — op.area + allocate region/clip', () => {
+
+    it('resolves op.area and allocate.region/clip to plain polygons', () => {
+        const res = fn_resolvePlaces(clone(ALLOC_REF_OP) as Operation);
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+        const op = res.op as unknown as Record<string, never>;
+        expect(op.places).toBeUndefined();
+        expect(op.area).toEqual(ZONE_PTS);
+        const alloc = (op.missions as never as {
+            searcher: { sector_scan: { allocate: Record<string, unknown> } };
+        }).searcher.sector_scan.allocate;
+        expect(alloc.region).toEqual(ZONE_PTS);
+        expect(alloc.clip).toEqual(ZONE_PTS);
+    });
+
+    it('compiles byte-identical to the inline-polygon op', () => {
+        const c_ref = compileOperation(clone(ALLOC_REF_OP), ALLOC_BINDING);
+        const c_inl = compileOperation(clone(ALLOC_INLINE_OP), ALLOC_BINDING);
+        expect(c_ref.errors).toEqual([]);
+        expect(c_inl.errors).toEqual([]);
+        expect(c_ref.ok).toBe(true);
+        expect(c_inl.ok).toBe(true);
+        expect(fn_packageHash(c_ref.package!)).toBe(fn_packageHash(c_inl.package!));
+        expect(c_ref.package!.op_hash).toBe(c_inl.package!.op_hash);
+    });
+
+    it('refuses a non-polygon place on op.area (E_PLACE_TYPE)', () => {
+        const op = clone(ALLOC_REF_OP);
+        op.places.pad = { type: 'point', pos: [30.04, 31.04] };
+        op.area = '@pad';
+        const res = fn_resolvePlaces(op);
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'area'
+            && e.message.includes('E_PLACE_TYPE'))).toBeTruthy();
+    });
+
+    it('refuses an unknown allocate.region ref (E_PLACE_UNKNOWN)', () => {
+        const op = clone(ALLOC_REF_OP);
+        op.missions.searcher.sector_scan.allocate.region = '@ghost';
+        const res = fn_resolvePlaces(op);
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) =>
+            e.path === 'missions.searcher.sector_scan.allocate.region'
+            && e.message.includes('E_PLACE_UNKNOWN'))).toBeTruthy();
+    });
+
+    it('refuses a wrong-kind allocate.region ref (E_PLACE_TYPE)', () => {
+        const op = clone(ALLOC_REF_OP);
+        op.places.pad = { type: 'point', pos: [30.04, 31.04] };
+        op.missions.searcher.sector_scan.allocate.region = '@pad';
+        const res = fn_resolvePlaces(op);
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) =>
+            e.path === 'missions.searcher.sector_scan.allocate.region'
+            && e.message.includes('E_PLACE_TYPE'))).toBeTruthy();
+    });
+
+    it('refuses an unbound allocate.clip ref (E_PLACE_UNBOUND)', () => {
+        const op = clone(ALLOC_REF_OP);
+        op.places.spare_zone = { type: 'polygon' };   // no geometry yet
+        op.missions.searcher.sector_scan.allocate.clip = '@spare_zone';
+        const res = fn_resolvePlaces(op);
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) =>
+            e.path === 'missions.searcher.sector_scan.allocate.clip'
+            && e.message.includes('E_PLACE_UNBOUND'))).toBeTruthy();
     });
 });

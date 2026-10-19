@@ -18,6 +18,11 @@
  *   fences[].place        — circle|polygon|polyline|route → shape+geometry
  *   mission.gen.params    — shape 'pos' → decl.pos [lat,lng];
  *                           shape 'poly' → decl.points
+ *   op.area               — polygon   → decl.points (DE-0001)
+ *   allocate.region/clip  — polygon   → decl.points (DE-0001 — the
+ *                           validator also accepts inline polygons
+ *                           there, so the resolved op is one an
+ *                           author could have written inline)
  *
  * Refusing to resolve is an error: unknown name (E_PLACE_UNKNOWN),
  * wrong kind for the slot (E_PLACE_TYPE), unbound declaration —
@@ -147,6 +152,14 @@ export function fn_resolvePlaces(p_op: Operation): ResolveResult {
     delete out.places;
     delete out.assumptions;
 
+    // DE-0001 — op.area: a '@name' polygon place may serve the
+    // operation boundary; it resolves to the plain polygon so the
+    // package matches the inline-authored equivalent byte for byte
+    const outRec = out as unknown as Record<string, unknown>;
+    if (typeof outRec.area === 'string' && outRec.area.startsWith('@')) {
+        outRec.area = resolve(outRec.area, 'area', 'poly', 'op area');
+    }
+
     for (const [role, missions] of Object.entries(out.missions ?? {})) {
         for (const [mid, mission] of Object.entries(missions ?? {})) {
             const mpath = `missions.${role}.${mid}`;
@@ -187,6 +200,19 @@ export function fn_resolvePlaces(p_op: Operation): ResolveResult {
                         gen.params[k] = resolve(v, `${mpath}.gen.params.${k}`, 'poly',
                             `gen '${gen.type}' param`);
                     }
+                }
+            }
+            // DE-0001 — allocate.region/clip: a '@name' polygon place
+            // resolves to its plain points array (the validator accepts
+            // the same inline form, so the resolved op stays authored-
+            // shape and the packages byte-identical)
+            const alloc = mission.allocate as unknown as Record<string, unknown> | undefined;
+            if (alloc !== undefined) {
+                if (typeof alloc.region === 'string' && alloc.region.startsWith('@')) {
+                    alloc.region = resolve(alloc.region, `${mpath}.allocate.region`, 'poly', 'allocate region');
+                }
+                if (typeof alloc.clip === 'string' && alloc.clip.startsWith('@')) {
+                    alloc.clip = resolve(alloc.clip, `${mpath}.allocate.clip`, 'poly', 'allocate clip');
                 }
             }
         }

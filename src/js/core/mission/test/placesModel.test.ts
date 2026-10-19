@@ -4,7 +4,8 @@
  *   schema — the new $defs exist (place, placeKind, placeHint, placeRef,
  *       assumption) and every new enum is non-empty (enum-sourcing
  *       discipline, R8); the '@name' acceptance points are wired
- *       (step pos/area/path/center anyOf placeRef, fence.place).
+ *       (step pos/area/path/center anyOf placeRef, fence.place; DE-0001
+ *       adds op.area and allocate.region/clip).
  *   fixture — one op declaring all five place kinds, referencing them
  *       with the A1 '@name' syntax, carrying a placeholder place and
  *       the assumptions list — fits the TS model at typecheck time and
@@ -177,9 +178,17 @@ describe('places model (MP-0297)', () => {
             expect(alts.some((a: any) => a.$ref === '#/$defs/placeRef')).toBeTruthy();
         }
         expect((schema as any).$defs.fence.properties.place).toBeDefined();
-        // deferred scope stays deferred (DE-0001)
+        // DE-0001 — op.area and allocate.region/clip accept place refs
         const root = (schema as any).properties;
-        expect(JSON.stringify(root.area).includes('placeRef')).toBe(false);
+        expect(JSON.stringify(root.area).includes('placeRef')).toBe(true);
+        const alloc = (schema as any).$defs.allocSpec.properties;
+        for (const f of ['region', 'clip']) {
+            const alts = alloc[f].anyOf ?? [alloc[f]];
+            expect(alts.some((a: any) => a.$ref === '#/$defs/placeRef')).toBeTruthy();
+        }
+        // role.launch.area stays deferred
+        expect(JSON.stringify((schema as any).$defs.roleLaunch.properties.area)
+            .includes('placeRef')).toBe(false);
     });
 
     it('schema exposes the root places + assumptions maps', () => {

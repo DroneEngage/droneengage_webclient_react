@@ -91,14 +91,17 @@ Emit exactly four artifacts, in this order:
 1. **The operation** — a complete `de.operation/2` JSON.
    - `places` holds declarations only: `{type, hint?}` (+ optional
      `placeholder:true` if the user hasn't drawn it yet). No geometry.
-   - Every place use is a whole-value `"@name"`. Accepted slots (MVP):
+   - Every place use is a whole-value `"@name"`. Accepted slots:
      nav/gate/branch step `pos`, pattern `area`/`path`/`center`,
-     `fences[].place`, and `gen.params` fields of `pos`/`poly` shape
+     `fences[].place`, `gen.params` fields of `pos`/`poly` shape
      (`lawnmower.area`, `lawnmower.from`, `expanding_square.center`,
      `orbit.center`, `transit.to`, `deliver.to`, `sector_split.region`,
-     `sector_split.clip`). Place types are strict — a `point` where a
-     polygon is expected is an error; there is no circle→point
-     coercion. `route` and `polyline` are distinct kinds.
+     `sector_split.clip`), and — since DE-0001 — `op.area` and
+     `allocate.region`/`clip` (a `polygon` place; the resolve pass
+     substitutes its plain points before compile). Place types are
+     strict — a `point` where a polygon is expected is an error; there
+     is no circle→point coercion. `route` and `polyline` are distinct
+     kinds.
    - `assumptions` lists `{id, text}` — one entry per unanswered
      default or guess. Each surfaces to the operator as an
      acknowledgement before deploy.

@@ -613,13 +613,16 @@ export interface OnExitAction {
  * region is split among up to max_n bidders (P4B-05). `region`/`clip`
  * are "${…}" expressions (or the literal 'op.area'); expressions may use
  * the event/target/self/op roots — never alloc (the allocation does not
- * exist yet).
+ * exist yet). DE-0001: they also accept a '@name' polygon place
+ * (authoring only — the resolve pass substitutes the plain points array
+ * before compile, the same shape an author may write inline; the typed
+ * model carries the ref like OpFence.place, the array flows as data).
  */
 export interface AllocSpec {
     policy: 'partition';
     split: 'strips' | 'grid';
-    region: string;
-    clip?: string;
+    region: string | PlaceRef;
+    clip?: string | PlaceRef;
     /** maximum bidders (sectors). */
     max_n: number;
     /** seconds a bid stays open. */
@@ -767,7 +770,10 @@ export interface Operation {
     /**
      * P4B-01 — the operation area: a convex search-boundary polygon
      * ([[lat,lng],…], 3..200 points, <= 20 km across) — also usable as
-     * allocate.clip 'op.area'.
+     * allocate.clip 'op.area'. DE-0001: an authored doc may carry a
+     * '@name' polygon place instead; the resolve pass substitutes the
+     * plain polygon before compile, so this stays the compile-facing
+     * (numeric) view — refs flow through it like step pos (PosField).
      */
     area?: [number, number][];
     /** P4B-01 — shared altitude layers (relative frame): layer alt = base + i·step. */

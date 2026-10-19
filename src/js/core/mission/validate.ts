@@ -2000,8 +2000,19 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
             } else if (typeof alloc.split !== 'string' || !SPLIT_KINDS.has(alloc.split)) {
                 err(`${apath}.split`, `split must be one of ${[...SPLIT_KINDS].join('|')}${exprHint}`);
             }
-            if (typeof alloc.region !== 'string') {
-                err(`${apath}.region`, `allocate.region is required — an expression producing a polygon, or 'op.area'`);
+            // DE-0001 — region/clip also accept a '@name' polygon place
+            // or an inline polygon array; the resolve pass substitutes
+            // a place ref with its plain points before compile (the
+            // inline form is what a resolved ref is byte-identical to)
+            const isAllocPoly = (v: unknown): boolean =>
+                Array.isArray(v) && v.length >= 3 && v.every(fn_isLatLngPt);
+            if (fn_checkPlaceSlot(alloc.region, `${apath}.region`, PLACE_SLOT_POLY,
+                'allocate region', ctx.places, err)) {
+                // handled as a place ref
+            } else if (typeof alloc.region !== 'string') {
+                if (!isAllocPoly(alloc.region)) {
+                    err(`${apath}.region`, `allocate.region is required — an expression producing a polygon, 'op.area', a '@name' polygon place or an inline polygon (>= 3 [lat,lng] points)`);
+                }
             } else if (fn_isExpr(alloc.region)) {
                 fn_checkExprValue(alloc.region, `${apath}.region`, allocRoots, err);
             } else if (alloc.region === 'op.area') {
@@ -2010,7 +2021,14 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
                 err(`${apath}.region`, `literal allocate.region must be 'op.area'${exprHint}`);
             }
             if (alloc.clip !== undefined) {
-                if (alloc.clip !== 'op.area') {
+                if (fn_checkPlaceSlot(alloc.clip, `${apath}.clip`, PLACE_SLOT_POLY,
+                    'allocate clip', ctx.places, err)) {
+                    // handled as a place ref
+                } else if (Array.isArray(alloc.clip)) {
+                    if (!isAllocPoly(alloc.clip)) {
+                        err(`${apath}.clip`, `allocate.clip must be an inline polygon with >= 3 [lat,lng] points`);
+                    }
+                } else if (alloc.clip !== 'op.area') {
                     if (fn_isExpr(alloc.clip)) fn_checkExprValue(alloc.clip, `${apath}.clip`, allocRoots, err);
                     else err(`${apath}.clip`, `allocate.clip must be 'op.area'${exprHint}`);
                 } else if (!ctx.hasArea) {
@@ -2907,11 +2925,82 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
         }
     }
 
-    // P4B-01 — the operation area: a convex polygon, 3..200 points,
-    // implicitly closed, at most 20 km across (bounded like Phase 1 areas).
+    // MP-0297/0298 — named place declarations: {name: {type, hint?,
+    // placeholder?, bound_hash?, geometry?}}. Geometry is OPTIONAL here —
+    // the site file supplies it at bind; a declaration is 'bound' when
+    // its kind's geometry is present and well-formed and placeholder is
+    // not set. References are checked at each '@name' slot; op.area's
+    // ref (DE-0001) resolves against this map too, so it builds first.
+    const places = new Map<string, { type: string; bound: boolean; pos3: boolean }>();
+    if (doc.places !== undefined) {
+        if (!fn_isObject(doc.places)) {
+            err('places', 'places must be an object {name: place declaration}');
+        } else {
+            for (const name of Object.keys(doc.places)) {
+                const ppath = `places.${name}`;
+                if (!RE_ID.test(name)) {
+                    err(ppath, `place name '${name}' must match ${RE_ID.source} (E_PLACE_DECL)`);
+                }
+                const decl = doc.places[name];
+                if (!fn_isObject(decl)) {
+                    err(ppath, 'a place declaration must be an object {type, hint?, geometry?} (E_PLACE_DECL)');
+                    continue;
+                }
+                fn_warnUnknownKeys(decl, PLACE_KEYS, ppath, warn);
+                let kind = '';
+                if (typeof decl.type !== 'string' || !PLACE_KINDS.has(decl.type)) {
+                    err(`${ppath}.type`, `place type must be one of ${[...PLACE_KINDS].join('|')} (E_PLACE_DECL)`);
+                } else {
+                    kind = decl.type;
+                }
+                if (decl.hint !== undefined
+                    && (typeof decl.hint !== 'string' || !PLACE_HINTS.has(decl.hint))) {
+                    err(`${ppath}.hint`, `place hint must be one of ${[...PLACE_HINTS].join('|')} (E_PLACE_DECL)`);
+                }
+                if (decl.placeholder !== undefined && typeof decl.placeholder !== 'boolean') {
+                    err(`${ppath}.placeholder`, 'placeholder must be a boolean (E_PLACE_DECL)');
+                }
+                if (decl.bound_hash !== undefined && typeof decl.bound_hash !== 'string') {
+                    err(`${ppath}.bound_hash`, 'bound_hash must be a string (E_PLACE_DECL)');
+                }
+                const geo = kind === '' ? { bound: false, pos3: false }
+                    : fn_placeDeclBound(decl, kind, ppath, err, warn);
+                places.set(name, {
+                    type: kind,
+                    bound: geo.bound && decl.placeholder !== true,
+                    pos3: geo.pos3,
+                });
+            }
+        }
+    }
+
+    // P4B-01/DE-0001 — the operation area: a convex polygon, 3..200
+    // points, implicitly closed, at most 20 km across (bounded like
+    // Phase 1 areas) — or a '@name' polygon place; the op.area bounds
+    // rules apply through the declaration's bound geometry so the
+    // resolved op matches an inline polygon exactly.
     let hasArea = false;
+    let opAreaPoly: LatLng[] | undefined;
     if (doc.area !== undefined) {
-        if (!Array.isArray(doc.area)) {
+        if (fn_checkPlaceSlot(doc.area, 'area', PLACE_SLOT_POLY, 'op area', places, err)) {
+            // a '@name' ref — fn_checkPlaceSlot guarantees a bound
+            // polygon declaration, so its points are the boundary
+            const decl = fn_isObject(doc.places)
+                ? (doc.places as Record<string, unknown>)[(doc.area as string).slice(1)]
+                : undefined;
+            const pts = fn_isObject(decl) ? (decl as Record<string, unknown>).points : undefined;
+            if (Array.isArray(pts) && pts.length >= 3) {
+                const poly = pts as LatLng[];
+                if (!fn_isConvex(poly)) {
+                    err('area', 'area must be a convex polygon (concave/self-intersecting areas are Phase 7)');
+                } else if (fn_spanM(fn_polyToEnu(poly).pts) > GEO_MAX_REGION_M) {
+                    err('area', 'area must be at most 20 km across');
+                } else {
+                    hasArea = true;
+                    opAreaPoly = poly;
+                }
+            }
+        } else if (!Array.isArray(doc.area)) {
             err('area', 'area must be an array of [lat,lng] points (3..200, convex, at most 20 km across)');
         } else {
             let ptsOk = doc.area.length >= 3 && doc.area.length <= 200;
@@ -2932,6 +3021,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     err('area', 'area must be at most 20 km across');
                 } else {
                     hasArea = true;
+                    opAreaPoly = poly;
                 }
             }
         }
@@ -3009,53 +3099,6 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
         }
     }
 
-    // MP-0297/0298 — named place declarations: {name: {type, hint?,
-    // placeholder?, bound_hash?, geometry?}}. Geometry is OPTIONAL here —
-    // the site file supplies it at bind; a declaration is 'bound' when
-    // its kind's geometry is present and well-formed and placeholder is
-    // not set. References are checked at each '@name' slot.
-    const places = new Map<string, { type: string; bound: boolean; pos3: boolean }>();
-    if (doc.places !== undefined) {
-        if (!fn_isObject(doc.places)) {
-            err('places', 'places must be an object {name: place declaration}');
-        } else {
-            for (const name of Object.keys(doc.places)) {
-                const ppath = `places.${name}`;
-                if (!RE_ID.test(name)) {
-                    err(ppath, `place name '${name}' must match ${RE_ID.source} (E_PLACE_DECL)`);
-                }
-                const decl = doc.places[name];
-                if (!fn_isObject(decl)) {
-                    err(ppath, 'a place declaration must be an object {type, hint?, geometry?} (E_PLACE_DECL)');
-                    continue;
-                }
-                fn_warnUnknownKeys(decl, PLACE_KEYS, ppath, warn);
-                let kind = '';
-                if (typeof decl.type !== 'string' || !PLACE_KINDS.has(decl.type)) {
-                    err(`${ppath}.type`, `place type must be one of ${[...PLACE_KINDS].join('|')} (E_PLACE_DECL)`);
-                } else {
-                    kind = decl.type;
-                }
-                if (decl.hint !== undefined
-                    && (typeof decl.hint !== 'string' || !PLACE_HINTS.has(decl.hint))) {
-                    err(`${ppath}.hint`, `place hint must be one of ${[...PLACE_HINTS].join('|')} (E_PLACE_DECL)`);
-                }
-                if (decl.placeholder !== undefined && typeof decl.placeholder !== 'boolean') {
-                    err(`${ppath}.placeholder`, 'placeholder must be a boolean (E_PLACE_DECL)');
-                }
-                if (decl.bound_hash !== undefined && typeof decl.bound_hash !== 'string') {
-                    err(`${ppath}.bound_hash`, 'bound_hash must be a string (E_PLACE_DECL)');
-                }
-                const geo = kind === '' ? { bound: false, pos3: false }
-                    : fn_placeDeclBound(decl, kind, ppath, err, warn);
-                places.set(name, {
-                    type: kind,
-                    bound: geo.bound && decl.placeholder !== true,
-                    pos3: geo.pos3,
-                });
-            }
-        }
-    }
     // MP-0297 — AI-authored assumptions: {id, text} entries the operator
     // acknowledges before deploy (D4a turns them into ack-gated findings).
     if (doc.assumptions !== undefined) {
@@ -3095,7 +3138,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
         const launchCtx: RoleLaunchCtx = {
             roleNames: new Set(Object.keys(roles)),
             missionsLib: undefined,
-            opArea: hasArea ? (doc.area as LatLng[]) : undefined,
+            opArea: hasArea ? opAreaPoly : undefined,
             handlers: doc.handlers,
             launchMinBat: fn_isObject(doc.params) && fn_isNum(doc.params.launch_min_bat)
                 ? doc.params.launch_min_bat : undefined,

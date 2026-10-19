@@ -79,8 +79,12 @@ equivalent.
 
 MVP acceptance points: nav/gate/branch step `pos`, pattern `area` /
 `path` / `center`, `fences[].place`, and `gen.params` geometry fields.
-`op.area`, `allocate.region`, `clip` and `role.launch.area` are deferred
-(TASK-106). Place kinds: `point` (`pos`), `polygon` / `polyline` /
+DE-0001 adds `op.area` and `allocate.region`/`clip`: a bound `polygon`
+place may serve them, and the resolve pass substitutes its plain points
+— a named-place op compiles byte-identical to the inline-polygon one
+(an inline polygon array is accepted on `region`/`clip` too).
+`role.launch.area` is still deferred. Place kinds: `point` (`pos`),
+`polygon` / `polyline` /
 `route` (`points`), `circle` (`center` + `radius_m`); hints are
 advisory only (`home`, `pad`, `keep_out`, `patrol`, `search`,
 `staging`). A declaration marked `"placeholder": true` carries
@@ -305,7 +309,9 @@ lat/lng 0 = "current position").
 
 Template rules: `gen` xor `steps`; `allocate.policy` is `partition`;
 `split` is `strips`|`grid`; `region`/`clip` are `"${…}"` polygon
-expressions or the literal `op.area`; `precheck`/`gen.params`/
+expressions, the literal `op.area`, a `"@name"` `polygon` place or an
+inline polygon array (DE-0001 — a place ref resolves to its plain points
+before compile); `precheck`/`gen.params`/
 `each_point.actions[].with`/`allocate.*` are the whitelisted expression
 fields (§1). An action whose `approval` ≠ `auto` must anchor on a hold
 item — for templates only `deliver`'s generated `drop_hold` qualifies,
@@ -317,7 +323,7 @@ and may not run `payload.*` actions (B1 — no hold anchor).
 
 | field | type | meaning |
 |---|---|---|
-| `area` | `[[lat,lng],…]` | the convex search boundary (3..200 points, ≤ 20 km across); `allocate` clips to it as `op.area` |
+| `area` | `[[lat,lng],…]` \| `"@name"` | the convex search boundary (3..200 points, ≤ 20 km across); `allocate` clips to it as `op.area`; DE-0001 — or a `"@name"` `polygon` place (resolves to the plain polygon before compile) |
 | `alt_layers` | `{base, step, count}` | shared altitude layers (relative frame): layer i flies at `base + i·step`; `step ≥ params.min_vsep_m` |
 | `confirm` | `{<class>: policy}` | **P4B-08** — per-target-class confirmation: `operator_confirm` \| `k_sources_within` (`k`, `d_m` req) \| `auto` (`min_conf`?) \| `{auto_with_veto: s}`; keys must be declared `target` classes |
 | `params` | `{name: literal}` | op-level constants readable as `op.params.x` — also the typed defaults: `min_hsep_m` (20), `min_vsep_m` (5), `sep_policy` (`alert`\|`block_new`), `approval_timeout_s` (120), `launch_min_bat` (60) |
