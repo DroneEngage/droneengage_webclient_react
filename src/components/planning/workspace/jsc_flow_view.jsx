@@ -68,6 +68,7 @@ import {
 } from '../../../js/core/mission/workspace/flowLayout';
 import { fn_registryFromStub, fn_registryFromUnitCaps } from '../../../js/core/mission/capRegistry';
 import { fn_missionIsSensor } from '../../../js/core/mission/validate';
+import { fn_isPlaceRef, fn_placeGeometry } from '../../../js/core/mission/places/places';
 import opSchema from '../../../js/core/mission/operation.v2.schema.json';
 
 import { ClssSensorMissionEditor } from '../mission/jsc_ctrl_sensor_mission_editor.jsx';
@@ -156,6 +157,83 @@ function fn_stepSummary(p_step) {
         return `pattern ${p_step.pattern}` + (c_geo !== undefined ? ` at ${c_geo}` : '');
     }
     return '?';
+}
+
+/* ------------------------------------------------------------------ *
+ *  MP-0307 — 'use place' picker + linked badge on step rows           *
+ * ------------------------------------------------------------------ */
+
+/**
+ * The geometry slot a step can fill from a named place: its field key
+ * plus the place kinds the slot accepts (the validator/resolve pass's
+ * rules). Null for steps with no position/shape field.
+ */
+function fn_stepPlaceSlot(p_step) {
+    if (p_step === null || typeof p_step !== 'object') return null;
+    if (p_step.pattern === 'survey') return { key: 'area', kinds: ['polygon'] };
+    if (p_step.pattern === 'corridor') return { key: 'path', kinds: ['polyline', 'route'] };
+    if (p_step.pattern === 'orbit' || p_step.pattern === 'expanding_square') {
+        return { key: 'center', kinds: ['point'] };
+    }
+    if (p_step.pos !== undefined) return { key: 'pos', kinds: ['point'] };
+    return null;
+}
+
+/** the place's current geometry as the slot's inline form (for unlink). */
+function fn_placeInline(p_geom, p_key) {
+    if (p_geom === null || p_geom === undefined) return undefined;
+    if (p_key === 'pos' || p_key === 'center') {
+        if (p_geom.type !== 'point') return undefined;
+        return (p_key === 'pos') ? [...p_geom.pos] : [p_geom.pos[0], p_geom.pos[1]];
+    }
+    if (!Array.isArray(p_geom.points)) return undefined;
+    return p_geom.points.map((p) => [p[0], p[1]]);
+}
+
+/**
+ * The per-row place control: linked → purple '@name' badge + unlink
+ * (writes the place's current geometry back inline — identical
+ * coordinates); unlinked → a 'use place…' select of the compatible
+ * declared places. Hidden when nothing is declared for the slot.
+ */
+function fn_stepPlaceControl(p_op, p_step, p_onPatch, p_ro) {
+    const c_slot = fn_stepPlaceSlot(p_step);
+    if (c_slot === null) return null;
+    const c_v = p_step[c_slot.key];
+    if (fn_isPlaceRef(c_v)) {
+        const c_decl = p_op?.places?.[c_v.slice(1)];
+        const c_inline = (c_decl !== null && typeof c_decl === 'object')
+            ? fn_placeInline(fn_placeGeometry(c_decl), c_slot.key) : undefined;
+        return (
+            <span className="d-inline-flex align-items-center gap-1" data-role="step-place">
+                <span className="badge" style={{ background: '#9c27b0' }}
+                    data-role="step-place-badge"
+                    title={fn_T('stepPlaceTip', 'geometry follows place {{name}} — edit the place, not the step', { name: c_v })}>
+                    {c_v}</span>
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                    data-role="step-place-unlink"
+                    disabled={p_ro === true || c_inline === undefined}
+                    title={c_inline === undefined
+                        ? fn_T('stepPlaceUnlinkNoGeom', 'the place has no geometry to inline — bind it first')
+                        : fn_T('stepPlaceUnlinkTip', 'unlink — write the place\'s current geometry inline')}
+                    onClick={() => p_onPatch({ [c_slot.key]: c_inline })}>⇱</button>
+            </span>);
+    }
+    const c_names = Object.keys(p_op?.places ?? {})
+        .filter((n) => c_slot.kinds.includes(p_op.places[n]?.type));
+    if (c_names.length === 0) return null;
+    return (
+        <select className={c_selectCls} data-role="step-place-pick" value=""
+            disabled={p_ro === true}
+            title={fn_T('stepPlacePickTip', 'link this geometry to a named place')}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => {
+                if (e.target.value !== '') p_onPatch({ [c_slot.key]: e.target.value });
+            }}>
+            <option value="">{fn_T('stepPlacePick', 'use place…')}</option>
+            {c_names.map((n) => (
+                <option key={n} value={`@${n}`}>{`@${n}`}</option>))}
+        </select>);
 }
 
 /* MP-0250 — the 'Build with AI' starter prompt, copied to clipboard.
@@ -1743,6 +1821,10 @@ function ClssFlowSteps(p_props) {
                     <span className="text-muted">{i + 1}.</span>
                     <span className="txt-theme-aware">{s?.id ?? '?'}</span>
                     <span className="text-muted" title={JSON.stringify(s)}>{fn_stepSummary(s)}</span>
+                    {fn_stepPlaceControl(p_props.op, s, (p_patch) => js_operation.fn_dispatchEdit({
+                        type: 'updateStep', role: p_props.role, mission: p_props.mission,
+                        index: i, patch: p_patch,
+                    }), p_props.p_ro)}
                     <span className="ms-auto" />
                     <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                         data-role="step-up" disabled={i === 0 || p_props.p_ro === true}

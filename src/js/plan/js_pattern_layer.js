@@ -400,14 +400,17 @@ class ClssPatternLayer {
     }
 
     /**
-     * The per-step expansion, cached on (steps-array, step) identity —
-     * structural sharing keeps an untouched pattern's draw stable while
-     * an edit anywhere in its mission regenerates it.
+     * The per-step expansion, cached on (steps-array, step, places)
+     * identity — structural sharing keeps an untouched pattern's draw
+     * stable while an edit anywhere in its mission regenerates it.
+     * MP-0307: `places` identity rides along so moving a bound place
+     * redraws every pattern that references it ('@name' lanes follow).
      */
     fn_drawFor(p_op, p_role, p_mid, p_index, p_steps, p_step) {
         const c_key = `${p_role}.${p_mid}.${p_index}`;
         const c_hit = this.m_drawCache.get(c_key);
-        if (c_hit !== undefined && c_hit.steps === p_steps && c_hit.step === p_step) {
+        if (c_hit !== undefined && c_hit.steps === p_steps && c_hit.step === p_step
+            && c_hit.places === p_op?.places) {
             return c_hit.draw;
         }
         // a malformed pattern still draws its neighbours
@@ -417,7 +420,9 @@ class ClssPatternLayer {
         } catch (e) {
             c_draw = null;
         }
-        this.m_drawCache.set(c_key, { steps: p_steps, step: p_step, draw: c_draw });
+        this.m_drawCache.set(c_key, {
+            steps: p_steps, step: p_step, places: p_op?.places, draw: c_draw,
+        });
         return c_draw;
     }
 

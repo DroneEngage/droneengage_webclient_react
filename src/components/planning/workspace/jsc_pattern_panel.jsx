@@ -28,7 +28,14 @@ import {
     fn_registryFromStub, fn_registryFromUnitCaps,
 } from '../../../js/core/mission/capRegistry';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
-import { fn_patternHeading } from '../../../js/core/mission/workspace/patternProjection';
+import {
+    fn_patternGeom, fn_patternHeading,
+} from '../../../js/core/mission/workspace/patternProjection';
+import {
+    fn_placeGeoms, fn_stepPlaceResolved,
+} from '../../../js/core/mission/workspace/mapProjection';
+import { fn_isPlaceRef, fn_placeGeometry } from '../../../js/core/mission/places/places';
+import { js_operation } from '../../../js/plan/js_operation.js';
 
 /** field/patch debounce — spec: regenerate ~150 ms after the last input. */
 const CONST_PATCH_DEBOUNCE_MS = 150;
@@ -106,7 +113,18 @@ export function ClssPatternPanel() {
     const c_kind = c_step.pattern;
     const c_draw = c_pat.draw;
     const c_summary = c_pat.summary;
-    const c_geom = c_pat.geom;
+    /* MP-0307 — the geometry field ('area'|'path'|'center') may be a
+     * '@name' ref; metrics below read the place-resolved step so a
+     * linked pattern still shows its real numbers. */
+    const c_places = fn_placeGeoms(js_operation.m_operation);
+    const c_stepResolved = fn_stepPlaceResolved(c_step, c_places);
+    const c_geom = c_stepResolved === c_step ? c_pat.geom : fn_patternGeom(c_stepResolved);
+    const c_geoKey = (c_kind === 'survey') ? 'area'
+        : (c_kind === 'corridor') ? 'path' : 'center';
+    const c_geoKinds = (c_geoKey === 'area') ? ['polygon']
+        : (c_geoKey === 'path') ? ['polyline', 'route'] : ['point'];
+    const c_geoVal = c_step[c_geoKey];
+    const c_geoLinked = fn_isPlaceRef(c_geoVal);
     const c_isLane = (c_kind === 'survey' || c_kind === 'corridor');
     const c_usesCamera = c_step.footprint !== undefined;
 
@@ -307,6 +325,49 @@ export function ClssPatternPanel() {
                     {c_geom.lengthM > 0 && `${Math.round(c_geom.lengthM)} m`}
                     {c_geom.areaM2 > 0 && ` · ${(c_geom.areaM2 / 10000).toFixed(2)} ha`}
                 </div>)}
+
+            {/* MP-0307 — 'use place' link: a badge + unlink when bound,
+                else a picker of the kind-compatible declared places */}
+            <FnRow role="pat-place-row" label={fn_T('patPlace', 'place')}>
+                {c_geoLinked === true ? (
+                    <span className="d-inline-flex align-items-center gap-1" data-role="pat-place">
+                        <span className="badge" style={{ background: '#9c27b0' }}
+                            data-role="pat-place-badge"
+                            title={fn_T('patPlaceTip', 'geometry follows place {{name}} — move the place, not the vertices', { name: c_geoVal })}>
+                            {c_geoVal}</span>
+                        <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                            data-role="pat-place-unlink"
+                            title={fn_T('patPlaceUnlinkTip', 'unlink — write the place\'s current geometry inline')}
+                            onClick={() => {
+                                const c_decl = js_operation.m_operation?.places?.[c_geoVal.slice(1)];
+                                const c_g = (c_decl !== null && typeof c_decl === 'object')
+                                    ? fn_placeGeometry(c_decl) : null;
+                                if (c_g === null) return;
+                                // kind guard: a mismatched link (validator
+                                // E_PLACE_TYPE) has no inline twin to write
+                                if (c_geoKey === 'center' && c_g.type !== 'point') return;
+                                if (c_geoKey !== 'center' && !Array.isArray(c_g.points)) return;
+                                const c_inline = (c_geoKey === 'center')
+                                    ? [c_g.pos[0], c_g.pos[1]]
+                                    : c_g.points.map((p) => [p[0], p[1]]);
+                                fn_patch({ [c_geoKey]: c_inline });
+                            }}>⇱</button>
+                    </span>
+                ) : (
+                    <select className={c_selectCls} style={{ width: '140px' }}
+                        data-role="pat-place-pick" value=""
+                        title={fn_T('patPlacePickTip', 'link the geometry to a named place')}
+                        onChange={(e) => {
+                            if (e.target.value !== '') fn_patch({ [c_geoKey]: e.target.value });
+                        }}>
+                        <option value="">{fn_T('patPlacePick', 'use place…')}</option>
+                        {Object.keys(js_operation.m_operation?.places ?? {})
+                            .filter((n) => c_geoKinds.includes(js_operation.m_operation.places[n]?.type))
+                            .map((n) => (
+                                <option key={n} value={`@${n}`}>{`@${n}`}</option>))}
+                    </select>
+                )}
+            </FnRow>
 
             {/* kind-specific geometry numbers */}
             {c_kind === 'corridor' && (

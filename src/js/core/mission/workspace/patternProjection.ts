@@ -26,6 +26,7 @@ import {
     fn_expandPatternStep, fn_laneKey, fn_stepPos,
     type Finding,
 } from '../patterns/expandPatterns';
+import { fn_placeGeoms, fn_stepPlaceResolved } from './mapProjection';
 import { GEO_MAX_ITEMS } from '../geo/generators';
 import { fn_missionIsSensor } from '../validate';
 import {
@@ -248,9 +249,12 @@ export function fn_patternFrom(p_op: Operation, p_role: string, p_mid: string, p
     const mission = p_op.missions?.[p_role]?.[p_mid];
     const src = mission?.steps ?? [];
     const mpath = `missions.${p_role}.${p_mid}`;
+    // MP-0307 — earlier steps' '@name' refs resolve for the read-side
+    // anchor too (a pattern chained on a linked wp follows the place)
+    const c_geoms = fn_placeGeoms(p_op);
     let from: LatLng | null = null;
     for (let i = 0; i < p_index && i < src.length; ++i) {
-        const s = src[i];
+        const s = fn_stepPlaceResolved(src[i] as Step, c_geoms);
         if (s === null || typeof s !== 'object') continue;
         if ('pattern' in s && s.pattern !== undefined) {
             const skipped: Finding[] = [];
@@ -280,7 +284,9 @@ export function fn_patternExpandStep(p_op: Operation, p_role: string, p_mid: str
     if (pat === null) return { steps: [], notes: [] };
     const from = fn_patternFrom(p_op, p_role, p_mid, p_index);
     const notes: Finding[] = [];
-    const steps = fn_expandPatternStep(pat, from, `missions.${p_role}.${p_mid}.steps[${p_index}]`, notes);
+    // MP-0307 — bound '@name' geometry feeds the expansion read-side
+    const patR = fn_stepPlaceResolved(pat, fn_placeGeoms(p_op)) as PatternStep;
+    const steps = fn_expandPatternStep(patR, from, `missions.${p_role}.${p_mid}.steps[${p_index}]`, notes);
     return { steps, notes };
 }
 
@@ -486,7 +492,8 @@ export function fn_patternDraw(p_op: Operation, p_role: string, p_mid: string,
         laneM += lane.m;
     }
     for (const t of transits) transitM += fn_dist(t.a, t.b);
-    const cells = fn_patternCells(pat);
+    const cells = fn_patternCells(
+        fn_stepPlaceResolved(pat, fn_placeGeoms(p_op)) as PatternStep);
 
     return {
         role: p_role, mission: p_mid, index: p_index,

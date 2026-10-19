@@ -16,7 +16,9 @@ import {
     fn_mapMissions, fn_mapArea, fn_mapFences, fn_mapLayerLegend,
     fn_mapStaticRoles, fn_mapFindings, fn_mapDragPatch, fn_mapInsertIndex,
     fn_mapNewWpStep, fn_mapNewFenceId, fn_mapAnchorDefault, fn_mastFootprint,
+    fn_placeGeoms, fn_stepPlaceResolved,
 } from '../workspace/mapProjection';
+import { fn_patternDraw } from '../workspace/patternProjection';
 import { fn_anchorPreview, fn_anchorDrawHash } from '../workspace/anchorPreview';
 import { compileOperation } from '../compile';
 import type { Operation, Mission, Package } from '../types';
@@ -422,5 +424,146 @@ describe('P6-03 — a map-edited mission compiles to the expected package', () =
         const text = JSON.stringify(compiled.package);
         expect(text).toContain('30.0012');
         expect(text).toContain('31.0007');
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  MP-0307 (D-0017) — '@name' places resolve on the draw path         *
+ * ------------------------------------------------------------------ */
+
+const OP_PLACES = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'places_draw_test',
+    places: {
+        pad: { type: 'point', hint: 'home', pos: [30.001, 31.0005, 40] },
+        yard: {
+            type: 'polygon',
+            points: [[30.001, 31.001], [30.002, 31.001], [30.002, 31.002], [30.001, 31.002]],
+        },
+        ring: { type: 'circle', center: [30.003, 31.003], radius_m: 60 },
+        gap: { type: 'point' },                                    // unbound
+        prov: { type: 'point', placeholder: true, pos: [30.001, 31.0006] },
+    },
+    area: '@yard',
+    fences: [
+        { id: 'fx', place: '@ring', keep: 'outside', hard: false },
+        {
+            id: 'fy', shape: 'polygon', keep: 'inside', hard: true,
+            points: [[30.005, 31.005], [30.006, 31.005], [30.0055, 31.006]],
+        },
+    ],
+    missions: {
+        searcher: {
+            main: {
+                trigger: 'op.start',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'w1', nav: 'wp', pos: '@pad' },
+                    { id: 'w2', nav: 'wp', pos: [30.002, 31.0008, 40] },
+                    { id: 'w3', nav: 'wp', pos: '@pad' },
+                    { id: 'sv', pattern: 'survey', area: '@yard', alt: 40, spacing: 30 },
+                    { id: 'wGap', nav: 'wp', pos: '@gap' },
+                    { id: 'wProv', nav: 'wp', pos: '@prov' },
+                    { id: 'r', nav: 'rtl' },
+                ],
+                end: 'hold',
+            },
+        },
+    },
+} as unknown as Operation;
+
+describe('MP-0307 — named places draw through the projection', () => {
+    test('linked steps draw at the bound place and carry the ref tag', () => {
+        const groups = fn_mapMissions(OP_PLACES, { role: 'searcher', mission: 'main' });
+        const main: any = groups.find((g) => g.mission === 'main');
+        const linked = main.marks.filter((m: any) => m.place === '@pad');
+        // w1 + w3 both sit on the pad — the shared-place case
+        expect(linked).toHaveLength(2);
+        for (const m of linked) {
+            expect(m.pos[0]).toBeCloseTo(30.001, 6);
+            expect(m.pos[1]).toBeCloseTo(31.0005, 6);
+            // linked marks are not draggable (the place moves them)
+            expect(m.ownPos).toBe(false);
+        }
+        // the unlinked wp keeps its own pos
+        const w2 = main.marks.find((m: any) => m.id === 'w2');
+        expect(w2.ownPos).toBe(true);
+        expect(w2.place).toBeUndefined();
+        // the survey outline drew from the place's polygon, tagged
+        const sv = main.patterns.find((p: any) => p.id === 'sv');
+        expect(sv.place).toBe('@yard');
+        expect(sv.outline.type).toBe('polygon');
+        expect(sv.outline.points).toHaveLength(4);
+        // unbound/placeholder refs draw nothing
+        expect(main.marks.find((m: any) => m.id === 'wGap')).toBeUndefined();
+        expect(main.marks.find((m: any) => m.id === 'wProv')).toBeUndefined();
+    });
+
+    test('moving the place moves every linked mark', () => {
+        const moved = {
+            ...OP_PLACES,
+            places: {
+                ...OP_PLACES.places,
+                pad: { type: 'point', hint: 'home', pos: [30.009, 31.009, 40] },
+            },
+        } as unknown as Operation;
+        const groups = fn_mapMissions(moved, { role: 'searcher', mission: 'main' });
+        const linked = groups.find((g) => g.mission === 'main')
+            ?.marks.filter((m) => m.place === '@pad');
+        expect(linked).toHaveLength(2);
+        for (const m of linked!) {
+            expect(m.pos[0]).toBeCloseTo(30.009, 6);
+            expect(m.pos[1]).toBeCloseTo(31.009, 6);
+        }
+    });
+
+    test('op.area and place-backed fences resolve to their bound geometry', () => {
+        expect(fn_mapArea(OP_PLACES))
+            .toEqual((OP_PLACES.places as any).yard.points);
+        const fences = fn_mapFences(OP_PLACES);
+        const fx: any = fences.find((f) => f.id === 'fx');
+        // the place supplies the drawn geometry; `place` stays so the
+        // editor keeps the layer read-only and labels the link
+        expect(fx.shape).toBe('circle');
+        expect(fx.center).toEqual([30.003, 31.003]);
+        expect(fx.radius_m).toBe(60);
+        expect(fx.place).toBe('@ring');
+        const fy: any = fences.find((f) => f.id === 'fy');
+        expect(fy.place).toBeUndefined();
+        expect(fy.shape).toBe('polygon');
+    });
+
+    test('a linked pattern expands lanes through the resolved geometry', () => {
+        const draw: any = fn_patternDraw(OP_PLACES, 'searcher', 'main', 4);
+        expect(draw).not.toBeNull();
+        expect(draw.lanes.length).toBeGreaterThan(0);
+        // the drawn step stays the AUTHORED one — the ref is intact
+        expect(draw.step.area).toBe('@yard');
+        // every lane point sits inside the yard polygon
+        for (const lane of draw.lanes) {
+            for (const p of lane.pts) {
+                expect(p[0]).toBeGreaterThanOrEqual(30.001);
+                expect(p[0]).toBeLessThanOrEqual(30.002);
+            }
+        }
+    });
+
+    test('fn_stepPlaceResolved yields identical inline geometry for unlink', () => {
+        const geoms = fn_placeGeoms(OP_PLACES);
+        const s: any = { id: 'w', nav: 'wp', pos: '@pad' };
+        const r: any = fn_stepPlaceResolved(s, geoms);
+        expect(r.pos).toEqual([30.001, 31.0005, 40]);
+        // the authored step is untouched — the ref survives
+        expect(s.pos).toBe('@pad');
+        // a pattern's polygon/link slots resolve too
+        const pat: any = { id: 'p', pattern: 'survey', area: '@yard', alt: 40 };
+        const pr: any = fn_stepPlaceResolved(pat, geoms);
+        expect(pr.area).toEqual((OP_PLACES.places as any).yard.points);
+        // unbound/wrong-kind refs pass through untouched
+        const bad: any = { id: 'b', nav: 'wp', pos: '@ring' };
+        expect(fn_stepPlaceResolved(bad, geoms).pos).toBe('@ring');
+        const unb: any = { id: 'u', nav: 'wp', pos: '@gap' };
+        expect(fn_stepPlaceResolved(unb, geoms).pos).toBe('@gap');
     });
 });

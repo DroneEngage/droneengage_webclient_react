@@ -436,14 +436,18 @@ export class ClssOpMapEditor {
                     && p_sel?.step !== null && p_sel?.step !== undefined
                     && p_sel.step === c_it.id);
                 // dragging writes pos — nav marks need an own pos; a
-                // gate/branch's inherited hold pos becomes explicit.
+                // gate/branch's inherited hold pos becomes explicit. A
+                // mark linked to a '@name' place stays put (MP-0307 —
+                // the place itself is dragged on its own layer).
                 const c_draggable = c_editable
-                    && (c_it.ownPos === true || c_isHold);
+                    && (c_it.ownPos === true || c_isHold)
+                    && c_it.place === undefined;
                 const c_label = c_isHold
                     ? `${c_it.id}${c_it.holdLabel !== undefined && c_it.holdLabel !== '' ? ` ⏱${c_it.holdLabel}` : ''}`
                     : `${c_it.index + 1}·${c_it.label}`;
                 const c_title = `${c_mKey} ${c_label}`
-                    + (c_it.alt !== undefined ? ` @${c_it.alt}m` : '');
+                    + (c_it.alt !== undefined ? ` @${c_it.alt}m` : '')
+                    + (c_it.place !== undefined ? ` · ${c_it.place}` : '');
                 let c_mark = (c_isHold ? this.m_holds : this.m_steps).get(c_key);
                 const c_icon = c_isHold ? CONST_HOLD_ICON : CONST_NAV_ICON;
                 // anchors: hold pin and nav pin both land on their tip
@@ -518,7 +522,8 @@ export class ClssOpMapEditor {
                 c_layer.m_opPat = { role: c_grp.role, mid: c_grp.mission,
                     index: c_pat.index, step: c_pat.id };
                 c_layer.bindTooltip(
-                    `${c_mKey} ${c_pat.id} — pattern:${c_pat.pattern}`,
+                    `${c_mKey} ${c_pat.id} — pattern:${c_pat.pattern}`
+                    + (c_pat.place !== undefined ? ` · ${c_pat.place}` : ''),
                     { sticky: true });
             }
         }
@@ -717,6 +722,7 @@ export class ClssOpMapEditor {
             this.m_areaTooltips = [];
             return;
         }
+        const c_linked = typeof p_op?.area === 'string';
         if (this.m_area === null) {
             this.m_area = L.polygon([], {
                 pmIgnore: false, color: '#00bcd4', weight: 2,
@@ -733,13 +739,22 @@ export class ClssOpMapEditor {
             });
             this.m_area.addTo(c_map);
         }
+        // a '@name' area draws the bound place's ring — vertex edits move
+        // the place (places panel), never silently detach the link
+        this.m_area.options.pmIgnore = c_linked;
         this.m_area.setLatLngs(c_area.map(fn_ll));
-        this.m_area.bindTooltip(fn_t('mapAreaTip', 'operation area — drag vertices to edit'), { sticky: true });
+        this.m_area.bindTooltip(
+            c_linked
+                ? fn_t('mapAreaPlaceTip', 'operation area — {{place}} (drag it on the places layer)',
+                    { place: p_op.area })
+                : fn_t('mapAreaTip', 'operation area — drag vertices to edit'),
+            { sticky: true });
     }
 
     /** the area polygon's pm:edit → one setArea dispatch. */
     fn_onAreaEdited() {
         if (this.m_area === null) return;
+        if (typeof js_operation.m_operation?.area === 'string') return;
         const c_ring = this.m_area.getLatLngs()?.[0] ?? [];
         const c_pts = c_ring.map((p) => [p.lat, p.lng]);
         this.fn_dispatchOp({ type: 'setArea', area: c_pts });
@@ -834,8 +849,11 @@ export class ClssOpMapEditor {
             if (this.fn_shapeBacksFence(p_op, c_f.id) === true) continue;
             const c_key = `fnc:${c_f.id}`;
             c_seen.add(c_key);
+            // a '@name' fence draws the place's geometry read-only —
+            // moving it is the places layer's edit (MP-0307)
+            const c_linked = typeof c_f.place === 'string';
             let c_layer = this.m_fences.get(c_key);
-            const c_style = { ...fn_opFencePathStyle(c_f), pmIgnore: false };
+            const c_style = { ...fn_opFencePathStyle(c_f), pmIgnore: c_linked };
             if (c_layer === undefined) {
                 c_layer = (c_f.shape === 'circle')
                     ? L.circle(fn_ll(c_f.center ?? [0, 0]),
@@ -880,7 +898,8 @@ export class ClssOpMapEditor {
             c_layer.setStyle(c_style);
             c_layer.bindTooltip(
                 fn_t('mapFenceTip', "fence '{{id}}' — keep {{keep}}{{hard}}",
-                    { id: c_f.id, keep: c_f.keep, hard: c_f.hard ? ' · hard' : '' }),
+                    { id: c_f.id, keep: c_f.keep, hard: c_f.hard ? ' · hard' : '' })
+                + (c_linked ? ` · ${c_f.place}` : ''),
                 { sticky: true });
         }
         this.fn_pruneGroup(this.m_fences, c_seen);
@@ -955,7 +974,7 @@ export class ClssOpMapEditor {
         const c_id = p_layer.m_opFenceId;
         const c_op = js_operation.m_operation;
         const c_old = c_op?.fences?.find((f) => f.id === c_id);
-        if (c_old === undefined) return;
+        if (c_old === undefined || typeof c_old.place === 'string') return;
         const c_fence = { ...c_old };
         if (p_layer.m_opShape === 'circle') {
             c_fence.center = [p_layer.getLatLng().lat, p_layer.getLatLng().lng];

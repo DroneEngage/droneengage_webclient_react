@@ -24,9 +24,13 @@ import {
 } from '../geo/geoCore';
 import { fn_missionItems } from '../verify/geometry';
 import { fn_missionIsSensor } from '../validate';
+import {
+    fn_isPlaceRef, fn_placeGeometry, fn_placeRefName,
+    type PlaceGeometry,
+} from '../places/places';
 import type { Finding } from '../verify/types';
 import type {
-    Mission, Operation, OpFence, PatternStep, Step,
+    Mission, Operation, OpFence, PatternStep, Place, Step,
 } from '../types';
 
 /* ------------------------------------------------------------------ *
@@ -51,6 +55,108 @@ export function fn_mapMissionColor(p_role: string, p_mission: string): string {
 }
 
 /* ------------------------------------------------------------------ *
+ *  Named places — read-side geometry lookup (MP-0307 / D-0017)        *
+ *                                                                     *
+ *  The map draws the AUTHORED doc — '@name' refs stay on the steps.    *
+ *  These helpers substitute bound place geometry for display only;    *
+ *  nothing mutates the operation. Unbound/placeholder refs stay        *
+ *  unresolved — the step they sit on just does not draw (validate/    *
+ *  verify carry the unbound diagnostics).                             *
+ * ------------------------------------------------------------------ */
+
+/** name → bound geometry of every declared place (provisional decls skipped). */
+export function fn_placeGeoms(p_op: Operation | null | undefined): Map<string, PlaceGeometry> {
+    const out = new Map<string, PlaceGeometry>();
+    for (const [name, decl] of Object.entries(p_op?.places ?? {})) {
+        if (decl === null || typeof decl !== 'object') continue;
+        const d = decl as Place;
+        if (d.placeholder === true) continue;
+        const g = fn_placeGeometry(d);
+        if (g !== null) out.set(name, g);
+    }
+    return out;
+}
+
+/** which place kinds fill each geometry slot (the resolve pass's SLOT_ACCEPTS). */
+type PlaceSlotKind = 'pos' | 'pos2' | 'poly' | 'line';
+
+const PLACE_SLOT_ACCEPTS: Record<PlaceSlotKind, readonly string[]> = {
+    pos: ['point'],
+    pos2: ['point'],
+    poly: ['polygon'],
+    line: ['polyline', 'route'],
+};
+
+/**
+ * '@name' → the slot's bound geometry: 'pos' keeps a 3-element pos
+ * (alt preserved), 'pos2' trims to [lat,lng], 'poly'/'line' take the
+ * points. A non-ref, unknown, unbound or wrong-kind value returns
+ * itself unchanged — the caller's own handling still applies.
+ */
+export function fn_placeSlotValue(p_geoms: ReadonlyMap<string, PlaceGeometry>,
+    p_v: unknown, p_slot: PlaceSlotKind): unknown {
+    if (!fn_isPlaceRef(p_v)) return p_v;
+    const g = p_geoms.get(fn_placeRefName(p_v));
+    if (g === undefined || !PLACE_SLOT_ACCEPTS[p_slot].includes(g.type)) return p_v;
+    switch (p_slot) {
+        case 'pos':
+            return (g as { pos: number[] }).pos;
+        case 'pos2': {
+            const pos = (g as { pos: number[] }).pos;
+            return [pos[0], pos[1]];
+        }
+        default:
+            return (g as { points: LatLng[] }).points;
+    }
+}
+
+/**
+ * The step the map draws: '@name' refs on pos and the pattern geometry
+ * (area/path/center) substituted by bound place geometry. Returns the
+ * authored step unchanged when nothing resolves — never mutates.
+ */
+export function fn_stepPlaceResolved(p_step: Step,
+    p_geoms: ReadonlyMap<string, PlaceGeometry>): Step {
+    if (p_step === null || typeof p_step !== 'object' || p_geoms.size === 0) return p_step;
+    const s = p_step as unknown as Record<string, unknown>;
+    const out = { ...s };
+    if (s.pos !== undefined) out.pos = fn_placeSlotValue(p_geoms, s.pos, 'pos');
+    if (s.pattern !== undefined) {
+        if (s.area !== undefined) out.area = fn_placeSlotValue(p_geoms, s.area, 'poly');
+        if (s.path !== undefined) out.path = fn_placeSlotValue(p_geoms, s.path, 'line');
+        if (s.center !== undefined) out.center = fn_placeSlotValue(p_geoms, s.center, 'pos2');
+    }
+    return out as unknown as Step;
+}
+
+/** the '@name' on a step's geometry field (pos/area/path/center), else undefined. */
+function fn_stepPlaceRef(p_step: Step | undefined): string | undefined {
+    if (p_step === null || typeof p_step !== 'object') return undefined;
+    const s = p_step as unknown as Record<string, unknown>;
+    const v = [s.pos, s.area, s.path, s.center].find((x) => fn_isPlaceRef(x));
+    return typeof v === 'string' ? v : undefined;
+}
+
+/** a fence's '@name' place → its drawn {shape, geometry} (null when unresolvable). */
+function fn_fencePlaceGeometry(p_geoms: ReadonlyMap<string, PlaceGeometry>,
+    p_ref: unknown): Record<string, unknown> | null {
+    if (!fn_isPlaceRef(p_ref)) return null;
+    const g = p_geoms.get(fn_placeRefName(p_ref));
+    if (g === undefined) return null;
+    switch (g.type) {
+        case 'circle':
+            return { shape: 'circle', center: g.center, radius_m: g.radius_m };
+        case 'polygon':
+            return { shape: 'polygon', points: g.points };
+        case 'polyline':
+        case 'route':
+            return { shape: 'line', points: g.points };
+        default:
+            return null;
+    }
+}
+
+/* ------------------------------------------------------------------ *
  *  Mission geometry                                                   *
  * ------------------------------------------------------------------ */
 
@@ -68,6 +174,8 @@ export interface MapMark {
     pos: LatLng;
     /** the step itself carries pos — its marker is draggable. */
     ownPos: boolean;
+    /** MP-0307 — the authored pos is a '@name' place ref (the mark tracks the place, drag refused). */
+    place?: string;
     alt?: number;
     /** short marker label ('wp', 'takeoff', 'gate', 'branch'). */
     label: string;
@@ -92,6 +200,8 @@ export interface MapPatternMark {
         | { type: 'line'; points: LatLng[] }
         | { type: 'circle'; center: LatLng; radius: number };
     alt?: number;
+    /** MP-0307 — the authored pattern geometry is a '@name' place ref. */
+    place?: string;
 }
 
 export interface MapMissionDraw {
@@ -169,23 +279,36 @@ export function fn_mapMissionDraw(p_op: Operation, p_role: string, p_mid: string
     p_selectedRole: string | undefined, p_selectedMission: string | undefined): MapMissionDraw {
     const c_m = p_op.missions?.[p_role]?.[p_mid];
     const c_mpath = `missions.${p_role}.${p_mid}`;
-    const c_items = (c_m !== null && typeof c_m === 'object')
-        ? fn_missionItems(c_m as Mission, c_mpath) : [];
+    // MP-0307 — the draw resolves '@name' refs against op.places; the
+    // authored steps stay untouched (unlink still sees the ref)
+    const c_geoms = fn_placeGeoms(p_op);
+    const c_stepsAuth = (c_m !== null && typeof c_m === 'object')
+        ? ((c_m as Mission).steps ?? []) : [];
+    const c_mDraw = (c_m !== null && typeof c_m === 'object' && c_geoms.size > 0)
+        ? { ...(c_m as Mission), steps: c_stepsAuth.map((s) => fn_stepPlaceResolved(s, c_geoms)) }
+        : c_m;
+    const c_items = (c_mDraw !== null && typeof c_mDraw === 'object')
+        ? fn_missionItems(c_mDraw as Mission, c_mpath) : [];
     const c_marks: MapMark[] = [];
     const c_tracks: LatLng[][] = [];
     let c_run: LatLng[] = [];
     for (const it of c_items) {
         const c_idx = fn_stepIndexOfPath(it.path);
         if (c_idx < 0) continue;
-        const c_step = (c_m as Mission).steps?.[c_idx];
+        const c_step = (c_mDraw as Mission).steps?.[c_idx];
+        const c_auth = c_stepsAuth[c_idx];
         const c_nav = (c_step !== null && typeof c_step === 'object' && 'nav' in c_step)
             ? (c_step as { nav?: string }).nav : undefined;
+        const c_authPos = (c_auth !== null && typeof c_auth === 'object')
+            ? (c_auth as unknown as { pos?: unknown }).pos : undefined;
+        const c_place = fn_isPlaceRef(c_authPos) ? c_authPos : undefined;
         const c_ownPos = c_step !== null && typeof c_step === 'object'
             && Array.isArray((c_step as { pos?: unknown }).pos)
-            && ((c_step as { pos: unknown[] }).pos).length >= 2;
+            && ((c_step as { pos: unknown[] }).pos).length >= 2
+            && c_place === undefined;
         c_marks.push({
             index: c_idx, id: it.step, kind: it.kind, navKind: c_nav,
-            pos: it.pos, ownPos: c_ownPos === true,
+            pos: it.pos, ownPos: c_ownPos === true, place: c_place,
             alt: it.alt, label: c_nav ?? it.kind,
             holdLabel: (it.kind === 'gate' || it.kind === 'branch') && c_step !== undefined
                 ? fn_holdLabel(c_step) : undefined,
@@ -200,11 +323,14 @@ export function fn_mapMissionDraw(p_op: Operation, p_role: string, p_mid: string
     if (c_run.length > 0) c_tracks.push(c_run);
 
     const c_patterns: MapPatternMark[] = [];
-    const c_steps = (c_m !== null && typeof c_m === 'object') ? (c_m as Mission).steps : undefined;
-    if (Array.isArray(c_steps)) {
+    if (Array.isArray((c_mDraw as Mission | undefined)?.steps)) {
+        const c_steps = (c_mDraw as Mission).steps ?? [];
         for (let i = 0; i < c_steps.length; ++i) {
             const c_p = fn_patternOutline(c_steps[i], i);
-            if (c_p !== null) c_patterns.push(c_p);
+            if (c_p !== null) {
+                c_p.place = fn_stepPlaceRef(c_stepsAuth[i]);
+                c_patterns.push(c_p);
+            }
         }
     }
 
@@ -354,11 +480,17 @@ export function fn_mapNewWpStep(p_mission: Mission | undefined, p_ll: LatLng,
  *  Area / fences / altitude layers                                    *
  * ------------------------------------------------------------------ */
 
-/** the operation area ring (null when absent). */
+/** the operation area ring (null when absent); a '@name' ref resolves
+ *  to the bound place's polygon (MP-0307/D-0017). */
 export function fn_mapArea(p_op: Operation | null): LatLng[] | null {
     const c_area = p_op?.area;
-    return (Array.isArray(c_area) && c_area.length >= 3)
-        ? c_area.map((p) => [p[0], p[1]] as LatLng) : null;
+    const c_geom = (fn_isPlaceRef(c_area))
+        ? fn_placeGeoms(p_op).get(fn_placeRefName(c_area)) : undefined;
+    const c_pts = (c_geom !== undefined)
+        ? ((c_geom.type === 'polygon') ? c_geom.points : undefined)
+        : c_area;
+    return (Array.isArray(c_pts) && c_pts.length >= 3)
+        ? c_pts.map((p) => [p[0], p[1]] as LatLng) : null;
 }
 
 /** the default template anchor: the operation area's centroid. */
@@ -367,11 +499,23 @@ export function fn_mapAnchorDefault(p_op: Operation | null): LatLng | null {
     return (c_area === null) ? null : fn_centroid(c_area);
 }
 
-/** op.fences in document order (the editable layer list). */
+/**
+ * op.fences in document order (the editable layer list). A fence whose
+ * geometry is a '@name' place ref draws the bound place's shape — the
+ * `place` field stays on the projection so the editor keeps it
+ * read-only and labels the link (MP-0307/D-0017).
+ */
 export function fn_mapFences(p_op: Operation | null): OpFence[] {
-    return (Array.isArray(p_op?.fences))
+    const c_fences = (Array.isArray(p_op?.fences))
         ? (p_op!.fences as OpFence[]).filter((f) => f !== null && typeof f === 'object')
         : [];
+    if (c_fences.length === 0) return c_fences;
+    const c_geoms = fn_placeGeoms(p_op);
+    return c_fences.map((f) => {
+        if (f.place === undefined) return f;
+        const geom = fn_fencePlaceGeometry(c_geoms, f.place);
+        return (geom === null) ? f : { ...f, ...geom } as OpFence;
+    });
 }
 
 export interface MapAltLayerRow {
