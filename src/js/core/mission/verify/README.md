@@ -88,8 +88,8 @@ import './<name>';
 ## Rules of the house
 
 - Rule ids are stable (`LIV-*`, `SAF-*`, `CAP-*`, `SEN-*`, `GEO-*`,
-  `END-*`, `TIM-*`, `DYN-*`). Renaming needs an alias — acks are stored
-  as `<rule>@<path>#<msg fingerprint>`.
+  `END-*`, `TIM-*`, `DYN-*`, `PLC-*`, `ASM-*`). Renaming needs an alias —
+  acks are stored as `<rule>@<path>#<msg fingerprint>`.
 - Report through `emit` only; the engine stamps your rule id.
 - Never throw on purpose — a crash becomes a `VER-001` error finding.
 - A rule that cannot run without a context key declares it in `needs`

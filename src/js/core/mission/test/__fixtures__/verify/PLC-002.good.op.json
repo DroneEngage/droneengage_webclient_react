@@ -1,0 +1,28 @@
+{
+    "_note": "MP-0309 (AIM-D4a) — PLC-002 GOOD: drone_pad's bound_hash is exactly sha256(canonicalJson({type:'point',pos:[30.1,31.1,30]})) — the geometry matches the import-time stamp, so the place has not moved; search_zone was never stamped (nothing to compare).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "plc002_good",
+    "places": {
+        "drone_pad": {
+            "type": "point", "hint": "pad",
+            "pos": [30.1, 31.1, 30],
+            "bound_hash": "sha256:7a46b29a14cf784a4c4bb0175e28663a8b6d32fecc29af7cbca51ba6d1e4385b"
+        },
+        "search_zone": { "type": "polygon", "hint": "search", "points": [[30.0, 31.2], [30.01, 31.2], [30.01, 31.21]] }
+    },
+    "roles": { "scout": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

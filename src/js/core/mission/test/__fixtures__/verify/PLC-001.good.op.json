@@ -1,0 +1,24 @@
+{
+    "_note": "MP-0309 (AIM-D4a) — PLC-001 GOOD: every declared place carries confirmed geometry and no placeholder — nothing for the unbound-place rule to report.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "plc001_good",
+    "places": {
+        "drone_pad": { "type": "point", "hint": "pad", "pos": [30.1, 31.1, 30] },
+        "search_zone": { "type": "polygon", "hint": "search", "points": [[30.0, 31.2], [30.01, 31.2], [30.01, 31.21]] }
+    },
+    "roles": { "scout": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

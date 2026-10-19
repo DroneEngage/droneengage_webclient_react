@@ -1,0 +1,20 @@
+{
+    "_note": "MP-0309 (AIM-D4a) — ASM-001 GOOD: no assumptions list — the authoring LLM left nothing unacknowledged, so the rule is silent.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "asm001_good",
+    "roles": { "scout": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

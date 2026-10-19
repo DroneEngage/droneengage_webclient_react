@@ -1,0 +1,27 @@
+{
+    "_note": "MP-0309 (AIM-D4a) — PLC-002 BAD: drone_pad is bound and stamped, but its geometry no longer hashes to the bound_hash recorded at import time — the place moved and was never re-confirmed -> one PLC-002 warning (ack-gated).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "plc002_bad",
+    "places": {
+        "drone_pad": {
+            "type": "point", "hint": "pad",
+            "pos": [30.1, 31.1, 30],
+            "bound_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        }
+    },
+    "roles": { "scout": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "scout": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.1, 31.1, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

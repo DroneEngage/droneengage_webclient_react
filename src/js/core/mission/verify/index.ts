@@ -40,6 +40,7 @@ import './saf010';
 import './safety';
 import './capability';
 import './sensor';
+import './places';
 // --- end rule modules ---
 
 export type {
