@@ -96,6 +96,34 @@ function fn_perceive_unit(p_classes: string[] | 'no_classes' | null): UnitCapabi
     return { caps, state: {}, t: 0 } as unknown as UnitCapabilities;
 }
 
+/** a unit carrying several cam-scoped perceive members at once
+ *  (MP-0269 — RGB de_perceive + thermal de_ir_camera on one unit):
+ *  a map of perceive-family namespace -> declared classes. */
+function fn_perceive_family_unit(
+    p_members: Record<string, { classes: string[]; module: string; cam_id: string }>,
+): UnitCapabilities {
+    const caps: Record<string, unknown> = {
+        camera: { src: 'bridge' },
+    };
+    for (const [ns, m] of Object.entries(p_members)) {
+        caps[ns] = {
+            ch: 'p1', module: m.module, ver: '1.0.0',
+            advert: {
+                schema: 'de.cap/1', ns,
+                module: m.module, ver: '1.0.0',
+                state: {
+                    cam_id:  { type: 'string', default: m.cam_id },
+                    backend: { type: 'string', default: 'onnx' },
+                    classes: { type: 'array', items: { type: 'string' }, default: m.classes },
+                    fps:     { type: 'number', default: 15 },
+                    hfov:    { type: 'number', default: 62.2 },
+                },
+            },
+        };
+    }
+    return { caps, state: {}, t: 0 } as unknown as UnitCapabilities;
+}
+
 /** a minimal op with one detect.* target declaration. */
 function fn_op(p_decl: Record<string, unknown>): Operation {
     return {
@@ -193,17 +221,47 @@ describe('B4-02 CAP-008 detection label coverage', () => {
         expect(WARNS(f)).toHaveLength(0);
     });
 
-    test('a class-less advert does not veto the check for other units', () => {
-        // u1's perceive advert carries no classes[]; u2 declares a list
-        // that lacks the target — the silent unit must not suppress the
-        // error u2's list proves (MP-0214 review)
+    test('a class-less perceiver downgrades an uncovered label to a warning', () => {
+        // u1's perceive advert carries no classes[] so it cannot disprove
+        // 'person'; u2's list lacks the target — uncovered-but-unproven is
+        // a warning, not a hard error (MP-0214 review finding 2)
         const op = fn_op({ target: 'person' });
         const f = RULE(fn_verifyOperation(op,
             fn_ctx({ u1: fn_perceive_unit('no_classes'),
                      u2: fn_perceive_unit(['car']) })), 'CAP-008');
-        const e = ERRORS(f);
+        expect(ERRORS(f)).toHaveLength(0);
+        const w = WARNS(f);
+        expect(w).toHaveLength(1);
+        expect(w[0].msg).toContain("detections of 'person' may be dropped");
+        expect(w[0].msg).toContain('no class list');
+    });
+
+    test('RGB + IR perceivers on one unit each serve their vocabulary', () => {
+        // MP-0269: perceive_<cam_id> namespaces — a COCO de_perceive and a
+        // thermal de_ir_camera coexist; 'person' is served by the RGB
+        // member, 'hotspot' by the IR one, neither raises CAP-008
+        const u = fn_perceive_family_unit({
+            perceive_rgb:     { module: 'de_perceive',  cam_id: 'rgb',     classes: ['person', 'car'] },
+            perceive_thermal: { module: 'de_ir_camera', cam_id: 'thermal', classes: ['hotspot'] },
+        });
+        const hotspot_op = fn_op({ target: 'hotspot' });
+        expect(ERRORS(RULE(fn_verifyOperation(hotspot_op,
+            fn_ctx({ u1: u })), 'CAP-008'))).toHaveLength(0);
+        const person_op = fn_op({ target: 'person' });
+        expect(ERRORS(RULE(fn_verifyOperation(person_op,
+            fn_ctx({ u1: u })), 'CAP-008'))).toHaveLength(0);
+    });
+
+    test('a label none of the cam-scoped members serve still errors', () => {
+        const u = fn_perceive_family_unit({
+            perceive_rgb:     { module: 'de_perceive',  cam_id: 'rgb',     classes: ['person', 'car'] },
+            perceive_thermal: { module: 'de_ir_camera', cam_id: 'thermal', classes: ['hotspot'] },
+        });
+        const op = fn_op({ target: 'bicycle' });
+        const e = ERRORS(RULE(fn_verifyOperation(op,
+            fn_ctx({ u1: u })), 'CAP-008'));
         expect(e).toHaveLength(1);
-        expect(e[0].msg).toContain("detections of 'person' will be dropped");
+        expect(e[0].msg).toContain("detections of 'bicycle' will be dropped");
     });
 
     test('a class-less advert still answers when its label is offered elsewhere', () => {

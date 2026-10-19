@@ -34,7 +34,9 @@
  *                    classes[] (MP-0214) and the legacy
  *                    `visual_tracker.start` class enum are the sources;
  *                    every detection it produces would be dropped by
- *                    the world-model filter.
+ *                    the world-model filter. Downgrades to a warning
+ *                    when a bound perceiver enumerates no class list at
+ *                    all (MP-0214 review: it cannot disprove the label).
  *
  * Context (V4): CAP-002/003/005 `needs: binding, registries`, CAP-004
  * `binding, fleet`. CAP-001 always runs: unbound roles are checked
@@ -745,7 +747,8 @@ fn_registerRule({
 /* ------------------------------------------------------------------ *
  *  CAP-008 — a detect.* target's labels vs the bound AI adverts        *
  *  (B4-02 + MP-0214: the 'perceive' advert is the truth, the finding   *
- *  is an error)                                                       *
+ *  is an error — a warning when a bound perceiver enumerates no class  *
+ *  list and so cannot disprove the label)                             *
  * ------------------------------------------------------------------ */
 
 /**
@@ -817,6 +820,7 @@ fn_registerRule({
         const offered = new Set<string>();
         let saw_ai = false;
         let saw_class_list = false;
+        let saw_classless = false;
         for (const u of units) {
             const reg = fn_asRegistry(ctx.registries?.[u], u);
             if (reg === undefined || reg.source !== 'unit') continue;
@@ -831,12 +835,18 @@ fn_registerRule({
                 if (perceive === undefined) continue;
                 saw_ai = true;
                 const declared = perceive.state?.['classes']?.default;
+                const live = fn_livePerceiveClassesOf(ctx.registries?.[u], ns);
+                if (!Array.isArray(declared) && live === undefined) {
+                    // a perceiver without a class list cannot disprove the
+                    // label — it downgrades an uncovered label to a warning
+                    // (MP-0214 review finding 2)
+                    saw_classless = true;
+                }
                 if (Array.isArray(declared)) {
                     saw_class_list = true;
                     for (const v of declared)
                         if (typeof v === 'string') offered.add(v);
                 }
-                const live = fn_livePerceiveClassesOf(ctx.registries?.[u], ns);
                 if (live !== undefined) {
                     saw_class_list = true;
                     for (const v of live) offered.add(v);
@@ -846,7 +856,10 @@ fn_registerRule({
             if (start === undefined) continue;
             saw_ai = true;
             const values = start.params?.['class']?.values;
-            if (!Array.isArray(values)) continue;
+            if (!Array.isArray(values)) {
+                saw_classless = true;
+                continue;
+            }
             saw_class_list = true;
             for (const v of values)
                 if (typeof v === 'string') offered.add(v);
@@ -870,6 +883,23 @@ fn_registerRule({
         }
         for (const d of decls) {
             if (d.labels.some((l) => offered.has(l))) continue;
+            // MP-0214 review finding 2: a bound perceiver that enumerates
+            // no class list cannot disprove the label either — an
+            // uncovered label is then a warning, not a hard error
+            if (saw_classless) {
+                emit({
+                    sev: 'warning', path: d.path,
+                    data: { labels: d.labels, offered: [...offered].sort() },
+                    msg: `detections of '${d.target}' may be dropped — no ` +
+                         'bound perceiver lists the label and at least one ' +
+                         'bound perceiver enumerates no class list ' +
+                         `(accepted: ${d.labels.map((l) => `'${l}'`).join(', ')}; ` +
+                         `advertised: ${offered.size > 0
+                             ? [...offered].sort().map((l) => `'${l}'`).join(', ')
+                             : 'none'})`,
+                });
+                continue;
+            }
             emit({
                 sev: 'error', path: d.path,
                 data: { labels: d.labels, offered: [...offered].sort() },

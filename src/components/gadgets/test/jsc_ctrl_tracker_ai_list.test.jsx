@@ -1,0 +1,150 @@
+/**
+ * MP-0269 — ClssCtrlObjectTrackerAIList renders one class list per
+ * perceive namespace of the unit (de.cap/1 'perceive' / 'perceive_<cam>'
+ * members), each labelled by its cam_id and each sending its selection
+ * only to the module that owns the namespace.
+ */
+
+/* eslint-disable testing-library/no-unnecessary-act */
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../../../js/i18n.js';
+import ClssCtrlObjectTrackerAIList, { fn_perceiveTargets } from '../jsc_ctrl_tracker_ai_list.jsx';
+
+// the panel reads unit fields through useUnitField — feed it from the
+// test fixture instead of the session store
+let mock_fields = {};
+jest.mock('../../../js/hooks/useUnitField.js', () => ({
+    useUnitField: (partyId, fieldPath) => mock_fields[fieldPath],
+}));
+
+// the sends would reach js_andruav_ws — stub the operator action layer
+const fired = [];
+jest.mock('../../../js/fleet/js_operatorActions.js', () => ({
+    js_operatorActions: {
+        fn_fireEvent: (run, event, payload, partyId) => {
+            fired.push({ run, event, payload, partyId });
+        },
+    },
+}));
+
+function fn_caps(p_members) {
+    const caps = {};
+    for (const [ns, m] of Object.entries(p_members)) {
+        caps[ns] = {
+            ch: 'p1', module: m.module, ver: '1.0.0',
+            advert: {
+                schema: 'de.cap/1', ns, module: m.module, ver: '1.0.0',
+                state: {
+                    cam_id:  { type: 'string', default: m.cam_id },
+                    classes: { type: 'array', items: { type: 'string' }, default: m.classes },
+                },
+            },
+        };
+    }
+    return { caps, state: {} };
+}
+
+const RGB_IR_CAPS = fn_caps({
+    perceive_rgb:     { module: 'de_perceive',  cam_id: 'rgb',     classes: ['person', 'car'] },
+    perceive_thermal: { module: 'de_ir_camera', cam_id: 'thermal', classes: ['hotspot'] },
+});
+
+const FAKE_UNIT = {
+    getPartyID: () => 'unit1',
+    m_modules: { has_ai_recognition: true },
+    m_tracker_ai: { m_active: false, m_detected: false },
+    m_Supervisor: { run: 'run-1' },
+};
+
+describe('MP-0269 fn_perceiveTargets — one entry per perceive namespace', () => {
+    test('two cam-scoped members give two targets with cam pins', () => {
+        const targets = fn_perceiveTargets(RGB_IR_CAPS);
+        expect(targets).toHaveLength(2);
+        expect(targets[0].ns).toBe('perceive_rgb');
+        expect(targets[0].classes).toEqual(['person', 'car']);
+        expect(targets[0].cam).toBe('rgb');
+        expect(targets[1].ns).toBe('perceive_thermal');
+        expect(targets[1].classes).toEqual(['hotspot']);
+        expect(targets[1].cam).toBe('thermal');
+    });
+
+    test('the bare perceive member stays unpinned', () => {
+        const targets = fn_perceiveTargets(fn_caps({
+            perceive: { module: 'de_perceive', cam_id: '', classes: ['person'] },
+        }));
+        expect(targets).toHaveLength(1);
+        expect(targets[0].ns).toBe('perceive');
+        expect(targets[0].cam).toBeUndefined();
+    });
+
+    test('live classes win over the advert default', () => {
+        const caps = fn_caps({
+            perceive_rgb: { module: 'de_perceive', cam_id: 'rgb', classes: ['person'] },
+        });
+        caps.state = { perceive_rgb: { classes: ['dog'] } };
+        expect(fn_perceiveTargets(caps)[0].classes).toEqual(['dog']);
+    });
+});
+
+describe('MP-0269 panel — one class list per member', () => {
+    let container;
+    let root;
+
+    beforeEach(() => {
+        fired.length = 0;
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+
+    afterEach(() => {
+        act(() => { root.unmount(); });
+        container.remove();
+        mock_fields = {};
+    });
+
+    test('two members render two labelled groups of checkboxes', () => {
+        mock_fields = {
+            'm_tracker_ai.m_active': false,
+            'm_tracker_ai.m_detected': false,
+            'm_Capabilities': RGB_IR_CAPS,
+        };
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={FAKE_UNIT} title="ai" className="" />);
+        });
+        const headers = [...container.querySelectorAll('.dropdown-header')]
+            .map((h) => h.textContent);
+        expect(headers).toEqual(['rgb', 'thermal']);
+        const boxes = [...container.querySelectorAll('input[type=checkbox]')];
+        expect(boxes).toHaveLength(3);
+        const labels = [...container.querySelectorAll('.form-check-label')]
+            .map((l) => l.textContent);
+        expect(labels).toEqual(['person', 'car', 'hotspot']);
+    });
+
+    test('a checkbox sends perceive.configure to its own member only', () => {
+        mock_fields = {
+            'm_tracker_ai.m_active': true,
+            'm_tracker_ai.m_detected': false,
+            'm_Capabilities': RGB_IR_CAPS,
+        };
+        const active_unit = {
+            ...FAKE_UNIT,
+            m_tracker_ai: { m_active: true, m_detected: false },
+        };
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={active_unit} title="ai" className="" />);
+        });
+        const hotspot = container.querySelector('#checkbox-perceive_thermal-hotspot');
+        act(() => {
+            hotspot.dispatchEvent(
+                new MouseEvent('click', { bubbles: true }));
+        });
+        // exactly one fire, cam-pinned to the thermal perceiver
+        expect(fired).toHaveLength(1);
+        expect(fired[0].event).toBe('perceive.configure');
+        expect(fired[0].payload).toEqual({ classes: ['hotspot'], cam: 'thermal' });
+    });
+});

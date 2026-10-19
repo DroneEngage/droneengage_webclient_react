@@ -35,51 +35,52 @@ import { useUnitField } from '../../js/hooks/useUnitField.js'
  * genuinely local to this component and is not shared unit telemetry.
  */
 
-/** which perceive member this panel addresses and the class list it can
- *  track. The namespace is cam-scoped (MP-0214): 'perceive' or
- *  'perceive_<cam>'. Bare 'perceive' wins; otherwise the sole member;
- *  several members without a pin keep the first (sorted). For a
- *  'perceive_<cam>' member the namespace suffix goes into the fire
- *  payload's cam pin so de_comm routes to the right perceiver; a bare
- *  'perceive' stays unpinned so it can never misroute to another
- *  module's 'perceive_<cam>'.
+/** the perceive members this panel lists — one entry per cam-scoped
+ *  namespace (MP-0269): an RGB de_perceive and a thermal de_ir_camera
+ *  on one unit each get their own class list and their own selection,
+ *  sent to the module that owns the namespace. Sorted with the bare
+ *  'perceive' member first. For a 'perceive_<cam>' member the namespace
+ *  suffix goes into the fire payload's cam pin so de_comm routes to the
+ *  right perceiver; a bare 'perceive' stays unpinned so it can never
+ *  misroute to another module's 'perceive_<cam>'.
  *  Labels are sent to the module as names, but the list still follows
  *  the module's class_names order so what the operator sees matches
  *  what the backend can run: the member's live state classes win when
  *  present; its advert's declared classes[] is the fallback before live
  *  state arrives. Never union the two — if they ever diverge (e.g.
  *  backend hot-swap) a union shows labels the module no longer serves. */
-function fn_perceiveTarget(caps) {
+export function fn_perceiveTargets(caps) {
     const pick = (list) =>
         Array.isArray(list) ? list.filter((c) => typeof c === 'string') : undefined;
-    if (caps === null || caps === undefined) return { classes: [] };
+    if (caps === null || caps === undefined) return [];
     const isMember = (n) => n === 'perceive' || n.startsWith('perceive_');
     const members = new Set(
         Object.keys(caps.caps ?? {}).filter(isMember)
             .concat(Object.keys(caps.state ?? {}).filter(isMember)));
-    const sorted = [...members].sort();
-    const ns = sorted.includes('perceive') ? 'perceive' : sorted[0];
-    if (ns === undefined) return { classes: [] };
-    const live = pick(caps.state?.[ns]?.classes);
-    const classes = live
-        ?? pick(caps.caps?.[ns]?.advert?.state?.classes?.default) ?? [];
-    // the cam pin applies only to cam-scoped members: the namespace
-    // suffix is the routing key de_comm resolves (camScopedNamespace
-    // normalizes the pin the same way), with the reported cam_id as
-    // fallback when the suffix is empty
-    const cam_scoped = ns !== 'perceive';
-    const suffix_cam = cam_scoped ? ns.slice('perceive_'.length) : '';
-    const live_cam = caps.state?.[ns]?.cam_id;
-    const cam_id = (suffix_cam !== '')
-        ? suffix_cam
-        : (typeof live_cam === 'string' && live_cam !== '')
-            ? live_cam
-            : caps.caps?.[ns]?.advert?.state?.cam_id?.default;
-    return {
-        ns,
-        classes,
-        ...(cam_scoped && typeof cam_id === 'string' && cam_id !== '' ? { cam: cam_id } : {}),
-    };
+    const targets = [];
+    for (const ns of [...members].sort()) {
+        const live = pick(caps.state?.[ns]?.classes);
+        const classes = live
+            ?? pick(caps.caps?.[ns]?.advert?.state?.classes?.default) ?? [];
+        // the cam pin applies only to cam-scoped members: the namespace
+        // suffix is the routing key de_comm resolves (camScopedNamespace
+        // normalizes the pin the same way), with the reported cam_id as
+        // fallback when the suffix is empty
+        const cam_scoped = ns !== 'perceive';
+        const suffix_cam = cam_scoped ? ns.slice('perceive_'.length) : '';
+        const live_cam = caps.state?.[ns]?.cam_id;
+        const cam_id = (suffix_cam !== '')
+            ? suffix_cam
+            : (typeof live_cam === 'string' && live_cam !== '')
+                ? live_cam
+                : caps.caps?.[ns]?.advert?.state?.cam_id?.default;
+        targets.push({
+            ns,
+            classes,
+            ...(cam_scoped && typeof cam_id === 'string' && cam_id !== '' ? { cam: cam_id } : {}),
+        });
+    }
+    return targets;
 }
 
 function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
@@ -88,85 +89,99 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
     const trackerAiDetected = useUnitField(partyId, 'm_tracker_ai.m_detected');
     const capabilities = useUnitField(partyId, 'm_Capabilities');
 
-    // Local UI state: which class labels are selected.
-    const [selectedClasses, setSelectedClasses] = useState([]);
+    // Local UI state: which class labels are selected, per perceive
+    // member namespace (each perceiver owns its own selection).
+    const [selectedByNs, setSelectedByNs] = useState({});
 
     const key = useState(() => Math.random().toString())[0];
 
-    const perceiveTarget = fn_perceiveTarget(capabilities);
-    const classList = perceiveTarget.classes;
-    const perceiveCam = perceiveTarget.cam;
-    const perceiveNs = perceiveTarget.ns;   // undefined: no perceive member to address
+    const perceiveTargets = fn_perceiveTargets(capabilities);
 
     /** the perceive-config send: 1086 'fire' -> Sync_EventFire to the
      *  perceive namespace owner; journals on the unit's active run. A
      *  cam-scoped perceiver is pinned through the payload's cam so
      *  de_comm resolves perceive_<cam>. */
-    const fnl_perceiveSend = useCallback((event, payload) => {
+    const fnl_perceiveSend = useCallback((target, event, payload) => {
         if (typeof partyId !== 'string' || partyId === '') return;
-        if (perceiveNs === undefined) return;
         const run = (typeof p_unit?.m_Supervisor?.run === 'string')
             ? p_unit.m_Supervisor.run : '';
-        const full = (perceiveCam !== undefined)
-            ? { ...payload, cam: perceiveCam } : payload;
+        const full = (target.cam !== undefined)
+            ? { ...payload, cam: target.cam } : payload;
         js_operatorActions.fn_fireEvent(run, event, full, partyId);
         js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
-    }, [partyId, p_unit, perceiveCam, perceiveNs]);
+    }, [partyId, p_unit]);
 
     const fnl_trackerAIOff = useCallback(() => {
         // perceive nothing — the override explicitly selects no classes
-        fnl_perceiveSend('perceive.configure', { classes: [] });
-    }, [fnl_perceiveSend]);
+        // on every perceiver of the unit
+        for (const target of perceiveTargets)
+        {
+            fnl_perceiveSend(target, 'perceive.configure', { classes: [] });
+        }
+    }, [perceiveTargets, fnl_perceiveSend]);
 
     const fnl_trackerAIOnOff = useCallback((e) => {
         if (p_unit.m_tracker_ai.m_active === true)
         {
             fnl_trackerAIOff();
         }
-        else if (selectedClasses.length > 0)
-        {
-            fnl_perceiveSend('perceive.configure', { classes: selectedClasses });
-        }
         else
         {
-            // no staged selection — the unit default (all classes)
-            fnl_perceiveSend('perceive.restore', {});
+            for (const target of perceiveTargets)
+            {
+                const staged = selectedByNs[target.ns] ?? [];
+                if (staged.length > 0)
+                {
+                    fnl_perceiveSend(target, 'perceive.configure', { classes: staged });
+                }
+                else
+                {
+                    // no staged selection — the unit default (all classes)
+                    fnl_perceiveSend(target, 'perceive.restore', {});
+                }
+            }
         }
-    }, [p_unit, selectedClasses, fnl_trackerAIOff, fnl_perceiveSend]);
+    }, [p_unit, perceiveTargets, selectedByNs, fnl_trackerAIOff, fnl_perceiveSend]);
 
     const fnl_unSelectAll = useCallback((e) => {
-        setSelectedClasses([]);
+        setSelectedByNs({});
         fnl_trackerAIOff();
     }, [fnl_trackerAIOff]);
 
     const fnl_selectAll = useCallback((e) => {
-        if (classList.length === 0) return; // nothing to select
-        setSelectedClasses(classList);
-        if (trackerAiActive === true)
+        const next = {};
+        for (const target of perceiveTargets)
         {
-            fnl_perceiveSend('perceive.configure', { classes: classList });
+            if (target.classes.length === 0) continue;
+            next[target.ns] = target.classes;
+            if (trackerAiActive === true)
+            {
+                fnl_perceiveSend(target, 'perceive.configure', { classes: target.classes });
+            }
         }
-    }, [classList, trackerAiActive, fnl_perceiveSend]);
+        setSelectedByNs(next);
+    }, [perceiveTargets, trackerAiActive, fnl_perceiveSend]);
 
-    const fnl_handleCheckboxChange = useCallback((event, classLabel) => {
+    const fnl_handleCheckboxChange = useCallback((target, event, classLabel) => {
+        const current = selectedByNs[target.ns] ?? [];
         let newSelectedClasses;
 
         if (event.target.checked) {
-            newSelectedClasses = [...selectedClasses, classLabel];
+            newSelectedClasses = [...current, classLabel];
         } else {
-            newSelectedClasses = selectedClasses.filter(label => label !== classLabel);
+            newSelectedClasses = current.filter(label => label !== classLabel);
         }
 
         // Update the selection and then immediately re-configure a live
         // perceiver. An inactive one keeps the staged selection for the
         // next enable.
-        setSelectedClasses(newSelectedClasses);
+        setSelectedByNs({ ...selectedByNs, [target.ns]: newSelectedClasses });
         if (p_unit.m_tracker_ai.m_active === true)
         {
-            fnl_perceiveSend('perceive.configure', { classes: newSelectedClasses });
+            fnl_perceiveSend(target, 'perceive.configure', { classes: newSelectedClasses });
         }
         js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
-    }, [p_unit, selectedClasses, fnl_perceiveSend]);
+    }, [p_unit, selectedByNs, fnl_perceiveSend]);
 
 
     if ((js_siteConfig.CONST_FEATURE.DISABLE_TRACKING_AI === false)
@@ -179,8 +194,6 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
     if (p_unit === null || p_unit === undefined) return;
 
     //CODEBLOCK_START
-    const v_units = classList;
-    const len = v_units.length;
     const c_items = [];
 
     let v_follower_class = "bg-secondry";
@@ -208,25 +221,37 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
     }
 
 
-    for (let i = 0; i < len; ++i) {
-        const v_unit = v_units[i];
-        c_items.push(
-                    <div key={v_unit + key} className="dropdown-item">
-                        <div className="form-check">
-                            <input
-                                className="form-check-input"
-                                type="checkbox"
-                                value={v_unit}
-                                id={`checkbox-${v_unit}`}
-                                checked={selectedClasses.includes(v_unit)}
-                                onChange={(e) => fnl_handleCheckboxChange(e, v_unit)}
-                            />
-                            <label className="form-check-label" htmlFor={`checkbox-${v_unit}`}>
-                                {v_unit}
-                            </label>
+    // one class list per perceive member of the unit (MP-0269): a group
+    // header names the perceiver (its cam_id, else the namespace) and a
+    // checkbox change configures that member only
+    for (const target of perceiveTargets) {
+        const selectedClasses = selectedByNs[target.ns] ?? [];
+        const v_label = target.cam ?? target.ns;
+        if (perceiveTargets.length > 1)
+        {
+            c_items.push(
+                        <h6 key={'hdr-' + target.ns + key} className="dropdown-header">{v_label}</h6>
+                    );
+        }
+        for (const v_unit of target.classes) {
+            c_items.push(
+                        <div key={target.ns + '-' + v_unit + key} className="dropdown-item">
+                            <div className="form-check">
+                                <input
+                                    className="form-check-input"
+                                    type="checkbox"
+                                    value={v_unit}
+                                    id={`checkbox-${target.ns}-${v_unit}`}
+                                    checked={selectedClasses.includes(v_unit)}
+                                    onChange={(e) => fnl_handleCheckboxChange(target, e, v_unit)}
+                                />
+                                <label className="form-check-label" htmlFor={`checkbox-${target.ns}-${v_unit}`}>
+                                    {v_unit}
+                                </label>
+                            </div>
                         </div>
-                    </div>
-                );
+                    );
+            }
         }
 
         return (
