@@ -368,7 +368,14 @@ class ClssApprovalQueue extends React.Component {
                 <img src={e.url} alt={t('imgAlt', { tid: p_row.tid })}
                     title={t('imgAlt', { tid: p_row.tid })}
                     className="approval-queue-thumb me-2"
-                    onClick={() => this.fn_gotoTarget(p_row)} />
+                    role="button" tabIndex={0}
+                    onClick={() => this.fn_gotoTarget(p_row)}
+                    onKeyDown={(ev) => {
+                        if (ev.key !== 'Enter') return;
+                        // keep the document-level Enter (selected-row details) out of this
+                        ev.stopPropagation();
+                        this.fn_gotoTarget(p_row);
+                    }} />
             );
         }
         if (e !== undefined && e.req !== null && e.req !== undefined) {
@@ -430,7 +437,16 @@ class ClssApprovalQueue extends React.Component {
                                         className={'list-group-item py-1 px-2 approval-queue-row' +
                                             (i === sel ? ' approval-queue-row-selected' : '')}
                                         data-role="approval-row" data-kind={r.kind}
-                                        onClick={() => this.setState({ m_sel: i })}>
+                                        role="button" tabIndex={0}
+                                        onClick={() => this.setState({ m_sel: i })}
+                                        onKeyDown={(ev) => {
+                                            if (ev.key !== 'Enter') return;
+                                            // act on THIS row; the document-level
+                                            // Enter would open the previously selected one
+                                            ev.stopPropagation();
+                                            this.setState({ m_sel: i });
+                                            this.fn_openDetails(r);
+                                        }}>
                                         <div className="d-flex align-items-center flex-wrap">
                                             <span className="fw-bold me-2">{r.unit_name}</span>
                                             {this.fn_kindBadge(r.kind)}

@@ -97,8 +97,8 @@ function ClssTemplatePreview(p_props) {
                         : (c_body.trigger?.event !== undefined ? `on ${c_body.trigger.event}` : '?')}
                     {' → '}{c_body.end !== undefined ? `⏹ ${c_body.end}` : ''}
                     {c_body.gen !== undefined ? ` · gen ${c_body.gen.type}` : ''}
-                    {c_body.allocate !== undefined ? ' · alloc' : ''}
-                    {c_body.approval !== undefined ? ' · approval' : ''}
+                    {c_body.allocate !== undefined ? ` · ${fn_T('tplTagAlloc', 'alloc')}` : ''}
+                    {c_body.approval !== undefined ? ` · ${fn_T('tplTagApproval', 'approval')}` : ''}
                 </div>
                 <div className="d-flex flex-wrap gap-1 mt-1">
                     {c_steps.map((s, i) => (

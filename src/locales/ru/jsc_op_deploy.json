@@ -102,5 +102,10 @@
     "launchRevokeBtn": "Revoke",
     "launchRevoking": "revoking…",
     "launchGrantValid": "grant valid ({{left}} left)",
-    "launchGrantNone": "no launch grant — the unit waits for a live approval"
+    "launchGrantNone": "no launch grant — the unit waits for a live approval",
+    "verifyPlaceTip": "откройте вкладку «Карта», нарисуйте или привяжите место и повторите проверку",
+    "verifyPlaceIt": "указать",
+    "verifyRebindTip": "откройте вкладку «Карта» и перепривяжите сдвинутое место (подтверждение сохраняет старую позицию)",
+    "verifyRebind": "перепривязать на карте",
+    "bindAny": "любой"
 }

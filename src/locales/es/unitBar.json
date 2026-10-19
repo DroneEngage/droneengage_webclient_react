@@ -1,7 +1,6 @@
 {
   "online": "en línea",
   "offline": "sin conexión",
-  "armed": "Armado",
   "noSignalInfo": "sin información de señal",
   "takePhoto": "Tomar Foto",
   "storedImages": "Imágenes almacenadas: {{count}}",

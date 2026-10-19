@@ -1157,7 +1157,18 @@ class ClssRunTimelineRow extends React.Component {
                                 textShadow: c_ink.shadow,
                             }}
                             onMouseDown={(e) => e.stopPropagation()}
+                            role="button" tabIndex={0}
                             onClick={(e) => {
+                                e.stopPropagation();
+                                if (typeof this.props.p_onSeek === 'function') {
+                                    this.props.p_onSeek(l.t_ms);
+                                }
+                                if (typeof this.props.p_onFlashUnit === 'function') {
+                                    this.props.p_onFlashUnit(c_row.party_id);
+                                }
+                            }}
+                            onKeyDown={(e) => {
+                                if (e.key !== 'Enter') return;
                                 e.stopPropagation();
                                 if (typeof this.props.p_onSeek === 'function') {
                                     this.props.p_onSeek(l.t_ms);

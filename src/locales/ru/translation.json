@@ -55,7 +55,7 @@
   "distance.ft": " футов",
   "version_colon": "Версия:",
   "latest_version_colon": "новейшая версия",
-  "help_colon":"Справка:",
+  "help_colon": "Справка:",
   "status_colon": "Статус:",
   "memory_colon": "Память:",
   "health_colon": "Здоровье:",
@@ -82,7 +82,7 @@
   "operator_colon": "Оператор:",
   "data_state_colon": "Состояние Данных:",
   "last_active_colon": "Последняя активность:",
-  "download":"скачать",
+  "download": "скачать",
   "warning_config_change": "ПРЕДУПРЕЖДЕНИЕ! - Изменение конфигурации {{unitName}}",
   "are_you_sure_apply_settings": "Вы уверены, что хотите применить настройки",
   "yes": "ДА",
@@ -127,5 +127,9 @@
     "priority_critical": "Критично",
     "expires_title": "Срок действия (необязательно)",
     "post": "Опубликовать"
-  }
+  },
+  "actions_colon": "Действия:",
+  "capabilities": "Возможности",
+  "events_colon": "События:",
+  "state_colon": "Состояние:"
 }

@@ -841,10 +841,10 @@ export function ClssFlowView(p_props) {
                                 type: 'updateMission', role: p_block.role, id: p_block.mission,
                                 changes: { once_per: e.target.value === '' ? null : e.target.value },
                             })}>
-                            <option value="">once…</option>
-                            <option value="target">per target</option>
-                            <option value="event">per event</option>
-                            <option value="run">per run</option>
+                            <option value="">{fn_T('flowOncePh', 'once…')}</option>
+                            <option value="target">{fn_T('flowOnceTarget', 'per target')}</option>
+                            <option value="event">{fn_T('flowOnceEvent', 'per event')}</option>
+                            <option value="run">{fn_T('flowOnceRun', 'per run')}</option>
                         </select>
                     </React.Fragment>)}
             </React.Fragment>
@@ -908,7 +908,8 @@ export function ClssFlowView(p_props) {
                             {fn_countsText(c_ovNode.counts)}</span>)}
                     {p_block.hasAllocate === true && (
                         <span className="badge bg-warning text-dark" data-role="block-alloc"
-                            title="partitioned allocation (P4B)">alloc</span>)}
+                            title={fn_T('flowAllocTip', 'partitioned allocation (P4B)')}>
+                            {fn_T('flowAlloc', 'alloc')}</span>)}
                     {p_block.approval !== undefined && (
                         <select className={c_selectCls} data-role="block-approval" style={{ fontSize: '11px' }}
                             title={fn_T('flowApprovalTip', 'activation approval')}
@@ -1015,7 +1016,8 @@ export function ClssFlowView(p_props) {
                                 });
                             }
                         }} />
-                    <span className="text-muted" title="steps">{p_block.steps} st</span>
+                    <span className="text-muted" title={fn_T('flowStepsTip', 'steps')}>
+                        {p_block.steps} {fn_T('flowStepsAbbr', 'st')}</span>
                 </div>
                 {(p_block.inPorts.length > 0 || p_block.outPorts.length > 0) && (
                     <div className="d-flex justify-content-between mt-1" data-role="block-ports">
@@ -1035,7 +1037,7 @@ export function ClssFlowView(p_props) {
             className="border-bottom border-secondary pb-1 mb-1">
             <div className="d-flex align-items-center gap-1">
                 <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
-                    data-role="lane-collapse" title="collapse lane"
+                    data-role="lane-collapse" title={fn_T('flowLaneCollapseTip', 'collapse lane')}
                     onClick={() => fn_toggleSet(m_collRoles, p_lane.role, setCollRoles)}>
                     {p_lane.collapsed ? '▸' : '▾'}
                 </button>
@@ -1043,7 +1045,7 @@ export function ClssFlowView(p_props) {
                 {p_lane.isStatic === true && (
                     <span className="badge bg-secondary" data-role="lane-static"
                         title={fn_T('flowStaticTip', 'static role — no flight controller; sensor missions only')}>
-                        <i className="bi bi-broadcast" /> static</span>)}
+                        <i className="bi bi-broadcast" /> {fn_T('flowStatic', 'static')}</span>)}
             </div>
             {p_lane.collapsed !== true && (
                 <div className="text-muted" style={{ fontSize: '11px' }}>
@@ -1524,9 +1526,11 @@ export function ClssFlowView(p_props) {
                                         </text>)}
                                     <path d={c_d} fill="none" stroke="transparent" strokeWidth="10"
                                         style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                                        role="button" tabIndex={0}
                                         onMouseEnter={() => setHover(a.event)}
                                         onMouseLeave={() => setHover(null)}
-                                        onClick={() => fn_onArrowClick(a)}>
+                                        onClick={() => fn_onArrowClick(a)}
+                                        onKeyDown={(e) => { if (e.key === 'Enter') fn_onArrowClick(a); }}>
                                         <title>{`${a.event} → ${a.toLabel}`
                                             + (a.liveness === 'dead' ? ` — ${fn_T('flowDeadTip', 'dead')}` : ` (${a.liveness})`)
                                             + (c_fired > 0 ? ` — ${fn_T('flowFiredTip', 'fired')} ×${c_fired}` : '')
@@ -1585,7 +1589,7 @@ export function ClssFlowView(p_props) {
                             <button type="button" className="btn btn-outline-info btn-sm py-0"
                                 data-role="side-map"
                                 title={fn_T('flowJumpMapTip', 'edit nav positions on the Map tab')}
-                                onClick={fn_jumpMap}><i className="bi bi-map" /> Map</button>
+                                onClick={fn_jumpMap}><i className="bi bi-map" /> {fn_T('tab_map', 'Map')}</button>
                             <button type="button" className="btn btn-outline-secondary btn-sm py-0 ms-auto"
                                 data-role="side-close"
                                 onClick={() => setOpen(null)}>✕</button>
@@ -1776,10 +1780,10 @@ function ClssFlowSteps(p_props) {
     if (c_mis.gen !== undefined) {
         return (
             <div data-role="flow-steps-template">
-                <div className="text-muted">template — gen <span className="txt-theme-aware">{c_mis.gen.type}</span></div>
+                <div className="text-muted">{fn_T('flowTplGen', 'template — gen')} <span className="txt-theme-aware">{c_mis.gen.type}</span></div>
                 <pre className="text-muted mb-1" style={{ fontSize: '11px' }}>{JSON.stringify(c_mis.gen.params ?? {}, null, 1)}</pre>
                 {c_mis.allocate !== undefined && (
-                    <div className="text-muted">allocate: {c_mis.allocate.split} ×{c_mis.allocate.max_n}</div>)}
+                    <div className="text-muted">{fn_T('flowTplAlloc', 'allocate:')} {c_mis.allocate.split} ×{c_mis.allocate.max_n}</div>)}
             </div>
         );
     }
@@ -1809,10 +1813,18 @@ function ClssFlowSteps(p_props) {
             {c_steps.map((s, i) => (
                 <div key={'fs' + i + (s?.id ?? '')} data-role="flow-step"
                     className="d-flex flex-wrap align-items-center gap-1 mb-1 border-start border-secondary ps-1"
+                    role="button" tabIndex={0}
                     onClick={(e) => {
                         // P6-03B — a row click shares the step selection
                         // (pattern steps open their panel); buttons excluded.
                         if (e.target.closest('button') !== null || s?.id === undefined) return;
+                        js_opStore.fn_dispatch({
+                            type: 'select',
+                            selection: { role: p_props.role, mission: p_props.mission, step: s.id },
+                        });
+                    }}
+                    onKeyDown={(e) => {
+                        if (e.key !== 'Enter' || s?.id === undefined) return;
                         js_opStore.fn_dispatch({
                             type: 'select',
                             selection: { role: p_props.role, mission: p_props.mission, step: s.id },

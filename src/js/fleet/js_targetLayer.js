@@ -2,9 +2,11 @@
  * P4A-08 — js_targetLayer: the world-model target layer on the 2D map.
  *
  * Repaints on EE_worldModelChanged: one Leaflet circle per target
- * (radius = unc_m, colour by state — candidate yellow, confirmed red,
- * dismissed grey, served green) plus a centre dot that carries the
- * class/confidence label and opens the target popup on click.
+ * (radius = unc_m, styled by state — CVD-safe palette plus a non-colour
+ * cue: state word in the tooltip, dashed/dotted ring for
+ * dismissed/served, heavier ring for confirmed) plus a centre dot that
+ * carries the class/confidence/state label and opens the target popup
+ * on click.
  *
  * Leaflet is only up in the 2D map mode; while the 3D map owns the view
  * the store still tracks the table — the layer re-syncs when the 2D map
@@ -19,13 +21,17 @@ import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_worldModel } from './js_worldModel.js';
 import { mapPopupService } from '../services/map/mapPopupService.js';
 
-const WM_TARGET_COLORS = {
-    candidate: '#FFD700',   // yellow
-    confirmed: '#FF3333',   // red
-    dismissed: '#888888',   // grey
-    served:    '#2ECC71',   // green (P4B-08)
+/** Okabe-Ito-derived palette — the states stay separable under the
+ *  common colour-vision deficiencies (the old red/green confirmed/
+ *  served pair collapsed under deuteranopia). Ring dash and the tooltip
+ *  state word carry the non-colour cue. */
+const WM_TARGET_STYLES = {
+    candidate: { color: '#E69F00', weight: 2, dash: null  },  // orange
+    confirmed: { color: '#D55E00', weight: 3, dash: null  },  // vermillion
+    dismissed: { color: '#888888', weight: 2, dash: '4 4' },  // grey dashed
+    served:    { color: '#0072B2', weight: 2, dash: '2 4' },  // blue dotted
 };
-const WM_TARGET_COLOR_DEFAULT = '#FFD700';
+const WM_TARGET_STYLE_DEFAULT = { color: '#E69F00', weight: 2, dash: null };
 
 
 class CWorldTargetLayer {
@@ -71,25 +77,26 @@ class CWorldTargetLayer {
     }
 
     fn_upsert(p_map, p_t) {
-        const color = WM_TARGET_COLORS[p_t.st] ?? WM_TARGET_COLOR_DEFAULT;
-        const label = `${p_t.cls} ${(p_t.conf * 100).toFixed(0)}%`;
+        const c_st = WM_TARGET_STYLES[p_t.st] ?? WM_TARGET_STYLE_DEFAULT;
+        const label = `${p_t.cls} ${(p_t.conf * 100).toFixed(0)}% · ${p_t.st}`;
         let mark = this.m_marks.get(p_t.tid);
         if (mark === undefined) {
             const circle = L.circle([p_t.pos[0], p_t.pos[1]], {
                 radius: Math.max(1, p_t.unc_m),
-                color: color,
+                color: c_st.color,
                 weight: 1,
+                dashArray: c_st.dash,
                 fill: true,
-                fillColor: color,
+                fillColor: c_st.color,
                 fillOpacity: 0.18,
                 opacity: 0.9,
             }).addTo(p_map);
             const dot = L.circleMarker([p_t.pos[0], p_t.pos[1]], {
                 radius: 5,
-                color: color,
-                weight: 2,
+                color: c_st.color,
+                weight: c_st.weight,
                 fill: true,
-                fillColor: color,
+                fillColor: c_st.color,
                 fillOpacity: 0.9,
             }).addTo(p_map);
             dot.bindTooltip(label, { permanent: true, direction: 'top',
@@ -105,9 +112,11 @@ class CWorldTargetLayer {
         }
         mark.circle.setLatLng([p_t.pos[0], p_t.pos[1]]);
         mark.circle.setRadius(Math.max(1, p_t.unc_m));
-        mark.circle.setStyle({ color: color, fillColor: color });
+        mark.circle.setStyle({ color: c_st.color, fillColor: c_st.color,
+                               dashArray: c_st.dash });
         mark.dot.setLatLng([p_t.pos[0], p_t.pos[1]]);
-        mark.dot.setStyle({ color: color, fillColor: color });
+        mark.dot.setStyle({ color: c_st.color, fillColor: c_st.color,
+                            weight: c_st.weight });
         mark.dot.setTooltipContent(label);
     }
 

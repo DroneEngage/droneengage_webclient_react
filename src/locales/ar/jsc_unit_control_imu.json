@@ -31,7 +31,8 @@
     "telemetry": {
         "mode": "{{mode}} - الوضع",
         "connectTitle": "انقر للاتصال بـ FCB إذا لم يكن نشطًا",
-        "flightModeTitle": "وضع الطيران"
+        "flightModeTitle": "وضع الطيران",
+        "noFCB": "لا يوجد اتصال بوحدة التحكم في الطيران"
     },
     "distance": {
         "title": "مسافة الوحدة مني (موقع المتصفح)",

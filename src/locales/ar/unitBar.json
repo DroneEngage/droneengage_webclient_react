@@ -1,7 +1,6 @@
 {
   "online": "متصل",
   "offline": "غير متصل",
-  "armed": "مفعل",
   "noSignalInfo": "لا إشارة",
   "takePhoto": "صورة",
   "storedImages": "صور مخزنة: {{count}}",

@@ -55,5 +55,6 @@
   "tplItems": "éléments",
   "tplPathM": "chemin",
   "tplEta": "eta",
-  "tplSkipped": "ignoré"
+  "tplSkipped": "ignoré",
+  "tplFleetN": "aperçus alloués : diviser la région entre ce nombre d'enchérisseurs (vide = max_n du modèle)"
 }

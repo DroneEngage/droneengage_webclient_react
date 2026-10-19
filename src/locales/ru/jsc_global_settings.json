@@ -31,8 +31,10 @@
   "gcsShowMeTitle": "показать меня в списке GCS",
   "advancedOptionsLabel": "Расширенные настройки",
   "enableADSBLabel": "Включить ADSB",
-    "adsbRadiusLabel": "ADSB Radius",
+  "adsbRadiusLabel": "ADSB Radius",
   "enableAISStreamLabel": "Включить AIS",
   "enableWindLabel": "Включить стрелку ветра",
-  "enableSmoothMovementLabel": "Smooth movement"
+  "enableSmoothMovementLabel": "Smooth movement",
+  "helpTipsLabel": "Подсказки",
+  "resetHelpTips": "Сбросить"
 }

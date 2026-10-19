@@ -31,8 +31,10 @@
   "gcsShowMeTitle": "إظهاري في قائمة GCS",
   "advancedOptionsLabel": "الخيارات المتقدمة",
   "enableADSBLabel": "تفعيل ADSB",
-    "adsbRadiusLabel": "ADSB Radius",
+  "adsbRadiusLabel": "ADSB Radius",
   "enableAISStreamLabel": "تفعيل AIS",
   "enableWindLabel": "تفعيل سهم الرياح",
-  "enableSmoothMovementLabel": "Smooth movement"
+  "enableSmoothMovementLabel": "Smooth movement",
+  "helpTipsLabel": "تلميحات المساعدة",
+  "resetHelpTips": "إعادة تعيين"
 }

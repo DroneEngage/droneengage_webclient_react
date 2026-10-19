@@ -33,6 +33,8 @@
     "enableADSBLabel": "Activer ADSB",
     "adsbRadiusLabel": "ADSB Radius",
     "enableAISStreamLabel": "Activer AIS",
-  "enableWindLabel": "Activer la flèche du vent",
-  "enableSmoothMovementLabel": "Smooth movement"
+    "enableWindLabel": "Activer la flèche du vent",
+    "enableSmoothMovementLabel": "Smooth movement",
+    "helpTipsLabel": "Astuces d'aide",
+    "resetHelpTips": "Réinitialiser"
 }

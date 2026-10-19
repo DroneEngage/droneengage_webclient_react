@@ -1,7 +1,6 @@
 {
   "online": "в сети",
   "offline": "не в сети",
-  "armed": "Вооружён",
   "noSignalInfo": "нет информации о сигнале",
   "takePhoto": "Сделать фото",
   "storedImages": "Сохранённые изображения: {{count}}",

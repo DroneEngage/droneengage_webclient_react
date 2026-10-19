@@ -280,7 +280,9 @@ class ClssRunCard extends React.Component {
                         ? <span data-role="run-card-mission-id"
                             className={'cursor_hand ' + (this.props.p_fleetMission === c.mission_id ? 'text-info' : 'txt-theme-aware')}
                             title={fn_T('runCardMissionMap', 'show/hide this mission on the map')}
-                            onClick={() => this.props.p_onMissionToggle(c.party_id, c.mission_id)}>
+                            role="button" tabIndex={0}
+                            onClick={() => this.props.p_onMissionToggle(c.party_id, c.mission_id)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') this.props.p_onMissionToggle(c.party_id, c.mission_id); }}>
                             {c.mission_id}</span>
                         : <span className="txt-theme-aware">{c.mission_id || '—'}</span>}
                     {c.mission_state !== '' &&

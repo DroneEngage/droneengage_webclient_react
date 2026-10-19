@@ -386,7 +386,9 @@ export function ClssPlanStoryView() {
                 data-state={t === null ? 'unknown'
                     : future ? 'future' : 'past'}
                 className={'psv-msg' + (m_sel === m.id ? ' sel' : '')}
-                onClick={() => fn_select(m.id)}>
+                role="button" tabIndex={0}
+                onClick={() => fn_select(m.id)}
+                onKeyDown={(e) => { if (e.key === 'Enter') fn_select(m.id); }}>
                 <span className="psv-num">{m.num}</span>
                 <span className="psv-t">{typeof t === 'number' ? `T+${fn_mmss(t)}` : 'T+--:--'}</span>
                 <span className="psv-route">{m.from} -&gt; {m.to}</span>
@@ -395,7 +397,7 @@ export function ClssPlanStoryView() {
                 {m.event !== undefined && assumedEv.has(m.event) && m.op_from === null && (
                     <span className="psv-assumed">{fn_T('storyAssumed', 'assumed')}</span>)}
                 {flag !== undefined && (
-                    <span className={`psv-flag psv-flag-${flag}`} title="finding">!</span>)}
+                    <span className={`psv-flag psv-flag-${flag}`} title={fn_T('storyFindingTip', 'finding')}>!</span>)}
             </div>);
     });
 
@@ -454,7 +456,7 @@ export function ClssPlanStoryView() {
             <div className="psv-panels">
                 <div className="psv-left" data-role="psv-timeline">
                     <svg className="psv-svg" viewBox={`0 0 ${C_TL_W} ${TL_H}`}
-                        role="img" aria-label="predicted timeline">
+                        role="img" aria-label={fn_T('storyTimelineAria', 'predicted timeline')}>
                         {/* phase strip */}
                         {phases.map((p, i) => {
                             const nx = i + 1 < phases.length ? phases[i + 1].t_ms : c_endMs;
@@ -552,13 +554,13 @@ export function ClssPlanStoryView() {
                         : (<>
                             <div><strong>{selMsg.num}</strong> {selMsg.from} -&gt; {selMsg.to}</div>
                             <div className="psv-detail-l">{selMsg.label}</div>
-                            {selMsg.event !== undefined && <div>event {selMsg.event}</div>}
-                            <div>kind {selMsg.kind} · liveness {selMsg.liveness}
+                            {selMsg.event !== undefined && <div>{fn_T('storyEventLbl', 'event')} {selMsg.event}</div>}
+                            <div>{fn_T('storyKindLbl', 'kind')} {selMsg.kind} · {fn_T('storyLivenessLbl', 'liveness')} {selMsg.liveness}
                                 {times[selMsg.id] !== null
                                     ? ` · T+${fn_mmss(times[selMsg.id])}`
                                     : ` · ${fn_T('storyTimeUnknown', 'time unknown')}`}</div>
                             {selMsg.op_to !== null && (
-                                <div className="psv-detail-node">node {selMsg.op_to}</div>)}
+                                <div className="psv-detail-node">{fn_T('storyNodeLbl', 'node')} {selMsg.op_to}</div>)}
                             {flags.has(selMsg.id) && (
                                 <div className="psv-flag-line">{
                                     fn_T('storyFlag', 'a verifier finding touches this message')}</div>)}

@@ -12,5 +12,10 @@
     "noFindings": "no verifier findings",
     "verifyAckTip": "acknowledge each warning before deploy — the keys are stored with the package",
     "verifyErrTip": "verifier errors block deploy",
-    "verifyWarnTip": "acknowledge every warning first"
+    "verifyWarnTip": "acknowledge every warning first",
+    "dynCheck": "Comprobar plantillas",
+    "dynRunning": "Muestreando…",
+    "dynTip": "muestrear las plantillas por el pipeline de instanciación real en un worker (P5-06)",
+    "previewCase": "Previsualizar este caso",
+    "previewTip": "abrir la vista previa de la plantilla en el ancla y tamaño de flota de este contraejemplo"
 }

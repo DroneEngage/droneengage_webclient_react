@@ -19,7 +19,7 @@
  * load legal (unbound refs warn at validation) while PLC-001 keeps
  * deploy blocked until every placeholder is truly bound.
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { validateOperation } from '../../../js/core/mission/validate';
@@ -102,6 +102,15 @@ export function ClssAiImportDialog({ p_onClose }) {
     const [m_report, setReport] = useState(null);
     const m_opFileRef = useRef(null);
     const m_siteFileRef = useRef(null);
+
+    // Esc closes — keyboard operators expect it from a dialog-shaped panel
+    useEffect(() => {
+        const fn_onKey = (e) => {
+            if (e.key === 'Escape') { e.stopPropagation(); p_onClose?.(); }
+        };
+        window.addEventListener('keydown', fn_onKey);
+        return () => window.removeEventListener('keydown', fn_onKey);
+    }, [p_onClose]);
 
     const fn_load = () => {
         const c_diags = [];

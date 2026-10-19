@@ -55,7 +55,7 @@
   "distance.ft": " ft",
   "version_colon": "Version:",
   "latest_version_colon": "Dernière Version:",
-  "help_colon":"Aide:",
+  "help_colon": "Aide:",
   "status_colon": "Statut:",
   "memory_colon": "Mémoire:",
   "health_colon": "Santé:",
@@ -82,7 +82,7 @@
   "operator_colon": "Opérateur:",
   "data_state_colon": "État des Données:",
   "last_active_colon": "Dernière Activité:",
-  "download":"Télécharger",
+  "download": "Télécharger",
   "warning_config_change": "AVERTISSEMENT! - Changement de configuration {{unitName}}",
   "are_you_sure_apply_settings": "Êtes-vous sûr de vouloir appliquer les paramètres",
   "yes": "OUI",
@@ -127,5 +127,9 @@
     "priority_critical": "Critique",
     "expires_title": "Expire (facultatif)",
     "post": "Publier"
-  }
+  },
+  "actions_colon": "Actions :",
+  "capabilities": "Capacités",
+  "events_colon": "Événements :",
+  "state_colon": "État :"
 }

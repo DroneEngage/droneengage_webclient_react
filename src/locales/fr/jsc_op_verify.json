@@ -12,5 +12,10 @@
     "noFindings": "no verifier findings",
     "verifyAckTip": "acknowledge each warning before deploy — the keys are stored with the package",
     "verifyErrTip": "verifier errors block deploy",
-    "verifyWarnTip": "acknowledge every warning first"
+    "verifyWarnTip": "acknowledge every warning first",
+    "dynCheck": "Vérifier les modèles",
+    "dynRunning": "Échantillonnage…",
+    "dynTip": "échantillonner les modèles via le pipeline d'instanciation réel dans un worker (P5-06)",
+    "previewCase": "Aperçu de ce cas",
+    "previewTip": "ouvrir l'aperçu du modèle à l'ancre et à la taille de flotte de ce contre-exemple"
 }

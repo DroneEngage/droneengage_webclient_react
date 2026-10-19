@@ -31,8 +31,10 @@
   "gcsShowMeTitle": "mostrarme en la lista de GCS",
   "advancedOptionsLabel": "Opciones avanzadas",
   "enableADSBLabel": "Habilitar ADSB",
-    "adsbRadiusLabel": "ADSB Radius",
+  "adsbRadiusLabel": "ADSB Radius",
   "enableAISStreamLabel": "Habilitar AIS",
   "enableWindLabel": "Habilitar flecha de viento",
-  "enableSmoothMovementLabel": "Smooth movement"
+  "enableSmoothMovementLabel": "Smooth movement",
+  "helpTipsLabel": "Consejos de ayuda",
+  "resetHelpTips": "Restablecer"
 }

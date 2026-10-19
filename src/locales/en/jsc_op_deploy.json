@@ -102,5 +102,10 @@
     "launchRevokeBtn": "Revoke",
     "launchRevoking": "revoking…",
     "launchGrantValid": "grant valid ({{left}} left)",
-    "launchGrantNone": "no launch grant — the unit waits for a live approval"
+    "launchGrantNone": "no launch grant — the unit waits for a live approval",
+    "verifyPlaceTip": "open the Map tab and draw or bind the place, then Re-verify",
+    "verifyPlaceIt": "place it",
+    "verifyRebindTip": "open the Map tab and re-bind the moved place (an ack keeps the old position)",
+    "verifyRebind": "rebind on map",
+    "bindAny": "any"
 }

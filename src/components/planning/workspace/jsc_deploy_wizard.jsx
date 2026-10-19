@@ -295,7 +295,7 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                                     {c_bound.length}/{c_range.min === c_range.max ? c_range.min : `${c_range.min}-${c_range.max}`}
                                 </span>
                                 <span className="text-muted small">
-                                    {c_role?.vehicle ?? 'any'}
+                                    {c_role?.vehicle ?? fn_T('bindAny', 'any')}
                                     {(c_role?.requires ?? []).length > 0
                                         && ` · ${fn_T('requires', 'requires')} ${c_role.requires.join(', ')}`}
                                     {(() => { const n = js_opDeploy.fn_fenceCount(roleName, null);

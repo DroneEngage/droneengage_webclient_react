@@ -74,6 +74,18 @@ export function ClssSaveTemplateDialog(p_props) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    // Esc closes — keyboard operators expect it from a dialog-shaped panel
+    useEffect(() => {
+        const fn_onKey = (e) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                p_props.p_onClose?.();
+            }
+        };
+        window.addEventListener('keydown', fn_onKey);
+        return () => window.removeEventListener('keydown', fn_onKey);
+    }, [p_props]);
+
     const fn_onList = useCallback((p_payload) => {
         const c_r = fn_listPayload(p_payload, m_rqList.current);
         if (c_r === null) return;

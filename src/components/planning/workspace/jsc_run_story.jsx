@@ -610,7 +610,9 @@ export function ClssRunStory(p_props) {
                             (b.grey === true ? ' de-run-story-beat-grey' : '') +
                             (m_jump === b.key ? ' de-run-story-jump' : '')}
                         title={b.title}
-                        onClick={() => fn_onBeat(b)}>
+                        role="button" tabIndex={0}
+                        onClick={() => fn_onBeat(b)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') fn_onBeat(b); }}>
                         <span className="text-muted me-1">{fn_storyClockText(b.t_ms)}</span>
                         <span className="me-1">{fn_unitLabel(b.unit)}</span>
                         {b.parts.map((p, i) => (p.link !== undefined) ? (

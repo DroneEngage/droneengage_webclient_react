@@ -54,7 +54,7 @@
   "distance.ft": " قدم",
   "version_colon": "الإصدار:",
   "latest_version_colon": "التحديث:",
-  "help_colon":"مساعدة:",
+  "help_colon": "مساعدة:",
   "status_colon": "الحالة:",
   "memory_colon": "الذاكرة:",
   "health_colon": "الصحة:",
@@ -81,7 +81,7 @@
   "operator_colon": "المشغل:",
   "data_state_colon": "حالة البيانات:",
   "last_active_colon": "آخر نشاط:",
-  "download":"تحميل",
+  "download": "تحميل",
   "warning_config_change": "تحذير! - تغيير التكوين {{unitName}}",
   "are_you_sure_apply_settings": "هل أنت متأكد من أنك تريد تطبيق الإعدادات",
   "yes": "نعم",
@@ -112,5 +112,24 @@
     "priority_critical": "حرج",
     "expires_title": "ينتهي في (اختياري)",
     "post": "نشر"
-  }
+  },
+  "actions_colon": "الإجراءات:",
+  "capabilities": "القدرات",
+  "depilot": {
+    "title": "DE-P:",
+    "label": "DE-PILOT",
+    "off": "إيقاف",
+    "changing_alt": "تغيير الارتفاع",
+    "stab": "تثبيت",
+    "track": "تتبع",
+    "idle": "خامل",
+    "unknown": "مجهول",
+    "disabled": "معطل",
+    "change_altitude": "تغيير الارتفاع",
+    "stabilization": "التثبيت",
+    "tracking": "التتبع"
+  },
+  "events_colon": "الأحداث:",
+  "login.gcsIdLabel": "معرف GCS",
+  "state_colon": "الحالة:"
 }

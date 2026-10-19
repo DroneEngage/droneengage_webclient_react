@@ -55,5 +55,6 @@
   "tplItems": "ítems",
   "tplPathM": "ruta",
   "tplEta": "eta",
-  "tplSkipped": "omitido"
+  "tplSkipped": "omitido",
+  "tplFleetN": "vistas previas asignadas: divide la región entre este número de postores (vacío = max_n de la plantilla)"
 }

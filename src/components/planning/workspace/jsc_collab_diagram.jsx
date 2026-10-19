@@ -570,7 +570,13 @@ export class ClssCollabDiagram extends React.Component {
                     data-count={sends > 1 ? sends : undefined}
                     data-dim={dimmed ? '1' : '0'}
                     data-focus={sel ? '1' : undefined}
+                    role="button" tabIndex={0}
                     onClick={(e) => {
+                        e.stopPropagation();
+                        this.props.fn_onSelect?.(sel ? null : m.id);
+                    }}
+                    onKeyDown={(e) => {
+                        if (e.key !== 'Enter') return;
                         e.stopPropagation();
                         this.props.fn_onSelect?.(sel ? null : m.id);
                     }}>
@@ -663,7 +669,14 @@ export class ClssCollabDiagram extends React.Component {
                     data-dim={dim ? '1' : '0'}
                     data-focus={a.id === actorSel ? '1' : undefined}
                     transform={`translate(${p.x},${p.y})`}
+                    role="button" tabIndex={0}
                     onClick={(e) => {
+                        e.stopPropagation();
+                        this.props.fn_onActorSelect?.(
+                            a.id === actorSel ? null : a.id);
+                    }}
+                    onKeyDown={(e) => {
+                        if (e.key !== 'Enter') return;
                         e.stopPropagation();
                         this.props.fn_onActorSelect?.(
                             a.id === actorSel ? null : a.id);
@@ -717,7 +730,12 @@ export class ClssCollabDiagram extends React.Component {
                         this.props.fn_onSelect?.(null);
                         this.props.fn_onActorSelect?.(null);
                     }}
-                    role="img" aria-label="collaboration diagram">
+                    onKeyDown={(e) => {
+                        if (e.key !== 'Escape') return;
+                        this.props.fn_onSelect?.(null);
+                        this.props.fn_onActorSelect?.(null);
+                    }}
+                    role="img" tabIndex={0} aria-label={fn_T('collab.diagram.aria', 'collaboration diagram')}>
                     {c_static && <style>{C_STATIC_CSS}</style>}
                     <defs>
                         <radialGradient id="cb-glow-grad">

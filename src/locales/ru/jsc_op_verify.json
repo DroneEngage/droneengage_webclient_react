@@ -12,5 +12,10 @@
     "noFindings": "no verifier findings",
     "verifyAckTip": "acknowledge each warning before deploy — the keys are stored with the package",
     "verifyErrTip": "verifier errors block deploy",
-    "verifyWarnTip": "acknowledge every warning first"
+    "verifyWarnTip": "acknowledge every warning first",
+    "dynCheck": "Проверить шаблоны",
+    "dynRunning": "Выборка…",
+    "dynTip": "прогнать шаблоны через реальный конвейер инстанцирования в worker (P5-06)",
+    "previewCase": "Просмотр случая",
+    "previewTip": "открыть предпросмотр шаблона с якорем и размером флота этого контрпримера"
 }

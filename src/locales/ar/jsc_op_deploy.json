@@ -102,5 +102,10 @@
     "launchRevokeBtn": "Revoke",
     "launchRevoking": "revoking…",
     "launchGrantValid": "grant valid ({{left}} left)",
-    "launchGrantNone": "no launch grant — the unit waits for a live approval"
+    "launchGrantNone": "no launch grant — the unit waits for a live approval",
+    "verifyPlaceTip": "افتح تبويب الخريطة وارسم المكان أو اربطه ثم أعد التحقق",
+    "verifyPlaceIt": "ضعه",
+    "verifyRebindTip": "افتح تبويب الخريطة وأعد ربط المكان المنقول (الإقرار يبقي الموضع القديم)",
+    "verifyRebind": "إعادة الربط على الخريطة",
+    "bindAny": "أي"
 }

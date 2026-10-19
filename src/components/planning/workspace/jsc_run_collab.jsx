@@ -48,7 +48,7 @@ const fn_deltaBadge = (p_ms) => {
     const cls = 'rcb-delta' + (p_ms > C_LATE_MS ? ' rcb-delta-late' : '');
     return <span className={cls} data-role="rcb-delta">
         {s >= 0 ? `+${s}` : `${s}`}{fn_T('runCollabSecs', 's')}
-        {fn_T('runCollabDeltaSuffix', p_ms >= 0 ? ' late' : ' early')}
+        {p_ms >= 0 ? fn_T('runCollabLate', ' late') : fn_T('runCollabEarly', ' early')}
     </span>;
 };
 
@@ -202,7 +202,9 @@ export class ClssRunCollab extends React.Component {
                         <div key={r.key}
                             className={'rcb-row' + (r.key === c_sel ? ' sel' : '')}
                             data-role="rcb-row" data-state={r.state}
-                            onClick={() => this.fn_select(r.key, r.t, r.unit)}>
+                            role="button" tabIndex={0}
+                            onClick={() => this.fn_select(r.key, r.t, r.unit)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') this.fn_select(r.key, r.t, r.unit); }}>
                             <span className="rcb-num">{r.num}</span>
                             <span className="rcb-t">T+{fn_tplus(r.t, c_t0)}</span>
                             {fn_deltaBadge(r.delta)}
