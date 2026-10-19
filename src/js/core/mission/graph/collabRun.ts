@@ -12,7 +12,11 @@
  * null time — the run knows *that* it arrived, not *who* sent it — and
  * the observation lands in `extra` instead. Mission activations with a
  * manual trigger bind the 'start' self-messages; mission->mission
- * 'switch' edges bind the branch-taken arrows.
+ * 'switch' edges bind the branch-taken arrows. A 'received' sighting
+ * no fired edge covers (passive //listen arrivals, trigger-driven
+ * reactions) binds the still-unformed planned message on its
+ * role->role route — or mints an observed 'o<N>' arrow on the
+ * returned `graph` when the plan expresses none.
  *
  * Everything the run saw that the plan cannot express — takeovers,
  * operator actions, allocation rounds, wm lifecycles, approvals,
@@ -38,7 +42,7 @@ import {
     COLLAB_ACTOR_UNKNOWN, COLLAB_SCHEMA, COLLAB_GEN,
     type CollabGraph, type CollabActor, type CollabMessage,
 } from './collab';
-import type { RunGraph, RunGraphNode } from './runGraph';
+import { fn_runResponses, type RunGraph, type RunGraphNode } from './runGraph';
 import type { PredictedTimeline } from './predict';
 
 /* ------------------------------------------------------------------ *
@@ -75,6 +79,9 @@ export interface CollabRunTimes {
     firedBy: Record<string, string>;
     /** observed facts with no static match (see CollabRunExtra). */
     extra: CollabRunExtra[];
+    /** set only when proven receptions needed arrows the plan lacks —
+     *  the plan's graph plus the observed 'o<N>' messages/actors. */
+    graph?: CollabGraph;
 }
 
 /** the observed-only view fn_collabFromRun builds (no plan loaded). */
@@ -273,7 +280,131 @@ export function fn_collabTimes(p_collab: CollabGraph,
             received.add(d.env);
         }
     }
-    for (const d of p_run.deliveries ?? []) {
+
+    /* proven receptions draw the line to their receiver even when no
+     * gate fired: a still-unformed planned message on the same
+     * (from-role -> to-role, event) route binds the arrival — the
+     * latch feeds every queued consumer on that route — and what the
+     * plan never expressed mints an observed 'o<N>' message appended
+     * to the returned graph. */
+    const actorFor = (p_unit: string): string => {
+        if (p_unit === '' || p_unit === '?') return COLLAB_ACTOR_UNKNOWN;
+        if (p_unit === 'self') return COLLAB_ACTOR_WM;
+        if (roleOf.has(p_unit) === true) return roleOf.get(p_unit) ?? '';
+        return `unit:${p_unit}`;
+    };
+    const deliveries = (p_run.deliveries ?? [])
+        .map((d, i) => ({ d, i }))
+        .sort((a, b) => a.d.t_ms - b.d.t_ms || a.i - b.i);
+    const drawn = new Set<number>();   // delivery indexes already drawn
+    const obs: { t_ms: number; ord: number; from: string; to: string;
+        event: string; firedBy: string }[] = [];
+    for (const { d, i } of deliveries) {
+        if (d.via !== 'received' || d.dst === '@fleet') continue;
+        if (d.env !== undefined && d.env !== '' &&
+            covered.has(`${d.env}|${d.dst}`) === true) continue;
+        drawn.add(i);
+        const from = actorFor(d.src);
+        const to = actorFor(d.dst);
+        let matched = false;
+        for (const m of p_collab.messages) {
+            if (m.event === undefined || m.event !== d.event ||
+                m.to !== to || m.from !== from) continue;
+            matched = true;
+            if (used.has(m.id) !== true && times[m.id] === null) {
+                used.add(m.id);
+                times[m.id] = d.t_ms;
+                if (d.src !== '' && d.src !== '?') {
+                    firedBy[m.id] = d.src;
+                }
+            }
+        }
+        if (matched !== true) {
+            obs.push({
+                t_ms: d.t_ms, ord: i, from, to, event: d.event,
+                firedBy: (d.src !== '?' && d.src !== '') ? d.src : '',
+            });
+        }
+    }
+    /* receiver -> source links: a unit that acted on another unit's
+     * event draws back to that event's source role. */
+    const responses = fn_collabResponses(p_run, actorFor);
+    let c_graph: CollabGraph | null = null;
+    if (obs.length > 0 || responses.length > 0) {
+        const actors = new Map(p_collab.actors.map((a) => [a.id, a]));
+        const ensureActor = (p_id: string): void => {
+            if (actors.has(p_id) === true) return;
+            actors.set(p_id, p_id.startsWith('@')
+                ? { id: p_id, kind: 'external',
+                    name: p_id === COLLAB_ACTOR_UNKNOWN ? '?'
+                        : p_id.slice(1),
+                    icon: C_OBS_EXT_ICONS[p_id] ?? 'unknown' }
+                : { id: p_id, kind: 'role',
+                    name: p_id.startsWith('unit:')
+                        ? p_id.slice(5) : p_id,
+                    icon: 'unit' });
+        };
+        let maxNum = 0;
+        for (const m of p_collab.messages) {
+            const v = parseInt(m.num, 10);
+            if (Number.isNaN(v) !== true && v > maxNum) maxNum = v;
+        }
+        /* one arrow per (from, to, event) — repeats collapse into a
+         * count, the arrow's time its latest latch. */
+        const grouped = new Map<string,
+            { ord: number; t0: number; t1: number; n: number;
+              from: string; to: string; event: string;
+              firedBy: string }>();
+        for (const d of obs) {
+            const key = `${d.from}|${d.to}|${d.event}`;
+            const g = grouped.get(key);
+            if (g === undefined) {
+                grouped.set(key, { ...d, t0: d.t_ms, t1: d.t_ms, n: 1 });
+            } else {
+                g.n += 1;
+                if (d.t_ms >= g.t1) {
+                    g.t1 = d.t_ms;
+                    if (d.firedBy !== '') g.firedBy = d.firedBy;
+                }
+            }
+        }
+        const minted: CollabMessage[] = [];
+        [...grouped.values()].sort((a, b) => a.t0 - b.t0 || a.ord - b.ord)
+            .forEach((d, i) => {
+                const num = ++maxNum;
+                const id = `o${num}`;
+                ensureActor(d.from);
+                ensureActor(d.to);
+                minted.push({
+                    id, num: String(num), from: d.from, to: d.to,
+                    kind: 'release',
+                    event: d.event !== '' ? d.event : undefined,
+                    label: d.event !== '' ? d.event : 'event',
+                    op_from: null, op_to: null, edge: null,
+                    liveness: 'internal', depth: num, dead: false,
+                    count: d.n > 1 ? d.n : undefined,
+                });
+                times[id] = d.t1;
+                if (d.firedBy !== '') firedBy[id] = d.firedBy;
+            });
+        for (const r of responses) {
+            const num = ++maxNum;
+            const id = `o${num}`;
+            ensureActor(r.from);
+            ensureActor(r.to);
+            minted.push(fn_responseMsg(id, num, r));
+            times[id] = r.t1;
+            firedBy[id] = r.unit;
+        }
+        c_graph = {
+            ...p_collab,
+            actors: [...actors.values()],
+            messages: [...p_collab.messages, ...minted],
+        };
+    }
+
+    for (const { d, i } of deliveries) {
+        if (drawn.has(i) === true) continue;
         if (d.env !== undefined && d.env !== '' &&
             (covered.has(`${d.env}|${d.dst}`) === true ||
              (d.dst === '@fleet' &&
@@ -293,7 +424,53 @@ export function fn_collabTimes(p_collab: CollabGraph,
     }
 
     extra.sort((a, b) => a.t_ms - b.t_ms);
-    return { times, units, firedBy, extra };
+    return { times, units, firedBy, extra,
+        ...(c_graph !== null ? { graph: c_graph } : {}) };
+}
+
+/** one receiver -> source arrow (repeat reactions collapse). */
+interface CollabResponse {
+    from: string;      // the reacting actor
+    to: string;        // the source actor
+    event: string;     // the source event
+    trigger: string;
+    unit: string;      // the reacting party (arrow highlight)
+    t0: number;
+    t1: number;
+    n: number;
+}
+
+function fn_collabResponses(p_run: RunGraph,
+    p_actor: (p_unit: string) => string): CollabResponse[] {
+    const grouped = new Map<string, CollabResponse>();
+    for (const r of fn_runResponses(p_run)) {
+        const from = p_actor(r.dst);
+        const to = p_actor(r.src);
+        if (from === to) continue;
+        const key = `${from}|${to}|${r.event}`;
+        const g = grouped.get(key);
+        if (g === undefined) {
+            grouped.set(key, { from, to, event: r.event, trigger: r.trigger,
+                unit: r.dst, t0: r.t_rx, t1: r.t_rx, n: 1 });
+        } else {
+            g.n += 1;
+            if (r.t_rx >= g.t1) { g.t1 = r.t_rx; g.unit = r.dst; }
+        }
+    }
+    return [...grouped.values()].sort((a, b) => a.t0 - b.t0);
+}
+
+function fn_responseMsg(p_id: string, p_num: number,
+    p_r: CollabResponse): CollabMessage {
+    return {
+        id: p_id, num: String(p_num), from: p_r.from, to: p_r.to,
+        kind: 'response', event: p_r.event,
+        label: `responded to ${p_r.event}` +
+            (p_r.trigger !== p_r.event ? ` (${p_r.trigger})` : ''),
+        op_from: null, op_to: null, edge: null,
+        liveness: 'internal', depth: p_num, dead: false,
+        count: p_r.n > 1 ? p_r.n : undefined,
+    };
 }
 
 /* ------------------------------------------------------------------ *
@@ -453,6 +630,17 @@ export function fn_collabFromRun(p_run: RunGraph): CollabRunObserved {
         times[id] = d.t1;
         if (d.firedBy !== '') firedBy[id] = d.firedBy;
     });
+
+    /* receiver -> source links (see fn_collabTimes) */
+    let num = lanes.length;
+    for (const r of fn_collabResponses(p_run, actorForUnit)) {
+        const id = `r${++num}`;
+        ensure(r.from);
+        ensure(r.to);
+        messages.push(fn_responseMsg(id, num, r));
+        times[id] = r.t1;
+        firedBy[id] = r.unit;
+    }
 
     /* observed units that never sent a fired edge still get an actor —
      * the units-by-role panel needs them. */

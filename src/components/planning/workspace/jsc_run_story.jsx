@@ -15,7 +15,9 @@
  * time-scaled sequence diagram: 'fired' edges are arrows between unit
  * lanes at their fleet times (dashed when inferred — a late any_of
  * arrival or a non-releasing all_of term — and a grey stub when an end
- * is a placeholder), 'switch' edges are diamond markers on the lane.
+ * is a placeholder), 'switch' edges are diamond markers on the lane,
+ * and a unit that acted on another unit's event gets a 'response' link
+ * from its lane (at the latch) back to the source lane (at the emit).
  * fn_storyLaneLabels lays the same beats out on the lanes so the
  * narrative is also written on the bars.
  *
@@ -26,6 +28,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import i18n from '../../../js/i18n.js';
 import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
+import { fn_runResponses } from '../../../js/core/mission/graph/runGraph';
 import './jsc_run_story.css';
 
 function fn_T(p_key, p_default, p_opts) {
@@ -308,8 +311,13 @@ function fn_edgeTitle(p_e, p_from, p_to) {
  * emit's lane (at its fleet time) to the released lane (at the edge's
  * fleet time), 'switch' edges become lane markers. Dashed = inferred
  * (late any_of arrival / non-releasing all_of term); a grey stub when
- * an end is a placeholder or has no lane. Returns descriptors:
- * {kind:'arrow'|'stub'|'marker', x1,y1,x2,y2|x,y, dashed, grey, title}.
+ * an end is a placeholder or has no lane. A 'fired' edge that crosses
+ * units (fn_runResponses — the receiver acted on the source's event)
+ * draws instead as a 'response' link from the receiver's lane at its
+ * latch back to the source's lane at the emit; receptions nobody acted
+ * on draw nothing. Returns descriptors:
+ * {kind:'arrow'|'stub'|'marker'|'response', x1,y1,x2,y2|x,y, dashed,
+ * grey, title}.
  */
 export function fn_storyEdges(p_graph, p_laneY, p_x, p_t0, p_t1) {
     const c_out = [];
@@ -317,11 +325,35 @@ export function fn_storyEdges(p_graph, p_laneY, p_x, p_t0, p_t1) {
     const c_lo = p_x(p_t0);
     const c_hi = p_x(p_t1);
     const clamp = (p_v) => Math.min(c_hi, Math.max(c_lo, p_v));
+
+    /* cross-unit reactions: a link from the receiver (at its latch
+     * of the envelope) back to the event's source (at the emit) — the
+     * unit listened to that event and acted on it. Receptions nobody
+     * acted on draw nothing. */
+    const c_resp = new Set();
+    for (const r of fn_runResponses(p_graph)) {
+        c_resp.add(`${r.from}|${r.to}|${r.t_act}`);
+        if (Math.max(r.t_rx, r.t_emit) < p_t0 ||
+            Math.min(r.t_rx, r.t_emit) > p_t1) continue;
+        const c_y1 = p_laneY.get(r.dst);
+        const c_y2 = p_laneY.get(r.src);
+        if (c_y1 === undefined || c_y2 === undefined) continue;
+        c_out.push({
+            kind: 'response', x1: clamp(p_x(r.t_rx)), y1: c_y1,
+            x2: clamp(p_x(r.t_emit)), y2: c_y2, grey: false, dashed: true,
+            // the timeline snaps x1 onto the receiver's own lane dot
+            dst: r.dst, t_rx: r.t_rx, t_act: r.t_act,
+            title: `${r.dst} acted on ${r.event} from ${r.src}` +
+                (r.trigger !== r.event ? ` (${r.trigger})` : ''),
+        });
+    }
+
     for (const e of p_graph.edges) {
         if (e.t_ms < p_t0 || e.t_ms > p_t1) continue;
         const c_from = p_graph.nodes[e.from];
         const c_to = p_graph.nodes[e.to];
         if (c_from === undefined || c_to === undefined) continue;
+        if (c_resp.has(`${e.from}|${e.to}|${e.t_ms}`)) continue;  // drawn above
         const c_title = fn_edgeTitle(e, c_from, c_to);
         const c_x2 = clamp(p_x(e.t_ms));
         if (e.kind === 'switch') {

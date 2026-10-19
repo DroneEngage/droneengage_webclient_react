@@ -46,6 +46,9 @@ const GRAPH = {
         'env/e7': fn_node('env/e7', 'emit', 's1', T0 + 22_000, {
             event: 'drop.ready', env: 'e7', seen_by: ['s1', 's3'],
         }),
+        'env/e8': fn_node('env/e8', 'emit', 's1', T0 + 40_000, {
+            event: 'task.done', env: 'e8', seen_by: ['s1', 's3'],
+        }),
         's3/sweep#1': fn_node('s3/sweep#1', 'mission', 's3', T0, {
             act: 1, mission: 'sweep', label: 'sweep', state: 'active',
             t_close: null,
@@ -84,6 +87,20 @@ const GRAPH = {
         { kind: 'switch', from: 's1/search#1', to: 's1/return#1',
             t_ms: T0 + 70_000, seen_by: ['s1'], cause: 'env/e7',
             event: 'drop.ready' },
+    ],
+    deliveries: [
+        // e7's latch on s3 — where the response link starts
+        { t_ms: T0 + 22_050, src: 's1', dst: 's3', event: 'drop.ready',
+            env: 'e7', via: 'received' },
+        // task.done reached s3 but released nothing — no link
+        { t_ms: T0 + 45_000, src: 's1', dst: 's3', event: 'task.done',
+            env: 'e8', via: 'received' },
+        // addressed but never latched — no action, no arrow
+        { t_ms: T0 + 46_000, src: 's1', dst: 's9', event: 'task.done',
+            env: 'e9', via: 'addressed' },
+        // a 'self'-sourced latch — no lane on the source end
+        { t_ms: T0 + 47_000, src: 'self', dst: 's3', event: 'sys.target_new',
+            via: 'received' },
     ],
 };
 
@@ -170,13 +187,21 @@ describe('fn_storyEdges — the sequence-diagram geometry', () => {
     const c_x = (t) => (t - T0) / 100;     // 1 s -> 10 px
     const c_edges = fn_storyEdges(GRAPH, c_laneY, c_x, T0, T0 + 90_000);
 
-    test('a fired edge is an arrow between the two lanes', () => {
-        const c_a = c_edges.find((e) => e.kind === 'arrow' &&
-            Math.abs(e.x2 - 600) < 0.01 && Math.abs(e.y2 - 49) < 0.01);
-        expect(c_a).not.toBeUndefined();
-        expect(Math.abs(c_a.x1 - 220)).toBeLessThan(0.01);
-        expect(c_a.y1).toBe(15);
-        expect(c_a.grey).toBe(false);
+    test('a cross-unit reaction is a response link from the receiver ' +
+        'back to the source', () => {
+        // s3 latched s1's drop.ready (22.05 s) and acted on it: the link
+        // runs from s3's lane at the latch up to s1's lane at the emit
+        const c_r = c_edges.filter((e) => e.kind === 'response');
+        expect(c_r.length).toBe(1);
+        expect(Math.abs(c_r[0].x1 - 220.5)).toBeLessThan(0.01);
+        expect(c_r[0].y1).toBe(49);
+        expect(Math.abs(c_r[0].x2 - 220)).toBeLessThan(0.01);
+        expect(c_r[0].y2).toBe(15);
+        expect(c_r[0].grey).toBe(false);
+        expect(c_r[0].title).toBe('s3 acted on drop.ready from s1');
+        // the releasing fired edge is not drawn a second time
+        expect(c_edges.some((e) => e.kind === 'arrow' &&
+            Math.abs(e.x2 - 600) < 0.01)).toBe(false);
     });
 
     test('a late arrival draws dashed', () => {
@@ -206,9 +231,28 @@ describe('fn_storyEdges — the sequence-diagram geometry', () => {
         expect(Math.abs(c_m.x - 700)).toBeLessThan(0.01);
     });
 
+    test('a reception nobody acted on draws nothing', () => {
+        // task.done reached s3 but released nothing; addressed / 'self'
+        // deliveries never draw either
+        expect(c_edges.some((e) => e.kind === 'deliver')).toBe(false);
+        expect(c_edges.some((e) => (e.title ?? '').includes('task.done')))
+            .toBe(false);
+    });
+
+    test('without a recorded latch the link sits at the emit', () => {
+        const c_g = { ...GRAPH, deliveries: [] };
+        const c_r = fn_storyEdges(c_g, c_laneY, c_x, T0, T0 + 90_000)
+            .find((e) => e.kind === 'response');
+        expect(Math.abs(c_r.x1 - 220)).toBeLessThan(0.01);
+        expect(Math.abs(c_r.x2 - 220)).toBeLessThan(0.01);
+    });
+
     test('edges outside the window are skipped', () => {
+        // only the response link (emit + latch at ~22 s) is in view
         const c_cut = fn_storyEdges(GRAPH, c_laneY, c_x, T0, T0 + 30_000);
-        expect(c_cut.length).toBe(0);
+        expect(c_cut.map((e) => e.kind)).toEqual(['response']);
+        expect(fn_storyEdges(GRAPH, c_laneY, c_x, T0 + 75_000, T0 + 90_000)
+            .length).toBe(0);
     });
 });
 

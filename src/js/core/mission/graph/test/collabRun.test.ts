@@ -195,6 +195,92 @@ describe('collabRun — the plan join', () => {
             e.label === 'abort wide_search')).toBe(true);
     });
 
+    test('a proven reception binds the planned delivery arrow even ' +
+        'without a gate release', () => {
+        // s3 latches s1's drop.ready (EVENT_IN sighting) but no gate
+        // ever fired on it — the plan's arrow still gets a time.
+        const g = fn_runGraphReplay(fn_mergeReplay([
+            {
+                unit: 's1', name: 'S1', role: 'scout',
+                lines: [
+                    `${T0} READY - - RUN boot`,
+                    `${T0 + 500} RUNNING drop 1 EMIT emit drop.ready id=e9`,
+                ],
+            },
+            {
+                unit: 's3', name: 'S3', role: 'searcher',
+                lines: [
+                    `${T0} READY - - RUN boot`,
+                    `${T0 + 800} RUNNING serve 1 ` +
+                        'EVENT_IN event drop.ready id=e9 src=s1',
+                ],
+            },
+        ], RUN, 'sar'), OPG);
+        const d = (g.deliveries ?? []).find((x) => x.via === 'received');
+        expect(d).toBeDefined();
+        const j = fn_collabTimes(COLLAB, g);
+        const m = fn_delivery('drop.ready')!;
+        expect(j.times[m.id]).toBe(T0 + 800);
+        expect(j.firedBy[m.id]).toBe('s1');
+        // bound to the planned arrow — nothing synthetic, no extra
+        expect(j.graph).toBeUndefined();
+        expect(j.extra.some((e) => e.event === 'drop.ready'))
+            .toBe(false);
+    });
+
+    test('a reception the plan never expressed mints an observed ' +
+        'arrow on the returned graph', () => {
+        // s3 emits mystery.ping; s1 latches it — no consumer in OPG.
+        const g = fn_runGraphReplay(fn_mergeReplay([
+            {
+                unit: 's3', name: 'S3', role: 'searcher',
+                lines: [
+                    `${T0} READY - - RUN boot`,
+                    `${T0 + 500} RUNNING ghost 1 ` +
+                        'EMIT emit mystery.ping id=z1',
+                ],
+            },
+            {
+                unit: 's1', name: 'S1', role: 'scout',
+                lines: [
+                    `${T0} READY - - RUN boot`,
+                    `${T0 + 800} RUNNING drop 1 ` +
+                        'EVENT_IN event mystery.ping id=z1 src=s3',
+                ],
+            },
+        ], RUN, 'sar'), OPG);
+        const j = fn_collabTimes(COLLAB, g);
+        const m = j.graph?.messages.find(
+            (c) => c.event === 'mystery.ping');
+        expect(m).toBeDefined();
+        expect(m!.from).toBe('searcher');
+        expect(m!.to).toBe('scout');
+        expect(j.times[m!.id]).toBe(T0 + 800);
+        expect(j.firedBy[m!.id]).toBe('s3');
+        // the drawn arrow is not duplicated as an extra row
+        expect(j.extra.some((e) => e.event === 'mystery.ping'))
+            .toBe(false);
+    });
+
+    test('an addressed send with no proven receiver stays an extra — ' +
+        'no arrow is minted', () => {
+        const s = fn_live();
+        s.fn_noteEvent({
+            senderID: 's1', receivedAt: T0 + 850,
+            entry: {
+                v: 1, src: 's1', run: RUN, n: 'ev.free',
+                id: 'e11', t: T0 + 850,
+            },
+        });
+        const g = fn_runGraph(s.fn_run(RUN)!, OPG);
+        const j = fn_collabTimes(COLLAB, g);
+        // the only minted arrow is s3's response to drop.ready
+        expect(j.graph!.messages.filter((m) => m.id.startsWith('o'))
+            .map((m) => [m.kind, m.event])).toEqual([['response', 'drop.ready']]);
+        expect(j.extra.some((e) => e.event === 'ev.free' &&
+            e.to === '@fleet')).toBe(true);
+    });
+
     test('a delivery into an unplanned consumer is an extra, not a ' +
         'matched message', () => {
         const s = fn_live();
@@ -230,7 +316,8 @@ describe('collabRun — observed-only (no plan)', () => {
         'groups actors by role', () => {
         const g = fn_runGraph(fn_live().fn_run(RUN)!, null);
         const o = fn_collabFromRun(g);
-        expect(o.graph.messages.length).toBe(1);
+        // the fired edge + the receiver's response back to its source
+        expect(o.graph.messages.length).toBe(2);
         expect(o.graph.messages[0].num).toBe('1');
         expect(o.graph.messages[0].from).toBe('scout');
         expect(o.graph.messages[0].to).toBe('searcher');
@@ -238,6 +325,12 @@ describe('collabRun — observed-only (no plan)', () => {
         expect(o.times[o.graph.messages[0].id]).toBe(T0 + 800);
         expect(o.units.scout).toEqual(['s1']);
         expect(o.units.searcher).toEqual(['s3']);
+        const r = o.graph.messages[1];
+        expect(r.kind).toBe('response');
+        expect(r.from).toBe('searcher');
+        expect(r.to).toBe('scout');
+        expect(r.event).toBe('drop.ready');
+        expect(o.firedBy[r.id]).toBe('s3');
         const roles = o.graph.actors.filter((a) => a.kind === 'role')
             .map((a) => a.id);
         expect(roles).toContain('scout');
@@ -266,15 +359,16 @@ describe('collabRun — observed-only (no plan)', () => {
         });
         const g = fn_runGraph(s.fn_run(RUN)!, null);
         const o = fn_collabFromRun(g);
-        expect(o.graph.messages.length).toBe(2);
+        expect(o.graph.messages.filter((c) => c.kind !== 'response').length)
+            .toBe(2);
         const m = o.graph.messages.find((c) => c.event === 'ev.free');
         expect(m).toBeDefined();
         expect(m!.from).toBe('scout');
         expect(m!.to).toBe('@fleet');
         expect(o.graph.actors.some((a) => a.id === '@fleet')).toBe(true);
         // drop.ready's broadcast send is subsumed by its proven release
-        expect(o.graph.messages
-            .filter((c) => c.event === 'drop.ready').length).toBe(1);
+        expect(o.graph.messages.filter((c) => c.event === 'drop.ready' &&
+            c.kind !== 'response').length).toBe(1);
     });
 
     test('an addressed emit draws a direct arrow to the target role',

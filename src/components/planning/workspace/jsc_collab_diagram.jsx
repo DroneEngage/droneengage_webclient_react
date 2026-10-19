@@ -126,6 +126,9 @@ function fn_actorColor(p_actor) {
     return EXT[p_actor.id] ?? '#adb5bd';
 }
 
+/** the run views' receiver -> source 'response' arrow colour. */
+const C_RESPONSE_COLOR = '#40c057';
+
 /** brighten a '#rrggbb' toward white by f in [0,1] — the send-count
  *  heat on repeated arrows. */
 function fn_heatColor(p_color, p_f) {
@@ -349,7 +352,7 @@ export class ClssCollabDiagram extends React.Component {
      * and B->A land on opposite sides automatically and same-direction
      * arrows fan out.
      */
-    fn_curve(p_from, p_to, p_slot) {
+    fn_curve(p_from, p_to, p_slot, p_endGap = C_ACTOR_R + 3) {
         const mx = (p_from.x + p_to.x) / 2;
         const my = (p_from.y + p_to.y) / 2;
         const dx = p_to.x - p_from.x;
@@ -366,7 +369,11 @@ export class ClssCollabDiagram extends React.Component {
                 y: p.y + ((q.y - p.y) / d) * (C_ACTOR_R + 3) };
         };
         const a = trim(p_from, c);
-        const b = trim(c, p_to);
+        const b = (() => {
+            const d = Math.hypot(c.x - p_to.x, c.y - p_to.y) || 1;
+            return { x: p_to.x + ((c.x - p_to.x) / d) * p_endGap,
+                y: p_to.y + ((c.y - p_to.y) / d) * p_endGap };
+        })();
         return { a, b, c };
     }
 
@@ -517,7 +524,10 @@ export class ClssCollabDiagram extends React.Component {
                     y: from.y + Math.sin(-Math.PI / 4 + i * 0.9) * (C_ACTOR_R + 26),
                 };
             } else {
-                const cv = this.fn_curve(from, to, slot);
+                // a response arrow's head lands on the sender's rim
+                const cv = m.kind === 'response'
+                    ? this.fn_curve(from, to, slot, C_ACTOR_R + 1)
+                    : this.fn_curve(from, to, slot);
                 d = `M ${cv.a.x} ${cv.a.y} Q ${cv.c.x} ${cv.c.y} ${cv.b.x} ${cv.b.y}`;
                 const u = 0.5;
                 labelAt = this.fn_bezier(cv, u);
@@ -544,9 +554,19 @@ export class ClssCollabDiagram extends React.Component {
             if (sends > 1) {
                 arrowStyle.strokeWidth = 1.6 + Math.min(sends - 1, 8) * 0.4;
             }
+            // receiver -> source: the unit acted on that event
+            const response = m.kind === 'response';
+            if (response) {
+                arrowStyle.stroke = C_RESPONSE_COLOR;
+                arrowStyle.markerEnd = 'url(#cb-resp-head)';
+                arrowStyle.strokeDasharray = '2 4';
+                arrowStyle.strokeLinecap = 'round';
+                arrowStyle.strokeWidth = 1.8;
+            }
             arrows.push(
                 <g key={m.id} className="cb-msg" data-mid={m.id}
                     data-state={state} data-num={m.num}
+                    data-kind={m.kind}
                     data-count={sends > 1 ? sends : undefined}
                     data-dim={dimmed ? '1' : '0'}
                     data-focus={sel ? '1' : undefined}
@@ -559,8 +579,22 @@ export class ClssCollabDiagram extends React.Component {
                     <path className="cb-arrow" d={d} style={arrowStyle} />
                     <path className="cb-hit" d={d} />
                     <g className="cb-badge" transform={`translate(${labelAt.x},${labelAt.y})`}>
-                        <rect x="-13" y="-8" width="26" height="16" rx="8" />
-                        <text x="0" y="4" textAnchor="middle">{m.num}</text>
+                        {response ? (() => {
+                            /* the reacting unit's name in a green pill —
+                             * the event chips stay yellow */
+                            const name = this.props.p_firedBy?.get?.(m.id) ?? m.from;
+                            const w = Math.max(26, name.length * 6.6 + 12);
+                            return (<g data-role="cb-resp-badge">
+                                <rect x={-w / 2} y="-8" width={w} height="16" rx="8"
+                                    style={{ fill: 'rgba(64,192,87,0.18)',
+                                        stroke: C_RESPONSE_COLOR }} />
+                                <text x="0" y="4" textAnchor="middle"
+                                    style={{ fill: C_RESPONSE_COLOR }}>{name}</text>
+                            </g>);
+                        })() : (<>
+                            <rect x="-13" y="-8" width="26" height="16" rx="8" />
+                            <text x="0" y="4" textAnchor="middle">{m.num}</text>
+                        </>)}
                         {this.props.p_deltas?.has?.(m.id) && (
                             <text className={'cb-delta' +
                                     (this.props.p_deltas.get(m.id) > 60000
@@ -690,6 +724,11 @@ export class ClssCollabDiagram extends React.Component {
                             <stop offset="0%" stopColor="rgba(80,140,255,0.16)" />
                             <stop offset="100%" stopColor="rgba(80,140,255,0)" />
                         </radialGradient>
+                        {/* run views: the receiver -> source 'response' head */}
+                        <marker id="cb-resp-head" markerWidth="8" markerHeight="8"
+                            refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+                            <path d="M0,0 L8,4 L0,8 z" fill={C_RESPONSE_COLOR} />
+                        </marker>
                     </defs>
                     <circle cx={C_CX} cy={C_CY} r={C_R_OUT + 40}
                         fill="url(#cb-glow-grad)" />

@@ -15,7 +15,9 @@
  * p_model ReplayModel) into the runtime story graph, 'fired' edges
  * draw as arrows between unit lanes at their fleet times (dashed when
  * inferred, grey stubs for placeholder ends), 'switch' edges draw as
- * diamond markers, the ClssRunStory panel under the timeline lists
+ * diamond markers, a unit that acted on another unit's event draws a
+ * green 'response' link from its lane back to the event's source, the
+ * ClssRunStory panel under the timeline lists
  * the graph as beats — a click seeks the replay cursor / flashes the
  * unit's lane — and the same beats are written on the lanes' bars
  * (fn_storyLaneLabels, the 'labels' toggle).
@@ -682,6 +684,17 @@ export class ClssRunTimeline extends React.Component {
         const c_edges = (c_rg !== null)
             ? fn_storyEdges(c_rg.view, c_laneY, c_xf, c_t0, c_t0 + c_span)
             : [];
+        // a response link starts on the receiver's own dot: the first
+        // lane mark between its latch and its reaction (the event-in /
+        // approval dot), else the latch instant
+        for (const a of c_edges) {
+            if (a.kind !== 'response') continue;
+            const c_row = c_rows.find((r) => r.party_id === a.dst);
+            const c_m = (c_row?.marks ?? [])
+                .filter((m) => m.t >= a.t_rx && m.t <= a.t_act)
+                .sort((p, q) => p.t - q.t)[0];
+            if (c_m !== undefined) a.x1 = c_xf(c_m.t);
+        }
 
         // the beats written on the lanes — each label clipped to the
         // next one's start on the same lane so texts never overlap
@@ -913,11 +926,25 @@ export class ClssRunTimeline extends React.Component {
                                         strokeWidth="0.5">
                                         <title>{a.title}</title>
                                     </path>
+                                ) : (a.kind === 'response') ? (
+                                    /* receiver dot -> sender lane: thin
+                                     * dotted, closed by a horizontal T */
+                                    <g key={i} data-role="run-tl-edge"
+                                        data-kind="response">
+                                        <line x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2}
+                                            stroke="#40c057" strokeWidth="1.2"
+                                            strokeDasharray="2 3"
+                                            strokeLinecap="round" />
+                                        <line x1={a.x2 - 6} y1={a.y2} x2={a.x2 + 6} y2={a.y2}
+                                            stroke="#40c057" strokeWidth="1.6" />
+                                        <title>{a.title}</title>
+                                    </g>
                                 ) : (
                                     <line key={i} data-role="run-tl-edge"
                                         data-kind={a.kind}
                                         x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2}
-                                        stroke={a.grey === true ? '#adb5bd' : '#ffd43b'}
+                                        stroke={a.grey === true ? '#adb5bd'
+                                            : '#ffd43b'}
                                         strokeWidth="1.4" opacity="0.9"
                                         strokeDasharray={a.dashed === true ? '5 3' : undefined}
                                         markerEnd={a.grey === true

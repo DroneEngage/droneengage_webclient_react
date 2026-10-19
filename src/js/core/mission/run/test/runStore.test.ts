@@ -268,3 +268,17 @@ describe('CRunStore — roster + events + dirty drain', () => {
         expect(row2.pos_age_s).toBeNull();
     });
 });
+
+describe('CRunStore — P4A-04 seen delta', () => {
+    test('1087 seen deltas accumulate; empty heartbeats and resends keep the log', () => {
+        const s = new CRunStore();
+        const a = { n: 'sdr.signal', src: 'sdr1', t: 10, eid: 'e1' };
+        const b = { n: 'scan.begin', src: 'sdr1', t: 5 };
+        s.fn_noteStatus(PARTY, fn_status({ seen: [b] } as any), 1000, 5_000_000);
+        s.fn_noteStatus(PARTY, fn_status({ seen: [a] } as any), 1100, 5_000_100);
+        s.fn_noteStatus(PARTY, fn_status({}), 1200, 5_000_200);              // heartbeat
+        s.fn_noteStatus(PARTY, fn_status({ seen: [b, a] } as any), 1300, 5_000_300); // restore resend
+        const u = s.fn_unit(RUN, PARTY)!;
+        expect(u.status.seen.map((e) => e.n)).toEqual(['scan.begin', 'sdr.signal']);
+    });
+});

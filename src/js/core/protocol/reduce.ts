@@ -813,6 +813,9 @@ function reduceSupervisorStatus(unit: CAndruavUnit, msg: Message): ReduceResult 
             // P4F-06 — the launch-grant block (grant state + standby
             // preflight); absent while the role has no launch envelope
             launch: (p.launch !== null && typeof p.launch === 'object') ? p.launch : null,
+            // P4A-04 — the event log's fresh latches (delta rows since
+            // the unit's last push); the run graph's reception proof
+            seen: Array.isArray(p.seen) ? p.seen : [],
         } }],
         events: [{ name: js_event.EE_unitSupervisorUpdated, payload: unit }],
     };

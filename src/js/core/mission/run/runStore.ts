@@ -268,6 +268,27 @@ function fn_eventSummary(p_p: unknown): string {
     return (s.length > 120) ? s.slice(0, 117) + '...' : s;
 }
 
+/** the per-unit event-log cap the GCS keeps (de_comm caps at 128). */
+const RUN_SEEN_MAX = 512;
+
+/** append a 1087 'seen' delta to the kept log, skipping repeats. */
+function fn_mergeSeen(p_old: SupervisorEventSeen[] | undefined,
+    p_new: SupervisorEventSeen[]): SupervisorEventSeen[] {
+    const prev = p_old ?? [];
+    if (p_new.length === 0) return prev;
+    const key = (e: SupervisorEventSeen): string =>
+        (e.eid !== undefined && e.eid !== '') ? e.eid : `${e.n}|${e.src}|${e.t}`;
+    const have = new Set(prev.map(key));
+    const out = prev.slice();
+    for (const e of p_new) {
+        const k = key(e);
+        if (have.has(k)) continue;
+        have.add(k);
+        out.push(e);
+    }
+    return out.length > RUN_SEEN_MAX ? out.slice(out.length - RUN_SEEN_MAX) : out;
+}
+
 export class CRunStore {
 
     private m_runs = new Map<string, RunState>();
@@ -405,7 +426,9 @@ export class CRunStore {
         s.caps_ok = (typeof p_sv.caps_ok === 'boolean') ? p_sv.caps_ok : null;
         s.wm_div = (p_sv.wm !== null && typeof p_sv.wm === 'object' &&
             Array.isArray(p_sv.wm.div)) ? p_sv.wm.div : [];
-        s.seen = Array.isArray(p_sv.seen) ? p_sv.seen : [];
+        // P4A-04: 'seen' is a delta (rows latched since the unit's last
+        // push) - append, dropping repeats (a restore resends the log)
+        s.seen = fn_mergeSeen(s.seen, Array.isArray(p_sv.seen) ? p_sv.seen : []);
         s.status_rx_ms = p_rx_ms;
         s.status_fleet_ms = p_fleet_ms;
 

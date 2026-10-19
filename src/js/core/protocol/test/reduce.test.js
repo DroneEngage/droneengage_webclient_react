@@ -1053,6 +1053,23 @@ describe('TASK-P2-12 supervisor (1087/1088)', () => {
         expect(result.events[0].payload).toBe(unit);
     });
 
+    test('DE_Supervisor_Status: seen (P4A-04) lands as the latch rows or []', () => {
+        const rows = [
+            { n: 'sdr.signal', src: 'uav-2', eid: 'e-1', t: 1727431200 },
+            { n: 'sys.target_new', src: 'self', via: 'local' },
+        ];
+        const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1',
+            { eng: 'v2', st: 'RUNNING', seen: rows });
+        const sv = fn_reduce(makeUnit(), fn_decode(raw, 1)).patches[0].value;
+        expect(sv.seen).toEqual(rows);
+
+        // absent on older de_comm -> empty
+        const bare = fn_reduce(makeUnit(), fn_decode(frame(
+            CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1',
+            { eng: 'v2', st: 'RUNNING' }), 1));
+        expect(bare.patches[0].value.seen).toEqual([]);
+    });
+
     test('DE_Supervisor_Status: minimal payload defaults stack/wait', () => {
         const raw = frame(CONST_TYPE_AndruavMessage_DE_Supervisor_Status, 'uav-1',
             { eng: 'v2', st: 'READY' });

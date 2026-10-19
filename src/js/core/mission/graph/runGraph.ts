@@ -268,6 +268,18 @@ function fn_causeKind(p_by: string): 'cond' | 'fact' | 'time_at' | null {
     return null;
 }
 
+/** one world-model fusion on a unit: target tid <- fact event/src. */
+interface WmFusion {
+    t_ms: number;
+    tid: string;
+    upd: boolean;
+    event: string;
+    src: string;
+}
+
+const RE_FACT_NEW = /^FACT_NEW\s+(\S+)\s+src=(\S+)\s+id=(\S+)/;
+const RE_WM_FUSE = /^(WM_NEW|WM_UPDATE)\s+(\S+)/;
+
 interface PendingCause {
     event: string;
     env: string;
@@ -283,8 +295,8 @@ interface GraphUnitCtx {
     name: string;
     /** absolute count of history entries consumed (incl. dropped). */
     seen: number;
-    /** P4A-04: sv.seen sighting keys already folded (the list is
-     *  re-reported in full on every 1087). */
+    /** P4A-04: sv.seen sighting keys already folded (the run store
+     *  keeps the accumulated log - each 1087 carries only a delta). */
     seen_evs: Set<string>;
     cur_act: string | null;      // nav-lane activation node id
     cur_mission: string | null;
@@ -341,6 +353,12 @@ export class CRunGraphBuilder {
     /** event name -> emit node ids in creation order. */
     private m_by_event = new Map<string, string[]>();
     private m_models: ReplayModel[] = [];
+    /** unit -> its world-model fusions in journal order: the fact
+     *  (event + emitter) behind each WM_NEW/WM_UPDATE, so a local
+     *  sys.target_* trigger binds the remote emit that caused it. */
+    private m_wm_fused = new Map<string, WmFusion[]>();
+    /** live 'seen' fusion rows already recorded. */
+    private m_wm_live = new Set<string>();
 
     constructor(p_op?: OpGraph | null) {
         this.m_op = fn_opLookup(p_op);
@@ -380,6 +398,8 @@ export class CRunGraphBuilder {
             // P4A-04: the 1087 'seen' list is the live feed's reception
             // proof — each entry's eid binds the exact emit envelope.
             const sv_seen = unit.status.seen;
+            this.fn_liveFusions(unit.party_id, sv_seen,
+                unit.status.status_fleet_ms ?? 0);
             for (let i = 0; i < sv_seen.length; ++i) {
                 const se = sv_seen[i];
                 const key = (se.eid !== undefined && se.eid !== '')
@@ -435,7 +455,10 @@ export class CRunGraphBuilder {
         /* GEN/GEN_STEP provenance first — the generated lanes' static
          * targets are known before the fold entries that use them. */
         for (const e of p_model.stream) {
-            if (e.line.kind !== 'GEN' && e.line.kind !== 'GEN_STEP') continue;
+            // de_comm journals GEN/GEN_STEP as their own kind or as a
+            // NOTE whose text opens with the tag
+            if (e.line.kind !== 'GEN' && e.line.kind !== 'GEN_STEP' &&
+                /^GEN(?:_STEP)?\s/.test(e.line.text) !== true) continue;
             const ctx = this.fn_unitCtx(e.unit, null);
             const gm = RE_GEN.exec(e.line.text);
             if (gm !== null) {
@@ -448,6 +471,8 @@ export class CRunGraphBuilder {
             const gs = RE_GEN_STEP.exec(e.line.text);
             if (gs !== null) ctx.gen_inst.set(`${gs[1]}:${gs[2]}`, gs[3]);
         }
+
+        this.fn_wmFusions(p_model);
 
         const obs: GraphObs[] = [];
         for (const fold of p_model.units) {
@@ -800,6 +825,93 @@ export class CRunGraphBuilder {
         });
     }
 
+    /** per unit: which fact (event + emitter) each WM_NEW/WM_UPDATE
+     *  fused — the journal's FACT_NEW names it, its short id prefixes
+     *  the target tid (a target's tid is its founding envelope id). */
+    private fn_wmFusions(p_model: ReplayModel): void {
+        const facts = new Map<string, Map<string, { event: string; src: string }>>();
+        for (const e of p_model.stream) {
+            const text = e.line.text;
+            const fm = RE_FACT_NEW.exec(text);
+            if (fm !== null) {
+                let f = facts.get(e.unit);
+                if (f === undefined) { f = new Map(); facts.set(e.unit, f); }
+                f.set(fm[3], { event: fm[1], src: fm[2] });
+                continue;
+            }
+            const wm = RE_WM_FUSE.exec(text);
+            if (wm === null) continue;
+            const f = facts.get(e.unit);
+            let fact: { event: string; src: string } | undefined;
+            if (f !== undefined) {
+                for (const [sid, v] of f) {
+                    if (wm[2].indexOf(sid) === 0) fact = v;
+                }
+            }
+            let arr = this.m_wm_fused.get(e.unit);
+            if (arr === undefined) { arr = []; this.m_wm_fused.set(e.unit, arr); }
+            arr.push({
+                t_ms: e.t_ms, tid: wm[2], upd: wm[1] === 'WM_UPDATE',
+                event: fact?.event ?? '', src: fact?.src ?? '',
+            });
+        }
+    }
+
+    /**
+     * The live twin of fn_wmFusions: a unit's 1087 'seen' log carries
+     * its own sys.target_new/update latches (src 'self') whose payload
+     * tid is the founding envelope id — the remote fact the world model
+     * fused. Timed at the unit's latch of that fact when the log has
+     * it (fleet clock), else the row's own fleet stamp / the status.
+     */
+    private fn_liveFusions(p_unit: string,
+        p_seen: readonly { n?: string; src?: string; t?: number;
+            eid?: string; p?: unknown }[], p_status_ms: number): void {
+        for (const se of p_seen) {
+            const upd = se.n === 'sys.target_update';
+            if (se.n !== 'sys.target_new' && upd === false) continue;
+            if (se.src !== undefined && se.src !== '' && se.src !== 'self' &&
+                se.src !== p_unit) continue;
+            const pl = (se.p !== null && typeof se.p === 'object')
+                ? se.p as { tid?: unknown } : null;
+            const tid = typeof pl?.tid === 'string' ? pl.tid : '';
+            if (tid === '') continue;
+            const key = `${p_unit}|${se.n}|${tid}|${se.t ?? ''}`;
+            if (this.m_wm_live.has(key)) continue;
+            this.m_wm_live.add(key);
+            const fact = p_seen.find((x) => x.eid === tid);
+            const t_ms = (typeof fact?.t === 'number' && fact.t > 0) ? fact.t
+                : ((typeof se.t === 'number' && se.t > 0) ? se.t : p_status_ms);
+            let arr = this.m_wm_fused.get(p_unit);
+            if (arr === undefined) { arr = []; this.m_wm_fused.set(p_unit, arr); }
+            arr.push({ t_ms, tid, upd, event: fact?.n ?? '',
+                src: fact?.src ?? '' });
+            arr.sort((a, b) => a.t_ms - b.t_ms);
+        }
+    }
+
+    /**
+     * A local sys.target_new/update cause ('src=self') names no
+     * envelope: map it to the fact the unit's world model fused just
+     * before — the latest matching WM_NEW/WM_UPDATE — so the fired
+     * edge starts at the remote emitter (sdr1's sdr.signal) rather
+     * than a 'self' stub. null when no fusion is known.
+     */
+    private fn_wmCause(p_ctx: GraphUnitCtx, p_event: string,
+        p_src: string, p_t_ms: number): PendingCause | null {
+        const upd = p_event === 'sys.target_update';
+        if (p_event !== 'sys.target_new' && upd === false) return null;
+        if (p_src !== '' && p_src !== 'self' && p_src !== p_ctx.unit) return null;
+        let best: WmFusion | null = null;
+        for (const w of this.m_wm_fused.get(p_ctx.unit) ?? []) {
+            if (w.t_ms > p_t_ms) break;
+            if (w.upd === upd && w.tid !== '') best = w;
+        }
+        if (best === null) return null;
+        return { event: best.event, env: best.tid, src: best.src,
+            t_ms: best.t_ms, preempt: false };
+    }
+
     /** world-model target lifecycles (the replay model carries the
      *  per-statement timeline a live store never sees). */
     private fn_wmTargets(p_model: ReplayModel): void {
@@ -960,6 +1072,15 @@ export class CRunGraphBuilder {
         { cause: string; event: string; env: string } {
         const pending = p_pending[p_pending.length - 1];
         if (pending !== undefined) {
+            const wm = pending.env === ''
+                ? this.fn_wmCause(p_ctx, pending.event, pending.src, p_t_ms)
+                : null;
+            const fact = wm !== null ? this.fn_emitFor(p_ctx, wm, p_t_ms) : null;
+            if (wm !== null && fact !== null) {
+                this.fn_fired(fact, p_to.id, pending.event, wm.env,
+                    p_t_ms, p_ctx.unit);
+                return { cause: fact, event: pending.event, env: wm.env };
+            }
             const to = this.fn_emitFor(p_ctx, pending, p_t_ms);
             if (to !== null) {
                 this.fn_fired(to, p_to.id, pending.event, pending.env,
@@ -974,8 +1095,25 @@ export class CRunGraphBuilder {
         }
         // no journal-side cause — a statically event-triggered mission
         // still resolves against the observed envelopes
-        const trig = this.m_op.triggers.get(`${p_ctx.role}/${p_to.mission ?? ''}`);
+        // a generated instance ('orbit_found|0') answers to its
+        // template's trigger
+        const mis = p_to.mission ?? '';
+        const base = mis.replace(/\|\d+$/, '');
+        let trig = this.m_op.triggers.get(`${p_ctx.role}/${mis}`) ??
+            this.m_op.triggers.get(`${p_ctx.role}/${base}`);
+        // no plan in hand (live view without the op loaded): a template
+        // instance is target-driven - bind the world model's fusion
+        if (trig === undefined && base !== mis &&
+            this.fn_wmCause(p_ctx, 'sys.target_new', '', p_t_ms) !== null) {
+            trig = 'sys.target_new';
+        }
         if (trig !== undefined) {
+            const wm = this.fn_wmCause(p_ctx, trig, '', p_t_ms);
+            const fact = wm !== null ? this.fn_emitFor(p_ctx, wm, p_t_ms) : null;
+            if (wm !== null && fact !== null) {
+                this.fn_fired(fact, p_to.id, trig, wm.env, p_t_ms, p_ctx.unit);
+                return { cause: fact, event: trig, env: wm.env };
+            }
             const to = this.fn_emitByName(trig, p_t_ms);
             if (to !== null) {
                 const env = this.m_nodes.get(to)?.env ?? '';
@@ -1602,6 +1740,69 @@ export function fn_runGraphReplay(p_model: ReplayModel,
  * The append-only cursor view: nodes opened at-or-before `p_t_ms`,
  * spans still open there, edges the cursor has reached.
  */
+/**
+ * One cross-unit reaction: `dst` latched `src`'s event and acted on it
+ * (a 'fired' edge whose emitter and consumer sit on different units).
+ * The timeline and the collaboration diagram draw it as a link from
+ * the receiver back to the event's source.
+ */
+export interface RunResponse {
+    /** the event's source party / the reacting party. */
+    src: string;
+    dst: string;
+    /** the source event (the emit's name, e.g. 'sdr.signal'). */
+    event: string;
+    /** the consumer-side trigger it released (e.g. 'sys.target_new'). */
+    trigger: string;
+    /** emit node / consumer node ids. */
+    from: string;
+    to: string;
+    /** fleet ms: the emit, the receiver's latch, the reaction. */
+    t_emit: number;
+    t_rx: number;
+    t_act: number;
+}
+
+/** the graph's cross-unit reactions, in reaction order. */
+export function fn_runResponses(p_graph: RunGraph): RunResponse[] {
+    const out: RunResponse[] = [];
+    for (const e of p_graph.edges) {
+        if (e.kind !== 'fired') continue;
+        // a late any_of arrival / non-releasing all_of term did not
+        // cause the reaction - it stays an inferred (dashed) arrow
+        if (e.late === true || (e.term !== undefined && e.released !== true)) {
+            continue;
+        }
+        const f = p_graph.nodes[e.from];
+        const t = p_graph.nodes[e.to];
+        if (f === undefined || t === undefined) continue;
+        if (f.observed === false || t.observed === false) continue;
+        const src = f.unit;
+        const dst = t.unit;
+        if (src === '' || src === '?' || src === 'self' ||
+            dst === '' || dst === '?' || dst === src) continue;
+        const event = f.event ?? e.event ?? '';
+        // the receiver's latch of that envelope — the latest reception
+        // between the emit and the reaction; without a recorded latch
+        // the bus delivers at the emit (ms), not at the reaction (which
+        // may wait on an approval)
+        let t_rx = f.t_open;
+        let best = -1;
+        for (const d of p_graph.deliveries ?? []) {
+            if (d.via !== 'received' || d.src !== src || d.dst !== dst) continue;
+            if (d.event !== event || d.t_ms < f.t_open || d.t_ms > e.t_ms) continue;
+            if (d.t_ms > best) { best = d.t_ms; t_rx = d.t_ms; }
+        }
+        out.push({
+            src, dst, event, trigger: e.event ?? event,
+            from: e.from, to: e.to,
+            t_emit: f.t_open, t_rx, t_act: e.t_ms,
+        });
+    }
+    out.sort((a, b) => a.t_act - b.t_act);
+    return out;
+}
+
 export function fn_runGraphAt(p_graph: RunGraph, p_t_ms: number): RunGraph {
     const nodes: Record<string, RunGraphNode> = {};
     for (const [id, n] of Object.entries(p_graph.nodes)) {

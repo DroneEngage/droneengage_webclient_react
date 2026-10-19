@@ -65,7 +65,9 @@ export const COLLAB_ACTOR_V1 = '@v1';
 export const COLLAB_ACTOR_UNKNOWN = '@unknown';
 
 export type CollabKind =
-    | 'start' | 'release' | 'branch' | 'phase' | 'end' | 'action' | 'fanout';
+    | 'start' | 'release' | 'branch' | 'phase' | 'end' | 'action' | 'fanout'
+    // run views only: a receiver -> source link (it acted on that event)
+    | 'response';
 
 export type CollabLiveness = EventStrength | 'dead';
 

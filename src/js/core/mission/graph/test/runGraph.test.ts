@@ -17,7 +17,7 @@ import type { SupervisorStatusPayload } from '../../../protocol/messages';
 import { fn_mergeReplay, type ReplayJournalSource } from '../../replay/merge';
 import {
     CRunGraphBuilder, fn_runGraph, fn_runGraphReplay, fn_runGraphAt,
-    fn_runGraphStrip, fn_runGraphJson, RUNGRAPH_SCHEMA,
+    fn_runGraphStrip, fn_runGraphJson, RUNGRAPH_SCHEMA, fn_runResponses,
     type RunGraph, type RunGraphEdge,
 } from '../runGraph';
 import { OPGRAPH_SCHEMA, type OpGraph } from '../opGraph';
@@ -852,5 +852,81 @@ describe('runGraph — deliveries', () => {
             x.via === 'received' && x.dst === 's3');
         expect(d).toBeDefined();
         expect(d!.env).toBe('e9');
+    });
+
+    test('a local sys.target_new trigger binds the remote fact that ' +
+        'founded the target', () => {
+        // sdr1 publishes sdr.signal; cam1 fuses it into a target and its
+        // orbit template fires on sys.target_new (journal: src=self)
+        const ENV = 'e7857288-bc32-4e61-bacb-259fe3094d1e';
+        const g = fn_runGraphReplay(fn_mergeReplay([
+            {
+                unit: 'sdr1', role: 'sdr_scout',
+                lines: [
+                    `${T0} RUNNING sweep 4 BUS_OUT BUS_OUT id=${ENV} n=sdr.signal op=sar seq=2`,
+                    `${T0} RUNNING sweep 4 NOTE FACT_NEW sdr.signal src=sdr1 id=e7857288`,
+                    `${T0} RUNNING sweep 4 EVENT_IN event sdr.signal latched (from sdr1)`,
+                ],
+            },
+            {
+                unit: 'cam1', role: 'cam_scout',
+                lines: [
+                    `${T0 + 3} RUNNING - - BUS_IN BUS_IN id=${ENV} n=sdr.signal run=${RUN} seq=2 src=sdr1`,
+                    `${T0 + 3} RUNNING - - NOTE FACT_NEW sdr.signal src=sdr1 id=e7857288`,
+                    `${T0 + 3} RUNNING - - EVENT_IN event sdr.signal latched (from sdr1)`,
+                    `${T0 + 99} RUNNING - - NOTE WM_NEW ${ENV} cls=phone pos=-35.36,149.16`,
+                    `${T0 + 100} RUNNING - - EVENT_IN event sys.target_new latched (from self)`,
+                    `${T0 + 2400} RUNNING orbit_found|0 - TRIGGER trigger sys.target_new -> mission orbit_found src=self`,
+                    `${T0 + 2400} RUNNING orbit_found|0 - ACTIVATE activating mission orbit_found|0 (activation 1, gen)`,
+                ],
+            },
+        ], RUN, 'sar'), null);
+        const e = g.edges.find((x) => x.kind === 'fired' &&
+            x.to.indexOf('cam1/orbit_found') === 0);
+        expect(e).toBeDefined();
+        expect(g.nodes[e!.from].unit).toBe('sdr1');
+        expect(g.nodes[e!.from].event).toBe('sdr.signal');
+        expect(e!.event).toBe('sys.target_new');
+        expect(e!.env).toBe(ENV);
+    });
+
+    test('live feed: a template instance launched off a remote fact ' +
+        'binds that fact (no plan loaded)', () => {
+        // the shape sdr_orbit_viewer sends: sdr1 publishes sdr.signal
+        // (1090); cam1's 1087 'seen' latches it and its own
+        // sys.target_new (src self, payload tid = the fact's envelope
+        // id); later cam1 activates the generated 'orbit_found|0'
+        const ENV = 'e7857288-bc32-4e61-bacb-259fe3094d1e';
+        const s = new CRunStore();
+        s.fn_noteStatus('sdr1', fn_sv('sdr1', 'sdr_scout', {
+            st: 'RUNNING', mis: 'sweep', mst: 'ACTIVE', step: 's', seq: 4,
+        }), T0, T0);
+        s.fn_noteStatus('cam1', fn_sv('cam1', 'cam_scout', { st: 'RUNNING' }),
+            T0, T0);
+        s.fn_noteEvent({
+            senderID: 'sdr1', receivedAt: T0 + 1000,
+            entry: { v: 1, src: 'sdr1', run: RUN, n: 'sdr.signal', id: ENV,
+                t: T0 + 1000 },
+        });
+        s.fn_noteStatus('cam1', fn_sv('cam1', 'cam_scout', {
+            st: 'RUNNING',
+            seen: [
+                { n: 'sdr.signal', src: 'sdr1', t: T0 + 1003, eid: ENV },
+                { n: 'sys.target_new', src: 'self', t: 0, at: 77,
+                    p: { tid: ENV, cls: 'phone' } },
+            ],
+        } as any), T0 + 1100, T0 + 1100);
+        // the launch waited on an approval
+        s.fn_noteStatus('cam1', fn_sv('cam1', 'cam_scout', {
+            st: 'RUNNING', mis: 'orbit_found|0', mst: 'ACTIVE', step: '', seq: 1,
+        }), T0 + 3400, T0 + 3400);
+        const g = fn_runGraph(s.fn_run(RUN)!, null);
+        const r = fn_runResponses(g);
+        expect(r.length).toBe(1);
+        expect(r[0].src).toBe('sdr1');
+        expect(r[0].dst).toBe('cam1');
+        expect(r[0].event).toBe('sdr.signal');
+        expect(r[0].t_emit).toBe(T0 + 1000);
+        expect(r[0].t_rx).toBe(T0 + 1003);
     });
 });

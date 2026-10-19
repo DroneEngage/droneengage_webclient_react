@@ -210,10 +210,21 @@ export function fn_runTimelineSvg(
                 `L ${a.x1 + 4} ${a.y1} L ${a.x1} ${a.y1 + 4} z" ` +
                 `fill="#d6336c" stroke="rgba(0,0,0,.3)" stroke-width="0.5">` +
                 `<title>${esc(a.title ?? '')}</title></path>`);
+        } else if (a.kind === 'response') {
+            // receiver dot -> sender lane: dotted, closed by a T bar
+            const x2 = a.x2 ?? a.x1;
+            const y2 = a.y2 ?? a.y1;
+            parts.push(`<g><title>${esc(a.title ?? '')}</title>` +
+                `<line x1="${a.x1}" y1="${a.y1}" x2="${x2}" y2="${y2}" ` +
+                `stroke="#2f9e44" stroke-width="1.2" stroke-dasharray="2 3"/>` +
+                `<line x1="${x2 - 6}" y1="${y2}" x2="${x2 + 6}" y2="${y2}" ` +
+                `stroke="#2f9e44" stroke-width="1.6"/></g>`);
         } else {
+            const c_stroke = a.grey === true ? '#868e96'
+                : '#e8590c';
             parts.push(`<line x1="${a.x1}" y1="${a.y1}" ` +
                 `x2="${a.x2 ?? a.x1}" y2="${a.y2 ?? a.y1}" ` +
-                `stroke="${a.grey === true ? '#868e96' : '#e8590c'}" ` +
+                `stroke="${c_stroke}" ` +
                 `stroke-width="1.4" stroke-dasharray="${a.dashed === true ? '5 3' : 'none'}">` +
                 `<title>${esc(a.title ?? '')}</title></line>`);
         }
