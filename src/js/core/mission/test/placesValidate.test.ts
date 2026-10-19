@@ -8,7 +8,10 @@
  *   E_PLACE_TYPE — a declared kind the slot does not accept (polygon
  *       used as a point).
  *   E_PLACE_UNBOUND — a declared place with no confirmed geometry
- *       (placeholder set / geometry absent).
+ *       (placeholder set / geometry absent): a WARNING (D-0016) — the
+ *       declarations-only op is the normal authored state, so it must
+ *       still load; the resolve pass refuses unbound refs as ERRORS
+ *       at compile and the D4a PLC-001 verifier error blocks deploy.
  *   E_PLACE_REF — a malformed '@' literal; a fence carrying both
  *       shape and place.
  *   E_PLACE_DECL — a malformed declaration (bad type/hint/geometry).
@@ -40,6 +43,14 @@ function expectErrCode(res: ValidationResult, code: string, path?: string): void
     expect(res.ok).toBe(false);
     const hit = res.errors.find((e) => e.message.includes(code)
         && (path === undefined || e.path === path));
+    expect(hit !== undefined).toBeTruthy();
+}
+
+/** D-0016 — an unbound-ref finding is a warning; validation stays ok. */
+function expectWarnCode(res: ValidationResult, code: string, path?: string): void {
+    expect(res.ok).toBe(true);
+    const hit = res.warnings.find((w) => w.message.includes(code)
+        && (path === undefined || w.path === path));
     expect(hit !== undefined).toBeTruthy();
 }
 
@@ -175,20 +186,20 @@ describe('MP-0298 place-reference validation', () => {
         expectErrCode(validateOperation(op), 'E_PLACE_TYPE', 'fences[0].place');
     });
 
-    it('E_PLACE_UNBOUND — a placeholder place referenced by a step', () => {
+    it('E_PLACE_UNBOUND — a placeholder place referenced by a step warns (D-0016)', () => {
         const op = clone(VALID_OP);
         // placeholder:true + provisional geometry — still unbound
         op.places.drone_pad = { type: 'point', placeholder: true, pos: [30.0, 31.2, 30] };
         op.missions.drone.respond.steps[1].pos = '@drone_pad';
-        expectErrCode(validateOperation(op), 'E_PLACE_UNBOUND',
+        expectWarnCode(validateOperation(op), 'E_PLACE_UNBOUND',
             'missions.drone.respond.steps[1].pos');
     });
 
-    it('E_PLACE_UNBOUND — a declaration with no geometry at all', () => {
+    it('E_PLACE_UNBOUND — a declaration with no geometry at all warns (D-0016)', () => {
         const op = clone(VALID_OP);
         op.places.landing_zone = { type: 'polygon' };
         op.missions.rover.patrol.steps[0].area = '@landing_zone';
-        expectErrCode(validateOperation(op), 'E_PLACE_UNBOUND',
+        expectWarnCode(validateOperation(op), 'E_PLACE_UNBOUND',
             'missions.rover.patrol.steps[0].area');
     });
 
@@ -276,11 +287,11 @@ describe('MP-0298 place-reference validation', () => {
         expectErrCode(validateOperation(op), 'E_PLACE_UNKNOWN', 'area');
     });
 
-    it('DE-0001 — an unbound op.area ref (E_PLACE_UNBOUND)', () => {
+    it('DE-0001 — an unbound op.area ref warns (E_PLACE_UNBOUND, D-0016)', () => {
         const op = clone(VALID_OP);
         op.places.spare_zone = { type: 'polygon' };
         op.area = '@spare_zone';
-        expectErrCode(validateOperation(op), 'E_PLACE_UNBOUND', 'area');
+        expectWarnCode(validateOperation(op), 'E_PLACE_UNBOUND', 'area');
     });
 
     it('DE-0001 — op.area rejects a concave place polygon like an inline one', () => {
@@ -309,11 +320,11 @@ describe('MP-0298 place-reference validation', () => {
             'missions.drone.scan.allocate.clip');
     });
 
-    it('DE-0001 — an unbound allocate.region ref (E_PLACE_UNBOUND)', () => {
+    it('DE-0001 — an unbound allocate.region ref warns (E_PLACE_UNBOUND, D-0016)', () => {
         const op = clone(VALID_OP);
         op.places.spare_zone = { type: 'polygon' };
         op.missions.drone.scan.allocate.region = '@spare_zone';
-        expectErrCode(validateOperation(op), 'E_PLACE_UNBOUND',
+        expectWarnCode(validateOperation(op), 'E_PLACE_UNBOUND',
             'missions.drone.scan.allocate.region');
     });
 

@@ -550,11 +550,18 @@ const PLACE_SLOT_FENCE: readonly string[] = ['polygon', 'circle', 'polyline', 'r
  * runs its normal check. Diagnostics: a malformed '@' literal
  * (E_PLACE_REF), an undeclared name (E_PLACE_UNKNOWN), a declared kind
  * the slot does not accept (E_PLACE_TYPE), and a declared-but-unbound
- * place — placeholder set or geometry absent (E_PLACE_UNBOUND, the
- * no-site-bound condition resolve also refuses).
+ * place — placeholder set or geometry absent (E_PLACE_UNBOUND).
+ *
+ * D-0016: the unbound condition is a WARNING here, not an error — the
+ * declarations-only op (refs, geometry bound later from a site file /
+ * the places panel) is the normal AUTHORED state and must load into the
+ * store, which only holds valid documents. The safety chain stays
+ * closed: the resolve pass refuses unbound refs as ERRORS at compile
+ * (E_PLACE_UNBOUND, places/resolve.ts) and the D4a PLC-001 verifier
+ * error blocks deploy while any place is unbound.
  */
 function fn_checkPlaceSlot(v: unknown, path: string, accepts: readonly string[],
-    slotLabel: string, places: PlaceMap | undefined, err: Sink): boolean {
+    slotLabel: string, places: PlaceMap | undefined, err: Sink, warn: Sink): boolean {
     if (typeof v !== 'string' || !v.startsWith('@')) return false;
     if (!RE_PLACE_REF.test(v)) {
         err(path, `place ref '${v}' must match ${RE_PLACE_REF.source} (E_PLACE_REF)`);
@@ -570,7 +577,7 @@ function fn_checkPlaceSlot(v: unknown, path: string, accepts: readonly string[],
         return true;
     }
     if (!decl.bound) {
-        err(path, `place '${v}' is unbound — no confirmed geometry yet (placeholder or no geometry); bind it from a site file (E_PLACE_UNBOUND)`);
+        warn(path, `place '${v}' is unbound — no confirmed geometry yet (placeholder or no geometry); bind it from a site file (E_PLACE_UNBOUND)`);
         return true;
     }
     return true;
@@ -966,7 +973,7 @@ function fn_validateNavStep(step: Record<string, unknown>, path: string, ctx: St
     }
     if (step.pos !== undefined) {
         const refOk = fn_checkPlaceSlot(step.pos, `${path}.pos`, PLACE_SLOT_POINT,
-            `nav:'${navName}' pos`, ctx.places, err);
+            `nav:'${navName}' pos`, ctx.places, err, warn);
         if (refOk) {
             // the ref parsed — the wp/loiter/guided needs-alt rule applies
             // through it to a bound declaration's pos
@@ -1166,13 +1173,13 @@ function fn_validateGateStep(step: Record<string, unknown>, path: string, ctx: S
     if (ctx.sensor) {
         // no FC hold to place — but a stray pos/radius must still be well-formed
         if (step.pos !== undefined && !fn_checkPlaceSlot(step.pos, `${path}.pos`,
-            PLACE_SLOT_POINT, 'gate pos', ctx.places, err)) {
+            PLACE_SLOT_POINT, 'gate pos', ctx.places, err, warn)) {
             fn_validatePos(step.pos, `${path}.pos`, err);
         }
         fn_validateRadius(step, path, err);
         return;
     }
-    fn_validateHoldPos(step, 'gate', path, ctx, err);
+    fn_validateHoldPos(step, 'gate', path, ctx, err, warn);
 }
 
 /**
@@ -1180,10 +1187,10 @@ function fn_validateGateStep(step: Record<string, unknown>, path: string, ctx: S
  * preceding positioned nav step (TASK-04). Without either the compiler
  * cannot place the hold — reject it here, statically.
  */
-function fn_validateHoldPos(step: Record<string, unknown>, kind: string, path: string, ctx: StepCtx, err: Sink): void {
+function fn_validateHoldPos(step: Record<string, unknown>, kind: string, path: string, ctx: StepCtx, err: Sink, warn: Sink): void {
     if (step.pos !== undefined) {
         if (!fn_checkPlaceSlot(step.pos, `${path}.pos`, PLACE_SLOT_POINT,
-            `${kind} hold pos`, ctx.places, err)) {
+            `${kind} hold pos`, ctx.places, err, warn)) {
             fn_validatePos(step.pos, `${path}.pos`, err);
         }
         ctx.hasPos = true;
@@ -1606,7 +1613,7 @@ function fn_validatePatternStep(step: Record<string, unknown>, path: string, ctx
         case 'survey': {
             const area = step.area;
             if (fn_checkPlaceSlot(area, `${path}.area`, PLACE_SLOT_POLY,
-                'survey area', ctx.places, err)) {
+                'survey area', ctx.places, err, warn)) {
                 // a place ref — the polygon's own checks run post-resolve
                 break;
             }
@@ -1636,7 +1643,7 @@ function fn_validatePatternStep(step: Record<string, unknown>, path: string, ctx
             const ppath = step.path;
             let pathOk = false;
             const pathIsRef = fn_checkPlaceSlot(ppath, `${path}.path`, PLACE_SLOT_LINE,
-                'corridor path', ctx.places, err);
+                'corridor path', ctx.places, err, warn);
             if (!pathIsRef) {
                 if (!Array.isArray(ppath) || ppath.length < 2) {
                     err(`${path}.path`, 'corridor needs path [[lat,lng],…] with >= 2 points');
@@ -1660,7 +1667,7 @@ function fn_validatePatternStep(step: Record<string, unknown>, path: string, ctx
         }
         case 'orbit': {
             if (!fn_checkPlaceSlot(step.center, `${path}.center`, PLACE_SLOT_POINT,
-                'orbit center', ctx.places, err)
+                'orbit center', ctx.places, err, warn)
                 && !fn_isPatternPoint(step.center)) {
                 err(`${path}.center`, 'orbit needs center [lat,lng]');
             }
@@ -1674,7 +1681,7 @@ function fn_validatePatternStep(step: Record<string, unknown>, path: string, ctx
         }
         case 'expanding_square': {
             if (!fn_checkPlaceSlot(step.center, `${path}.center`, PLACE_SLOT_POINT,
-                'expanding_square center', ctx.places, err)
+                'expanding_square center', ctx.places, err, warn)
                 && !fn_isPatternPoint(step.center)) {
                 err(`${path}.center`, 'expanding_square needs center [lat,lng]');
             }
@@ -1748,13 +1755,13 @@ function fn_validateBranchStep(step: Record<string, unknown>, path: string, ctx:
     }
     if (ctx.sensor) {
         if (step.pos !== undefined && !fn_checkPlaceSlot(step.pos, `${path}.pos`,
-            PLACE_SLOT_POINT, 'branch pos', ctx.places, err)) {
+            PLACE_SLOT_POINT, 'branch pos', ctx.places, err, warn)) {
             fn_validatePos(step.pos, `${path}.pos`, err);
         }
         fn_validateRadius(step, path, err);
         return;
     }
-    fn_validateHoldPos(step, 'branch', path, ctx, err);
+    fn_validateHoldPos(step, 'branch', path, ctx, err, warn);
 }
 
 function fn_validateStep(step: unknown, path: string, steps: unknown[], ctx: StepCtx, err: Sink, warn: Sink): void {
@@ -1910,7 +1917,7 @@ function fn_isLatLngPt(v: unknown): v is LatLng {
  * instantiation.
  */
 function fn_checkGenParamShape(value: unknown, shape: string, genType: string, path: string,
-    places: PlaceMap | undefined, err: Sink): void {
+    places: PlaceMap | undefined, err: Sink, warn: Sink): void {
     // eslint-disable-next-line no-template-curly-in-string -- intentional literal
     const orExpr = ` (or a '${'…'}' expression)`;
     switch (shape) {
@@ -1922,14 +1929,14 @@ function fn_checkGenParamShape(value: unknown, shape: string, genType: string, p
             break;
         case 'pos':
             if (!fn_checkPlaceSlot(value, path, PLACE_SLOT_POINT,
-                `gen '${genType}' param`, places, err)
+                `gen '${genType}' param`, places, err, warn)
                 && !fn_isLatLngPt(value)) {
                 err(path, `gen '${genType}' param must be a [lat,lng] point${orExpr}`);
             }
             break;
         case 'poly':
             if (!fn_checkPlaceSlot(value, path, PLACE_SLOT_POLY,
-                `gen '${genType}' param`, places, err)
+                `gen '${genType}' param`, places, err, warn)
                 && (!Array.isArray(value) || value.length < 3 || !value.every(fn_isLatLngPt))) {
                 err(path, `gen '${genType}' param must be a polygon (array of >= 3 [lat,lng] points)${orExpr}`);
             }
@@ -1964,7 +1971,7 @@ function fn_checkGenParams(genType: string, params: Record<string, unknown>, pat
             // eslint-disable-next-line no-template-curly-in-string -- intentional literal
             err(`${path}.${name}`, "'${…}' must be the whole value — string interpolation is not supported");
         } else {
-            fn_checkGenParamShape(value, p.shape, genType, `${path}.${name}`, places, err);
+            fn_checkGenParamShape(value, p.shape, genType, `${path}.${name}`, places, err, warn);
         }
     }
     // params with no spec entry are runtime-checked — extra keys already warned.
@@ -2007,7 +2014,7 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
             const isAllocPoly = (v: unknown): boolean =>
                 Array.isArray(v) && v.length >= 3 && v.every(fn_isLatLngPt);
             if (fn_checkPlaceSlot(alloc.region, `${apath}.region`, PLACE_SLOT_POLY,
-                'allocate region', ctx.places, err)) {
+                'allocate region', ctx.places, err, warn)) {
                 // handled as a place ref
             } else if (typeof alloc.region !== 'string') {
                 if (!isAllocPoly(alloc.region)) {
@@ -2022,7 +2029,7 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
             }
             if (alloc.clip !== undefined) {
                 if (fn_checkPlaceSlot(alloc.clip, `${apath}.clip`, PLACE_SLOT_POLY,
-                    'allocate clip', ctx.places, err)) {
+                    'allocate clip', ctx.places, err, warn)) {
                     // handled as a place ref
                 } else if (Array.isArray(alloc.clip)) {
                     if (!isAllocPoly(alloc.clip)) {
@@ -2355,7 +2362,7 @@ function fn_validateFences(fences: unknown, roleVehicle: ReadonlyMap<string, str
                 err(`${path}.shape`, `a fence carries either 'shape' or 'place' — not both (E_PLACE_REF)`);
             }
             fn_checkPlaceSlot(fence.place, `${path}.place`, PLACE_SLOT_FENCE,
-                'a fence place', places, err);
+                'a fence place', places, err, warn);
             for (const k of ['points', 'center', 'radius_m', 'max_dist_m']) {
                 if (fence[k] !== undefined) {
                     warn(`${path}.${k}`, `'${k}' on a place fence is ignored — the place supplies the geometry`);
@@ -2982,7 +2989,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     let hasArea = false;
     let opAreaPoly: LatLng[] | undefined;
     if (doc.area !== undefined) {
-        if (fn_checkPlaceSlot(doc.area, 'area', PLACE_SLOT_POLY, 'op area', places, err)) {
+        if (fn_checkPlaceSlot(doc.area, 'area', PLACE_SLOT_POLY, 'op area', places, err, warn)) {
             // a '@name' ref — fn_checkPlaceSlot guarantees a bound
             // polygon declaration, so its points are the boundary
             const decl = fn_isObject(doc.places)
