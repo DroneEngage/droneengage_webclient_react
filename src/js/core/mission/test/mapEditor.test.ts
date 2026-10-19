@@ -37,6 +37,7 @@ declare const expect: (actual: any) => {
     toBeGreaterThan(expected: number): void;
     toBeGreaterThanOrEqual(expected: number): void;
     toBeLessThan(expected: number): void;
+    toBeLessThanOrEqual(expected: number): void;
     toHaveLength(expected: number): void;
     toContain(expected: unknown): void;
     toBeCloseTo(expected: number, digits?: number): void;
@@ -562,8 +563,8 @@ describe('MP-0307 — named places draw through the projection', () => {
         expect(pr.area).toEqual((OP_PLACES.places as any).yard.points);
         // unbound/wrong-kind refs pass through untouched
         const bad: any = { id: 'b', nav: 'wp', pos: '@ring' };
-        expect(fn_stepPlaceResolved(bad, geoms).pos).toBe('@ring');
+        expect((fn_stepPlaceResolved(bad, geoms) as any).pos).toBe('@ring');
         const unb: any = { id: 'u', nav: 'wp', pos: '@gap' };
-        expect(fn_stepPlaceResolved(unb, geoms).pos).toBe('@gap');
+        expect((fn_stepPlaceResolved(unb, geoms) as any).pos).toBe('@gap');
     });
 });
