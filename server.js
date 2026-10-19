@@ -16,6 +16,110 @@ https.createServer(sslOptions, app).listen(PORT, () => {
   console.log(`HTTPS server running on port ${PORT}`);
 });
 
+// ─── Public LLM guide endpoints ──────────────────────────────────────────────
+// Unauthenticated, GET-only endpoints exposing the generated
+// "how to build a mission" guide for third-party LLMs. The guide is produced
+// by `npm run build:llm-guide` into build/how_to_build_a_mission/; when it was
+// not built every route answers 404 (never index.html).
+//
+//   GET /how_to_build_a_mission                     -> index.md (text/markdown)
+//   GET /how_to_build_a_mission/schema.json
+//   GET /how_to_build_a_mission/examples/<file>.json
+//   GET /llms.txt                                   -> llms.txt (text/plain)
+//
+// These are registered BEFORE express.static so the per-IP rate limit, open
+// CORS and cache headers apply — otherwise static would serve the JSON files
+// directly and bypass them.
+const LLM_GUIDE_DIR = path.join(__dirname, 'build', 'how_to_build_a_mission');
+const LLM_GUIDE_RATE_LIMIT = 60;              // requests
+const LLM_GUIDE_RATE_WINDOW_MS = 60 * 1000;   // per minute, per IP
+const LLM_GUIDE_CACHE_CONTROL = 'public, max-age=300';
+const llmGuideHits = new Map();               // ip -> { count, resetAt }
+
+function fn_llmGuideRateLimit(req, res, next) {
+  const now = Date.now();
+  if (llmGuideHits.size > 10000) {
+    for (const [key, entry] of llmGuideHits) {
+      if (now >= entry.resetAt) llmGuideHits.delete(key);
+    }
+  }
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  let entry = llmGuideHits.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    entry = { count: 0, resetAt: now + LLM_GUIDE_RATE_WINDOW_MS };
+    llmGuideHits.set(ip, entry);
+  }
+  entry.count += 1;
+  if (entry.count > LLM_GUIDE_RATE_LIMIT) {
+    res.set('Retry-After', String(Math.ceil((entry.resetAt - now) / 1000)));
+    return res.status(429).type('text/plain').send('rate limit exceeded');
+  }
+  next();
+}
+
+function fn_llmGuideHeaders(res, contentType) {
+  res.set({
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET',
+    'Cache-Control': LLM_GUIDE_CACHE_CONTROL,
+    'Content-Type': contentType,
+  });
+}
+
+function fn_sendGuideFile(res, fileRelPath, contentType) {
+  const filePath = path.join(LLM_GUIDE_DIR, fileRelPath);
+  if (!fs.existsSync(filePath)) {
+    fn_llmGuideHeaders(res, 'text/plain; charset=utf-8');
+    return res.status(404).send('not found');
+  }
+  fn_llmGuideHeaders(res, contentType);
+  res.sendFile(filePath);
+}
+
+const LLM_GUIDE_PATHS = [
+  '/how_to_build_a_mission',
+  '/how_to_build_a_mission/*',
+  '/llms.txt',
+];
+
+app.options(LLM_GUIDE_PATHS, (req, res) => {
+  fn_llmGuideHeaders(res, 'text/plain; charset=utf-8');
+  res.set('Access-Control-Allow-Headers', 'Content-Type');
+  res.status(204).end();
+});
+
+app.get('/how_to_build_a_mission', fn_llmGuideRateLimit, (req, res) => {
+  fn_sendGuideFile(res, 'index.md', 'text/markdown; charset=utf-8');
+});
+
+app.get('/how_to_build_a_mission/index.md', fn_llmGuideRateLimit, (req, res) => {
+  fn_sendGuideFile(res, 'index.md', 'text/markdown; charset=utf-8');
+});
+
+app.get('/how_to_build_a_mission/schema.json', fn_llmGuideRateLimit, (req, res) => {
+  fn_sendGuideFile(res, 'schema.json', 'application/json');
+});
+
+app.get('/how_to_build_a_mission/examples/:file', fn_llmGuideRateLimit, (req, res) => {
+  const file = req.params.file;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/.test(file)) {
+    fn_llmGuideHeaders(res, 'text/plain; charset=utf-8');
+    return res.status(404).send('not found');
+  }
+  fn_sendGuideFile(res, path.join('examples', file), 'application/json');
+});
+
+app.get('/llms.txt', fn_llmGuideRateLimit, (req, res) => {
+  fn_sendGuideFile(res, 'llms.txt', 'text/plain; charset=utf-8');
+});
+
+// anything else under the guide namespace is a real 404, never index.html
+app.get('/how_to_build_a_mission/*', fn_llmGuideRateLimit, (req, res) => {
+  fn_llmGuideHeaders(res, 'text/plain; charset=utf-8');
+  res.status(404).send('not found');
+});
+// ─── end public LLM guide endpoints ──────────────────────────────────────────
+
 app.use(express.static(path.join(__dirname, 'build')));
 
 // ─── OpenSky proxy ───────────────────────────────────────────────────────────
