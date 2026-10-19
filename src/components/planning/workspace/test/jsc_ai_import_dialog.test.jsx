@@ -1,0 +1,196 @@
+/**
+ * MP-0306 (AIM-D2b) — ClssAiImportDialog binding report + placeholders.
+ *
+ *   site attached — every declaration binds (merged geometry), the op
+ *       loads and the dialog closes like a clean import.
+ *   no site — every declaration stays unbound but becomes a
+ *       placeholder:true with provisional geometry near the anchor, the
+ *       op still loads (D-0016: unbound refs warn, not error) and the
+ *       binding report stays up listing each place 'missing'.
+ *   type mismatch — a site entry whose kind differs from the declared
+ *       kind is NOT merged (the refs were authored against the declared
+ *       kind) and reports 'mismatch'.
+ */
+
+/* eslint-disable testing-library/no-unnecessary-act */
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// jest-jsdom lacks TextDecoder — the FileReader decode path needs it
+import { TextDecoder as NodeTextDecoder } from 'util';
+globalThis.TextDecoder = globalThis.TextDecoder ?? NodeTextDecoder;
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../../../../js/i18n.js';
+import { ClssAiImportDialog } from '../jsc_ai_import_dialog.jsx';
+import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
+import { fn_placeGeometry } from '../../../../js/core/mission/places/places';
+
+jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
+    js_leafletmap: {
+        // the map sits on the user's site — the placeholder anchor
+        m_Map: { getCenter: () => ({ lat: 30.0, lng: 31.2 }) },
+    },
+}));
+
+const C_OP = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'home_guard',
+    places: {
+        home_pad: { type: 'point', hint: 'home' },
+        yard: { type: 'polygon', hint: 'patrol' },
+    },
+    roles: {
+        drone: { count: 1, vehicle: 'copter', requires: ['camera'] },
+    },
+    missions: {
+        drone: {
+            respond: {
+                trigger: 'op.start',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'w1', nav: 'wp', pos: '@home_pad' },
+                    { id: 's1', pattern: 'survey', area: '@yard', spacing: 20, alt: 30 },
+                ],
+                end: 'rtl',
+            },
+        },
+    },
+};
+
+const C_SITE = {
+    fileType: 'de_site',
+    schema: 'de.site/1',
+    places: {
+        home_pad: { type: 'point', hint: 'home', pos: [30.0444, 31.2357, 30] },
+        yard: {
+            type: 'polygon', hint: 'patrol',
+            points: [[30.0, 31.2], [30.01, 31.2], [30.01, 31.21]],
+        },
+    },
+};
+
+function fn_mount() {
+    const c_el = document.createElement('div');
+    document.body.appendChild(c_el);
+    const c_root = createRoot(c_el);
+    const c_closed = { value: false };
+    act(() => {
+        c_root.render(<ClssAiImportDialog p_onClose={() => { c_closed.value = true; }} />);
+    });
+    return { el: c_el, root: c_root, closed: c_closed };
+}
+
+function fn_load(h, p_op) {
+    const c_ta = h.el.querySelector('[data-role="ai-import-text"]');
+    act(() => {
+        const c_setter = Object.getOwnPropertyDescriptor(
+            window.HTMLTextAreaElement.prototype, 'value').set;
+        c_setter.call(c_ta, JSON.stringify(p_op));
+        c_ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+        h.el.querySelector('[data-role="ai-import-load"]').dispatchEvent(
+            new MouseEvent('click', { bubbles: true }));
+    });
+}
+
+beforeEach(() => {
+    js_opStore.fn_dispatch({ type: 'load', op: null });
+});
+
+test('site attached: every place binds, the op loads, the dialog closes', async () => {
+    const h = fn_mount();
+    const c_ta = h.el.querySelector('[data-role="ai-import-text"]');
+    act(() => {
+        const c_setter = Object.getOwnPropertyDescriptor(
+            window.HTMLTextAreaElement.prototype, 'value').set;
+        c_setter.call(c_ta, JSON.stringify(C_OP));
+        c_ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // feed the site text through the same FileReader-driven state
+    const c_file = new File([JSON.stringify(C_SITE)], 'home.desite',
+        { type: 'application/json' });
+    const c_input = h.el.querySelector('[data-role="ai-import-site-input"]');
+    await act(async () => {
+        Object.defineProperty(c_input, 'files', { value: [c_file], configurable: true });
+        c_input.dispatchEvent(new Event('change', { bubbles: true }));
+        // FileReader settles asynchronously — let it land inside act
+        await new Promise((r) => setTimeout(r, 30));
+    });
+    // the badge proves the site text landed
+    expect(h.el.querySelector('[data-role="ai-import-site-loaded"]'))
+        .not.toBeNull();
+    act(() => {
+        h.el.querySelector('[data-role="ai-import-load"]').dispatchEvent(
+            new MouseEvent('click', { bubbles: true }));
+    });
+    const c_op = js_opStore.fn_getSnapshot().op;
+    expect(c_op).not.toBeNull();
+    // merged site geometry — both places bound
+    expect(fn_placeGeometry(c_op.places.home_pad)).not.toBeNull();
+    expect(fn_placeGeometry(c_op.places.yard)).not.toBeNull();
+    expect(c_op.places.home_pad.placeholder).toBeUndefined();
+    // all bound -> the dialog closed like a clean import
+    expect(h.closed.value).toBe(true);
+    act(() => h.root.unmount());
+});
+
+test('no site: every place loads as a map-visible placeholder and the report stays up', () => {
+    const h = fn_mount();
+    fn_load(h, C_OP);
+    const c_op = js_opStore.fn_getSnapshot().op;
+    expect(c_op).not.toBeNull();
+    for (const c_name of ['home_pad', 'yard']) {
+        const c_place = c_op.places[c_name];
+        expect(c_place.placeholder).toBe(true);
+        // provisional geometry near the anchor — paints on the map
+        expect(fn_placeGeometry(c_place)).not.toBeNull();
+    }
+    expect(h.closed.value).toBe(false);
+    const c_rows = [...h.el.querySelectorAll('[data-role="ai-import-bind-row"]')];
+    expect(c_rows.length).toBe(2);
+    for (const c_row of c_rows) {
+        expect(c_row.getAttribute('data-status')).toBe('missing');
+    }
+    act(() => h.root.unmount());
+});
+
+test('a site entry whose kind differs from the declaration reports mismatch and is not merged', async () => {
+    const c_site = {
+        ...C_SITE,
+        places: {
+            home_pad: { type: 'point', pos: [30.0444, 31.2357, 30] },
+            yard: { type: 'circle', center: [30.0, 31.2], radius_m: 80 },
+        },
+    };
+    const h = fn_mount();
+    const c_ta = h.el.querySelector('[data-role="ai-import-text"]');
+    act(() => {
+        const c_setter = Object.getOwnPropertyDescriptor(
+            window.HTMLTextAreaElement.prototype, 'value').set;
+        c_setter.call(c_ta, JSON.stringify(C_OP));
+        c_ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const c_file = new File([JSON.stringify(c_site)], 'bad.desite',
+        { type: 'application/json' });
+    const c_input = h.el.querySelector('[data-role="ai-import-site-input"]');
+    await act(async () => {
+        Object.defineProperty(c_input, 'files', { value: [c_file], configurable: true });
+        c_input.dispatchEvent(new Event('change', { bubbles: true }));
+        // FileReader settles asynchronously — let it land inside act
+        await new Promise((r) => setTimeout(r, 30));
+    });
+    act(() => {
+        h.el.querySelector('[data-role="ai-import-load"]').dispatchEvent(
+            new MouseEvent('click', { bubbles: true }));
+    });
+    const c_op = js_opStore.fn_getSnapshot().op;
+    expect(c_op).not.toBeNull();
+    // the declared kind survived — the circle was not merged
+    expect(c_op.places.yard.type).toBe('polygon');
+    expect(c_op.places.yard.placeholder).toBe(true);
+    const c_row = h.el.querySelector('[data-role="ai-import-bind-row"][data-place="yard"]');
+    expect(c_row.getAttribute('data-status')).toBe('mismatch');
+    expect(h.closed.value).toBe(false);
+    act(() => h.root.unmount());
+});

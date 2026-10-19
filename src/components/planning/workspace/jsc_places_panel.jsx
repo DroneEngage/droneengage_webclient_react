@@ -135,6 +135,7 @@ function fn_onPicked(p_ll) {
         type: 'point',
         pos: [p_ll.lat, p_ll.lng],
     };
+    delete c_places[c_name].placeholder;   // a pick is the bind
     fn_commitPlaces(c_places);
 }
 
@@ -177,15 +178,17 @@ function fn_paintPlace(p_name, p_place) {
     }
     c_layer.m_placeName = p_name;
     c_layer.bindTooltip(
-        `@${p_name} · ${p_place.type}${p_place.hint !== undefined ? ` · ${p_place.hint}` : ''}`,
+        `@${p_name} · ${p_place.type}${p_place.hint !== undefined ? ` · ${p_place.hint}` : ''}${p_place.placeholder === true ? ' · placeholder — move into position' : ''}`,
         { sticky: true });
     if (c_editable) {
-        // geoman edit → one commit; locked places never arm pm
+        // geoman edit → one commit; locked places never arm pm.
+        // moving a D2b placeholder IS the bind — drop the flag
         c_layer.on('pm:edit', () => {
             const c_places = { ...(fn_op()?.places ?? {}) };
             const c_cur = c_places[p_name];
             if (c_cur === undefined) return;
             c_places[p_name] = { ...c_cur, ...fn_layerGeometry(c_layer, c_cur) };
+            delete c_places[p_name].placeholder;
             fn_commitPlaces(c_places);
         });
     }

@@ -8,13 +8,27 @@
  * text is parsed, run through validateOperation, and errors are shown
  * verbatim with their paths; NOTHING loads while invalid. When a site
  * file is supplied its places merge onto the op's declarations (site
- * supplies the geometry — place BINDING into steps is D2b, not here).
+ * supplies the geometry).
+ *
+ * MP-0306 (AIM-D2b) — the binding report: after the merge, every place
+ * declaration is classified bound / missing / type-mismatch (site kind
+ * ≠ declared kind, or the A2c resolve pass's E_PLACE_TYPE — the kind
+ * does not fit a slot referencing it). A still-unbound declaration
+ * becomes a placeholder: provisional geometry near the op anchor so it
+ * paints on the map and the user drags it into place; D-0016 keeps the
+ * load legal (unbound refs warn at validation) while PLC-001 keeps
+ * deploy blocked until every placeholder is truly bound.
  */
 import React, { useRef, useState } from 'react';
 
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { validateOperation } from '../../../js/core/mission/validate';
 import { fn_parseSite } from '../../../js/core/mission/places/siteFile';
+import { fn_resolvePlaces } from '../../../js/core/mission/places/resolve';
+import { fn_placeGeometry } from '../../../js/core/mission/places/places';
+import { fn_mapAnchorDefault } from '../../../js/core/mission/workspace/mapProjection';
+import { fn_offset, fn_centroid } from '../../../js/core/mission/geo/geoCore';
+import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import i18n from '../../../js/i18n.js';
 
 function fn_T(p_key, p_default) {
@@ -34,10 +48,58 @@ function fn_readInto(e, p_set) {
     reader.readAsArrayBuffer(files[0]);
 }
 
+/** the point a place's provisional geometry hangs off (hint home > op area centroid > map centre). */
+function fn_homeAnchor(p_places, p_doc) {
+    for (const c_name of Object.keys(p_places).sort()) {
+        const c_place = p_places[c_name];
+        if (c_place?.hint !== 'home' || c_place?.placeholder === true) continue;
+        const c_g = fn_placeGeometry(c_place);
+        if (c_g === null) continue;
+        if (c_g.type === 'point') return [c_g.pos[0], c_g.pos[1]];
+        if (c_g.type === 'circle') return [c_g.center[0], c_g.center[1]];
+        return [c_g.points[0][0], c_g.points[0][1]];
+    }
+    const c_area = fn_mapAnchorDefault(p_doc);
+    if (c_area !== null) return c_area;
+    // op.area as a bound '@name' ref resolves to its place's centroid
+    if (typeof p_doc?.area === 'string' && p_doc.area.startsWith('@')) {
+        const c_p = p_places[p_doc.area.slice(1)];
+        const c_g = (c_p !== null && typeof c_p === 'object'
+            && c_p.placeholder !== true) ? fn_placeGeometry(c_p) : null;
+        if (c_g !== null && Array.isArray(c_g.points)) return fn_centroid(c_g.points);
+    }
+    const c_c = js_leafletmap.m_Map?.getCenter();
+    return (c_c !== null && c_c !== undefined) ? [c_c.lat, c_c.lng] : null;
+}
+
+/**
+ * Provisional geometry for an unbound place: a small same-kind shape
+ * near the anchor (index-spaced so placeholders do not stack), flagged
+ * placeholder:true so validation/resolve/deploy all still treat it as
+ * unbound — the operator drags it into position and drops the flag.
+ */
+function fn_placeholderGeom(p_kind, p_anchor, p_index) {
+    const c_pt = fn_offset(p_anchor, (p_index * 72) % 360, 40 + p_index * 40);
+    switch (p_kind) {
+        case 'point':
+            return { pos: c_pt };
+        case 'circle':
+            return { center: c_pt, radius_m: 40 };
+        case 'polygon':
+            return {
+                points: [fn_offset(c_pt, 315, 30), fn_offset(c_pt, 45, 30),
+                    fn_offset(c_pt, 135, 30), fn_offset(c_pt, 225, 30)],
+            };
+        default:
+            return { points: [fn_offset(c_pt, 270, 25), fn_offset(c_pt, 90, 25)] };
+    }
+}
+
 export function ClssAiImportDialog({ p_onClose }) {
     const [m_text, setText] = useState('');
     const [m_siteText, setSiteText] = useState(null);
     const [m_diags, setDiags] = useState([]);
+    const [m_report, setReport] = useState(null);
     const m_opFileRef = useRef(null);
     const m_siteFileRef = useRef(null);
 
@@ -49,32 +111,107 @@ export function ClssAiImportDialog({ p_onClose }) {
         } catch (e) {
             c_diags.push({ path: '', message: `operation is not valid JSON — ${e.message}` });
         }
+        const c_report = [];
         if (c_doc !== null) {
             const c_v = validateOperation(c_doc);
             for (const d of c_v.errors) c_diags.push({ ...d, level: 'error' });
             for (const d of c_v.warnings) c_diags.push({ ...d, level: 'warning' });
-            if (c_v.ok === true && m_siteText !== null && m_siteText !== '') {
-                const c_site = fn_parseSite(m_siteText);
-                for (const d of c_site.errors) c_diags.push({ ...d, level: 'error' });
-                for (const d of c_site.warnings) c_diags.push({ ...d, level: 'warning' });
-                if (c_site.ok === true) {
-                    // the site supplies geometry: merge each site place
-                    // over the same-name declaration (or add it)
-                    const c_places = { ...(c_doc.places ?? {}) };
-                    for (const c_name of Object.keys(c_site.site.places)) {
-                        c_places[c_name] = {
-                            ...(c_places[c_name] ?? {}),
-                            ...c_site.site.places[c_name],
+            if (c_v.ok === true) {
+                let c_site = null;
+                if (m_siteText !== null && m_siteText !== '') {
+                    const c_res = fn_parseSite(m_siteText);
+                    for (const d of c_res.errors) c_diags.push({ ...d, level: 'error' });
+                    for (const d of c_res.warnings) c_diags.push({ ...d, level: 'warning' });
+                    if (c_res.ok === true) c_site = c_res.site;
+                }
+                if (c_diags.some((d) => d.level !== 'warning')) {
+                    setDiags(c_diags);
+                    setReport(null);
+                    return;   // invalid — nothing loads
+                }
+                // the site supplies geometry: merge each site place over
+                // the same-name declaration (or add it) — UNLESS the site
+                // kind differs from the declared kind the refs were
+                // authored against; that is a type mismatch, not a bind
+                const c_places = { ...(c_doc.places ?? {}) };
+                const c_status = {};
+                for (const c_name of Object.keys(c_site?.places ?? {})) {
+                    const c_decl = c_places[c_name];
+                    const c_entry = c_site.places[c_name];
+                    if (c_decl !== undefined && c_decl.type !== c_entry.type) {
+                        c_status[c_name] = {
+                            status: 'mismatch',
+                            detail: `site supplies a ${c_entry.type} but the op declares a ${c_decl.type}`,
                         };
+                        continue;
+                    }
+                    c_places[c_name] = { ...(c_decl ?? {}), ...c_entry };
+                    c_status[c_name] = { status: 'bound', detail: 'bound from the site file' };
+                }
+                for (const c_name of Object.keys(c_places)) {
+                    if (c_status[c_name] !== undefined) continue;
+                    const c_decl = c_places[c_name];
+                    const c_bound = c_decl?.placeholder !== true
+                        && c_decl !== null && typeof c_decl === 'object'
+                        && fn_placeGeometry(c_decl) !== null;
+                    c_status[c_name] = c_bound
+                        ? { status: 'bound', detail: 'geometry in the operation' }
+                        : { status: 'missing', detail: 'no geometry — a placeholder was dropped near the anchor; move it into position' };
+                }
+                if (Object.keys(c_places).length > 0) {
+                    c_doc = { ...c_doc, places: c_places };
+                    // the A2c resolve pass is the ref-level cross-check:
+                    // E_PLACE_TYPE means a declared kind does not fit a
+                    // slot referencing it (unfixable by binding — the
+                    // declaration kind is wrong); E_PLACE_UNBOUND agrees
+                    // with 'missing'
+                    const c_res2 = fn_resolvePlaces(c_doc);
+                    for (const d of c_res2.warnings) {
+                        c_diags.push({ ...d, level: 'warning' });
+                    }
+                    for (const d of c_res2.errors) {
+                        const c_m = /place '(@[a-z][a-z0-9_]*)'/.exec(d.message);
+                        const c_name = (c_m !== null) ? c_m[1].slice(1) : null;
+                        if (c_name === null || c_status[c_name] === undefined) continue;
+                        if (d.message.includes('E_PLACE_TYPE')) {
+                            c_status[c_name] = { status: 'mismatch', detail: d.message };
+                        }
+                    }
+                    // missing/mismatched declarations become map-visible
+                    // placeholders near the op anchor — a self-bound
+                    // declaration keeps its own geometry (a mismatch row
+                    // only flags that the site disagreed)
+                    const c_anchor = fn_homeAnchor(c_places, c_doc);
+                    let c_i = 0;
+                    for (const c_name of Object.keys(c_status)) {
+                        if (c_status[c_name].status === 'bound') continue;
+                        const c_decl = c_places[c_name];
+                        const c_hasGeom = (c_decl !== null && typeof c_decl === 'object')
+                            && fn_placeGeometry(c_decl) !== null;
+                        if (c_decl?.placeholder !== true && c_hasGeom) continue;
+                        const c_geom = (c_anchor !== null && !c_hasGeom)
+                            ? fn_placeholderGeom(c_decl.type, c_anchor, c_i)
+                            : {};
+                        c_places[c_name] = { ...c_decl, ...c_geom, placeholder: true };
+                        c_i += 1;
                     }
                     c_doc = { ...c_doc, places: c_places };
+                    for (const c_name of Object.keys(c_status).sort()) {
+                        c_report.push({
+                            name: c_name,
+                            type: c_places[c_name]?.type ?? '?',
+                            ...c_status[c_name],
+                        });
+                    }
                 }
             }
         }
         if (c_diags.some((d) => d.level !== 'warning')) {
             setDiags(c_diags);
+            setReport(null);
             return;   // invalid — nothing loads
         }
+        setDiags(c_diags);
         // validated — 'load' replaces the current op (an import is not
         // a merge into whatever happens to be open)
         js_opStore.fn_dispatch({
@@ -83,7 +220,13 @@ export function ClssAiImportDialog({ p_onClose }) {
             file: { name: 'ai import' },
             dirty: true,
         });
-        p_onClose?.();
+        // fully bound closes the dialog like before; anything else stays
+        // open so the binding report is read against the map behind it
+        if (c_report.length === 0 || c_report.every((r) => r.status === 'bound')) {
+            p_onClose?.();
+            return;
+        }
+        setReport(c_report);
     };
 
     return (
@@ -120,7 +263,9 @@ export function ClssAiImportDialog({ p_onClose }) {
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="ai-import-cancel"
                     onClick={p_onClose}>
-                    {fn_T('aiImportCancel', 'cancel')}</button>
+                    {m_report !== null
+                        ? fn_T('aiImportClose', 'close')
+                        : fn_T('aiImportCancel', 'cancel')}</button>
                 <input type="file" accept=".deop,.json" className="hidden"
                     ref={m_opFileRef} data-role="ai-import-op-input"
                     onChange={(e) => fn_readInto(e, setText)} />
@@ -136,6 +281,29 @@ export function ClssAiImportDialog({ p_onClose }) {
                             className={d.level === 'warning' ? 'text-warning' : 'text-danger'}
                             data-role="ai-import-diag">
                             {(d.path !== '' ? `${d.path} — ` : '') + d.message}</div>))}
+                </div>)}
+            {m_report !== null && (
+                <div className="mt-1" data-role="ai-import-bind-report">
+                    <strong className="txt-theme-aware smaller2" data-role="ai-import-bind-title">
+                        {fn_T('aiImportBindTitle', 'place binding — move each placeholder into position on the map')}</strong>
+                    {m_report.map((r) => (
+                        <div key={`aib-${r.name}`}
+                            className="d-flex align-items-center gap-1 mt-1"
+                            data-role="ai-import-bind-row" data-place={r.name}
+                            data-status={r.status}>
+                            <span className={`badge ${
+                                r.status === 'bound' ? 'bg-success'
+                                    : r.status === 'missing' ? 'bg-warning text-dark'
+                                        : 'bg-danger'}`}
+                                data-role="ai-import-bind-status">
+                                {fn_T(`aiImportBind.${r.status}`, r.status)}</span>
+                            <code className="txt-theme-aware">@{r.name}</code>
+                            <span className="badge bg-secondary" data-role="ai-import-bind-type">
+                                {r.type}</span>
+                            <span className="text-muted smaller2 flex-grow-1"
+                                data-role="ai-import-bind-detail">
+                                {r.detail}</span>
+                        </div>))}
                 </div>)}
         </div>
     );
