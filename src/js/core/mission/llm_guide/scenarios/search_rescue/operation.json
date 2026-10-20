@@ -1,0 +1,247 @@
+{
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "search_rescue",
+  "comment": "a fixed-wing plane sweeps a bushland search area on a survey lane pattern while its camera AI watches for the missing person; a sighting fires a GCS alert plus a photo, then — with operator approval — the plane marks the spot from altitude while a quad holds over the marker for the ground crew; sar.stand_down ends the operation",
+  "params": {
+    "launch_min_bat": 50,
+    "plane_alt": 90,
+    "plane_orbit_r": 200
+  },
+  "area": "@ops_area",
+  "world_model": {
+    "merge_min_m": 30
+  },
+  "events": {
+    "detect.detected": {
+      "target": "person",
+      "payload": {
+        "tid": "string",
+        "pos": "geo",
+        "unc_m": "number",
+        "conf": "number"
+      }
+    },
+    "sar.sighting": {
+      "payload": {
+        "tid": "string",
+        "pos": "geo",
+        "conf": "number"
+      }
+    },
+    "sar.searching": {},
+    "sar.stand_down": {}
+  },
+  "roles": {
+    "plane_search": {
+      "count": 1,
+      "vehicle": "plane",
+      "requires": ["camera", "perceive"]
+    },
+    "copter_mark": {
+      "count": 1,
+      "vehicle": "copter",
+      "requires": ["camera"],
+      "start": "ground",
+      "auto_launch": true,
+      "launch": {
+        "sources": ["gcs"],
+        "missions": ["hold_over"],
+        "area": "op.area",
+        "max_alt_m": 60,
+        "max_range_m": 2500,
+        "max_flight_s": 1500,
+        "min_bat": 50,
+        "max_launches": 2
+      }
+    }
+  },
+  "missions": {
+    "plane_search": {
+      "search": {
+        "trigger": "op.start",
+        "steps": [
+          {
+            "id": "enter",
+            "nav": "wp",
+            "pos": "@search_entry",
+            "alt": 90
+          },
+          {
+            "id": "on",
+            "emit": "sar.searching"
+          },
+          {
+            "id": "sweep",
+            "pattern": "survey",
+            "area": "@search_area",
+            "spacing": 80,
+            "alt": 90,
+            "speed": 18
+          }
+        ],
+        "end": "hold"
+      },
+      "watch": {
+        "trigger": "sar.searching",
+        "steps": [
+          {
+            "id": "det",
+            "perceive": {
+              "classes": ["person"],
+              "min_conf": 0.65
+            }
+          },
+          {
+            "id": "spot",
+            "gate": {
+              "event": "detect.detected"
+            },
+            "timeout": 3600,
+            "on_timeout": "end"
+          },
+          {
+            "id": "shot",
+            "do": "camera.capture"
+          },
+          {
+            "id": "tell",
+            "emit": "sar.sighting",
+            "payload_from": "spot"
+          }
+        ],
+        "end": "repeat",
+        "repeat_min_s": 5
+      },
+      "mark": {
+        "trigger": {
+          "event": "sys.target_new",
+          "when": "${target.cls == 'person'}",
+          "once_per": "target"
+        },
+        "priority": 20,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": 200,
+            "turns": 4,
+            "alt": 90
+          }
+        },
+        "approval": "operator",
+        "end": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      },
+      "recover": {
+        "trigger": "manual",
+        "steps": [
+          {
+            "id": "home_leg",
+            "nav": "wp",
+            "pos": "@strip",
+            "alt": 90
+          }
+        ],
+        "end": "hold"
+      }
+    },
+    "copter_mark": {
+      "hold_over": {
+        "trigger": {
+          "event": "sys.target_new",
+          "when": "${target.cls == 'person'}",
+          "once_per": "target"
+        },
+        "priority": 10,
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": 40,
+            "turns": 8,
+            "alt": 50
+          }
+        },
+        "approval": "operator",
+        "end": "hold",
+        "end_backstop": {
+          "timeout": 90,
+          "then": "rtl"
+        }
+      },
+      "return_pad": {
+        "trigger": "manual",
+        "steps": [
+          {
+            "id": "land_pad",
+            "nav": "land",
+            "pos": "@relay_pad"
+          }
+        ],
+        "end": "hold"
+      }
+    }
+  },
+  "end": {
+    "on": "sar.stand_down",
+    "then": {
+      "plane_search": "rtl",
+      "copter_mark": "rtl"
+    }
+  },
+  "fences": [
+    {
+      "id": "ops_bounds",
+      "place": "@ops_area",
+      "keep": "inside",
+      "hard": true,
+      "roles": ["plane_search", "copter_mark"]
+    }
+  ],
+  "places": {
+    "strip": {
+      "type": "point",
+      "hint": "home"
+    },
+    "relay_pad": {
+      "type": "point",
+      "hint": "pad"
+    },
+    "search_entry": {
+      "type": "point",
+      "hint": "staging"
+    },
+    "search_area": {
+      "type": "polygon",
+      "hint": "search"
+    },
+    "ops_area": {
+      "type": "polygon",
+      "hint": "search"
+    }
+  },
+  "assumptions": [
+    {
+      "id": "a1",
+      "text": "80 m lane spacing at 90 m gives an adequate camera footprint — the detector's field of view was not specified"
+    },
+    {
+      "id": "a2",
+      "text": "a 200 m orbit at 90 m is inside the airframe's turn envelope at 18 m/s survey speed"
+    },
+    {
+      "id": "a3",
+      "text": "the sighting marker does not drift while the quad transits — world-model target updates keep both orbits centred"
+    }
+  ],
+  "handlers": {
+    "comm_lost": "rtl",
+    "battery_low": "rtl",
+    "geofence": "rtl",
+    "peer_lost": "continue"
+  }
+}

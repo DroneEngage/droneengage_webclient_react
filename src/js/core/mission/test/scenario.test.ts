@@ -1,6 +1,9 @@
 /**
  * MP-0311 (AIM-E1a) — the home_guard scenario fixture: the worked
  * example the LLM guide publishes, held honest by this test.
+ * MP-0313 (AIM-E2a) — the search_rescue fixture: same structure, a
+ * fixed-wing plane sweep + quad marker handover that exercises the
+ * plane compile paths (survey expansion, LOITER_UNLIM end-hold).
  *
  *   llm_guide/scenarios/home_guard/
  *     story.md        — the user's words
@@ -60,21 +63,40 @@ declare const __dirname: string;
 const FS = require('fs');
 const PATH = require('path');
 
-const SCENARIO = PATH.join(__dirname, '..', 'llm_guide', 'scenarios', 'home_guard');
-
-/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-function fn_loadJson(p_name: string): any {
-    return JSON.parse(FS.readFileSync(PATH.join(SCENARIO, p_name), 'utf8'));
+function fn_scenarioDir(p_name: string): string {
+    return PATH.join(__dirname, '..', 'llm_guide', 'scenarios', p_name);
 }
 
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-const OP: any = fn_loadJson('operation.json');
-const SITE_TEXT: string = FS.readFileSync(PATH.join(SCENARIO, 'site.json'), 'utf8');
-const REPORT = fn_loadJson('verify_report.json');
+function fn_loadJson(p_dir: string, p_name: string): any {
+    return JSON.parse(FS.readFileSync(PATH.join(p_dir, p_name), 'utf8'));
+}
+
+function fn_loadText(p_dir: string, p_name: string): string {
+    return FS.readFileSync(PATH.join(p_dir, p_name), 'utf8');
+}
+
+const HG_DIR = fn_scenarioDir('home_guard');
+const SAR_DIR = fn_scenarioDir('search_rescue');
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+const OP: any = fn_loadJson(HG_DIR, 'operation.json');
+const SITE_TEXT: string = fn_loadText(HG_DIR, 'site.json');
+const REPORT = fn_loadJson(HG_DIR, 'verify_report.json');
 
 const BINDINGS: RoleBinding[] = [
     { role: 'rover_scout', vehicle: 'rover' },
     { role: 'drone_guard', vehicle: 'copter' },
+];
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+const SAR_OP: any = fn_loadJson(SAR_DIR, 'operation.json');
+const SAR_SITE_TEXT: string = fn_loadText(SAR_DIR, 'site.json');
+const SAR_REPORT = fn_loadJson(SAR_DIR, 'verify_report.json');
+
+const SAR_BINDINGS: RoleBinding[] = [
+    { role: 'plane_search', vehicle: 'plane' },
+    { role: 'copter_mark', vehicle: 'copter' },
 ];
 
 const VERIFY_CTX: VerifyCtx = { dynamic: { anchors: 8 }, seed: 42 };
@@ -289,7 +311,7 @@ describe('MP-0311 home_guard scenario', () => {
         const site = fn_parseSite(SITE_TEXT).site as Site;
         const summary = fn_siteSummary(site);
         // the committed site_summary.json is the real function output
-        expect(fn_loadJson('site_summary.json')).toEqual(summary);
+        expect(fn_loadJson(HG_DIR, 'site_summary.json')).toEqual(summary);
         // no coordinate-bearing key or value anywhere in it ('points'
         // is a vertex COUNT in this format, not a coordinate list)
         const text = JSON.stringify(summary);
@@ -299,9 +321,146 @@ describe('MP-0311 home_guard scenario', () => {
     });
 
     it('transcript.md records story, questions, answers and the verifier result', () => {
-        const t: string = FS.readFileSync(PATH.join(SCENARIO, 'transcript.md'), 'utf8');
+        const t: string = fn_loadText(HG_DIR, 'transcript.md');
         for (const needle of ['Story', 'Round 1', 'Round 5', 'operation.json',
             'site.json', '"de.operation/2"', 'Verifier result', 'alert.all_clear']) {
+            expect(t.includes(needle)).toBeTruthy();
+        }
+    });
+});
+
+describe('MP-0313 search_rescue scenario', () => {
+
+    it('the site file parses with no errors or warnings', () => {
+        const res = fn_parseSite(SAR_SITE_TEXT);
+        expect(res.errors).toEqual([]);
+        expect(res.warnings).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('every declared place binds from the site with a matching kind', () => {
+        const site = fn_parseSite(SAR_SITE_TEXT).site as Site;
+        for (const [name, decl] of Object.entries(SAR_OP.places as Record<string, Place>)) {
+            const entry = site.places[name];
+            expect(entry !== undefined).toBeTruthy();
+            expect(entry.type).toBe(decl.type);
+        }
+    });
+
+    it('the LLM-written operation carries no coordinates', () => {
+        for (const [name, decl] of Object.entries(SAR_OP.places as Record<string, Place>)) {
+            const rec = decl as unknown as Record<string, unknown>;
+            for (const k of ['pos', 'center', 'radius_m', 'points']) {
+                expect({ name, key: k, value: rec[k] })
+                    .toEqual({ name, key: k, value: undefined });
+            }
+        }
+        const walk = (v: unknown, path: string): void => {
+            if (Array.isArray(v)) {
+                if (fn_isCoordArray(v)) {
+                    throw new Error(`inline coordinates at ${path}`);
+                }
+                v.forEach((x, i) => walk(x, `${path}[${i}]`));
+            } else if (v !== null && typeof v === 'object') {
+                for (const [k, x] of Object.entries(v)) walk(x, path === '' ? k : `${path}.${k}`);
+            }
+        };
+        walk(SAR_OP, '');
+    });
+
+    it('the bound operation validates with no errors', () => {
+        const site = fn_parseSite(SAR_SITE_TEXT).site as Site;
+        const v = validateOperation(fn_bindSite(SAR_OP, site));
+        expect(v.errors).toEqual([]);
+        expect(v.ok).toBe(true);
+    });
+
+    it('resolves every @name and strips the authoring machinery', () => {
+        const site = fn_parseSite(SAR_SITE_TEXT).site as Site;
+        const res = fn_resolvePlaces(fn_bindSite(SAR_OP, site));
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+        const op = res.op as unknown as Record<string, unknown>;
+        expect(op.places).toBeUndefined();
+        expect(op.assumptions).toBeUndefined();
+        expect(op.area).toEqual(site.places.ops_area.points);
+    });
+
+    it('compiles for both roles — the plane path expands the survey and loiter-holds', () => {
+        const site = fn_parseSite(SAR_SITE_TEXT).site as Site;
+        const bound = fn_bindSite(SAR_OP, site);
+        for (const b of SAR_BINDINGS) {
+            const c = compileOperation(bound, b);
+            expect(c.errors).toEqual([]);
+            expect(c.ok).toBe(true);
+            expect(c.package !== undefined).toBeTruthy();
+        }
+        // the plane binding exercises the P4B-03 survey expansion plus
+        // the plane end-hold (compile.ts: a hold needs a known position —
+        // a plane with none is an error, not a warning)
+        const plane = compileOperation(bound, SAR_BINDINGS[0]).package as {
+            schema: string;
+            fc_items: { c: number; mv: number[] }[];
+        };
+        expect(plane.fc_items.length).toBeGreaterThan(40);
+        // MAV_CMD_NAV_LOITER_UNLIM (17) — the end-hold parked on the
+        // last survey lane position (a plane cannot hover at a point)
+        const loiter = plane.fc_items.filter((i) => i.c === 17);
+        expect(loiter.length).toBeGreaterThan(0);
+        expect(loiter[0].mv[5] !== 0 || loiter[0].mv[4] !== 0).toBeTruthy();
+    });
+
+    it('verifies with no errors — and the committed report is current', () => {
+        const site = fn_parseSite(SAR_SITE_TEXT).site as Site;
+        const findings = fn_verifyOperation(fn_bindSite(SAR_OP, site), VERIFY_CTX);
+        expect(findings.filter((f: Finding) => f.sev === 'error')).toEqual([]);
+        const got = findings.map((f: Finding) => ({
+            sev: f.sev, rule: f.rule, path: f.path, msg: f.msg, ack: fn_ackKey(f),
+        }));
+        expect(got).toEqual(SAR_REPORT.findings);
+    });
+
+    it('every capability/event id used exists in capRegistry', () => {
+        const registry = fn_registryFromStub();
+        const { events, actions, gens } = fn_collectIds(SAR_OP);
+        const declared = new Set<string>(Object.keys(SAR_OP.events ?? {}));
+        const knownEvents = new Set<string>([
+            ...declared,
+            ...Object.keys(SYS_EVENT_PAYLOADS),
+            ...OP_EVENT_NAMES,
+            ...PHASE1_EVENT_NAMES,
+        ]);
+        for (const a of actions) {
+            expect(registry.action(a)).not.toBe(undefined);
+        }
+        for (const e of events) {
+            expect({ event: e, known: knownEvents.has(e) }).toEqual({ event: e, known: true });
+        }
+        for (const g of gens) {
+            expect(GEN_PARAMS[g] !== undefined && !GEN_NO_ROUTE.has(g)).toBeTruthy();
+        }
+        for (const [role, r] of Object.entries(SAR_OP.roles as Record<string, { requires?: string[] }>)) {
+            for (const ns of r.requires ?? []) {
+                expect({ role, ns, known: registry.namespaces().has(ns) })
+                    .toEqual({ role, ns, known: true });
+            }
+        }
+    });
+
+    it('the LLM-facing summary files carry no coordinates', () => {
+        const site = fn_parseSite(SAR_SITE_TEXT).site as Site;
+        const summary = fn_siteSummary(site);
+        expect(fn_loadJson(SAR_DIR, 'site_summary.json')).toEqual(summary);
+        const text = JSON.stringify(summary);
+        for (const k of ['"pos"', '"center"', '"lat"', '"lng"', '148.89', '-35.44']) {
+            expect(text.includes(k)).toBeFalsy();
+        }
+    });
+
+    it('transcript.md records story, questions, answers and the verifier result', () => {
+        const t: string = fn_loadText(SAR_DIR, 'transcript.md');
+        for (const needle of ['Story', 'Round 1', 'Round 5', 'operation.json',
+            'site.json', '"de.operation/2"', 'Verifier result', 'sar.stand_down']) {
             expect(t.includes(needle)).toBeTruthy();
         }
     });

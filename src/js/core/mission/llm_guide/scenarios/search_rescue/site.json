@@ -1,0 +1,32 @@
+{
+  "fileType": "de_site",
+  "schema": "de.site/1",
+  "site": "search_rescue_site",
+  "places": {
+    "strip": {
+      "type": "point",
+      "hint": "home",
+      "pos": [-35.474, 148.905, 0]
+    },
+    "relay_pad": {
+      "type": "point",
+      "hint": "pad",
+      "pos": [-35.470, 148.911, 0]
+    },
+    "search_entry": {
+      "type": "point",
+      "hint": "staging",
+      "pos": [-35.4455, 148.8955, 0]
+    },
+    "search_area": {
+      "type": "polygon",
+      "hint": "search",
+      "points": [[-35.445, 148.895], [-35.445, 148.920], [-35.465, 148.920], [-35.465, 148.895]]
+    },
+    "ops_area": {
+      "type": "polygon",
+      "hint": "search",
+      "points": [[-35.440, 148.890], [-35.440, 148.930], [-35.480, 148.930], [-35.480, 148.890]]
+    }
+  }
+}

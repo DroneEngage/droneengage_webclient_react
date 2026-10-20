@@ -1,0 +1,49 @@
+{
+  "places": [
+    {
+      "name": "ops_area",
+      "type": "polygon",
+      "hint": "search",
+      "area_m2": 16113625.58,
+      "perimeter_m": 16141.26,
+      "points": 4
+    },
+    {
+      "name": "relay_pad",
+      "type": "point",
+      "hint": "pad"
+    },
+    {
+      "name": "search_area",
+      "type": "polygon",
+      "hint": "search",
+      "area_m2": 5035820.95,
+      "perimeter_m": 8976.62,
+      "points": 4
+    },
+    {
+      "name": "search_entry",
+      "type": "point",
+      "hint": "staging"
+    },
+    {
+      "name": "strip",
+      "type": "point",
+      "hint": "home"
+    }
+  ],
+  "distances_m": {
+    "ops_area->relay_pad": 1115.63,
+    "ops_area->search_area": 600.32,
+    "ops_area->search_entry": 2079.57,
+    "ops_area->strip": 1621.25,
+    "relay_pad->search_area": 1697.78,
+    "relay_pad->search_entry": 3064.73,
+    "relay_pad->strip": 702.18,
+    "search_area->search_entry": 1515.72,
+    "search_area->strip": 2124.8,
+    "search_entry->strip": 3283.79
+  },
+  "span_m": 5736.56,
+  "site": "search_rescue_site"
+}

@@ -1,0 +1,188 @@
+{
+  "ctx": {
+    "dynamic": {
+      "anchors": 8
+    },
+    "seed": 42
+  },
+  "errors": 0,
+  "warnings": 4,
+  "info": 21,
+  "findings": [
+    {
+      "sev": "warning",
+      "rule": "ASM-001",
+      "path": "assumptions[0]",
+      "msg": "AI assumption 'a1': 80 m lane spacing at 90 m gives an adequate camera footprint — the detector's field of view was not specified — acknowledge before deploy",
+      "ack": "ASM-001@assumptions[0]#561a5d2e"
+    },
+    {
+      "sev": "warning",
+      "rule": "ASM-001",
+      "path": "assumptions[1]",
+      "msg": "AI assumption 'a2': a 200 m orbit at 90 m is inside the airframe's turn envelope at 18 m/s survey speed — acknowledge before deploy",
+      "ack": "ASM-001@assumptions[1]#18c50210"
+    },
+    {
+      "sev": "warning",
+      "rule": "ASM-001",
+      "path": "assumptions[2]",
+      "msg": "AI assumption 'a3': the sighting marker does not drift while the quad transits — world-model target updates keep both orbits centred — acknowledge before deploy",
+      "ack": "ASM-001@assumptions[2]#1ae5aa1f"
+    },
+    {
+      "sev": "warning",
+      "rule": "LIV-006",
+      "path": "end.on",
+      "msg": "'end.on' waits for 'sar.stand_down', which nothing in the plan produces — the operation ends only on a manual GCS fire (1086)",
+      "ack": "LIV-006@end.on#cf8dd7d6"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-001",
+      "path": "roles.copter_mark",
+      "msg": "role 'copter_mark' is not bound — capability check ran against the Phase-1 stub",
+      "ack": "CAP-001@roles.copter_mark#b56c5935"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-001",
+      "path": "roles.plane_search",
+      "msg": "role 'plane_search' is not bound — capability check ran against the Phase-1 stub",
+      "ack": "CAP-001@roles.plane_search#575af063"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-002",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-002@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-003",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-003@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-004",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no bound vehicles online",
+      "ack": "CAP-004@#d98364b7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-005",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-005@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-006",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-006@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-007",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-007@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-008",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-008@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-009",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-009@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "DYN-001",
+      "path": "missions.copter_mark.hold_over",
+      "msg": "template 'hold_over' sampled at the origin only — no op.area to anchor over",
+      "ack": "DYN-001@missions.copter_mark.hold_over#c4f5407e"
+    },
+    {
+      "sev": "info",
+      "rule": "DYN-001",
+      "path": "missions.plane_search.mark",
+      "msg": "template 'mark' sampled at the origin only — no op.area to anchor over",
+      "ack": "DYN-001@missions.plane_search.mark#83057fd9"
+    },
+    {
+      "sev": "info",
+      "rule": "END-001",
+      "path": "",
+      "msg": "not checked — no bound vehicles online",
+      "ack": "END-001@#684f92ed"
+    },
+    {
+      "sev": "info",
+      "rule": "END-002",
+      "path": "",
+      "msg": "not checked — no bound vehicles online",
+      "ack": "END-002@#684f92ed"
+    },
+    {
+      "sev": "info",
+      "rule": "END-003",
+      "path": "",
+      "msg": "not checked — no bound vehicles online",
+      "ack": "END-003@#684f92ed"
+    },
+    {
+      "sev": "info",
+      "rule": "END-004",
+      "path": "",
+      "msg": "not checked — no bound vehicles online",
+      "ack": "END-004@#684f92ed"
+    },
+    {
+      "sev": "info",
+      "rule": "GEO-000",
+      "path": "",
+      "msg": "terrain not checked — no DEM provider (GEO-003 skipped); configure local SRTM tiles for a terrain check",
+      "ack": "GEO-000@#48a13ef0"
+    },
+    {
+      "sev": "info",
+      "rule": "LIV-004",
+      "path": "missions.copter_mark.return_pad.trigger",
+      "msg": "mission 'copter_mark.return_pad' can only be activated manually — no trigger event or branch targets it",
+      "ack": "LIV-004@missions.copter_mark.return_pad.trigger#98223e1f"
+    },
+    {
+      "sev": "info",
+      "rule": "LIV-004",
+      "path": "missions.plane_search.recover.trigger",
+      "msg": "mission 'plane_search.recover' can only be activated manually — no trigger event or branch targets it",
+      "ack": "LIV-004@missions.plane_search.recover.trigger#5f27bf89"
+    },
+    {
+      "sev": "info",
+      "rule": "LIV-007",
+      "path": "events.sar.sighting",
+      "msg": "event 'sar.sighting' is declared but never waited on — it only fills the GCS event log; drop it or wire it",
+      "ack": "LIV-007@events.sar.sighting#ff24e179"
+    },
+    {
+      "sev": "info",
+      "rule": "VER-010",
+      "path": "",
+      "msg": "2 role(s), 6 mission(s) — 1 sensor, 2 template",
+      "ack": "VER-010@#e25d757f"
+    }
+  ]
+}
