@@ -1,0 +1,120 @@
+{
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "site_patrol",
+  "comment": "a fleet of 2–4 identical copters waits on the ground; when the operator fires patrol.inspect they launch together, partition the yard into strips and each sweeps its sector on a lawnmower lane pattern snapping photos — patrol.stand_down sends everyone home",
+  "params": {
+    "launch_min_bat": 50,
+    "min_vsep_m": 10
+  },
+  "area": "@patrol_area",
+  "alt_layers": {
+    "base": 40,
+    "step": 10,
+    "count": 4
+  },
+  "events": {
+    "patrol.inspect": {},
+    "patrol.stand_down": {}
+  },
+  "roles": {
+    "patrol_unit": {
+      "count": { "min": 2, "max": 4 },
+      "vehicle": "copter",
+      "requires": ["camera"],
+      "start": "ground",
+      "auto_launch": true,
+      "launch": {
+        "sources": ["gcs"],
+        "missions": ["sector_sweep"],
+        "area": "op.area",
+        "max_alt_m": 90,
+        "max_range_m": 800,
+        "max_flight_s": 1200,
+        "min_bat": 50,
+        "max_launches": 3
+      }
+    }
+  },
+  "missions": {
+    "patrol_unit": {
+      "sector_sweep": {
+        "trigger": {
+          "event": "patrol.inspect"
+        },
+        "priority": 20,
+        "precheck": ["${self.bat >= op.params.launch_min_bat}"],
+        "allocate": {
+          "policy": "partition",
+          "split": "strips",
+          "region": "op.area",
+          "max_n": 4,
+          "bid_window_s": 5
+        },
+        "gen": {
+          "type": "lawnmower",
+          "params": {
+            "area": "${alloc.sector}",
+            "spacing": "${footprint_spacing(alloc.layer_alt, 60, 0.3)}",
+            "alt": "${alloc.layer_alt}"
+          }
+        },
+        "each_point": {
+          "actions": [
+            {
+              "on": "reached",
+              "do": "camera.capture"
+            }
+          ]
+        },
+        "approval": "operator",
+        "end": "hold",
+        "end_backstop": {
+          "timeout": 120,
+          "then": "rtl"
+        }
+      }
+    }
+  },
+  "end": {
+    "on": "patrol.stand_down",
+    "then": {
+      "patrol_unit": "rtl"
+    }
+  },
+  "fences": [
+    {
+      "id": "ops_bounds",
+      "place": "@patrol_area",
+      "keep": "inside",
+      "hard": true,
+      "roles": ["patrol_unit"]
+    }
+  ],
+  "places": {
+    "patrol_area": {
+      "type": "polygon",
+      "hint": "patrol"
+    }
+  },
+  "assumptions": [
+    {
+      "id": "a1",
+      "text": "two to four copters give an acceptable sweep cadence — fewer units simply cover the same area more slowly"
+    },
+    {
+      "id": "a2",
+      "text": "altitude layers base 40 m / step 10 m deconflict up to four units while their strips are adjacent"
+    },
+    {
+      "id": "a3",
+      "text": "the camera's ~60° hfov at layer altitude gives a usable lane footprint — 30% forward overlap assumed"
+    }
+  ],
+  "handlers": {
+    "comm_lost": "rtl",
+    "battery_low": "rtl",
+    "geofence": "rtl",
+    "peer_lost": "continue"
+  }
+}

@@ -112,6 +112,17 @@ const PR_BINDINGS: RoleBinding[] = [
     { role: 'courier', vehicle: 'copter' },
 ];
 
+const SP_DIR = fn_scenarioDir('site_patrol');
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+const SP_OP: any = fn_loadJson(SP_DIR, 'operation.json');
+const SP_SITE_TEXT: string = fn_loadText(SP_DIR, 'site.json');
+const SP_REPORT = fn_loadJson(SP_DIR, 'verify_report.json');
+const SP_BOUND_REPORT = fn_loadJson(SP_DIR, 'verify_report_bound.json');
+
+const SP_BINDINGS: RoleBinding[] = [
+    { role: 'patrol_unit', vehicle: 'copter' },
+];
+
 const VERIFY_CTX: VerifyCtx = { dynamic: { anchors: 8 }, seed: 42 };
 
 /**
@@ -625,6 +636,160 @@ describe('MP-0314 parcel_run scenario', () => {
         const t: string = fn_loadText(PR_DIR, 'transcript.md');
         for (const needle of ['Story', 'Round 1', 'Round 5', 'operation.json',
             'site.json', '"de.operation/2"', 'Verifier result', 'deliver.abort']) {
+            expect(t.includes(needle)).toBeTruthy();
+        }
+    });
+});
+
+describe('MP-0315 site_patrol scenario', () => {
+
+    it('the site file parses with no errors or warnings', () => {
+        const res = fn_parseSite(SP_SITE_TEXT);
+        expect(res.errors).toEqual([]);
+        expect(res.warnings).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('every declared place binds from the site with a matching kind', () => {
+        const site = fn_parseSite(SP_SITE_TEXT).site as Site;
+        for (const [name, decl] of Object.entries(SP_OP.places as Record<string, Place>)) {
+            const entry = site.places[name];
+            expect(entry !== undefined).toBeTruthy();
+            expect(entry.type).toBe(decl.type);
+        }
+    });
+
+    it('the LLM-written operation carries no coordinates', () => {
+        for (const [name, decl] of Object.entries(SP_OP.places as Record<string, Place>)) {
+            const rec = decl as unknown as Record<string, unknown>;
+            for (const k of ['pos', 'center', 'radius_m', 'points']) {
+                expect({ name, key: k, value: rec[k] })
+                    .toEqual({ name, key: k, value: undefined });
+            }
+        }
+        const walk = (v: unknown, path: string): void => {
+            if (Array.isArray(v)) {
+                if (fn_isCoordArray(v)) {
+                    throw new Error(`inline coordinates at ${path}`);
+                }
+                v.forEach((x, i) => walk(x, `${path}[${i}]`));
+            } else if (v !== null && typeof v === 'object') {
+                for (const [k, x] of Object.entries(v)) walk(x, path === '' ? k : `${path}.${k}`);
+            }
+        };
+        walk(SP_OP, '');
+    });
+
+    it('the bound operation validates with no errors', () => {
+        const site = fn_parseSite(SP_SITE_TEXT).site as Site;
+        const v = validateOperation(fn_bindSite(SP_OP, site));
+        expect(v.errors).toEqual([]);
+        expect(v.ok).toBe(true);
+    });
+
+    it('resolves every @name and strips the authoring machinery', () => {
+        const site = fn_parseSite(SP_SITE_TEXT).site as Site;
+        const res = fn_resolvePlaces(fn_bindSite(SP_OP, site));
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+        const op = res.op as unknown as Record<string, unknown>;
+        expect(op.places).toBeUndefined();
+        expect(op.assumptions).toBeUndefined();
+        expect(op.area).toEqual(site.places.patrol_area.points);
+    });
+
+    it('compiles clean — the template ships in the package and fleet.roles keeps the count range', () => {
+        const site = fn_parseSite(SP_SITE_TEXT).site as Site;
+        const c = compileOperation(fn_bindSite(SP_OP, site), SP_BINDINGS[0]);
+        expect(c.errors).toEqual([]);
+        expect(c.warnings).toEqual([]);
+        expect(c.ok).toBe(true);
+        const pkg = c.package as unknown as {
+            schema: string;
+            templates: Record<string, unknown>;
+            launch?: Record<string, unknown>;
+            fleet?: { roles: Record<string, { count: unknown }>; alt_layers?: unknown };
+        };
+        expect(pkg.schema).toBe('de.package/2.3');
+        // role count {min, max} — the deploy binding accepts 2..4 units
+        // of patrol_unit and the package carries the range verbatim
+        expect(SP_OP.roles.patrol_unit.count).toEqual({ min: 2, max: 4 });
+        expect(pkg.fleet !== undefined).toBeTruthy();
+        expect(pkg.fleet?.roles.patrol_unit.count).toEqual({ min: 2, max: 4 });
+        // the allocated template ships as a recipe, not fc_items
+        expect(pkg.templates.sector_sweep !== undefined).toBeTruthy();
+        // the launch envelope compiled with the resolved op.area
+        expect(pkg.launch !== undefined).toBeTruthy();
+    });
+
+    it('verifies clean on the resolved op — the committed report is current', () => {
+        const site = fn_parseSite(SP_SITE_TEXT).site as Site;
+        const resolved = fn_resolvePlaces(fn_bindSite(SP_OP, site)).op as Operation;
+        const findings = fn_verifyOperation(resolved, VERIFY_CTX);
+        expect(findings.filter((f: Finding) => f.sev === 'error')).toEqual([]);
+        const got = findings.map((f: Finding) => ({
+            sev: f.sev, rule: f.rule, path: f.path, msg: f.msg, ack: fn_ackKey(f),
+        }));
+        expect(got).toEqual(SP_REPORT.findings);
+    });
+
+    it('the bound-doc report is pinned — including the DYN named-place gap', () => {
+        // the live editor verifies the bound document: the dynamic
+        // sampler does not resolve '@name' inside allocate yet, so the
+        // bound report carries exactly the DYN-001×2/DYN-002 gap on top
+        // of the intended ASM/LIV acknowledgements — pin it so a fix
+        // (or a regression) is visible; see the fixture transcript
+        const site = fn_parseSite(SP_SITE_TEXT).site as Site;
+        const findings = fn_verifyOperation(fn_bindSite(SP_OP, site), VERIFY_CTX);
+        const got = findings.map((f: Finding) => ({
+            sev: f.sev, rule: f.rule, path: f.path, msg: f.msg, ack: fn_ackKey(f),
+        }));
+        expect(got).toEqual(SP_BOUND_REPORT.findings);
+        const errRules = findings.filter((f: Finding) => f.sev === 'error').map((f: Finding) => f.rule);
+        expect(errRules).toEqual(['DYN-001', 'DYN-001', 'DYN-002']);
+    });
+
+    it('every capability/event id used exists in capRegistry', () => {
+        const registry = fn_registryFromStub();
+        const { events, actions, gens } = fn_collectIds(SP_OP);
+        const declared = new Set<string>(Object.keys(SP_OP.events ?? {}));
+        const knownEvents = new Set<string>([
+            ...declared,
+            ...Object.keys(SYS_EVENT_PAYLOADS),
+            ...OP_EVENT_NAMES,
+            ...PHASE1_EVENT_NAMES,
+        ]);
+        for (const a of actions) {
+            expect(registry.action(a)).not.toBe(undefined);
+        }
+        for (const e of events) {
+            expect({ event: e, known: knownEvents.has(e) }).toEqual({ event: e, known: true });
+        }
+        for (const g of gens) {
+            expect(GEN_PARAMS[g] !== undefined && !GEN_NO_ROUTE.has(g)).toBeTruthy();
+        }
+        for (const [role, r] of Object.entries(SP_OP.roles as Record<string, { requires?: string[] }>)) {
+            for (const ns of r.requires ?? []) {
+                expect({ role, ns, known: registry.namespaces().has(ns) })
+                    .toEqual({ role, ns, known: true });
+            }
+        }
+    });
+
+    it('the LLM-facing summary files carry no coordinates', () => {
+        const site = fn_parseSite(SP_SITE_TEXT).site as Site;
+        const summary = fn_siteSummary(site);
+        expect(fn_loadJson(SP_DIR, 'site_summary.json')).toEqual(summary);
+        const text = JSON.stringify(summary);
+        for (const k of ['"pos"', '"center"', '"lat"', '"lng"', '149.08', '-35.39']) {
+            expect(text.includes(k)).toBeFalsy();
+        }
+    });
+
+    it('transcript.md records story, questions, answers and the verifier result', () => {
+        const t: string = fn_loadText(SP_DIR, 'transcript.md');
+        for (const needle of ['Story', 'Round 1', 'Round 5', 'operation.json',
+            'site.json', '"de.operation/2"', 'Verifier result', 'patrol.stand_down']) {
             expect(t.includes(needle)).toBeTruthy();
         }
     });

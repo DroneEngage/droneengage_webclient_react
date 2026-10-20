@@ -1,0 +1,12 @@
+{
+  "fileType": "de_site",
+  "schema": "de.site/1",
+  "site": "site_patrol_site",
+  "places": {
+    "patrol_area": {
+      "type": "polygon",
+      "hint": "patrol",
+      "points": [[-35.3970, 149.0820], [-35.3970, 149.0920], [-35.4030, 149.0920], [-35.4030, 149.0820]]
+    }
+  }
+}

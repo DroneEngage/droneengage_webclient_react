@@ -1,0 +1,15 @@
+{
+  "places": [
+    {
+      "name": "patrol_area",
+      "type": "polygon",
+      "hint": "patrol",
+      "area_m2": 604711.32,
+      "perimeter_m": 3147.11,
+      "points": 4
+    }
+  ],
+  "distances_m": {},
+  "span_m": 1125.45,
+  "site": "site_patrol_site"
+}
