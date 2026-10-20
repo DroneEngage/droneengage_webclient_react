@@ -9,8 +9,10 @@
  *   fixture — one op declaring all five place kinds, referencing them
  *       with the A1 '@name' syntax, carrying a placeholder place and
  *       the assumptions list — fits the TS model at typecheck time and
- *       the schema-imported model at runtime.
- *   regression — operations without places still validate.
+ *       validates against operation.v2.schema.json itself (minimal
+ *       checker below — no JSON-schema engine is a declared dep).
+ *   regression — operations without places still validate; a fence
+ *       with neither shape nor place (or both) fails the schema oneOf.
  *
  * Note: validateOperation is NOT expected to accept the '@name'
  * fixture yet — the reference rules are AIM-A2b (MP-0298). This file
@@ -41,6 +43,12 @@ declare const expect: (actual: any) => {
     toBeGreaterThan(n: number): void;
     toBeGreaterThanOrEqual(n: number): void;
     toContain(needle: unknown): void;
+    not: {
+        toBe(expected: unknown): void;
+        toEqual(expected: unknown): void;
+        toBeTruthy(): void;
+        toBeFalsy(): void;
+    };
 };
 /* eslint-enable no-unused-vars */
 
@@ -99,6 +107,7 @@ const PLACES_OP = {
                     { id: 'p1', pattern: 'corridor', path: '@patrol_route', width: 8, alt: 30 },
                     { id: 's1', pattern: 'survey', area: '@yard', spacing: 20, alt: 30 },
                 ],
+                end: 'hold',
             },
         },
         drone: {
@@ -109,6 +118,7 @@ const PLACES_OP = {
                     { id: 'w1', nav: 'wp', pos: '@drone_pad', alt: 30 },
                     { id: 'o1', pattern: 'orbit', center: '@home_pad', r: 20, alt: 30 },
                 ],
+                end: 'land',
             },
         },
     },
@@ -151,6 +161,128 @@ const NO_PLACES_OP: Operation = {
 /* ------------------------------------------------------------------ */
 
 type SchemaDefs = Record<string, { enum?: string[]; pattern?: string; properties?: Record<string, unknown> }>;
+
+/* ------------------------------------------------------------------ *
+ *  Minimal JSON-schema checker. The schema is draft 2020-12 and no    *
+ *  JSON-schema engine is a declared dependency (node_modules ajv is   *
+ *  v6, which predates $defs). Covers exactly the keyword subset       *
+ *  operation.v2.schema.json uses: $ref (#/$defs/*), type, enum,       *
+ *  const, pattern, required, properties, additionalProperties         *
+ *  (bool | subschema), propertyNames, items + prefixItems, min/max    *
+ *  bounds, anyOf, oneOf.                                              *
+ * ------------------------------------------------------------------ */
+
+type SchemaNode = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const SCHEMA_DEFS = (schema as unknown as { $defs: Record<string, SchemaNode> }).$defs;
+
+// eslint-disable-next-line no-unused-vars -- parameter name in function-type position
+const JSON_TYPE_CHECKS: Record<string, (value: unknown) => boolean> = {
+    object:  (v) => typeof v === 'object' && v !== null && !Array.isArray(v),
+    array:   (v) => Array.isArray(v),
+    string:  (v) => typeof v === 'string',
+    number:  (v) => typeof v === 'number' && Number.isFinite(v),
+    integer: (v) => typeof v === 'number' && Number.isInteger(v),
+    boolean: (v) => typeof v === 'boolean',
+    null:    (v) => v === null,
+};
+
+function fn_checkSchemaNode(schemaNode: SchemaNode, value: unknown, path: string, errors: string[]): void {
+    const fail = (message: string) => errors.push(`${path}: ${message}`);
+
+    if (typeof schemaNode.$ref === 'string') {
+        const refMatch = /^#\/\$defs\/(.+)$/.exec(schemaNode.$ref);
+        const target = refMatch && SCHEMA_DEFS[refMatch[1]];
+        if (!target) {
+            fail(`unresolved $ref ${schemaNode.$ref}`);
+            return;
+        }
+        fn_checkSchemaNode(target, value, path, errors);
+    }
+    if (schemaNode.type !== undefined) {
+        const types = Array.isArray(schemaNode.type) ? schemaNode.type : [schemaNode.type];
+        if (!types.some((t: string) => JSON_TYPE_CHECKS[t] && JSON_TYPE_CHECKS[t](value))) {
+            fail(`expected type ${JSON.stringify(schemaNode.type)}, got ${JSON.stringify(value)}`);
+            return;
+        }
+    }
+    if (schemaNode.const !== undefined && JSON.stringify(value) !== JSON.stringify(schemaNode.const)) {
+        fail(`expected const ${JSON.stringify(schemaNode.const)}`);
+    }
+    if (Array.isArray(schemaNode.enum)
+        && !schemaNode.enum.some((e: unknown) => JSON.stringify(e) === JSON.stringify(value))) {
+        fail(`not in enum ${JSON.stringify(schemaNode.enum)}`);
+    }
+    if (typeof schemaNode.pattern === 'string' && typeof value === 'string'
+        && !new RegExp(schemaNode.pattern).test(value)) {
+        fail(`pattern ${schemaNode.pattern} mismatch`);
+    }
+    for (const branchKey of ['anyOf', 'oneOf'] as const) {
+        const branches = schemaNode[branchKey];
+        if (!Array.isArray(branches)) continue;
+        const passing = branches.filter((b) => {
+            const sub: string[] = [];
+            fn_checkSchemaNode(b, value, path, sub);
+            return sub.length === 0;
+        }).length;
+        if (branchKey === 'anyOf' ? passing === 0 : passing !== 1) {
+            fail(`${branchKey}: ${passing}/${branches.length} branches matched`);
+        }
+    }
+    if (typeof value === 'number') {
+        if (schemaNode.minimum !== undefined && value < schemaNode.minimum) fail(`below minimum ${schemaNode.minimum}`);
+        if (schemaNode.maximum !== undefined && value > schemaNode.maximum) fail(`above maximum ${schemaNode.maximum}`);
+        if (schemaNode.exclusiveMinimum !== undefined && value <= schemaNode.exclusiveMinimum) fail(`at/below exclusiveMinimum ${schemaNode.exclusiveMinimum}`);
+        if (schemaNode.exclusiveMaximum !== undefined && value >= schemaNode.exclusiveMaximum) fail(`at/above exclusiveMaximum ${schemaNode.exclusiveMaximum}`);
+    }
+    if (typeof value === 'string') {
+        if (schemaNode.minLength !== undefined && value.length < schemaNode.minLength) fail(`below minLength ${schemaNode.minLength}`);
+        if (schemaNode.maxLength !== undefined && value.length > schemaNode.maxLength) fail(`above maxLength ${schemaNode.maxLength}`);
+    }
+    if (Array.isArray(value)) {
+        const prefixItems = Array.isArray(schemaNode.prefixItems) ? schemaNode.prefixItems : [];
+        if (schemaNode.minItems !== undefined && value.length < schemaNode.minItems) fail(`below minItems ${schemaNode.minItems}`);
+        if (schemaNode.maxItems !== undefined && value.length > schemaNode.maxItems) fail(`above maxItems ${schemaNode.maxItems}`);
+        prefixItems.forEach((sub: SchemaNode, i: number) => {
+            if (i < value.length) fn_checkSchemaNode(sub, value[i], `${path}[${i}]`, errors);
+        });
+        if (schemaNode.items === false) {
+            if (value.length > prefixItems.length) fail(`more than ${prefixItems.length} prefix items`);
+        } else if (schemaNode.items) {
+            value.forEach((v, i) => {
+                if (i >= prefixItems.length) fn_checkSchemaNode(schemaNode.items, v, `${path}[${i}]`, errors);
+            });
+        }
+    }
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+        const record = value as Record<string, unknown>;
+        for (const key of schemaNode.required ?? []) {
+            if (!(key in record)) fail(`missing required '${key}'`);
+        }
+        if (schemaNode.propertyNames) {
+            for (const key of Object.keys(record)) {
+                fn_checkSchemaNode(schemaNode.propertyNames, key, `${path} key '${key}'`, errors);
+            }
+        }
+        for (const [key, v] of Object.entries(record)) {
+            const sub = schemaNode.properties && schemaNode.properties[key];
+            if (sub) {
+                fn_checkSchemaNode(sub, v, `${path}.${key}`, errors);
+            } else if (schemaNode.additionalProperties === false) {
+                fail(`unexpected key '${key}'`);
+            } else if (typeof schemaNode.additionalProperties === 'object') {
+                fn_checkSchemaNode(schemaNode.additionalProperties, v, `${path}.${key}`, errors);
+            }
+        }
+    }
+}
+
+/** All schema violations in `value` under `schemaNode` (human-readable paths). */
+function fn_schemaErrors(schemaNode: SchemaNode, value: unknown, path: string): string[] {
+    const errors: string[] = [];
+    fn_checkSchemaNode(schemaNode, value, path, errors);
+    return errors;
+}
 
 describe('places model (MP-0297)', () => {
 
@@ -260,5 +392,25 @@ describe('places model (MP-0297)', () => {
     it('operations without places still validate (regression)', () => {
         const v = validateOperation(NO_PLACES_OP);
         expect(v.ok).toBe(true);
+    });
+
+    it('fixture op validates against operation.v2.schema.json', () => {
+        expect(fn_schemaErrors(schema, PLACES_OP, 'op')).toEqual([]);
+    });
+
+    it('fence requires exactly one of shape|place (no fail-open)', () => {
+        const fenceDef = (schema as any).$defs.fence;
+        const fenceErrors = (fence: object) => fn_schemaErrors(fenceDef, fence, 'fence');
+        // neither shape nor place — the pre-MP-0297 schema failed this via required:shape
+        expect(fenceErrors({ id: 'f', keep: 'inside', hard: true })).not.toEqual([]);
+        // both — mutually exclusive
+        expect(fenceErrors(
+            { id: 'f', keep: 'inside', hard: true, shape: 'polygon', place: '@lot' },
+        )).not.toEqual([]);
+        // each single form passes
+        expect(fenceErrors({ id: 'f', keep: 'inside', hard: true, place: '@lot' })).toEqual([]);
+        expect(fenceErrors(
+            { id: 'f', keep: 'inside', hard: true, shape: 'circle', center: [30, 31], radius_m: 5 },
+        )).toEqual([]);
     });
 });

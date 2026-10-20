@@ -1462,7 +1462,9 @@ load/PREPARE, and the Phase 5 verifier checks geometry against them.
 | `roles` | role names | — | the fence applies to these roles only; **absent = all flying roles** |
 
 Validator: ids unique; `points` count per shape; `radius_m > 0`; every
-`roles` entry a declared role. A fence whose `roles` covers **static
+`roles` entry a declared role. (`shape` | `place` exactly-one-of is
+enforced by the schema itself — a `oneOf` on `$defs.fence` — not just
+the validator.) A fence whose `roles` covers **static
 roles only** is a *warning* — a static unit has no fence manager and the
 fence would be ignored. Geometry keys that do not match the shape
 (`points` on a circle, `center`/`radius_m` on a polygon/line,

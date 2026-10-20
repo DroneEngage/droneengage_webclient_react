@@ -814,8 +814,12 @@
         "fence": {
             "type": "object",
             "required": ["id", "keep", "hard"],
+            "oneOf": [
+                { "required": ["shape"] },
+                { "required": ["place"] }
+            ],
             "additionalProperties": true,
-            "description": "P4A-12 — one operation geofence: the v1 DE fence fields under readable names. polygon needs >= 3 points, line >= 2 (validator-enforced); circle needs center + radius_m. `roles` absent = all flying roles. MP-0297 — exactly one of shape|place (validator-enforced): 'place' pulls the geometry from a named place (polygon|circle|polyline|route); the resolved fence is identical to the inline form.",
+            "description": "P4A-12 — one operation geofence: the v1 DE fence fields under readable names. polygon needs >= 3 points, line >= 2 (validator-enforced); circle needs center + radius_m. `roles` absent = all flying roles. MP-0297 — exactly one of shape|place (schema oneOf; the per-kind geometry rules stay validator-enforced): 'place' pulls the geometry from a named place (polygon|circle|polyline|route); the resolved fence is identical to the inline form.",
             "properties": {
                 "id":      { "$ref": "#/$defs/stepId", "description": "unique across fences; the wire `n` name." },
                 "shape":   { "$ref": "#/$defs/fenceShape" },
