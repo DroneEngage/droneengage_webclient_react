@@ -254,7 +254,7 @@ class ClssCtrlUnitDetails extends React.Component {
         if (js_siteConfig.CONST_FEATURE.DISABLE_VERSION_NOTIFICATION !== true) {
             // WC-0032: a multi-board unit (m_cpu.boards) groups its modules
             // into one nav-tab per board; modules not listed under any board
-            // go into a single 'Unassigned' tab. A single-board unit falls
+            // go into a single 'Unmapped' tab. A single-board unit falls
             // back to the flat list - one board tab adds nothing and the
             // default board id is a raw machine-id hash. Matching key is the
             // module key k ('comm' for the de_comm core).
@@ -279,11 +279,11 @@ class ClssCtrlUnitDetails extends React.Component {
                     }
                     if (b.busy === true && top !== null) busyModuleKeys.add(top[0]);
                 });
-                const unassigned = [];
+                const unmapped = [];
                 for (const m of [mainModule, ...v_andruavUnit.m_modules.m_list]) {
                     const mem = boardByModuleKey.get(fn_keyOf(m));
                     if (mem) mem.group.modules.push({ module: m, pu: mem.pu });
-                    else unassigned.push({ module: m, pu: null });
+                    else unmapped.push({ module: m, pu: null });
                 }
                 const tabDefs = groups.map((g, i) => ({
                     key: `b${i}`,
@@ -291,8 +291,8 @@ class ClssCtrlUnitDetails extends React.Component {
                     board: g.board,
                     modules: g.modules,
                 }));
-                if (unassigned.length > 0) {
-                    tabDefs.push({ key: 'unassigned', title: t('unassigned'), board: null, modules: unassigned });
+                if (unmapped.length > 0) {
+                    tabDefs.push({ key: 'unmapped', title: t('unmapped'), board: null, modules: unmapped });
                 }
                 const activeKey = tabDefs.some((td) => td.key === this.state.activeBoard) ? this.state.activeBoard : (tabDefs.length > 0 ? tabDefs[0].key : null);
                 module_version.push(

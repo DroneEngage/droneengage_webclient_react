@@ -316,13 +316,14 @@ describe('collabRun — observed-only (no plan)', () => {
         'groups actors by role', () => {
         const g = fn_runGraph(fn_live().fn_run(RUN)!, null);
         const o = fn_collabFromRun(g);
-        // the fired edge + the receiver's response back to its source
+        // the broadcast send to the fleet + the receiver's response
+        // back to its source
         expect(o.graph.messages.length).toBe(2);
         expect(o.graph.messages[0].num).toBe('1');
         expect(o.graph.messages[0].from).toBe('scout');
-        expect(o.graph.messages[0].to).toBe('searcher');
+        expect(o.graph.messages[0].to).toBe('@fleet');
         expect(o.graph.messages[0].event).toBe('drop.ready');
-        expect(o.times[o.graph.messages[0].id]).toBe(T0 + 800);
+        expect(o.times[o.graph.messages[0].id]).toBe(T0 + 700);
         expect(o.units.scout).toEqual(['s1']);
         expect(o.units.searcher).toEqual(['s3']);
         const r = o.graph.messages[1];
@@ -366,9 +367,9 @@ describe('collabRun — observed-only (no plan)', () => {
         expect(m!.from).toBe('scout');
         expect(m!.to).toBe('@fleet');
         expect(o.graph.actors.some((a) => a.id === '@fleet')).toBe(true);
-        // drop.ready's broadcast send is subsumed by its proven release
+        // drop.ready's proven release stays on its @fleet send
         expect(o.graph.messages.filter((c) => c.event === 'drop.ready' &&
-            c.kind !== 'response').length).toBe(1);
+            c.kind !== 'response').map((c) => c.to)).toEqual(['@fleet']);
     });
 
     test('an addressed emit draws a direct arrow to the target role',
@@ -419,8 +420,8 @@ describe('collabRun — observed-only (no plan)', () => {
         expect(cut.times[early!.id]).toBe(T0 + 1850);
     });
 
-    test('a replay EVENT_IN sighting draws the proven receiver arrow ' +
-        'and subsumes the broadcast send', () => {
+    test('a replay EVENT_IN sighting of a broadcast keeps the @fleet ' +
+        'send and draws no receiver arrow of its own', () => {
         const g = fn_runGraphReplay(fn_mergeReplay([
             {
                 unit: 's1', name: 'S1', role: 'scout',
@@ -444,16 +445,12 @@ describe('collabRun — observed-only (no plan)', () => {
         expect(d!.src).toBe('s1');
         expect(d!.dst).toBe('s3');
         const o = fn_collabFromRun(g);
-        const m = o.graph.messages.find((c) => c.event === 'drop.ready');
-        expect(m).toBeDefined();
-        expect(m!.from).toBe('scout');
-        expect(m!.to).toBe('searcher');
-        expect(o.graph.messages.filter((c) => c.to === '@fleet').length)
-            .toBe(0);
+        expect(o.graph.messages.filter((c) => c.event === 'drop.ready')
+            .map((c) => [c.from, c.to])).toEqual([['scout', '@fleet']]);
     });
 
     test('a replay EVENT_IN "(from X)" sighting (no src= token) also ' +
-        'draws the proven receiver arrow', () => {
+        'binds its sender', () => {
         const g = fn_runGraphReplay(fn_mergeReplay([
             {
                 unit: 's1', name: 'S1', role: 'scout',
@@ -476,10 +473,8 @@ describe('collabRun — observed-only (no plan)', () => {
         expect(d!.src).toBe('s1');
         expect(d!.dst).toBe('s3');
         const o = fn_collabFromRun(g);
-        const m = o.graph.messages.find((c) => c.event === 'drop.ready' &&
-            c.to === 'searcher');
-        expect(m).toBeDefined();
-        expect(m!.from).toBe('scout');
+        expect(o.graph.messages.filter((c) => c.event === 'drop.ready')
+            .map((c) => [c.from, c.to])).toEqual([['scout', '@fleet']]);
     });
 
     test('a "(from self)" EVENT_IN — the unit\'s own world-model — ' +
@@ -497,8 +492,7 @@ describe('collabRun — observed-only (no plan)', () => {
             },
         ], RUN, 'sar'), null);
         const o = fn_collabFromRun(g);
-        const m = o.graph.messages.find((c) => c.event === 'sys.target_new' &&
-            c.to === 'searcher');
+        const m = o.graph.messages.find((c) => c.event === 'sys.target_new');
         expect(m).toBeDefined();
         expect(m!.from).toBe('@wm');
         expect(o.graph.actors.some((a) => a.id === 'unit:self'))

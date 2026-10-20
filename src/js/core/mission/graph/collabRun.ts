@@ -551,9 +551,27 @@ export function fn_collabFromRun(p_run: RunGraph): CollabRunObserved {
         event: string; firedBy: string }[] = [];
     /** 'env|party' deliveries a fired edge already represents. */
     const covered = new Set<string>();
+    /** broadcast envelopes: they draw sender -> '@fleet', and a unit
+     *  that acted on one draws its receiver -> source response link. */
+    const bcast = new Set<string>();
+    for (const d of p_run.deliveries ?? []) {
+        if (d.dst !== '@fleet') continue;
+        // journal sightings carry no envelope id: (source, event) then
+        if (d.env !== undefined && d.env !== '') bcast.add(d.env);
+        bcast.add(`${d.src}|${d.event}`);
+    }
+    const isBcast = (p_env: string | undefined, p_src: string,
+        p_event: string): boolean =>
+        (p_env !== undefined && p_env !== '' && bcast.has(p_env) === true) ||
+        bcast.has(`${p_src}|${p_event}`) === true;
     for (const { e, i } of fired) {
         const fromN = nodes[e.from];
         const toN = nodes[e.to];
+        if (fromN !== undefined && toN !== undefined &&
+            fromN.unit !== toN.unit &&
+            isBcast(e.env, fromN.unit, fromN.event ?? e.event ?? '') === true) {
+            continue;
+        }
         const from = actorOf(fromN);
         const to = actorOf(toN);
         ensure(from, fromN);
@@ -568,20 +586,16 @@ export function fn_collabFromRun(p_run: RunGraph): CollabRunObserved {
             covered.add(`${e.env}|${toN?.unit ?? ''}`);
         }
     }
-    /* a broadcast send is subsumed once a concrete receiver is
-     * proven — by a fired edge above or a 'received' sighting. */
-    const received = new Set<string>();
-    for (const d of p_run.deliveries ?? []) {
-        if (d.via === 'received' && d.env !== undefined && d.env !== '') {
-            received.add(d.env);
-        }
-    }
+    /* a broadcast send stays on '@fleet' — its receptions draw no
+     * arrow of their own (a reaction is the response link below). */
     for (const d of p_run.deliveries ?? []) {
         if (d.env !== undefined && d.env !== '' &&
             (covered.has(`${d.env}|${d.dst}`) === true ||
-             (d.dst === '@fleet' &&
-              (covered.has(d.env) === true ||
-               received.has(d.env) === true)))) {
+             (d.dst !== '@fleet' && bcast.has(d.env) === true))) {
+            continue;
+        }
+        if (d.dst !== '@fleet' && d.src !== d.dst &&
+            isBcast(d.env, d.src, d.event) === true) {
             continue;
         }
         const from = actorForUnit(d.src);

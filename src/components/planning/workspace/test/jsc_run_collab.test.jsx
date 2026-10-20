@@ -184,7 +184,9 @@ describe('ClssRunCollab mount', () => {
                 .dispatchEvent(new MouseEvent('click', { bubbles: true }));
         });
         expect(seeks.length).toBe(1);
-        expect(seeks[0]).toBe(T0 + 300);
+        // the @fleet send and the response (no recorded latch: the
+        // emit instant) both sit at the emit
+        expect(seeks[0]).toBe(T0 + 200);
     });
 
     test('scrubbing the replay cursor backwards removes the arrow', () => {

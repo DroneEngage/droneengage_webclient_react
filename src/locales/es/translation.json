@@ -90,7 +90,7 @@
   "config": "config",
   "configure_module": "Configurar Módulo",
   "cpu_colon": "CPU:",
-  "unassigned": "Unassigned",
+  "unmapped": "Unmapped",
   "stale": "stale",
   "busy": "busy",
   "depilot": {

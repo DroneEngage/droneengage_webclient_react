@@ -89,7 +89,7 @@
   "config": "إعدادات",
   "configure_module": "تكوين الوحدة",
   "cpu_colon": "CPU:",
-  "unassigned": "Unassigned",
+  "unmapped": "Unmapped",
   "stale": "stale",
   "busy": "busy",
   "gcs_chat": {
