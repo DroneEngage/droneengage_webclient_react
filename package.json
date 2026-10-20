@@ -54,6 +54,8 @@
   },
   "scripts": {
     "start": "export NODE_OPTIONS=--openssl-legacy-provider && HTTPS=true SSL_CRT_FILE=$WEB_SSL_KEY SSL_KEY_FILE=$WEB_SSL_KEY react-scripts start",
+    "prebuild": "npm run build:llm-guide",
+    "build:llm-guide": "node scripts/llm_guide/build_guide.js",
     "build": "react-scripts build --mode production --config-overrides ./webpack.config.js",
     "test": "react-scripts test",
     "eject": "react-scripts eject",
