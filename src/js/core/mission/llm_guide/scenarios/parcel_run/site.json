@@ -1,0 +1,22 @@
+{
+  "fileType": "de_site",
+  "schema": "de.site/1",
+  "site": "parcel_run_site",
+  "places": {
+    "depot": {
+      "type": "point",
+      "hint": "home",
+      "pos": [-35.2810, 149.1230, 0]
+    },
+    "drop_zone": {
+      "type": "point",
+      "hint": "pad",
+      "pos": [-35.2862, 149.1310, 0]
+    },
+    "service_area": {
+      "type": "polygon",
+      "hint": "patrol",
+      "points": [[-35.2760, 149.1180], [-35.2760, 149.1360], [-35.2900, 149.1360], [-35.2900, 149.1180]]
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "places": [
+    {
+      "name": "depot",
+      "type": "point",
+      "hint": "home"
+    },
+    {
+      "name": "drop_zone",
+      "type": "point",
+      "hint": "pad"
+    },
+    {
+      "name": "service_area",
+      "type": "polygon",
+      "hint": "patrol",
+      "area_m2": 2543467.98,
+      "perimeter_m": 6381.16,
+      "points": 4
+    }
+  ],
+  "distances_m": {
+    "depot->drop_zone": 928.24,
+    "depot->service_area": 425.78,
+    "drop_zone->service_area": 508.36
+  },
+  "span_m": 2256.74,
+  "site": "parcel_run_site"
+}

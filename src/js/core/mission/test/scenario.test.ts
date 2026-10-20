@@ -4,6 +4,9 @@
  * MP-0313 (AIM-E2a) — the search_rescue fixture: same structure, a
  * fixed-wing plane sweep + quad marker handover that exercises the
  * plane compile paths (survey expansion, LOITER_UNLIM end-hold).
+ * MP-0314 (AIM-E2b) — the parcel_run fixture: a courier drone held at
+ * a 'ready' gate — the compiled gate/branch rows pin timeout and
+ * on_timeout semantics plus the reserved 'standby' target.
  *
  *   llm_guide/scenarios/home_guard/
  *     story.md        — the user's words
@@ -99,6 +102,16 @@ const SAR_BINDINGS: RoleBinding[] = [
     { role: 'copter_mark', vehicle: 'copter' },
 ];
 
+const PR_DIR = fn_scenarioDir('parcel_run');
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+const PR_OP: any = fn_loadJson(PR_DIR, 'operation.json');
+const PR_SITE_TEXT: string = fn_loadText(PR_DIR, 'site.json');
+const PR_REPORT = fn_loadJson(PR_DIR, 'verify_report.json');
+
+const PR_BINDINGS: RoleBinding[] = [
+    { role: 'courier', vehicle: 'copter' },
+];
+
 const VERIFY_CTX: VerifyCtx = { dynamic: { anchors: 8 }, seed: 42 };
 
 /**
@@ -163,6 +176,10 @@ function fn_collectIds(p_op: any): { events: Set<string>; actions: Set<string>; 
             }
             for (const s of mission.steps ?? []) {
                 if (typeof s.do === 'string') actions.add(s.do);
+                // nav/gate/branch step actions (on start|reached)
+                for (const a of s.actions ?? []) {
+                    if (typeof a.do === 'string') actions.add(a.do);
+                }
                 // a perceive step compiles to configure + restore
                 if (s.perceive !== undefined) {
                     actions.add('perceive.configure');
@@ -461,6 +478,153 @@ describe('MP-0313 search_rescue scenario', () => {
         const t: string = fn_loadText(SAR_DIR, 'transcript.md');
         for (const needle of ['Story', 'Round 1', 'Round 5', 'operation.json',
             'site.json', '"de.operation/2"', 'Verifier result', 'sar.stand_down']) {
+            expect(t.includes(needle)).toBeTruthy();
+        }
+    });
+});
+
+describe('MP-0314 parcel_run scenario', () => {
+
+    it('the site file parses with no errors or warnings', () => {
+        const res = fn_parseSite(PR_SITE_TEXT);
+        expect(res.errors).toEqual([]);
+        expect(res.warnings).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('every declared place binds from the site with a matching kind', () => {
+        const site = fn_parseSite(PR_SITE_TEXT).site as Site;
+        for (const [name, decl] of Object.entries(PR_OP.places as Record<string, Place>)) {
+            const entry = site.places[name];
+            expect(entry !== undefined).toBeTruthy();
+            expect(entry.type).toBe(decl.type);
+        }
+    });
+
+    it('the LLM-written operation carries no coordinates', () => {
+        for (const [name, decl] of Object.entries(PR_OP.places as Record<string, Place>)) {
+            const rec = decl as unknown as Record<string, unknown>;
+            for (const k of ['pos', 'center', 'radius_m', 'points']) {
+                expect({ name, key: k, value: rec[k] })
+                    .toEqual({ name, key: k, value: undefined });
+            }
+        }
+        const walk = (v: unknown, path: string): void => {
+            if (Array.isArray(v)) {
+                if (fn_isCoordArray(v)) {
+                    throw new Error(`inline coordinates at ${path}`);
+                }
+                v.forEach((x, i) => walk(x, `${path}[${i}]`));
+            } else if (v !== null && typeof v === 'object') {
+                for (const [k, x] of Object.entries(v)) walk(x, path === '' ? k : `${path}.${k}`);
+            }
+        };
+        walk(PR_OP, '');
+    });
+
+    it('the bound operation validates with no errors', () => {
+        const site = fn_parseSite(PR_SITE_TEXT).site as Site;
+        const v = validateOperation(fn_bindSite(PR_OP, site));
+        expect(v.errors).toEqual([]);
+        expect(v.ok).toBe(true);
+    });
+
+    it('resolves every @name and strips the authoring machinery', () => {
+        const site = fn_parseSite(PR_SITE_TEXT).site as Site;
+        const res = fn_resolvePlaces(fn_bindSite(PR_OP, site));
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+        const op = res.op as unknown as Record<string, unknown>;
+        expect(op.places).toBeUndefined();
+        expect(op.assumptions).toBeUndefined();
+        expect(op.area).toEqual(site.places.service_area.points);
+    });
+
+    it('compiles clean — the hold gate is a timed hold + contingency, standby parks at end.hold', () => {
+        const site = fn_parseSite(PR_SITE_TEXT).site as Site;
+        const c = compileOperation(fn_bindSite(PR_OP, site), PR_BINDINGS[0]);
+        expect(c.errors).toEqual([]);
+        expect(c.ok).toBe(true);
+        const pkg = c.package as unknown as {
+            fc_items: { c: number; mv: number[] }[];
+            manifest: Record<string, unknown>[];
+        };
+        // the 'window' gate: a gate.hold row carrying the authored
+        // timeout policy, an LOITER_TIME (19) item holding it, and an
+        // RTL (20) contingency — the on_timeout wire contract
+        const hold = pkg.manifest.find((r) => r.kind === 'gate.hold' && r.step === 'window') as Record<string, unknown>;
+        expect(hold.event).toBe('deliver.window');
+        expect(hold.timeout).toBe(300);
+        expect(hold.on_timeout).toBe('rtl');
+        expect(pkg.fc_items[(hold.seq as number) - 1].c).toBe(19);
+        expect(pkg.fc_items[(hold.seq as number) - 1].mv[0]).toBe(300);
+        const cont = pkg.manifest.find((r) => r.kind === 'gate.contingency' && r.step === 'window') as Record<string, unknown>;
+        expect(pkg.fc_items[(cont.seq as number) - 1].c).toBe(20);
+        // 'release' anchors the gate exit at the next NAV item — the
+        // approval-gated drop loiter
+        expect(hold.release).toBe((cont.seq as number) + 1);
+        // the 'next' branch: then_seq jumps into pickup; the reserved
+        // 'standby' target resolves to the deliver mission's end.hold
+        const br = pkg.manifest.find((r) => r.kind === 'branch.hold' && r.step === 'next') as Record<string, unknown>;
+        expect(br.else).toBe('standby');
+        expect(br.then).toBe('pickup');
+        const endHold = pkg.manifest.find((r) => r.kind === 'end.hold' && r.mission === 'deliver') as Record<string, unknown>;
+        expect(br.else_seq).toBe(endHold.seq);
+        const pickupFirst = pkg.manifest.find((r) => r.mission === 'pickup' && r.seq !== undefined) as Record<string, unknown>;
+        expect(br.then_seq).toBe(pickupFirst.seq);
+    });
+
+    it('verifies with no errors — and the committed report is current', () => {
+        const site = fn_parseSite(PR_SITE_TEXT).site as Site;
+        const findings = fn_verifyOperation(fn_bindSite(PR_OP, site), VERIFY_CTX);
+        expect(findings.filter((f: Finding) => f.sev === 'error')).toEqual([]);
+        const got = findings.map((f: Finding) => ({
+            sev: f.sev, rule: f.rule, path: f.path, msg: f.msg, ack: fn_ackKey(f),
+        }));
+        expect(got).toEqual(PR_REPORT.findings);
+    });
+
+    it('every capability/event id used exists in capRegistry', () => {
+        const registry = fn_registryFromStub();
+        const { events, actions, gens } = fn_collectIds(PR_OP);
+        const declared = new Set<string>(Object.keys(PR_OP.events ?? {}));
+        const knownEvents = new Set<string>([
+            ...declared,
+            ...Object.keys(SYS_EVENT_PAYLOADS),
+            ...OP_EVENT_NAMES,
+            ...PHASE1_EVENT_NAMES,
+        ]);
+        for (const a of actions) {
+            expect(registry.action(a)).not.toBe(undefined);
+        }
+        for (const e of events) {
+            expect({ event: e, known: knownEvents.has(e) }).toEqual({ event: e, known: true });
+        }
+        for (const g of gens) {
+            expect(GEN_PARAMS[g] !== undefined && !GEN_NO_ROUTE.has(g)).toBeTruthy();
+        }
+        for (const [role, r] of Object.entries(PR_OP.roles as Record<string, { requires?: string[] }>)) {
+            for (const ns of r.requires ?? []) {
+                expect({ role, ns, known: registry.namespaces().has(ns) })
+                    .toEqual({ role, ns, known: true });
+            }
+        }
+    });
+
+    it('the LLM-facing summary files carry no coordinates', () => {
+        const site = fn_parseSite(PR_SITE_TEXT).site as Site;
+        const summary = fn_siteSummary(site);
+        expect(fn_loadJson(PR_DIR, 'site_summary.json')).toEqual(summary);
+        const text = JSON.stringify(summary);
+        for (const k of ['"pos"', '"center"', '"lat"', '"lng"', '149.12', '-35.28']) {
+            expect(text.includes(k)).toBeFalsy();
+        }
+    });
+
+    it('transcript.md records story, questions, answers and the verifier result', () => {
+        const t: string = fn_loadText(PR_DIR, 'transcript.md');
+        for (const needle of ['Story', 'Round 1', 'Round 5', 'operation.json',
+            'site.json', '"de.operation/2"', 'Verifier result', 'deliver.abort']) {
             expect(t.includes(needle)).toBeTruthy();
         }
     });

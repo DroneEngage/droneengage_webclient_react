@@ -1,0 +1,180 @@
+{
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "parcel_run",
+  "comment": "a courier drone flies a package to the customer's drop point, holds at a gate until the recipient's 'ready' event arrives — on timeout it returns with the package — then descends, releases the payload, climbs and either picks up the next parcel or parks on standby; deliver.abort ends the run",
+  "params": {
+    "window_s": 300,
+    "next_window_s": 120,
+    "cruise_alt": 40
+  },
+  "area": "@service_area",
+  "events": {
+    "deliver.window": {},
+    "deliver.next": {},
+    "deliver.delivered": {
+      "payload": {
+        "seq": "number"
+      }
+    },
+    "deliver.abort": {}
+  },
+  "roles": {
+    "courier": {
+      "count": 1,
+      "vehicle": "copter",
+      "requires": ["camera", "payload"],
+      "start": "ground"
+    }
+  },
+  "missions": {
+    "courier": {
+      "deliver": {
+        "trigger": "manual",
+        "steps": [
+          {
+            "id": "lift",
+            "nav": "takeoff",
+            "pos": "@depot",
+            "alt": 40
+          },
+          {
+            "id": "transit",
+            "nav": "wp",
+            "pos": "@drop_zone",
+            "alt": 40
+          },
+          {
+            "id": "window",
+            "gate": {
+              "event": "deliver.window"
+            },
+            "timeout": 300,
+            "on_timeout": "rtl"
+          },
+          {
+            "id": "drop",
+            "nav": "loiter",
+            "pos": "@drop_zone",
+            "alt": 6,
+            "time": 20,
+            "actions": [
+              {
+                "on": "reached",
+                "do": "payload.release",
+                "approval": "operator"
+              }
+            ]
+          },
+          {
+            "id": "tell",
+            "emit": "deliver.delivered"
+          },
+          {
+            "id": "climb",
+            "nav": "wp",
+            "pos": "@drop_zone",
+            "alt": 40
+          },
+          {
+            "id": "next",
+            "branch": {
+              "if_event": "deliver.next",
+              "then": "pickup",
+              "else": "standby"
+            },
+            "timeout": 120,
+            "on_timeout": "else"
+          }
+        ],
+        "end": "hold"
+      },
+      "pickup": {
+        "trigger": {
+          "event": "deliver.next"
+        },
+        "priority": 10,
+        "steps": [
+          {
+            "id": "back",
+            "nav": "wp",
+            "pos": "@depot",
+            "alt": 40
+          },
+          {
+            "id": "down",
+            "nav": "land",
+            "pos": "@depot"
+          }
+        ],
+        "end": "hold"
+      },
+      "recall": {
+        "trigger": "manual",
+        "steps": [
+          {
+            "id": "back",
+            "nav": "wp",
+            "pos": "@depot",
+            "alt": 40
+          },
+          {
+            "id": "down",
+            "nav": "land",
+            "pos": "@depot"
+          }
+        ],
+        "end": "hold"
+      }
+    }
+  },
+  "end": {
+    "on": "deliver.abort",
+    "then": {
+      "courier": "rtl"
+    }
+  },
+  "fences": [
+    {
+      "id": "service_bounds",
+      "place": "@service_area",
+      "keep": "inside",
+      "hard": true,
+      "roles": ["courier"]
+    }
+  ],
+  "places": {
+    "depot": {
+      "type": "point",
+      "hint": "home"
+    },
+    "drop_zone": {
+      "type": "point",
+      "hint": "pad"
+    },
+    "service_area": {
+      "type": "polygon",
+      "hint": "patrol"
+    }
+  },
+  "assumptions": [
+    {
+      "id": "a1",
+      "text": "a 40 m cruise and 6 m release altitude are safe for this drop zone — obstacles and approach were not surveyed"
+    },
+    {
+      "id": "a2",
+      "text": "payload.release fires the unit's configured release mechanism — the servo/latch binding is unit configuration, not authored here"
+    },
+    {
+      "id": "a3",
+      "text": "loitering over the drop zone on standby is acceptable to the customer while the next parcel is queued"
+    }
+  ],
+  "handlers": {
+    "comm_lost": "rtl",
+    "battery_low": "land",
+    "geofence": "rtl",
+    "peer_lost": "continue"
+  }
+}
