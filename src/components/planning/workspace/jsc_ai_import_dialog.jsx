@@ -37,15 +37,15 @@ function fn_T(p_key, p_default) {
 
 /** Read a picked file into a state setter (same FileReader idiom). */
 function fn_readInto(e, p_set) {
-    const files = e.target.files;
-    e.target.value = '';   // the same file must re-fire onChange
-    if (files === null || files === undefined || files.length === 0) return;
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';   // the same file must re-fire onChange — target.files is a live FileList, so grab the File first
+    if (file === null || file === undefined) return;
     const reader = new FileReader();
     reader.onloadend = function (evt) {
         if (evt.target.readyState !== FileReader.DONE) return;
         p_set(new TextDecoder('utf-8').decode(evt.target.result));
     };
-    reader.readAsArrayBuffer(files[0]);
+    reader.readAsArrayBuffer(file);
 }
 
 /** the point a place's provisional geometry hangs off (hint home > op area centroid > map centre). */

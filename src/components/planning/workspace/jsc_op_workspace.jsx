@@ -157,10 +157,9 @@ export function ClssOpWorkspace() {
      * semantics — RESET starts fresh), the file name becomes the source.
      */
     const fn_onLoadFile = useCallback((e) => {
-        const files = e.target.files;
-        e.target.value = ''; // the same file must re-fire onChange
-        if (files === null || files === undefined || files.length === 0) return;
-        const file = files[0];
+        const file = e.target.files && e.target.files[0];
+        e.target.value = ''; // the same file must re-fire onChange — target.files is a live FileList, so grab the File first
+        if (file === null || file === undefined) return;
         const reader = new FileReader();
         reader.onloadend = function (evt) {
             if (evt.target.readyState !== FileReader.DONE) return; // DONE == 2

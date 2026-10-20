@@ -1209,10 +1209,9 @@ export class ClssOperationPanel extends React.Component {
      * offered to the mission editor instead.
      */
     fn_onLoadFile(e) {
-        const files = e.target.files;
-        e.target.value = ''; // the same file must re-fire onChange
-        if (files === null || files === undefined || files.length === 0) return;
-        const file = files[0];
+        const file = e.target.files && e.target.files[0];
+        e.target.value = ''; // the same file must re-fire onChange — target.files is a live FileList, so grab the File first
+        if (file === null || file === undefined) return;
         const Me = this;
         const reader = new FileReader();
         reader.onloadend = function (evt) {
