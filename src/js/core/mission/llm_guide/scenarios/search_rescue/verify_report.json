@@ -6,8 +6,8 @@
     "seed": 42
   },
   "errors": 0,
-  "warnings": 4,
-  "info": 21,
+  "warnings": 5,
+  "info": 19,
   "findings": [
     {
       "sev": "warning",
@@ -29,6 +29,13 @@
       "path": "assumptions[2]",
       "msg": "AI assumption 'a3': the sighting marker does not drift while the quad transits — world-model target updates keep both orbits centred — acknowledge before deploy",
       "ack": "ASM-001@assumptions[2]#1ae5aa1f"
+    },
+    {
+      "sev": "warning",
+      "rule": "DYN-006",
+      "path": "missions.copter_mark.hold_over",
+      "msg": "worst instantiated mission needs ~1666 s > available ~900 s (estimated)",
+      "ack": "DYN-006@missions.copter_mark.hold_over#11230837"
     },
     {
       "sev": "warning",
@@ -106,20 +113,6 @@
       "path": "",
       "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
       "ack": "CAP-009@#d83eb0c7"
-    },
-    {
-      "sev": "info",
-      "rule": "DYN-001",
-      "path": "missions.copter_mark.hold_over",
-      "msg": "template 'hold_over' sampled at the origin only — no op.area to anchor over",
-      "ack": "DYN-001@missions.copter_mark.hold_over#c4f5407e"
-    },
-    {
-      "sev": "info",
-      "rule": "DYN-001",
-      "path": "missions.plane_search.mark",
-      "msg": "template 'mark' sampled at the origin only — no op.area to anchor over",
-      "ack": "DYN-001@missions.plane_search.mark#83057fd9"
     },
     {
       "sev": "info",

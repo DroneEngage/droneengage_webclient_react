@@ -472,14 +472,41 @@ function fn_evalErr(p_src: string, p_ctx: InstCtx): string | null {
     return r.ok ? null : `EXPR_ERR ${r.error} ${r.path}`;
 }
 
-/** evaluate an allocate.* poly field: 'op.area', "${…}" or absent. */
-function fn_evalPoly(p_src: unknown, p_ctx: InstCtx, p_area: LatLng[] | null): {
+/**
+ * DE-0005 — the polygon a '@name' ref points at on a bound op: the
+ * resolve pass substitutes these before compile (resolve.ts), but the
+ * verifier sees the bound document — so read the bound geometry out of
+ * `op.places[name].points`. Null when the ref is not a bound polygon
+ * (unbound declaration, wrong kind, missing place).
+ */
+function fn_placePoly(p_op: Operation, p_ref: unknown): LatLng[] | null {
+    if (typeof p_ref !== 'string' || !p_ref.startsWith('@')) return null;
+    const place = p_op.places?.[p_ref.slice(1)];
+    if (place?.type === 'polygon' && Array.isArray(place.points) && place.points.length >= 3) {
+        return place.points as LatLng[];
+    }
+    return null;
+}
+
+/** evaluate an allocate.* poly field: 'op.area', '@name' (DE-0005), an
+ *  inline polygon, "${…}" or absent. */
+function fn_evalPoly(p_src: unknown, p_ctx: InstCtx, p_area: LatLng[] | null, p_op: Operation): {
     ok: boolean; poly?: LatLng[]; error?: string;
 } {
     if (p_src === undefined || p_src === null || p_src === '') return { ok: true };
     if (p_src === 'op.area') {
         return (p_area !== null) ? { ok: true, poly: p_area }
             : { ok: false, error: "alloc: 'op.area' needs a declared op area" };
+    }
+    const placed = fn_placePoly(p_op, p_src);
+    if (placed !== null) return { ok: true, poly: placed };
+    if (typeof p_src === 'string' && p_src.startsWith('@')) {
+        return { ok: false, error: `alloc: place '${p_src}' has no bound polygon` };
+    }
+    if (Array.isArray(p_src) && p_src.length >= 3 && p_src.every((p) =>
+        Array.isArray(p) && p.length === 2
+        && typeof (p as unknown[])[0] === 'number' && typeof (p as unknown[])[1] === 'number')) {
+        return { ok: true, poly: (p_src as unknown[][]).map((p) => [p[0] as number, p[1] as number] as LatLng) };
     }
     if (fn_isExpr(p_src)) {
         const r = fn_evalTemplateExpr(p_src as string, p_ctx);
@@ -492,7 +519,7 @@ function fn_evalPoly(p_src: unknown, p_ctx: InstCtx, p_area: LatLng[] | null): {
         }
         return { ok: false, error: 'alloc: region/clip expression did not produce a polygon' };
     }
-    return { ok: false, error: 'alloc: region/clip must be an expression or op.area' };
+    return { ok: false, error: 'alloc: region/clip must be an expression, op.area, a @name place or an inline polygon' };
 }
 
 /** evaluate an allocate.* scalar (split / max_n) — a literal or expr. */
@@ -580,8 +607,11 @@ function fn_dynCompute(p_op: Operation, p_ctx: VerifyCtx): DynReport {
     const dyn = p_ctx.dynamic ?? {};
     const seed = fn_dynSeed(p_op, p_ctx);
     const rand = fn_mulberry32(seed);
+    /* DE-0005 — op.area may be an inline polygon (resolved op) or a
+     * '@name' ref to a bound op.places polygon (editor-time doc). */
     const area = (Array.isArray(p_op.area) && p_op.area.length >= 3)
-        ? (p_op.area as LatLng[]) : null;
+        ? (p_op.area as LatLng[])
+        : fn_placePoly(p_op, p_op.area);
     const anchors = area !== null
         ? fn_dynAnchors(area, dyn.anchors ?? 20, rand)
         : [];
@@ -769,8 +799,8 @@ function fn_dynCompute(p_op: Operation, p_ctx: VerifyCtx): DynReport {
                             let allocs: { sector: LatLng[]; index: number; layer: number; layer_alt: number }[] | null = null;
                             let clipPoly: LatLng[] | null = null;
                             if (allocated) {
-                                const rgn = fn_evalPoly(tpl.allocate?.region, preCtx, area);
-                                const clp = fn_evalPoly(tpl.allocate?.clip, preCtx, area);
+                                const rgn = fn_evalPoly(tpl.allocate?.region, preCtx, area, p_op);
+                                const clp = fn_evalPoly(tpl.allocate?.clip, preCtx, area, p_op);
                                 if (rgn.ok !== true || clp.ok !== true) {
                                     emit.add(DYN_GEN_RULE, {
                                         sev: 'error', path: `${mpath}.allocate`,

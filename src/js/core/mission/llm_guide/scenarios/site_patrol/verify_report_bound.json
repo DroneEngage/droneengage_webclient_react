@@ -6,31 +6,10 @@
     },
     "seed": 42
   },
-  "errors": 3,
-  "warnings": 5,
+  "errors": 0,
+  "warnings": 6,
   "info": 15,
   "findings": [
-    {
-      "sev": "error",
-      "rule": "DYN-001",
-      "path": "missions.patrol_unit.sector_sweep",
-      "msg": "instantiation failed: EXPR_ERR type src:0",
-      "ack": "DYN-001@missions.patrol_unit.sector_sweep#4bb509d3"
-    },
-    {
-      "sev": "error",
-      "rule": "DYN-001",
-      "path": "missions.patrol_unit.sector_sweep.gen.params.spacing",
-      "msg": "expression 'gen.params.spacing' fails: EXPR_ERR type src:0",
-      "ack": "DYN-001@missions.patrol_unit.sector_sweep.gen.params.spacing#a1c8b1ed"
-    },
-    {
-      "sev": "error",
-      "rule": "DYN-002",
-      "path": "missions.patrol_unit.sector_sweep.allocate",
-      "msg": "allocate failed: alloc: 'op.area' needs a declared op area",
-      "ack": "DYN-002@missions.patrol_unit.sector_sweep.allocate#6d6fced8"
-    },
     {
       "sev": "warning",
       "rule": "ASM-001",
@@ -51,6 +30,13 @@
       "path": "assumptions[2]",
       "msg": "AI assumption 'a3': the camera's ~60° hfov at layer altitude gives a usable lane footprint — 30% forward overlap assumed — acknowledge before deploy",
       "ack": "ASM-001@assumptions[2]#3b629072"
+    },
+    {
+      "sev": "warning",
+      "rule": "DYN-006",
+      "path": "missions.patrol_unit.sector_sweep",
+      "msg": "worst instantiated mission needs ~4202 s > available ~900 s (estimated)",
+      "ack": "DYN-006@missions.patrol_unit.sector_sweep#5c1ca942"
     },
     {
       "sev": "warning",

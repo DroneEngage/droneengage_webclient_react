@@ -733,20 +733,52 @@ describe('MP-0315 site_patrol scenario', () => {
         expect(got).toEqual(SP_REPORT.findings);
     });
 
-    it('the bound-doc report is pinned — including the DYN named-place gap', () => {
-        // the live editor verifies the bound document: the dynamic
-        // sampler does not resolve '@name' inside allocate yet, so the
-        // bound report carries exactly the DYN-001×2/DYN-002 gap on top
-        // of the intended ASM/LIV acknowledgements — pin it so a fix
-        // (or a regression) is visible; see the fixture transcript
+    it('the bound-doc report is pinned — 0 errors, dynamic checks run on bound geometry', () => {
+        // DE-0005 — the live editor verifies the bound document, so the
+        // dynamic sampler resolves '@name' op.area/allocate geometry
+        // out of op.places. The pinned report proves sampling ran over
+        // the real polygon: the DYN-006 endurance warning only fires
+        // once anchors and regions resolve.
         const site = fn_parseSite(SP_SITE_TEXT).site as Site;
         const findings = fn_verifyOperation(fn_bindSite(SP_OP, site), VERIFY_CTX);
+        expect(findings.filter((f: Finding) => f.sev === 'error')).toEqual([]);
         const got = findings.map((f: Finding) => ({
             sev: f.sev, rule: f.rule, path: f.path, msg: f.msg, ack: fn_ackKey(f),
         }));
         expect(got).toEqual(SP_BOUND_REPORT.findings);
-        const errRules = findings.filter((f: Finding) => f.sev === 'error').map((f: Finding) => f.rule);
-        expect(errRules).toEqual(['DYN-001', 'DYN-001', 'DYN-002']);
+        const warnRules = findings.filter((f: Finding) => f.sev === 'warning').map((f: Finding) => f.rule);
+        expect(warnRules).toContain('DYN-006');
+    });
+
+    it("'@name' allocate region/clip resolve against bound place geometry", () => {
+        // DE-0005 — allocate fields may name a bound polygon directly;
+        // unbound or unknown refs still error clearly instead of
+        // silently sampling at the origin.
+        const site = fn_parseSite(SP_SITE_TEXT).site as Site;
+        /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+        const bound: any = JSON.parse(JSON.stringify(fn_bindSite(SP_OP, site)));
+        const alloc = bound.missions.patrol_unit.sector_sweep.allocate;
+        alloc.region = '@patrol_area';
+        alloc.clip = '@patrol_area';
+        const errs = fn_verifyOperation(bound, VERIFY_CTX)
+            .filter((f: Finding) => f.sev === 'error' && f.rule.startsWith('DYN-'));
+        expect(errs).toEqual([]);
+
+        // an undeclared name is a validation error upstream
+        alloc.region = '@nowhere';
+        expect(validateOperation(bound).errors.length).toBeGreaterThan(0);
+
+        // a declared-but-unbound place reaches the sampler (op.area is
+        // inline here so validation stays green) and errors clearly
+        // instead of silently anchoring at the origin
+        bound.area = site.places.patrol_area.points;
+        bound.places.patrol_area = { type: 'polygon' };
+        alloc.region = '@patrol_area';
+        alloc.clip = '@patrol_area';
+        const unbound = fn_verifyOperation(bound, VERIFY_CTX)
+            .filter((f: Finding) => f.sev === 'error');
+        expect(unbound.length).toBeGreaterThan(0);
+        expect(unbound.some((f: Finding) => f.msg.includes('patrol_area'))).toBeTruthy();
     });
 
     it('every capability/event id used exists in capRegistry', () => {

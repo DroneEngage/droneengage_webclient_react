@@ -239,11 +239,12 @@ Two views, both committed:
   sweep); `LIV-002` — `patrol.inspect` is manual-only, intended;
   `LIV-006` — `patrol.stand_down` is manual-only, intended.
 - **`verify_report_bound.json`** — the bound document the live editor
-  verifies. It shows the three `ASM-001` assumption acknowledgements
-  the deploy wizard presents — and a **known verifier gap**: the
-  dynamic sampler does not resolve `@name` refs inside `allocate`
-  (`DYN-001`/`DYN-002` on the bound doc; the resolved doc is clean).
-  Recorded in the task's TeamEngage notes for a follow-up.
+  verifies. **0 errors**, 6 warnings, 15 info: the three `ASM-001`
+  assumption acknowledgements the deploy wizard presents, the same
+  `DYN-006` endurance warning (the sampler resolves `@name` op.area /
+  allocate geometry out of bound `op.places` — fixed in DE-0005 after
+  this fixture first surfaced the gap) and the `LIV-002`/`LIV-006`
+  manual-only notes.
 
 Validated, resolved, compiled (`patrol_unit` → `de.package/2.3` —
 `sector_sweep` ships in `templates`, `fleet.roles.patrol_unit.count`

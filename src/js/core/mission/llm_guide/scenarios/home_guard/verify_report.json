@@ -7,7 +7,7 @@
   },
   "errors": 0,
   "warnings": 4,
-  "info": 19,
+  "info": 18,
   "findings": [
     {
       "sev": "warning",
@@ -106,13 +106,6 @@
       "path": "",
       "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
       "ack": "CAP-009@#d83eb0c7"
-    },
-    {
-      "sev": "info",
-      "rule": "DYN-001",
-      "path": "missions.drone_guard.follow_intruder",
-      "msg": "template 'follow_intruder' sampled at the origin only — no op.area to anchor over",
-      "ack": "DYN-001@missions.drone_guard.follow_intruder#d47dfdcb"
     },
     {
       "sev": "info",

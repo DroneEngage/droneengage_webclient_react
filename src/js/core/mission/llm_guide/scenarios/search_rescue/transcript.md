@@ -361,14 +361,17 @@ site binds every `@name` → Verify → SITL → approve and deploy.
 
 ## Verifier result (on the bound operation — `verify_report.json`)
 
-- **0 errors**, 4 warnings, 21 info
+- **0 errors**, 5 warnings, 19 info
 - warnings: `ASM-001` ×3 — the three AI assumptions, each an
   ack-gated warning the operator acknowledges in the deploy wizard;
-  `LIV-006` on `end.on` — `sar.stand_down` is produced only by a
-  manual GCS fire, which is exactly the intent (acknowledge).
+  `DYN-006` on `hold_over` — the worst instantiated mark-and-hold
+  needs ~1666 s against a ~900 s endurance estimate (the dynamic
+  check now samples over the bound search-area geometry — the
+  operator tightens the hold or acknowledges); `LIV-006` on `end.on`
+  — `sar.stand_down` is produced only by a manual GCS fire, which is
+  exactly the intent (acknowledge).
 - info highlights: `CAP-001` capability check ran against the stub
-  (no unit bound); `DYN-001` template sampled at origin (no numeric
-  `op.area` until bind); `LIV-004` `recover`/`return_pad` are
+  (no unit bound); `LIV-004` `recover`/`return_pad` are
   manual-only; `LIV-007` `sar.sighting` fills the GCS event log (it
   *is* the alert).
 

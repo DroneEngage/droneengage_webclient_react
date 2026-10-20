@@ -356,14 +356,13 @@ site binds every `@name` → Verify → SITL → approve and deploy.
 
 ## Verifier result (on the bound operation — `verify_report.json`)
 
-- **0 errors**, 4 warnings, 19 info
+- **0 errors**, 4 warnings, 18 info
 - warnings: `ASM-001` ×3 — the three AI assumptions, each an
   ack-gated warning the operator acknowledges in the deploy wizard;
   `LIV-006` on `end.on` — `alert.all_clear` is produced only by a
   manual GCS fire, which is exactly the intent (acknowledge).
 - info highlights: `CAP-001` capability check ran against the stub
-  (no unit bound); `DYN-001` template sampled at origin (no numeric
-  `op.area` until bind); `LIV-004` `return_home` is manual-only;
+  (no unit bound); `LIV-004` `return_home` is manual-only;
   `LIV-007` `alert.intruder` fills the GCS event log (it *is* the
   alert); `VER-010` census: 2 roles, 5 missions — 2 sensor, 1
   template.
