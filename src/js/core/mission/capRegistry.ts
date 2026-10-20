@@ -81,6 +81,15 @@ export interface CapRegistry {
      */
     // eslint-disable-next-line no-unused-vars -- type signature params are documentation
     advertOf?(p_ns: string): CapAdvert | undefined;
+    /**
+     * DE-0004 — the live state record reported for `ns` over MODULE_STATE
+     * (6545), or undefined when none arrived (source 'unit' only; the
+     * stub has no state). A live `cam_id` here outranks the advert's
+     * declared default in cam-pin resolution (de_comm
+     * resolveCamNamespace).
+     */
+    // eslint-disable-next-line no-unused-vars -- type signature params are documentation
+    stateOf?(p_ns: string): Record<string, unknown> | undefined;
 }
 
 /** v1 namespaces served by the supervisor/de_comm bridge (README E9). */
@@ -120,6 +129,7 @@ export function fn_registryFromStub(): CapRegistry {
         command: () => undefined,
         resources: () => undefined,
         actions: () => [...actions.keys()].sort(),
+        stateOf: () => undefined,
     };
 }
 
@@ -241,6 +251,7 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
         actions: () => [...actions.keys()].sort(),
         owner: (ns) => owners.get(ns),
         advertOf: (ns) => adverts.get(ns),
+        stateOf: (ns) => p_caps?.state?.[ns] ?? undefined,
     };
 }
 
@@ -278,10 +289,44 @@ export function fn_nsFamily(p_reg: CapRegistry | undefined, p_baseNs: string): s
 }
 
 /**
+ * de.cap name-grammar cap (cap_schema.hpp CAP_NAME_MAX_LEN) — counted on
+ * the whole namespace string, prefix included.
+ */
+export const CAP_NAME_MAX_LEN = 32;
+
+/**
+ * de_comm `camScopedNamespace` mirror (de_capability_registry.cpp) —
+ * `p_baseNs` + '_' + `p_cam` normalized exactly like
+ * de::perceive::perceiveNamespace(): lower-cased, every char outside
+ * [a-z0-9_] mapped to '_', capped at CAP_NAME_MAX_LEN. An empty `p_cam`
+ * gives `p_baseNs` itself.
+ */
+export function fn_camScopedNamespace(p_baseNs: string, p_cam: string): string {
+    let ns = p_baseNs;
+    if (p_cam === '') return ns;
+    ns += '_';
+    for (let i = 0; i < p_cam.length; ++i) {
+        if (ns.length >= CAP_NAME_MAX_LEN) break;
+        const c = p_cam.charCodeAt(i);
+        const l = (c >= 65 && c <= 90) ? c + 32 : c;      // 'A'-'Z' -> 'a'-'z'
+        const ok = (l >= 97 && l <= 122)                  // 'a'-'z'
+            || (l >= 48 && l <= 57)                       // '0'-'9'
+            || l === 95;                                  // '_'
+        ns += ok ? String.fromCharCode(l) : '_';
+    }
+    return ns;
+}
+
+/**
  * de_comm `resolveCamNamespace` mirror — which family member a bare
- * `p_baseNs` resolves to. A cam pin matches the member advert's
- * `state.cam_id.default`; without a pin the bare namespace wins, then a
- * sole member; several members with no pin are ambiguous → undefined.
+ * `p_baseNs` resolves to. A cam pin is normalized like the namespace
+ * grammar, then tried in de_comm's order: the member namespace equal to
+ * the normalized pin (a suffix-form pin), then the member publishing a
+ * matching LIVE state cam_id, then the member whose advert-declared
+ * cam_id matches — a member with a live cam_id serves that camera only,
+ * so its stale advert cam_id never matches. Without a pin the bare
+ * namespace wins, then a sole member; several members with no pin are
+ * ambiguous → undefined.
  */
 export function fn_resolveCamNamespace(
     p_reg: CapRegistry | undefined,
@@ -293,9 +338,21 @@ export function fn_resolveCamNamespace(
     if (family.length === 0) return undefined;
     const cam = (typeof p_cam === 'string') ? p_cam : '';
     if (cam !== '') {
+        const target = fn_camScopedNamespace(p_baseNs, cam);
         for (const n of family) {
+            if (n === target) return n;
+        }
+        for (const n of family) {
+            const live = p_reg.stateOf?.(n)?.['cam_id'];
+            if (typeof live === 'string' && live !== ''
+                && fn_camScopedNamespace(p_baseNs, live) === target) return n;
+        }
+        for (const n of family) {
+            const live = p_reg.stateOf?.(n)?.['cam_id'];
+            if (typeof live === 'string' && live !== '') continue;
             const camId = p_reg.advertOf?.(n)?.state?.['cam_id']?.default;
-            if (camId === cam) return n;
+            if (typeof camId === 'string' && camId !== ''
+                && fn_camScopedNamespace(p_baseNs, camId) === target) return n;
         }
         return undefined;
     }

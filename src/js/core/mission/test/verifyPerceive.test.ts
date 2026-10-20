@@ -11,7 +11,10 @@
 
 import { validateOperation } from '../validate';
 import { fn_verifyOperation } from '../verify/index';
-import { fn_registryFromUnitCaps, type CapRegistry } from '../capRegistry';
+import {
+    fn_camScopedNamespace, fn_registryFromUnitCaps, fn_resolveCamNamespace,
+    type CapRegistry,
+} from '../capRegistry';
 import type { UnitCapabilities } from '../capTypes';
 import type { Operation } from '../types';
 import type { Finding } from '../verify/types';
@@ -66,11 +69,17 @@ function fn_perceive_unit(p_classes: string[], p_cam = 'DE-CAM'): UnitCapabiliti
 }
 
 /** a unit with several perceivers — each cam_id advertises its own
- *  'perceive_<cam>' namespace (MP-0214). */
+ *  'perceive_<cam>' namespace (MP-0214). `live_cam`/`live_classes`
+ *  publish the member's MODULE_STATE record (DE-0004: a live cam_id
+ *  outranks the advert-declared one in pin resolution). */
 function fn_perceive_ns_unit(
-    p_members: Record<string, { classes: string[]; cam: string }>,
+    p_members: Record<string, {
+        classes: string[]; cam: string;
+        live_cam?: string; live_classes?: string[];
+    }>,
 ): UnitCapabilities {
     const caps: Record<string, unknown> = {};
+    const state: Record<string, Record<string, unknown>> = {};
     for (const [ns, m] of Object.entries(p_members)) {
         caps[ns] = {
             ch: 'p1', module: 'de_perceive', ver: '1.0.0',
@@ -93,8 +102,12 @@ function fn_perceive_ns_unit(
                 },
             },
         };
+        const live: Record<string, unknown> = {};
+        if (m.live_cam !== undefined) live.cam_id = m.live_cam;
+        if (m.live_classes !== undefined) live.classes = m.live_classes;
+        if (Object.keys(live).length > 0) state[ns] = live;
     }
-    return { caps, state: {}, t: 0 } as unknown as UnitCapabilities;
+    return { caps, state, t: 0 } as unknown as UnitCapabilities;
 }
 
 /** an op with one sensor mission carrying the given perceive step(s). */
@@ -328,5 +341,111 @@ describe('CAP-009 — perceive step labels vs the bound advert', () => {
             u1: fn_perceive_ns_unit({ perceive_rgb: { classes: ['person'], cam: 'rgb' } }),
         })), 'CAP-009');
         expect(ERRORS(f)).toHaveLength(0);
+    });
+});
+
+describe('DE-0004 — cam-pin resolution mirrors de_comm camScopedNamespace', () => {
+    test('fn_camScopedNamespace matches perceiveNamespace() output', () => {
+        expect(fn_camScopedNamespace('perceive', '')).toBe('perceive');
+        expect(fn_camScopedNamespace('perceive', '/dev/video1')).toBe('perceive__dev_video1');
+        expect(fn_camScopedNamespace('perceive', 'DE-TRK')).toBe('perceive_de_trk');
+        expect(fn_camScopedNamespace('perceive', 'cam.a:b-c')).toBe('perceive_cam_a_b_c');
+        expect(fn_camScopedNamespace('perceive', 'Front CAM 2')).toBe('perceive_front_cam_2');
+        // CAP_NAME_MAX_LEN counts the whole ns incl. the 'perceive_' prefix
+        const long = 'abcdefghijklmnopqrstuvwxyz0123456789';
+        expect(fn_camScopedNamespace('perceive', long)).toBe('perceive_abcdefghijklmnopqrstuvw');
+        expect(fn_camScopedNamespace('perceive', long)).toHaveLength(32);
+    });
+
+    test('suffix-form and raw cam_id pins resolve to the member', () => {
+        const reg = fn_registryFromUnitCaps(fn_perceive_ns_unit({
+            perceive__dev_video1: { classes: ['person'], cam: '/dev/video1' },
+        }));
+        expect(fn_resolveCamNamespace(reg, 'perceive', '_dev_video1'))
+            .toBe('perceive__dev_video1');
+        expect(fn_resolveCamNamespace(reg, 'perceive', '/dev/video1'))
+            .toBe('perceive__dev_video1');
+    });
+
+    test('case- and separator-variant pins resolve to the member', () => {
+        const reg = fn_registryFromUnitCaps(fn_perceive_ns_unit({
+            perceive_de_trk: { classes: ['person'], cam: 'DE-TRK' },
+        }));
+        expect(fn_resolveCamNamespace(reg, 'perceive', 'de.trk')).toBe('perceive_de_trk');
+        expect(fn_resolveCamNamespace(reg, 'perceive', 'DE-TRK')).toBe('perceive_de_trk');
+        expect(fn_resolveCamNamespace(reg, 'perceive', 'de_trk')).toBe('perceive_de_trk');
+    });
+
+    test('a live cam_id wins over the advert cam_id', () => {
+        const reg = fn_registryFromUnitCaps(fn_perceive_ns_unit({
+            perceive_front: { classes: ['person'], cam: 'old.cam', live_cam: 'new.cam' },
+        }));
+        expect(fn_resolveCamNamespace(reg, 'perceive', 'new.cam')).toBe('perceive_front');
+        // the member serves its live camera only — the stale advert
+        // cam_id no longer resolves
+        expect(fn_resolveCamNamespace(reg, 'perceive', 'old.cam')).toBe(undefined);
+    });
+
+    test('an overlong cam_id resolves through the capped namespace', () => {
+        const long = 'abcdefghijklmnopqrstuvwxyz0123456789';
+        const reg = fn_registryFromUnitCaps(fn_perceive_ns_unit({
+            perceive_abcdefghijklmnopqrstuvw: { classes: ['person'], cam: long },
+        }));
+        expect(fn_resolveCamNamespace(reg, 'perceive', long))
+            .toBe('perceive_abcdefghijklmnopqrstuvw');
+        expect(fn_resolveCamNamespace(reg, 'perceive',
+            'ABCDEFGHIJKLMNOPQRSTUVW-different-tail'))
+            .toBe('perceive_abcdefghijklmnopqrstuvw');
+    });
+
+    test('a suffix-form cam pin passes CAP-009', () => {
+        const op = fn_op([
+            { id: 'w', perceive: { classes: ['person'], min_conf: 0.6, cam: '_dev_video1' } },
+        ]);
+        const f = RULE(fn_verifyOperation(op, fn_ctx({
+            u1: fn_perceive_ns_unit({
+                perceive__dev_video1: { classes: ['person'], cam: '/dev/video1' },
+            }),
+        })), 'CAP-009');
+        expect(ERRORS(f)).toHaveLength(0);
+    });
+
+    test('a case/separator-variant cam pin passes CAP-009', () => {
+        const op = fn_op([
+            { id: 'w', perceive: { classes: ['person'], min_conf: 0.6, cam: 'de.trk' } },
+        ]);
+        const f = RULE(fn_verifyOperation(op, fn_ctx({
+            u1: fn_perceive_ns_unit({
+                perceive_de_trk: { classes: ['person'], cam: 'DE-TRK' },
+            }),
+        })), 'CAP-009');
+        expect(ERRORS(f)).toHaveLength(0);
+    });
+
+    test('a cam pin matching the live cam_id passes CAP-009', () => {
+        const op = fn_op([
+            { id: 'w', perceive: { classes: ['person'], min_conf: 0.6, cam: 'new.cam' } },
+        ]);
+        const f = RULE(fn_verifyOperation(op, fn_ctx({
+            u1: fn_perceive_ns_unit({
+                perceive_front: { classes: ['person'], cam: 'old.cam', live_cam: 'new.cam' },
+            }),
+        })), 'CAP-009');
+        expect(ERRORS(f)).toHaveLength(0);
+    });
+
+    test('a cam pin matching only a stale advert cam_id is a CAP-009 error', () => {
+        const op = fn_op([
+            { id: 'w', perceive: { classes: ['person'], min_conf: 0.6, cam: 'old.cam' } },
+        ]);
+        const f = RULE(fn_verifyOperation(op, fn_ctx({
+            u1: fn_perceive_ns_unit({
+                perceive_front: { classes: ['person'], cam: 'old.cam', live_cam: 'new.cam' },
+            }),
+        })), 'CAP-009');
+        const e = ERRORS(f);
+        expect(e).toHaveLength(1);
+        expect(e[0].path).toBe('missions.scout.watch.steps[0].perceive.cam');
+        expect(e[0].msg).toContain("'new.cam'");
     });
 });

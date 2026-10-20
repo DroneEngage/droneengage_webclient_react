@@ -965,8 +965,9 @@ fn_registerRule({
             // serve. The namespace is cam-scoped (MP-0214): each member
             // — bare 'perceive' or 'perceive_<cam>' — carries its own
             // vocabulary and cam_id; the step resolves to the member the
-            // runtime resolver would pick (cam pin → matching cam_id,
-            // else bare, else a sole member). Live state wins over the
+            // runtime resolver would pick (cam pin → normalized-ns /
+            // live cam_id / advert cam_id match, else bare, else a sole
+            // member). Live state wins over the
             // declared default (MP-0214: the live list is the truth,
             // never a union).
             for (const u of units) {
@@ -983,19 +984,29 @@ fn_registerRule({
                                 : Array.isArray(declared)
                                     ? declared.filter((c): c is string => typeof c === 'string')
                                     : undefined);
-                        const cam_id = advert.state?.['cam_id']?.default;
+                        // DE-0004 — the cam a member serves: the live
+                        // cam_id wins; a member publishing one never
+                        // answers to its stale advert cam_id
+                        const live_cam = reg.stateOf?.(ns)?.['cam_id'];
+                        const decl_cam = advert.state?.['cam_id']?.default;
                         return {
                             ns, vocabulary,
-                            cam: (typeof cam_id === 'string' && cam_id !== '')
-                                ? cam_id : undefined,
+                            cam: (typeof live_cam === 'string' && live_cam !== '')
+                                ? live_cam
+                                : (typeof decl_cam === 'string' && decl_cam !== '')
+                                    ? decl_cam : undefined,
                         };
                     })
                     .filter((m): m is NonNullable<typeof m> => m !== undefined);
                 if (members.length === 0) continue;
                 const unpinned = fn_resolveCamNamespace(reg, 'perceive');
                 for (const d of decls) {
+                    // DE-0004 — the member de_comm's resolver routes to:
+                    // normalized pin vs namespace suffix, then live
+                    // cam_id, then the advert cam_id
                     const member = (d.cam !== undefined)
-                        ? members.find((m) => m.cam === d.cam)
+                        ? members.find((m) => m.ns ===
+                            fn_resolveCamNamespace(reg, 'perceive', d.cam))
                         : members.find((m) => m.ns === unpinned);
                     if (member === undefined) {
                         const served = members
