@@ -1,0 +1,27 @@
+{
+  "fileType": "de_site",
+  "schema": "de.site/1",
+  "site": "home_guard_site",
+  "places": {
+    "home_pad": {
+      "type": "point",
+      "hint": "pad",
+      "pos": [-35.363, 149.165, 0]
+    },
+    "patrol_route": {
+      "type": "route",
+      "hint": "patrol",
+      "points": [[-35.362, 149.164], [-35.362, 149.1668], [-35.3645, 149.1668], [-35.3645, 149.164]]
+    },
+    "yard": {
+      "type": "polygon",
+      "hint": "patrol",
+      "points": [[-35.3615, 149.163], [-35.3615, 149.1675], [-35.365, 149.1675], [-35.365, 149.163]]
+    },
+    "yard_gate": {
+      "type": "point",
+      "hint": "staging",
+      "pos": [-35.3617, 149.1635, 0]
+    }
+  }
+}

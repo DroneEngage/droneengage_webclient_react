@@ -1,0 +1,174 @@
+{
+  "ctx": {
+    "dynamic": {
+      "anchors": 8
+    },
+    "seed": 42
+  },
+  "errors": 0,
+  "warnings": 4,
+  "info": 19,
+  "findings": [
+    {
+      "sev": "warning",
+      "rule": "ASM-001",
+      "path": "assumptions[0]",
+      "msg": "AI assumption 'a1': orbit radius 60 m and altitude 40 m are workable defaults for a home yard — acknowledge before deploy",
+      "ack": "ASM-001@assumptions[0]#17f988e6"
+    },
+    {
+      "sev": "warning",
+      "rule": "ASM-001",
+      "path": "assumptions[1]",
+      "msg": "AI assumption 'a2': an intruder stays inside the yard boundary while being followed — the keep-inside fence ends the follow at the edge — acknowledge before deploy",
+      "ack": "ASM-001@assumptions[1]#b785d3fa"
+    },
+    {
+      "sev": "warning",
+      "rule": "ASM-001",
+      "path": "assumptions[2]",
+      "msg": "AI assumption 'a3': 'strobe_light' is the configured de_rpi_gpio pin name for the warning flash — acknowledge before deploy",
+      "ack": "ASM-001@assumptions[2]#61b80c96"
+    },
+    {
+      "sev": "warning",
+      "rule": "LIV-006",
+      "path": "end.on",
+      "msg": "'end.on' waits for 'alert.all_clear', which nothing in the plan produces — the operation ends only on a manual GCS fire (1086)",
+      "ack": "LIV-006@end.on#52edccb6"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-001",
+      "path": "roles.drone_guard",
+      "msg": "role 'drone_guard' is not bound — capability check ran against the Phase-1 stub",
+      "ack": "CAP-001@roles.drone_guard#ec4105a0"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-001",
+      "path": "roles.rover_scout",
+      "msg": "role 'rover_scout' is not bound — capability check ran against the Phase-1 stub",
+      "ack": "CAP-001@roles.rover_scout#f192112c"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-002",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-002@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-003",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-003@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-004",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no bound vehicles online",
+      "ack": "CAP-004@#d98364b7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-005",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-005@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-006",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-006@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-007",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-007@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-008",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-008@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "CAP-009",
+      "path": "",
+      "msg": "not checked — no unit is bound to a role yet; no capability registry from a bound unit",
+      "ack": "CAP-009@#d83eb0c7"
+    },
+    {
+      "sev": "info",
+      "rule": "DYN-001",
+      "path": "missions.drone_guard.follow_intruder",
+      "msg": "template 'follow_intruder' sampled at the origin only — no op.area to anchor over",
+      "ack": "DYN-001@missions.drone_guard.follow_intruder#d47dfdcb"
+    },
+    {
+      "sev": "info",
+      "rule": "END-001",
+      "path": "",
+      "msg": "not checked — no bound vehicles online",
+      "ack": "END-001@#684f92ed"
+    },
+    {
+      "sev": "info",
+      "rule": "END-002",
+      "path": "",
+      "msg": "not checked — no bound vehicles online",
+      "ack": "END-002@#684f92ed"
+    },
+    {
+      "sev": "info",
+      "rule": "END-003",
+      "path": "",
+      "msg": "not checked — no bound vehicles online",
+      "ack": "END-003@#684f92ed"
+    },
+    {
+      "sev": "info",
+      "rule": "END-004",
+      "path": "",
+      "msg": "not checked — no bound vehicles online",
+      "ack": "END-004@#684f92ed"
+    },
+    {
+      "sev": "info",
+      "rule": "GEO-000",
+      "path": "",
+      "msg": "terrain not checked — no DEM provider (GEO-003 skipped); configure local SRTM tiles for a terrain check",
+      "ack": "GEO-000@#48a13ef0"
+    },
+    {
+      "sev": "info",
+      "rule": "LIV-004",
+      "path": "missions.drone_guard.return_home.trigger",
+      "msg": "mission 'drone_guard.return_home' can only be activated manually — no trigger event or branch targets it",
+      "ack": "LIV-004@missions.drone_guard.return_home.trigger#bfa4d760"
+    },
+    {
+      "sev": "info",
+      "rule": "LIV-007",
+      "path": "events.alert.intruder",
+      "msg": "event 'alert.intruder' is declared but never waited on — it only fills the GCS event log; drop it or wire it",
+      "ack": "LIV-007@events.alert.intruder#3639dfa1"
+    },
+    {
+      "sev": "info",
+      "rule": "VER-010",
+      "path": "",
+      "msg": "2 role(s), 5 mission(s) — 2 sensor, 1 template",
+      "ack": "VER-010@#5c587432"
+    }
+  ]
+}

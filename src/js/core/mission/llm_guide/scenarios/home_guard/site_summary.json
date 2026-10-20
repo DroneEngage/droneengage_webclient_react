@@ -1,0 +1,39 @@
+{
+  "places": [
+    {
+      "name": "home_pad",
+      "type": "point",
+      "hint": "pad"
+    },
+    {
+      "name": "patrol_route",
+      "type": "route",
+      "hint": "patrol",
+      "length_m": 785.8,
+      "points": 4
+    },
+    {
+      "name": "yard",
+      "type": "polygon",
+      "hint": "patrol",
+      "area_m2": 158809.04,
+      "perimeter_m": 1594.48,
+      "points": 4
+    },
+    {
+      "name": "yard_gate",
+      "type": "point",
+      "hint": "staging"
+    }
+  ],
+  "distances_m": {
+    "home_pad->patrol_route": 45.7,
+    "home_pad->yard": 35.87,
+    "home_pad->yard_gate": 198.49,
+    "patrol_route->yard": 13.6,
+    "patrol_route->yard_gate": 243.7,
+    "yard->yard_gate": 234.28
+  },
+  "span_m": 563.89,
+  "site": "home_guard_site"
+}

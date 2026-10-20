@@ -1,0 +1,249 @@
+{
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "home_guard",
+  "comment": "a rover patrols the yard and detects intruders; on a person detection the guard drone launches, orbits the intruder, flashes a strobe and warns 'GET OUT OF AREA' — the launch and every activation need operator approval",
+  "params": {
+    "launch_min_bat": 60,
+    "approval_timeout_s": 90,
+    "speed": 6
+  },
+  "area": "@yard",
+  "world_model": {
+    "merge_min_m": 15
+  },
+  "events": {
+    "detect.detected": {
+      "target": "person",
+      "payload": {
+        "tid": "string",
+        "pos": "geo",
+        "unc_m": "number",
+        "conf": "number"
+      }
+    },
+    "alert.intruder": {
+      "payload": {
+        "tid": "string",
+        "pos": "geo",
+        "conf": "number"
+      }
+    },
+    "alert.all_clear": {},
+    "guard.on_patrol": {}
+  },
+  "roles": {
+    "rover_scout": {
+      "count": 1,
+      "vehicle": "rover",
+      "requires": ["camera", "perceive"]
+    },
+    "drone_guard": {
+      "count": 1,
+      "vehicle": "copter",
+      "requires": ["camera", "gpio", "sound"],
+      "start": "ground",
+      "auto_launch": true,
+      "launch": {
+        "sources": ["gcs"],
+        "missions": ["follow_intruder"],
+        "area": "op.area",
+        "max_alt_m": 60,
+        "max_range_m": 500,
+        "max_flight_s": 900,
+        "min_bat": 60,
+        "max_launches": 1
+      }
+    }
+  },
+  "missions": {
+    "rover_scout": {
+      "patrol": {
+        "trigger": "op.start",
+        "steps": [
+          {
+            "id": "enter",
+            "nav": "wp",
+            "pos": "@yard_gate"
+          },
+          {
+            "id": "go",
+            "emit": "guard.on_patrol"
+          },
+          {
+            "id": "lap",
+            "pattern": "corridor",
+            "path": "@patrol_route",
+            "width": 6,
+            "spacing": 8,
+            "alt": 2,
+            "speed": 2
+          }
+        ],
+        "end": "hold"
+      },
+      "watch": {
+        "trigger": "guard.on_patrol",
+        "steps": [
+          {
+            "id": "det",
+            "perceive": {
+              "classes": ["person"],
+              "min_conf": 0.6
+            }
+          },
+          {
+            "id": "spot",
+            "gate": {
+              "event": "detect.detected"
+            },
+            "timeout": 3600,
+            "on_timeout": "end"
+          },
+          {
+            "id": "tell",
+            "emit": "alert.intruder",
+            "payload_from": "spot"
+          }
+        ],
+        "end": "repeat",
+        "repeat_min_s": 5
+      }
+    },
+    "drone_guard": {
+      "follow_intruder": {
+        "trigger": {
+          "event": "sys.target_new",
+          "when": "${target.cls == 'person'}",
+          "once_per": "target"
+        },
+        "priority": 20,
+        "precheck": ["${self.bat >= op.params.launch_min_bat}"],
+        "gen": {
+          "type": "orbit",
+          "params": {
+            "center": "${target.pos}",
+            "r": 60,
+            "turns": 6,
+            "alt": 40
+          }
+        },
+        "approval": "operator",
+        "end": "hold",
+        "end_backstop": {
+          "timeout": 90,
+          "then": "rtl"
+        }
+      },
+      "warn": {
+        "trigger": {
+          "event": "sys.target_new",
+          "when": "${target.cls == 'person'}",
+          "once_per": "target"
+        },
+        "priority": 10,
+        "steps": [
+          {
+            "id": "flash",
+            "do": "gpio.write",
+            "with": {
+              "pin": "strobe_light",
+              "value": 1
+            }
+          },
+          {
+            "id": "say",
+            "do": "sound.say",
+            "with": {
+              "text": "GET OUT OF AREA"
+            }
+          },
+          {
+            "id": "dwell",
+            "gate": {
+              "event": "sys.target_update"
+            },
+            "timeout": 20,
+            "on_timeout": "continue"
+          }
+        ],
+        "on_exit": [
+          {
+            "do": "gpio.write",
+            "with": {
+              "pin": "strobe_light",
+              "value": 0
+            }
+          }
+        ],
+        "end": "repeat",
+        "repeat_min_s": 20
+      },
+      "return_home": {
+        "trigger": "manual",
+        "steps": [
+          {
+            "id": "land_pad",
+            "nav": "land",
+            "pos": "@home_pad"
+          }
+        ],
+        "end": "hold"
+      }
+    }
+  },
+  "end": {
+    "on": "alert.all_clear",
+    "then": {
+      "drone_guard": "rtl",
+      "rover_scout": "hold"
+    }
+  },
+  "fences": [
+    {
+      "id": "yard_bounds",
+      "place": "@yard",
+      "keep": "inside",
+      "hard": true,
+      "roles": ["drone_guard"]
+    }
+  ],
+  "places": {
+    "home_pad": {
+      "type": "point",
+      "hint": "pad"
+    },
+    "yard_gate": {
+      "type": "point",
+      "hint": "staging"
+    },
+    "yard": {
+      "type": "polygon",
+      "hint": "patrol"
+    },
+    "patrol_route": {
+      "type": "route",
+      "hint": "patrol"
+    }
+  },
+  "assumptions": [
+    {
+      "id": "a1",
+      "text": "orbit radius 60 m and altitude 40 m are workable defaults for a home yard"
+    },
+    {
+      "id": "a2",
+      "text": "an intruder stays inside the yard boundary while being followed — the keep-inside fence ends the follow at the edge"
+    },
+    {
+      "id": "a3",
+      "text": "'strobe_light' is the configured de_rpi_gpio pin name for the warning flash"
+    }
+  ],
+  "handlers": {
+    "comm_lost": "rtl",
+    "battery_low": "land",
+    "geofence": "rtl",
+    "peer_lost": "continue"
+  }
+}
