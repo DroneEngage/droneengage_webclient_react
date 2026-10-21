@@ -123,6 +123,31 @@ describe('fn_vehicleFitsRole - capabilities', () => {
         expect(f.reasons.some((r) => r.code === 'caps' && r.ok && r.text === 'payload owner: gpio')).toBe(true);
     });
 
+    it('a cam-scoped member satisfies a bare requires (MP-0215 family)', () => {
+        const scoped = mkOp(
+            { scout: { count: 1, vehicle: 'any', requires: ['camera', 'visual_tracker'] } },
+            { scout: { m: SENSOR_MISSION } },
+        ) as Operation;
+        const v = mkV('U1', { caps: { camera: capEntry('cam'), visual_tracker_cam1: capEntry('ai') } });
+        const f = fn_vehicleFitsRole(scoped, 'scout', v, {});
+        expect(f.fit).toBe(true);
+        const check = fn_validateBinding(scoped, { scout: ['U1'] }, [v]);
+        expect(check.errors.filter((e) => e.message.includes('visual_tracker')).length).toBe(0);
+    });
+
+    it('a prefix-similar but different namespace does not satisfy requires', () => {
+        const scoped = mkOp(
+            { scout: { count: 1, vehicle: 'any', requires: ['visual_tracker'] } },
+            { scout: { m: SENSOR_MISSION } },
+        ) as Operation;
+        const noMatch = mkV('U1', { caps: { visual_track: capEntry('m'), other: capEntry('m') } });
+        const f = fn_vehicleFitsRole(scoped, 'scout', noMatch, {});
+        expect(f.fit).toBe(false);
+        expect(f.reasons.some((r) => r.code === 'caps' && !r.ok && r.text === "missing 'visual_tracker'")).toBe(true);
+        const dropped = mkV('U1', { caps: { visual_tracker_cam1: null as any } });
+        expect(fn_vehicleFitsRole(scoped, 'scout', dropped, {}).fit).toBe(false);
+    });
+
     it('a busy unit (running another op) does not fit; same op is rebindable', () => {
         const v = mkV('U1', { caps: { camera: capEntry('m'), payload: capEntry('g') },
                               busyOp: 'other-op', busyState: 'RUNNING' });

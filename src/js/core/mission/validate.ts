@@ -2699,12 +2699,21 @@ function fn_capPayloadType(p: CapParam): string | undefined {
     return types.every((t) => map(t) === first) ? first : undefined;
 }
 
-export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegistry }): ValidationResult {
+export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegistry; registryRole?: string }): ValidationResult {
     const errors: ValidationError[] = [];
     const warnings: ValidationError[] = [];
     const err: Sink = (path, message) => { errors.push({ path, message }); };
     const warn: Sink = (path, message) => { warnings.push({ path, message }); };
     const registry = p_opts?.registry ?? fn_registryFromStub();
+    // when the registry belongs to ONE bound unit (fleet compile), only
+    // that unit's role is checked against it — every other role keeps
+    // the Phase-1 stub, so a unit's advert can never fail roles it is
+    // not bound to
+    const c_scopedRole = p_opts?.registryRole;
+    const c_stub = (c_scopedRole !== undefined && registry.source !== 'stub')
+        ? fn_registryFromStub() : registry;
+    const fn_roleRegistry = (name: string): CapRegistry =>
+        (c_scopedRole === undefined || name === c_scopedRole) ? registry : c_stub;
 
     if (!fn_isObject(p_doc)) {
         err('', 'operation document must be an object');
@@ -3161,7 +3170,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                 err(rpath, `role name '${name}' must match ${RE_ID.source}`);
             }
             launchCtx.missionsLib = fn_isObject(doc.missions) ? doc.missions[name] : undefined;
-            fn_validateRole(roles[name], rpath, name, registry, altLayersCount, usedLayers, launchCtx, err, warn);
+            fn_validateRole(roles[name], rpath, name, fn_roleRegistry(name), altLayersCount, usedLayers, launchCtx, err, warn);
         }
     }
     // P4A-02 — role names + max bound counts for gate conditions
@@ -3213,7 +3222,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     sticky,
                     roles: roleNames,
                     roleMax,
-                    registry,
+                    registry: fn_roleRegistry(roleName),
                     targetEvents,
                     targetClasses,
                     hasArea,

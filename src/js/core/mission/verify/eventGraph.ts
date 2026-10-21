@@ -46,6 +46,7 @@
  */
 
 import { PHASE1_EVENT_NAMES } from '../capabilities.stub';
+import { fn_registryEntry } from '../capRegistry';
 import { fn_missionIsSensor } from '../validate';
 import type { VerifyCtx } from './types';
 import type {
@@ -363,8 +364,10 @@ export function fn_eventGraph(p_op: Operation, p_ctx?: VerifyCtx): EventGraph {
                 if (requiresOf(r).includes(ns)) out.add(r);
             }
         }
-        for (const [unit, reg] of Object.entries(ctx.registries ?? {})) {
-            if (reg.event(name) === undefined) continue;
+        for (const [unit, rawReg] of Object.entries(ctx.registries ?? {})) {
+            // entries may be serialized 1089 views — normalize before use
+            const reg = fn_registryEntry(rawReg, unit);
+            if (reg?.event(name) === undefined) continue;
             advertised = true;
             const bound = Object.keys(ctx.binding ?? {})
                 .filter((r) => (ctx.binding?.[r] ?? []).includes(unit));

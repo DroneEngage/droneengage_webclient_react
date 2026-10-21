@@ -67,6 +67,8 @@ function fn_fitTarget(p_op, p_role) {
         if (c_v !== null && c_v !== undefined) {
             c_caps = Object.keys(c_v.caps ?? {}).filter((ns) => fn_capPresent(c_v.caps, ns));
         }
+    } else {
+        c_caps = c_role?.requires;
     }
     return { vehicle: c_role?.vehicle, caps: c_caps };
 }
@@ -314,9 +316,15 @@ export function ClssLibraryView(p_props) {
         return [...s].sort();
     }, [c_entries]);
 
+    const c_roles = Object.keys(c_op?.roles ?? {});
     const c_selRole = m_role !== '' ? m_role
-        : (c_state.selection.role ?? m_sel?.tpl.role ?? Object.keys(c_op?.roles ?? {})[0] ?? '');
-    const c_fitTarget = fn_fitTarget(c_op, c_selRole);
+        : (c_state.selection.role ?? m_sel?.tpl.role ?? c_roles[0] ?? '');
+    // MP-0139 — the fit badge evaluates against a REAL op role only: a
+    // template's suggested role may not exist yet ('patrol (new)') and
+    // letting it drive the verdict made cards flip fit/unfit a click late
+    const c_fitRole = c_roles.includes(c_selRole) ? c_selRole
+        : (c_roles.includes(c_state.selection.role ?? '') ? c_state.selection.role : c_roles[0] ?? '');
+    const c_fitTarget = fn_fitTarget(c_op, c_fitRole);
 
     const c_visible = c_entries.filter((e) => {
         if (m_src === 'builtin' && e.source !== 'builtin') return false;
@@ -489,8 +497,6 @@ export function ClssLibraryView(p_props) {
     };
 
     /* ----------------------------- render ------------------------------- */
-
-    const c_roles = Object.keys(c_op?.roles ?? {});
 
     return (
         <div data-role="library-view" className="mt-1" style={{ fontSize: '13px' }}>

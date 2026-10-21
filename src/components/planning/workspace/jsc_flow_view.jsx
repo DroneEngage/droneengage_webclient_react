@@ -303,6 +303,21 @@ export function ClssFlowView(p_props) {
     const [m_promptCopied, setPromptCopied] = useState(false);
     const [m_diag, setDiag] = useState([]);
     const [m_geom, setGeom] = useState({});
+
+    // MP-0139 session feedback — a freshly opened document starts with
+    // every role lane folded (a fleet op renders a wall of blocks
+    // otherwise). A load/newFromTemplate/viewRun resets the undo
+    // history; an ordinary edit never does, so the operator's folds
+    // survive editing the same document.
+    const m_foldOpRef = useRef(null);
+    useLayoutEffect(() => {
+        const c_fresh = c_op !== null && c_op !== m_foldOpRef.current
+            && c_state.history.past.length === 0
+            && c_state.history.future.length === 0;
+        m_foldOpRef.current = c_op;
+        if (c_fresh !== true) return;
+        setCollRoles(new Set(Object.keys(c_op.roles ?? {})));
+    }, [c_op, c_state.history]);
     const m_gridRef = useRef(null);
 
     /* ---------------- TASK-SG-03 — the running-plan offer ---------------- */
@@ -1034,14 +1049,17 @@ export function ClssFlowView(p_props) {
 
     const fn_renderLaneHeader = (p_lane) => (
         <div key={'lh' + p_lane.role} data-role="lane-header" data-lane-role={p_lane.role}
-            className="border-bottom border-secondary pb-1 mb-1">
-            <div className="d-flex align-items-center gap-1">
+            className="border-bottom border-secondary pb-1 mb-1"
+            style={p_lane.collapsed === true ? { overflow: 'hidden' } : undefined}>
+            <div className="d-flex align-items-center gap-1" style={{ overflow: 'hidden' }}>
                 <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
                     data-role="lane-collapse" title={fn_T('flowLaneCollapseTip', 'collapse lane')}
                     onClick={() => fn_toggleSet(m_collRoles, p_lane.role, setCollRoles)}>
                     {p_lane.collapsed ? '▸' : '▾'}
                 </button>
-                <strong className="txt-theme-aware">{p_lane.role}</strong>
+                <strong className="txt-theme-aware" title={p_lane.role}
+                    style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {p_lane.role}</strong>
                 {p_lane.isStatic === true && (
                     <span className="badge bg-secondary" data-role="lane-static"
                         title={fn_T('flowStaticTip', 'static role — no flight controller; sensor missions only')}>
@@ -1093,9 +1111,15 @@ export function ClssFlowView(p_props) {
                             <strong className="txt-theme-aware">{fn_T('flowEvents', 'Events')}</strong>
                             {Object.entries(c_events).map(([name, d]) => (
                                 <div key={'oe' + name} data-role="op-event-row"
-                                    className="d-flex flex-wrap align-items-center gap-1 mb-1">
-                                    <span className="txt-theme-aware">{name}</span>
-                                    <input type="text" className={c_inputCls} style={{ width: '130px' }}
+                                    className="align-items-center mb-1"
+                                    style={{
+                                        display: 'grid', columnGap: '4px',
+                                        gridTemplateColumns: '9.5rem 8.5rem 3.8rem 5.2rem 5.2rem 3.6rem 1.4rem',
+                                    }}>
+                                    <span className="txt-theme-aware" title={name}
+                                        style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                        {name}</span>
+                                    <input type="text" className={c_inputCls} style={{ width: '8.5rem' }}
                                         key={'oep' + name + JSON.stringify(d.payload ?? '')}
                                         data-role="op-event-payload"
                                         title={fn_T('flowPayloadTip', 'payload field types as JSON {"pos":"geo"}')}
@@ -1118,7 +1142,7 @@ export function ClssFlowView(p_props) {
                                                 setDiag([{ path: `events.${name}.payload`, message: 'not JSON' }]);
                                             }
                                         }} />
-                                    <input type="number" className={c_inputCls} style={{ width: '70px' }}
+                                    <input type="number" className={c_inputCls} style={{ width: '100%' }}
                                         key={'oet' + name + (d.ttl_s ?? '')}
                                         data-role="op-event-ttl"
                                         title={fn_T('flowTtlTip', 'seconds until receivers ignore the event')}
@@ -1130,7 +1154,7 @@ export function ClssFlowView(p_props) {
                                                 fn_dispatch({ type: 'setEvent', name, changes: { ttl_s: v } });
                                             }
                                         }} />
-                                    <input type="text" className={c_inputCls} style={{ width: '80px' }}
+                                    <input type="text" className={c_inputCls} style={{ width: '100%' }}
                                         key={'oeg' + name + (d.target ?? '')}
                                         data-role="op-event-target"
                                         title={fn_T('flowTargetTip', 'target class this detection event feeds')}
@@ -1142,7 +1166,7 @@ export function ClssFlowView(p_props) {
                                                 fn_dispatch({ type: 'setEvent', name, changes: { target: v === '' ? null : v } });
                                             }
                                         }} />
-                                    <input type="text" className={c_inputCls} style={{ width: '80px' }}
+                                    <input type="text" className={c_inputCls} style={{ width: '100%' }}
                                         key={'oes' + name + (d.serves ?? '')}
                                         data-role="op-event-serves"
                                         title={fn_T('flowServesTip', 'target class this event marks served')}
@@ -1154,9 +1178,10 @@ export function ClssFlowView(p_props) {
                                                 fn_dispatch({ type: 'setEvent', name, changes: { serves: v === '' ? null : v } });
                                             }
                                         }} />
-                                    <label className="form-check-label text-muted"
+                                    <label className="form-check-label text-muted d-flex align-items-center gap-1"
                                         title={fn_T('flowFactTip', "persist 'run' — a fact that never expires")}>
                                         <input type="checkbox" className="form-check-input mt-0"
+                                            style={{ width: '1.05em', height: '1.05em' }}
                                             data-role="op-event-fact"
                                             checked={d.persist === 'run' || d.target !== undefined}
                                             disabled={d.target !== undefined}
@@ -1166,7 +1191,8 @@ export function ClssFlowView(p_props) {
                                             })} />
                                         {fn_T('flowFact', 'fact')}
                                     </label>
-                                    <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                                    <button type="button" className="btn btn-outline-danger py-0 px-1"
+                                        style={{ fontSize: '11px', lineHeight: 1.4 }}
                                         data-role="op-event-del" title={fn_T('flowDeleteTip', 'delete')}
                                         onClick={() => fn_dispatch({ type: 'setEvent', name, changes: null })}>✕</button>
                                 </div>))}
@@ -1176,8 +1202,10 @@ export function ClssFlowView(p_props) {
                             <strong className="txt-theme-aware">{fn_T('flowPhases', 'Phases')}</strong>
                             {c_phases.map((ph, i) => (
                                 <div key={'oph' + i} data-role="op-phase-row"
-                                    className="d-flex flex-wrap align-items-center gap-1 mb-1">
-                                    <span className="txt-theme-aware">{ph.id}</span>
+                                    className="d-flex align-items-center gap-1 mb-1">
+                                    <span className="txt-theme-aware" title={ph.id}
+                                        style={{ width: '5.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                        {ph.id}</span>
                                     <select className={c_selectCls} data-role="op-phase-enter"
                                         title={fn_T('flowPhaseEnterOnTip', 'first sighting of this event makes the phase current')}
                                         value={ph.enter_on ?? ''}
@@ -1189,7 +1217,8 @@ export function ClssFlowView(p_props) {
                                         {c_evNames.map((n) => <option key={'phe' + n} value={n}>{n}</option>)}
                                     </select>
                                     <span className="text-muted">{(ph.missions ?? []).join(', ')}</span>
-                                    <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                                    <button type="button" className="btn btn-outline-danger py-0 px-1"
+                                        style={{ fontSize: '11px', lineHeight: 1.4 }}
                                         data-role="op-phase-del" title={fn_T('flowDeleteTip', 'delete')}
                                         onClick={() => fn_dispatch({ type: 'setPhase', id: ph.id, phase: null })}>✕</button>
                                 </div>))}
@@ -1229,15 +1258,17 @@ export function ClssFlowView(p_props) {
                                             <span key={'oed' + ev} data-port-id={fn_flowPortEnd(ev)}
                                                 className="badge bg-dark border border-secondary"
                                                 title={`end.on ← ${ev}`}>◂ {ev}</span>))}
-                                        <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                                        <button type="button" className="btn btn-outline-danger py-0 px-1"
+                                            style={{ fontSize: '11px', lineHeight: 1.4 }}
                                             data-role="op-end-del" title={fn_T('flowDeleteTip', 'delete')}
                                             onClick={() => fn_dispatch({ type: 'setEnd', end: null })}>✕</button>
                                     </div>
                                     <div className="d-flex flex-wrap align-items-center gap-1">
                                         <span className="text-muted">then:</span>
                                         {c_roleNames.map((r) => (
-                                            <span key={'oer' + r}>
-                                                <span className="text-muted">{r}:</span>
+                                            <span key={'oer' + r} className="d-inline-flex align-items-center gap-1">
+                                                <span className="text-muted" style={{ width: '5.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                                                    title={r}>{r}:</span>
                                                 <select className={c_selectCls} data-role={'op-end-then-' + r}
                                                     value={c_end.then?.[r] ?? ''}
                                                     onChange={(e) => {
@@ -1263,7 +1294,8 @@ export function ClssFlowView(p_props) {
                                     : ['continue', 'rtl', 'land'];
                                 return (
                                     <div key={'oh' + k} className="d-flex align-items-center gap-1 mb-1">
-                                        <span className="text-muted">{fn_T('flowHandler_' + k, k)}:</span>
+                                        <span className="text-muted" style={{ width: '5.5rem' }}>
+                                            {fn_T('flowHandler_' + k, k)}:</span>
                                         <select className={c_selectCls} data-role={'op-handler-' + k}
                                             value={c_handlers[k] ?? ''}
                                             onChange={(e) => fn_dispatch({
@@ -1336,6 +1368,20 @@ export function ClssFlowView(p_props) {
                     title={fn_T('flowSearchTip', 'filter missions and events')}
                     value={m_search}
                     onChange={(e) => setSearch(e.target.value)} />
+                {/* MP-0139 — all-lane fold toggles for a crowded op */}
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0 px-1"
+                    data-role="flow-collapse-all"
+                    title={fn_T('flowCollapseAllTip', 'fold every lane and phase row')}
+                    onClick={() => {
+                        setCollRoles(new Set(c_lanes.map((l) => l.role)));
+                        setCollPhases(new Set(c_layout.rows.map((r) => r.phase ?? '')));
+                    }}>
+                    {fn_T('flowCollapseAll', 'collapse all')}</button>
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0 px-1"
+                    data-role="flow-expand-all"
+                    title={fn_T('flowExpandAllTip', 'open every lane and phase row')}
+                    onClick={() => { setCollRoles(new Set()); setCollPhases(new Set()); }}>
+                    {fn_T('flowExpandAll', 'expand all')}</button>
                 {/* MP-0250 — declared places as '@name' badges + the
                  *  'build with AI' link / copyable starter prompt */}
                 {fn_placeBadges(c_op, 'flow')}

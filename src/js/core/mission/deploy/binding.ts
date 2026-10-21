@@ -51,10 +51,21 @@ export function fn_capOwner(caps: CapCapsMap | undefined, ns: string): string | 
     return (e as CapReportEntry).module;
 }
 
-/** true when the unit advertises the namespace (advert or bridge entry). */
+/**
+ * true when the unit advertises the namespace (advert or bridge entry).
+ * MP-0215 cam-scoped families: a bare requirement is also satisfied by
+ * any `ns_<scope>` member (`visual_tracker` by `visual_tracker_cam1`) —
+ * the fn_nsFamily rule; per-mission cam pins resolve separately in the
+ * verifier through fn_resolveCamNamespace.
+ */
 export function fn_capPresent(caps: CapCapsMap | undefined, ns: string): boolean {
-    const e = caps?.[ns];
-    return e !== undefined && e !== null;
+    if (caps === undefined || caps === null) return false;
+    if (caps[ns] !== undefined && caps[ns] !== null) return true;
+    const prefix = `${ns}_`;
+    for (const key of Object.keys(caps)) {
+        if (key.startsWith(prefix) && caps[key] !== undefined && caps[key] !== null) return true;
+    }
+    return false;
 }
 
 /** every mission of a role is a sensor mission (no nav/set steps). */

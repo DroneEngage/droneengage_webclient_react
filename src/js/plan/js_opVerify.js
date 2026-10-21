@@ -27,7 +27,6 @@ import {
     fn_deployVerdict as fn_deployVerdictPure,
     VER_DYN_PENDING_RULE, DEPLOY_ANCHORS,
 } from '../core/mission/verify/index';
-import { fn_registryFromUnitCaps } from '../core/mission/capRegistry';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../core/mission/vehicleClass';
 
 // TASK-VG-03 — the pending-template gate rule id moved to verify/gate.ts;
@@ -109,7 +108,11 @@ class ClssOpVerify {
                     const unit = list?.fn_getUnit(party);
                     if (unit === null || unit === undefined) continue;
                     if (unit.m_Capabilities !== null && unit.m_Capabilities !== undefined) {
-                        registries[party] = fn_registryFromUnitCaps(unit.m_Capabilities, party);
+                        // the serialized 1089 view, NOT a live registry:
+                        // ctx crosses the Worker boundary (structured
+                        // clone — functions do not survive) and the
+                        // verifier rebuilds it via fn_asRegistry
+                        registries[party] = unit.m_Capabilities;
                     }
                     const cls = fn_isStaticUnit(unit) ? 'static'
                         : fn_classFromAndruav(unit.m_VehicleType).vehicle;
@@ -174,11 +177,17 @@ class ClssOpVerify {
             this.m_deployFindings = fn_mergeDynamic(live, op, sig, this.m_dyn,
                 { running: this.m_dynRunning, minAnchors: DEPLOY_ANCHORS });
         }
-        // acks live only while their finding does
-        const live = new Set(this.m_findings
-            .filter((f) => f.sev === 'warning')
-            .map((f) => fn_ackKey(f)));
-        this.m_ack = new Set([...this.m_ack].filter((k) => live.has(k)));
+        // acks live only while their finding does — but a running
+        // template pass hides the DYN rows without disproving them
+        // (fn_mergeDynamic shows only VER-002 then), so pruning waits
+        // for the completed run: finish() re-verifies and prunes with
+        // the real finding set
+        if (this.m_dynRunning !== true) {
+            const live = new Set(this.m_findings
+                .filter((f) => f.sev === 'warning')
+                .map((f) => fn_ackKey(f)));
+            this.m_ack = new Set([...this.m_ack].filter((k) => live.has(k)));
+        }
         // only broadcast a real change — render paths may call
         // fn_verifyNow (deploy dialog re-verifies per binding refresh)
         const c_sig = JSON.stringify(this.m_findings) + '|' + [...this.m_ack].sort().join(',');
@@ -248,7 +257,16 @@ class ClssOpVerify {
             this.m_dyn = fn_dynRunFailed(sig, c_anchors, e?.message ?? 'worker error');
             finish();
         };
-        worker.postMessage({ op, ctx });
+        try {
+            worker.postMessage({ op, ctx });
+        } catch (err) {
+            // a structured-clone failure (non-serializable ctx member)
+            // must not leave m_dynRunning stuck — record the failed run
+            // and release the flag like a worker error would
+            this.m_dyn = fn_dynRunFailed(sig, c_anchors,
+                err instanceof Error ? err.message : String(err));
+            finish();
+        }
         return true;
     }
 

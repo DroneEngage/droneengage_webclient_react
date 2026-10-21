@@ -292,7 +292,10 @@ export function fn_templateFits(p_tpl: DeTemplate, p_target?: TemplateFitTarget)
     }
     const c_needs = p_tpl.needs ?? [];
     if (p_target.caps !== undefined && c_needs.length > 0) {
-        const c_missing = c_needs.filter((n) => !p_target.caps?.includes(n));
+        // family match: a bare namespace is satisfied by `ns` or any
+        // `ns_<scope>` member (same rule as fn_capPresent in binding.ts)
+        const c_missing = c_needs.filter((n) => !p_target.caps
+            ?.some((c) => c === n || c.startsWith(n + '_')));
         if (c_missing.length > 0) {
             c_reasons.push({ code: 'missing_caps', detail: c_missing.join(', ') });
         }

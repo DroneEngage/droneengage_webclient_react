@@ -8,6 +8,8 @@
  * (TASK-03 verification section).
  */
 import { compileOperation, CompileResult } from '../compile';
+import { fn_registryFromUnitCaps } from '../capRegistry';
+import type { UnitCapabilities } from '../capTypes';
 import * as M from '../mavConst';
 import { mavlink20 } from '../../../js_mavlink_v2.js';
 import * as js_andruavMessages from '../../../protocol/messages/js_andruavMessages.js';
@@ -564,3 +566,87 @@ describe('operation fences (P4A-12)', () => {
     });
 });
 
+
+/* ------------------------------------------------------------------ *
+ *  MP-0139 — heterogeneous fleet: a bound unit's registry is scoped   *
+ *  to the role being compiled, not applied to every role in the op    *
+ * ------------------------------------------------------------------ */
+
+/** minimal 1089 view: {ns: advert-shape} -> UnitCapabilities. */
+function fn_caps(p_caps: Record<string, unknown>): UnitCapabilities {
+    const caps: Record<string, unknown> = {};
+    for (const [ns, advert] of Object.entries(p_caps)) {
+        caps[ns] = {
+            ch: 'h', module: (advert as { module: string }).module, ver: '1.0',
+            advert: { schema: 'de.cap/1', ns, ...(advert as object) },
+        };
+    }
+    return { caps: caps as UnitCapabilities['caps'], state: {}, t: 0 };
+}
+
+const NAV_STEPS = [
+    { id: 't', nav: 'takeoff', alt: 30 },
+    { id: 'w', nav: 'wp', pos: [30, 31, 50] },
+    { id: 'r', nav: 'rtl' },
+];
+
+/** two-role op: cam (visual_tracker) + sdr (sdr), the sar_forest shape. */
+function fn_fleetOp(): Record<string, unknown> {
+    return {
+        fileType: 'de_operation',
+        schema: 'de.operation/2',
+        op: 'fleet',
+        roles: {
+            cam: { count: 1, vehicle: 'copter', requires: ['visual_tracker'] },
+            sdr: { count: 1, vehicle: 'copter', requires: ['sdr'] },
+        },
+        missions: {
+            cam: { m: { trigger: 'op.start', steps: NAV_STEPS, end: 'hold' } },
+            sdr: {
+                m: {
+                    trigger: 'op.start', end: 'hold',
+                    steps: [
+                        ...NAV_STEPS,
+                        // a capability action only the sdr unit serves
+                        { id: 's', nav: 'wp', pos: [30, 31.01, 50], actions: [{ on: 'reached', do: 'sdr.scan' }] },
+                    ],
+                },
+            },
+        },
+    };
+}
+
+// scout1-like: camera + a cam-scoped tracker namespace (MP-0214), no sdr
+const U_SCOUT = fn_registryFromUnitCaps(fn_caps({
+    camera: { module: 'de_camera', actions: { capture: {} } },
+    visual_tracker_dev_video1: { module: 'de_tracker', actions: { track: {} } },
+}), 'scout1');
+// sdr1-like: sdr only, no camera/tracker
+const U_SDR = fn_registryFromUnitCaps(fn_caps({
+    sdr: { module: 'de_sdr', actions: { scan: {}, stop: {} } },
+}), 'sdr1');
+
+describe('heterogeneous fleet compile (MP-0139)', () => {
+    it('the cam role compiles against its own unit — other roles check the stub', () => {
+        const res = compileOperation(fn_fleetOp(), { role: 'cam', vehicle: 'copter' },
+            { fleet: true, registry: U_SCOUT });
+        expect(res.errors.filter((e) => e.path.startsWith('roles.sdr'))).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('the sdr role compiles against its own unit — cam role checks the stub', () => {
+        const res = compileOperation(fn_fleetOp(), { role: 'sdr', vehicle: 'copter' },
+            { fleet: true, registry: U_SDR });
+        expect(res.errors.filter((e) => e.path.startsWith('roles.cam'))).toEqual([]);
+        expect(res.errors.filter((e) => e.path.includes('actions'))).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('the compiled role is still checked against ITS unit — a real miss still fails', () => {
+        const res = compileOperation(fn_fleetOp(), { role: 'cam', vehicle: 'copter' },
+            { fleet: true, registry: U_SDR });
+        expect(res.ok).toBe(false);
+        expect(res.errors.some((e) => e.path === 'roles.cam.requires[0]'
+            && e.message.includes('visual_tracker') && e.message.includes('sdr1'))).toBe(true);
+    });
+});

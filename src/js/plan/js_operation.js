@@ -979,6 +979,11 @@ class ClssOperation {
         const c_m = c_op.missions[p_role][p_id];
         c_m.trigger = 'op.start';
         c_op.missions = { [p_role]: { [p_id]: c_m } };
+        // the single-role library makes every other declared role look
+        // sensor-only — validating the op-wide end rule against this
+        // truncated doc reports phantom end.then errors, and a v1 export
+        // has no use for it anyway
+        delete c_op.end;
         return fn_exportPlanV1(c_op, { role: p_role, vehicle: p_vehicle ?? 'copter' });
     }
 

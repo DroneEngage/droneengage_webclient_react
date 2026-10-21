@@ -140,6 +140,12 @@ function fn_drop(p_el, p_dt) {
     act(() => { p_el.dispatchEvent(evt); });
 }
 
+/** a fresh document lands folded (MP-0139) — expand before block queries. */
+function fn_loadExpanded(view, p_doc) {
+    act(() => { js_operation.fn_loadFromText(JSON.stringify(p_doc), 't.deop'); });
+    act(() => { view.querySelector('[data-role="flow-expand-all"]').click(); });
+}
+
 function fn_blocks(view) {
     return [...view.querySelectorAll('[data-role="flow-block"]')];
 }
@@ -182,7 +188,7 @@ describe('ClssFlowView', () => {
 
     test('renders lanes, phase rows, mission blocks and one SVG overlay', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
 
         // lane headers in order; the static lane last with its badge
         const heads = [...view.querySelectorAll('[data-role="lane-header"]')];
@@ -218,7 +224,7 @@ describe('ClssFlowView', () => {
 
     test('the event trigger select edits the mission through the store', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         const sel = fn_block(view, 'report').querySelector('[data-role="trigger"]');
         fn_select(sel, 'manual');
         expect(js_opStore.fn_getSnapshot().op.missions.scout.report.trigger).toBe('manual');
@@ -226,7 +232,7 @@ describe('ClssFlowView', () => {
 
     test('priority input updates the store on blur', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         const inp = fn_block(view, 'report').querySelector('[data-role="block-priority"]');
         fn_blur(inp, '7');
         expect(js_opStore.fn_getSnapshot().op.missions.scout.report.priority).toBe(7);
@@ -234,15 +240,37 @@ describe('ClssFlowView', () => {
 
     test('search hides non-matching blocks', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         fn_type(view.querySelector('[data-role="flow-search"]'), 'listen');
         expect(fn_blocks(view).map((b) => b.getAttribute('data-mission'))).toEqual(['listen']);
         expect(view.querySelector('[data-role="lane-hidden"]')).not.toBeNull();
     });
 
-    test('lane collapse empties the lane; the badge count stays', () => {
+    test('a fresh document lands folded; expand-all opens every lane', () => {
         const { view } = renderFlow();
         act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        // MP-0139 — lanes start folded: blocks hidden, lane headers stay
+        expect(fn_block(view, 'scan')).toBeUndefined();
+        expect(view.querySelectorAll('[data-role="lane-header"]').length).toBe(2);
+        act(() => { view.querySelector('[data-role="flow-expand-all"]').click(); });
+        expect(fn_block(view, 'scan')).not.toBeUndefined();
+        expect(fn_block(view, 'listen')).not.toBeUndefined();
+        // collapse-all re-folds; an edit keeps the operator's folds
+        act(() => { view.querySelector('[data-role="flow-collapse-all"]').click(); });
+        expect(fn_block(view, 'scan')).toBeUndefined();
+        act(() => { view.querySelector('[data-role="flow-expand-all"]').click(); });
+        act(() => {
+            js_opStore.fn_dispatch({
+                type: 'updateMission', role: 'scout', id: 'report',
+                changes: { priority: 3 },
+            });
+        });
+        expect(fn_block(view, 'scan')).not.toBeUndefined();
+    });
+
+    test('lane collapse empties the lane; the badge count stays', () => {
+        const { view } = renderFlow();
+        fn_loadExpanded(view, OP_FLOW);
         const head = [...view.querySelectorAll('[data-role="lane-header"]')]
             .find((h) => h.getAttribute('data-lane-role') === 'scout');
         act(() => { head.querySelector('[data-role="lane-collapse"]').click(); });
@@ -252,7 +280,7 @@ describe('ClssFlowView', () => {
 
     test('a finding on a mission becomes a badge; clicking it lands the selection', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         act(() => {
             js_opStore.fn_dispatch({
                 type: 'setChecks',
@@ -276,7 +304,7 @@ describe('ClssFlowView', () => {
     test('double-click opens the side panel; the Map jump switches tabs', () => {
         const fn_switch = jest.fn();
         const { view } = renderFlow({ p_onSwitchTab: fn_switch });
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         const b = fn_block(view, 'scan');
         fn_dblclick(b);
         const side = view.querySelector('[data-role="flow-side"]');
@@ -291,14 +319,14 @@ describe('ClssFlowView', () => {
 
     test('Enter on a focused block opens the side panel', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         fn_key(fn_block(view, 'scan'), 'Enter');
         expect(view.querySelector('[data-role="flow-side"]')).not.toBeNull();
     });
 
     test('the static lane palette offers sensor only', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         // scout (copter): sensor + flight + template
         const scoutAdd = view.querySelector('[data-role="flow-cell"][data-lane="scout"] [data-role="add-mission"]');
         act(() => { scoutAdd.click(); });
@@ -317,7 +345,7 @@ describe('ClssFlowView', () => {
 
     test('adding a sensor mission through the palette lands in the store', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         const mastAdd = view.querySelector('[data-role="flow-cell"][data-lane="mast"] [data-role="add-mission"]');
         act(() => { mastAdd.click(); });
         fn_type(view.querySelector('[data-role="palette-name"]'), 'sniff2');
@@ -330,7 +358,7 @@ describe('ClssFlowView', () => {
 
     test('drag an emit port onto a block -> the wire popup -> trigger on it', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         const outPort = view.querySelector('[data-port-id="out:scout.scan:mark.hit"]');
         expect(outPort).not.toBeNull();
         const target = fn_block(view, 'scan');
@@ -350,7 +378,7 @@ describe('ClssFlowView', () => {
 
     test('wire popup -> + gate inserts a gated step with the timeout', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         const target = fn_block(view, 'scan');
         const dt = {
             types: ['application/x-de-flow-port'],
@@ -369,7 +397,7 @@ describe('ClssFlowView', () => {
 
     test('the sdr_mast golden renders a static lane with a sensor block', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(sensor_sdr_mast), 't.deop'); });
+        fn_loadExpanded(view, sensor_sdr_mast);
         const head = view.querySelector('[data-role="lane-header"]');
         expect(head.getAttribute('data-lane-role')).toBe('sdr_mast');
         expect(head.querySelector('[data-role="lane-static"]')).not.toBeNull();
@@ -383,7 +411,7 @@ describe('ClssFlowView', () => {
     test('clicking an arrow confirms then removes the wait term', () => {
         fn_do_modal_confirmation.mockImplementation((t, m, cb) => cb(true));
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         // relay.done -> report trigger arrow: confirm deletes it back to manual
         const arrow = [...view.querySelectorAll('g[data-role="flow-arrow"]')]
             .find((a) => a.getAttribute('data-event') === 'relay.done'
@@ -424,7 +452,8 @@ describe('ClssFlowView — the running plan (SG-03)', () => {
                 mission: { missionId: 'sg-op-' + c_runHash.slice(7), name: 'x', data: OP_FLOW },
             });
         });
-        // lanes render + the run-bound banner
+        // lanes render folded — expand before block queries
+        act(() => { view.querySelector('[data-role="flow-expand-all"]').click(); });
         expect(fn_blocks(view).length).toBeGreaterThan(0);
         const banner = view.querySelector('[data-role="flow-runview"]');
         expect(banner).not.toBeNull();
@@ -486,7 +515,7 @@ describe('ClssFlowView — the running plan (SG-03)', () => {
 
     test('a different op loaded -> the mismatch strip; offline -> the offline note', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         // a run whose hash differs from the loaded doc
         fn_seedRun('sha256:0000ffff0000ffff', 'other_op');
         const strip = view.querySelector('[data-role="flow-run-mismatch"]');
@@ -499,7 +528,7 @@ describe('ClssFlowView — the running plan (SG-03)', () => {
 
     test('workspace already showing the running op -> no offer, no strip', () => {
         const { view } = renderFlow();
-        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_FLOW), 't.deop'); });
+        fn_loadExpanded(view, OP_FLOW);
         fn_seedRun(c_runHash, 'flow_test');
         // the run flush re-renders: hashes match — nothing extra shows
         expect(view.querySelector('[data-role="flow-run-offer"]')).toBeNull();

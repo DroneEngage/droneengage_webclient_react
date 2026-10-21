@@ -17,6 +17,7 @@
  */
 
 import type { CapRegistry } from '../capRegistry';
+import type { UnitCapabilities } from '../capTypes';
 import type { Operation, Package, Pos, VehicleClass, OpFence } from '../types';
 
 /** V3 — deploy semantics per severity. */
@@ -54,8 +55,13 @@ export interface Finding {
 export interface VerifyCtx {
     /** role name -> bound unit ids (party ids). */
     binding?: Record<string, string[]>;
-    /** unit id -> its capability registry (from 1089, capRegistry.ts). */
-    registries?: Record<string, CapRegistry>;
+    /**
+     * unit id -> its capability registry (from 1089, capRegistry.ts).
+     * May be a live CapRegistry OR a serialized UnitCapabilities view —
+     * the serialized form is what crosses the Worker boundary
+     * (fn_asRegistry in capability.ts normalizes both).
+     */
+    registries?: Record<string, CapRegistry | UnitCapabilities>;
     /** unit id -> facts about the bound vehicle. */
     fleet?: Record<string, FleetFacts>;
     /** operation fences (P4A-12 `op.fences`), when present. */

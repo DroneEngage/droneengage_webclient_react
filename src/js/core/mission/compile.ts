@@ -535,7 +535,9 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
     const registry = p_opts?.registry ?? fn_registryFromStub();
     const provenance = { registry_source: registry.source, registry_unit: registry.unit };
 
-    const v = validateOperation(p_op, { registry });
+    // the injected registry is ONE bound unit's — scope it to the role
+    // being compiled so its advert cannot fail the other roles
+    const v = validateOperation(p_op, { registry, registryRole: p_binding.role });
     warnings.push(...v.warnings);
     if (!v.ok || v.operation === undefined) {
         errors.push(...v.errors);

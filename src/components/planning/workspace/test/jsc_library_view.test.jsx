@@ -213,6 +213,39 @@ describe('ClssLibraryView', () => {
         expect(ids).not.toContain('lawnmower_search');   // needs camera
     });
 
+    test('fit badges stay pinned to the real selected role across template clicks', () => {
+        mockVehicle = {
+            vehicleClass: 'copter',
+            caps: { sdr: { owner: 'm1' } },   // scout's unit has sdr, no camera
+        };
+        const { view } = renderLib();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_BASE), 't.deop'); });
+        act(() => { js_opStore.fn_dispatch({ type: 'select', selection: { role: 'scout' } }); });
+        // lawnmower_search needs 'camera' — the bound scout unit lacks it
+        expect(fn_card(view, 'lawnmower_search')
+            .querySelector('[data-role="lib-unfit"]')).not.toBeNull();
+        // clicking a template whose suggested role ('sdr_mast') is not an op
+        // role must not clear/recompute verdicts a click late
+        fn_click(fn_card(view, 'sdr_mast_watch'));
+        expect(fn_card(view, 'lawnmower_search')
+            .querySelector('[data-role="lib-unfit"]')).not.toBeNull();
+        // sdr_mast_watch itself: sdr cap is present but vehicle 'static' != 'copter'
+        expect(fn_card(view, 'sdr_mast_watch')
+            .querySelector('[data-role="lib-unfit"]')).not.toBeNull();
+    });
+
+    test('unbound role evaluates needs against role.requires', () => {
+        // no binding — mockVehicle stays null so fn_binding returns {}
+        const { view } = renderLib();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_BASE), 't.deop'); });
+        act(() => { js_opStore.fn_dispatch({ type: 'select', selection: { role: 'scout' } }); });
+        // scout requires ['camera']: lawnmower (needs camera) fits; sdr_mast_watch doesn't
+        expect(fn_card(view, 'lawnmower_search')
+            .querySelector('[data-role="lib-unfit"]')).toBeNull();
+        expect(fn_card(view, 'sdr_mast_watch')
+            .querySelector('[data-role="lib-unfit"]')).not.toBeNull();
+    });
+
     test('cloud listing -> stub card -> load -> insert', () => {
         const c_calls = { listRq: null, loadRq: null };
         mockFacade = {
