@@ -51,8 +51,11 @@ import {
     fn_launchDefaultValidity, fn_fmtGrantLeft, fn_launchReauthOffered,
 } from '../../../js/core/mission/deploy/launchAuth';
 import { fn_summarizeEnvelope } from '../../../js/core/mission/launch';
+import { fn_capNsIcon } from '../../../js/shared/js_cap_icons.js';
+import { fn_findingText } from '../../../js/shared/js_finding_text.js';
 import '../../../js/plan/js_launchEnvelopeView.js';   // P4F-06 — the envelope map overlay
 import i18n from '../../../js/i18n.js';
+import './jsc_deploy_wizard.css';
 
 const PHASE_BADGE = {
     pending: 'bg-secondary',
@@ -98,6 +101,14 @@ function fn_clockBadge(p_v) {
     return <span className="badge bg-danger" data-role="clock-state">{fn_T('clockUnsynced', 'unsynced')}</span>;
 }
 
+/** capability namespace -> its shared bi glyph; unmapped ids show as text. */
+function fn_reqIcon(p_ns) {
+    const c_icon = fn_capNsIcon(p_ns);
+    return c_icon !== undefined
+        ? <i key={p_ns} className={`bi ${c_icon} me-1`} title={p_ns} />
+        : <span key={p_ns} className="me-1">{p_ns}</span>;
+}
+
 /** arm-state cell of the deploy matrix. */
 function fn_armBadge(p_u) {
     if (p_u.needsArm !== true) {
@@ -130,6 +141,8 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
     const [, fn_repaint] = useReducer((x) => x + 1, 0);
     const [m_startMissions, setStartMissions] = useState({});
     const [m_stepErrors, setStepErrors] = useState([]);
+    /** hovered bind-matrix cell {party, role} — drives the detail line. */
+    const [m_hoverCell, setHoverCell] = useState(null);
     /** P4F-06 — per-party authorize-card inputs {typed, validS, mapOn}. */
     const [m_launchForm, setLaunchForm] = useState({});
     const m_prevStep = useRef(c_deploy.step);
@@ -265,6 +278,50 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
 
     const fn_renderBind = () => {
         const c_roles = Object.keys(c_op?.roles ?? {});
+        const c_partyRole = js_opDeploy.fn_partyRole();
+        // bound units first (the working set), then name
+        const c_sorted = [...c_vehicles].sort((a, b) => {
+            const ba = c_partyRole[a.party] !== undefined ? 0 : 1;
+            const bb = c_partyRole[b.party] !== undefined ? 0 : 1;
+            return ba - bb || a.name.localeCompare(b.name);
+        });
+        const c_anyFences = c_roles.some((r) => js_opDeploy.fn_fenceCount(r, null) > 0);
+        const c_hoverV = m_hoverCell === null ? null
+            : c_vehicles.find((u) => u.party === m_hoverCell.party);
+        const c_hoverBoundHere = c_hoverV !== null && c_hoverV !== undefined
+            && (c_deploy.binding[m_hoverCell.role] ?? []).includes(c_hoverV.party);
+        const c_hoverReasons = (c_hoverV === null || c_hoverV === undefined) ? []
+            : (js_opDeploy.fn_fit(m_hoverCell.role, c_hoverV).reasons ?? [])
+                .filter((r) => !r.ok);
+
+        const fn_cell = (v, roleName) => {
+            const c_fit = js_opDeploy.fn_fit(roleName, v);
+            const c_boundHere = (c_deploy.binding[roleName] ?? []).includes(v.party);
+            const c_bad = (c_fit.reasons ?? []).filter((r) => !r.ok && r.code !== 'bound');
+            const c_other = (c_fit.reasons ?? []).filter((r) => !r.ok);
+            const c_title = c_boundHere
+                ? fn_T('boundHereTip', 'bound here — click to unbind')
+                : c_other.length === 0
+                    ? fn_T('fitTip', 'fits — click to bind')
+                    : c_other.map((r) => r.text).join(' · ');
+            return (
+                <td key={roleName}
+                    className={`bind-cell ${c_boundHere ? 'bind-cell-bound' : (c_bad.length === 0 ? 'bind-cell-fit' : 'bind-cell-block')}`}
+                    title={c_title}
+                    data-role="bind-cell" data-party={v.party} data-role-name={roleName}
+                    onClick={() => fn_onToggle(roleName, v.party)}
+                    onMouseEnter={() => setHoverCell({ party: v.party, role: roleName })}
+                    onMouseLeave={() => setHoverCell(null)}>
+                    {c_boundHere
+                        ? <i className="bi bi-check-circle-fill" />
+                        : c_bad.length === 0
+                            ? <i className="bi bi-circle" />
+                            : <span><i className="bi bi-dash" /> {c_bad.map((r, i) => (
+                                <i key={i} className={`bi ${(r.ns !== undefined ? fn_capNsIcon(r.ns) : undefined) ?? 'bi-x-circle'}`} />))}</span>}
+                </td>
+            );
+        };
+
         return (
             <div data-role="step-bind">
                 <div className="d-flex align-items-center mb-2">
@@ -275,72 +332,104 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                         {fn_T('suggest', 'Suggest')}
                     </button>
                 </div>
-                {c_roles.map((roleName) => {
-                    const c_role = c_op.roles[roleName];
-                    const c_range = fn_roleCountRange(c_role?.count);
-                    const c_bound = c_deploy.binding[roleName] ?? [];
-                    const c_countBad = c_bound.length < c_range.min || c_bound.length > c_range.max;
-                    const c_sorted = [...c_vehicles].sort((a, b) => {
-                        const fa = js_opDeploy.fn_fit(roleName, a).fit;
-                        const fb = js_opDeploy.fn_fit(roleName, b).fit;
-                        if (fa !== fb) return fa ? -1 : 1;
-                        return a.name.localeCompare(b.name);
-                    });
-                    return (
-                        <div key={roleName} className="mb-3" data-role="bind-role" data-role-name={roleName}>
-                            <div className="d-flex align-items-center mb-1">
-                                <strong className="me-2">{roleName}</strong>
-                                <span className={`badge ${c_countBad ? 'bg-danger' : 'bg-secondary'} me-2`}
-                                    data-role="bind-count">
-                                    {c_bound.length}/{c_range.min === c_range.max ? c_range.min : `${c_range.min}-${c_range.max}`}
-                                </span>
-                                <span className="text-muted small">
-                                    {c_role?.vehicle ?? fn_T('bindAny', 'any')}
-                                    {(c_role?.requires ?? []).length > 0
-                                        && ` · ${fn_T('requires', 'requires')} ${c_role.requires.join(', ')}`}
-                                    {(() => { const n = js_opDeploy.fn_fenceCount(roleName, null);
-                                        return n > 0 ? ` · ${fn_T('fencesTag', 'fences')} ${n}` : ''; })()}
-                                    {c_role?.start === 'ground' && ` · ${fn_T('groundTag', 'ground start')}`}
-                                </span>
-                            </div>
-                            <div className="list-group" style={{ maxHeight: '160px', overflowY: 'auto' }}>
-                                {c_sorted.length === 0 && (
-                                    <div className="list-group-item text-muted">{fn_T('noUnits', 'no online units')}</div>)}
-                                {c_sorted.map((v) => {
-                                    const c_fit = js_opDeploy.fn_fit(roleName, v);
-                                    const c_checked = c_bound.includes(v.party);
-                                    const c_bad = (c_fit.reasons ?? []).filter((r) => !r.ok);
-                                    const c_good = (c_fit.reasons ?? []).filter((r) => r.ok);
-                                    return (
-                                        <label key={v.party} data-role="bind-cell" data-party={v.party}
-                                            className="list-group-item list-group-item-action d-flex align-items-center py-1">
-                                            <input type="checkbox" className="form-check-input me-2"
-                                                checked={c_checked}
-                                                onChange={() => fn_onToggle(roleName, v.party)} />
-                                            <span className={c_fit.fit ? '' : 'text-muted'}>{v.name}</span>
-                                            {v.hasSupervisor !== true && (
-                                                <span className="badge bg-danger ms-2" data-role="no-supervisor">
-                                                    {fn_T('noSupervisor', 'no supervisor')}</span>)}
-                                            {v.deVersion !== undefined && (
-                                                <span className="badge bg-secondary ms-1">{v.deVersion}</span>)}
-                                            {v.pkgSchemas !== undefined && (
-                                                <span className="badge bg-secondary ms-1"
-                                                    title={fn_T('pkgSchemaTip', 'package schemas the unit accepts')}>
-                                                    {fn_T('pkgSchema', 'pkg')} {v.pkgSchemas.join('/')}</span>)}
-                                            <span className="ms-2">
-                                                {c_bad.length === 0
-                                                    ? c_good.map((r, i) => (
-                                                        <span key={i} className="badge bg-secondary me-1">{r.text}</span>))
-                                                    : c_bad.map((r, i) => (
-                                                        <span key={i} className="badge bg-danger me-1">{r.text}</span>))}
-                                            </span>
-                                        </label>
-                                    );
+                <div className="table-responsive">
+                    <table className="bind-grid">
+                        <thead>
+                            <tr>
+                                <th className="bind-corner"></th>
+                                {c_roles.map((r) => (
+                                    <th key={r} data-role="bind-role" data-role-name={r}>{r}</th>))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr className="bind-role-meta">
+                                <td>{fn_T('metaRequired', 'required')}</td>
+                                {c_roles.map((r) => {
+                                    const c_range = fn_roleCountRange(c_op.roles[r]?.count);
+                                    return <td key={r}>{c_range.min === c_range.max ? c_range.min : `${c_range.min}-${c_range.max}`}</td>;
                                 })}
-                            </div>
-                        </div>
-                    );
-                })}
+                            </tr>
+                            <tr className="bind-role-meta">
+                                <td>{fn_T('metaBound', 'bound')}</td>
+                                {c_roles.map((r) => {
+                                    const c_range = fn_roleCountRange(c_op.roles[r]?.count);
+                                    const n = (c_deploy.binding[r] ?? []).length;
+                                    const c_ok = n >= c_range.min && n <= c_range.max;
+                                    return (
+                                        <td key={r} className={c_ok ? 'text-success' : 'text-danger'}
+                                            data-role="bind-count" data-role-name={r}>
+                                            {n} {c_ok && <i className="bi bi-check" />}
+                                        </td>);
+                                })}
+                            </tr>
+                            <tr className="bind-role-meta">
+                                <td>{fn_T('requires', 'requires')}</td>
+                                {c_roles.map((r) => {
+                                    const c_req = c_op.roles[r]?.requires ?? [];
+                                    return <td key={r}>{c_req.length === 0 ? '—' : c_req.map(fn_reqIcon)}</td>;
+                                })}
+                            </tr>
+                            <tr className="bind-role-meta">
+                                <td>{fn_T('metaVehicle', 'vehicle')}</td>
+                                {c_roles.map((r) => (
+                                    <td key={r}>{c_op.roles[r]?.vehicle ?? fn_T('bindAny', 'any')}</td>))}
+                            </tr>
+                            {c_anyFences && (
+                                <tr className="bind-role-meta">
+                                    <td>{fn_T('metaFences', 'fences')}</td>
+                                    {c_roles.map((r) => {
+                                        const n = js_opDeploy.fn_fenceCount(r, null);
+                                        return <td key={r}>{n > 0 ? n : '—'}</td>;
+                                    })}
+                                </tr>)}
+                            <tr className="bind-role-meta bind-units-sep">
+                                <td>{fn_T('metaStart', 'start')}</td>
+                                {c_roles.map((r) => (
+                                    <td key={r}>{c_op.roles[r]?.start === 'ground' ? fn_T('groundTag', 'ground start') : '—'}</td>))}
+                            </tr>
+                            {c_sorted.length === 0 && (
+                                <tr><td colSpan={c_roles.length + 1} className="text-muted">
+                                    {fn_T('noUnits', 'no online units')}</td></tr>)}
+                            {c_sorted.map((v) => (
+                                <tr key={v.party}>
+                                    <td className={`bind-unit-name ${c_partyRole[v.party] !== undefined ? 'bind-unit-bound' : ''}`}
+                                        data-party={v.party}>
+                                        {v.name}
+                                        <span className="bind-unit-meta ms-2">
+                                            {v.hasSupervisor !== true && (
+                                                <i className="bi bi-exclamation-octagon text-danger me-1"
+                                                    data-role="no-supervisor"
+                                                    title={fn_T('noSupervisorTip', 'no supervisor — cannot hold a deploy package')} />)}
+                                            {v.deVersion !== undefined && (
+                                                <span className="badge bg-secondary me-1">{v.deVersion}</span>)}
+                                            {v.isStatic === true ? 'static' : (v.vehicleClass ?? '?')}
+                                            {' '}
+                                            {v.pkgSchemas === undefined
+                                                ? <i className="bi bi-question-circle" title={fn_T('pkgSchemaTip', 'package schemas the unit accepts')} />
+                                                : <i className="bi bi-box-seam" title={`pkg ${v.pkgSchemas.join('/')}`} />}
+                                        </span>
+                                    </td>
+                                    {c_roles.map((r) => fn_cell(v, r))}
+                                </tr>))}
+                        </tbody>
+                    </table>
+                </div>
+                <div className="mt-2 small text-secondary" data-role="bind-detail">
+                    {c_hoverV === null || c_hoverV === undefined
+                        ? fn_T('bindHint', 'click a cell to bind; a unit serves one role')
+                        : <>{c_hoverV.name} → {m_hoverCell.role}:{' '}
+                            {c_hoverBoundHere
+                                ? fn_T('boundHere', 'bound')
+                                : c_hoverReasons.length === 0
+                                    ? fn_T('fitOk', 'fits')
+                                    : <span className="text-warning">{c_hoverReasons.map((r) => r.text).join(', ')}</span>}</>}
+                </div>
+                <div className="bind-unit-meta mt-2" data-role="bind-legend">
+                    <i className="bi bi-check-circle-fill bind-cell-bound" /> {fn_T('lgBound', 'bound')}
+                    {' · '}<i className="bi bi-circle bind-cell-fit" /> {fn_T('lgFit', 'fits — click to bind')}
+                    {' · '}<i className="bi bi-dash bind-cell-block" /> {fn_T('lgBlock', 'blocked + missing cap icons')}
+                    {' · '}<i className="bi bi-exclamation-octagon text-danger" /> {fn_T('noSupervisor', 'no supervisor')}
+                </div>
                 {c_check.errors.length > 0 && (
                     <div className="alert alert-danger py-1 small" data-role="bind-errors">
                         {c_check.errors.map((e, i) => (
@@ -367,7 +456,7 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                     {c_errors.map((f, i) => (
                         <div key={i} className="d-flex align-items-center gap-1"
                             data-role="verify-error-row">
-                            <span>{`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}</span>
+                            <span><span className="text-muted me-1">{f.rule}</span>{fn_findingText(f)}</span>
                             {f.rule === 'PLC-001' && (
                                 <button type="button"
                                     className="btn btn-outline-danger btn-sm py-0 border-0"
@@ -390,7 +479,7 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                                 <input type="checkbox" className="form-check-input mt-0"
                                     checked={js_opVerify.fn_isAcked(f)}
                                     onChange={(e) => js_opVerify.fn_setAck(f, e.target.checked)} />
-                                {`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}
+                                <span><span className="text-muted me-1">{f.rule}</span>{fn_findingText(f)}</span>
                             </label>
                             {f.rule === 'PLC-002' && (
                                 <button type="button"
@@ -406,7 +495,7 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                 <details className="small text-muted" data-role="verify-infos">
                     <summary>{fn_T('infos', 'info')} ({c_infos.length})</summary>
                     {c_infos.map((f, i) => (
-                        <div key={i}>{`${f.rule} ${f.path !== '' ? f.path + ' — ' : ''}${f.msg}`}</div>))}
+                        <div key={i}><span className="me-1">{f.rule}</span>{fn_findingText(f)}</div>))}
                 </details>)}
             {c_findings.length === 0 && (
                 <div className="text-muted small">{fn_T('verifyClean', 'no findings')}</div>)}

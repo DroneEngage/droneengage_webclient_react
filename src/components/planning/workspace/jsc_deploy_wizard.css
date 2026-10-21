@@ -1,0 +1,90 @@
+/* Deploy wizard — bind matrix (roles as columns, vehicles as rows) */
+
+.bind-grid {
+    border-collapse: separate;
+    border-spacing: 0;
+    min-width: 720px;
+    font-size: .85rem;
+}
+
+.bind-grid th,
+.bind-grid td {
+    border-bottom: 1px solid #2c2f36;
+    padding: .3rem .5rem;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.bind-grid thead th {
+    border-bottom: 2px solid #3a3d44;
+    font-weight: 600;
+    text-align: center;
+}
+
+.bind-grid thead th.bind-corner {
+    text-align: left;
+}
+
+.bind-role-meta td {
+    font-size: .78rem;
+    color: #adb5bd;
+    border-bottom: 1px solid #23262c;
+    padding: .15rem .5rem;
+    text-align: center;
+}
+
+.bind-role-meta td:first-child {
+    color: #8b9098;
+    text-align: left;
+}
+
+.bind-role-meta .bi {
+    color: #ffc107;
+}
+
+.bind-units-sep td {
+    border-bottom: 2px solid #3a3d44;
+}
+
+.bind-unit-name {
+    font-weight: 500;
+}
+
+.bind-unit-bound {
+    box-shadow: inset 3px 0 0 #198754;
+}
+
+.bind-unit-meta {
+    color: #8b9098;
+    font-size: .78rem;
+}
+
+.bind-cell {
+    text-align: center;
+    min-width: 110px;
+    cursor: pointer;
+}
+
+.bind-cell:hover {
+    background: #26292f;
+}
+
+.bind-cell-bound {
+    color: #198754;
+}
+
+.bind-cell-fit {
+    color: #5c636a;
+}
+
+.bind-cell-fit:hover {
+    color: #adb5bd;
+}
+
+.bind-cell-block {
+    color: #ffc107;
+}
+
+.bind-cell-block .bi {
+    font-size: .85rem;
+}

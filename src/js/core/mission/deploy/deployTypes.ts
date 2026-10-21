@@ -57,6 +57,8 @@ export interface FitReason {
     ok: boolean;
     code: FitReasonCode;
     text: string;
+    /** the capability namespace the reason refers to (code 'caps' only) */
+    ns?: string;
 }
 
 /** one vehicle's fit evaluation for one role */

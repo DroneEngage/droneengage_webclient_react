@@ -165,13 +165,13 @@ export function fn_vehicleFitsRole(
     // so a present entry IS the single owner)
     for (const ns of role.requires ?? []) {
         if (!fn_capPresent(v.caps, ns)) {
-            reasons.push({ ok: false, code: 'caps',
+            reasons.push({ ok: false, code: 'caps', ns,
                 text: `missing '${ns}'` });
         } else if (ns === 'payload') {
             const owner = fn_capOwner(v.caps, ns);
             reasons.push(owner !== undefined && owner !== ''
-                ? { ok: true, code: 'caps', text: `payload owner: ${owner}` }
-                : { ok: false, code: 'caps', text: 'payload owner unknown' });
+                ? { ok: true, code: 'caps', ns, text: `payload owner: ${owner}` }
+                : { ok: false, code: 'caps', ns, text: 'payload owner unknown' });
         }
     }
 

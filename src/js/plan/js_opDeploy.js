@@ -284,15 +284,27 @@ class ClssOpDeploy {
         js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
     }
 
+    /**
+     * Check = bind here; a party serves one role, so binding it moves it
+     * out of whichever role held it (the 'bound' fit reason is a draft
+     * conflict, not a unit property). Uncheck = remove from this role.
+     */
     fn_toggleBound(p_role, p_party) {
         const c_binding = this.fn_binding();
         const c_cur = c_binding[p_role] ?? [];
-        this.fn_setBinding({
-            ...c_binding,
-            [p_role]: c_cur.includes(p_party)
-                ? c_cur.filter((p) => p !== p_party)
-                : [...c_cur, p_party],
-        });
+        if (c_cur.includes(p_party)) {
+            this.fn_setBinding({
+                ...c_binding,
+                [p_role]: c_cur.filter((p) => p !== p_party),
+            });
+            return;
+        }
+        const c_next = {};
+        for (const [r, parties] of Object.entries(c_binding)) {
+            c_next[r] = parties.filter((p) => p !== p_party);
+        }
+        c_next[p_role] = [...(c_next[p_role] ?? []), p_party];
+        this.fn_setBinding(c_next);
     }
 
     fn_setBound(p_role, p_parties) {

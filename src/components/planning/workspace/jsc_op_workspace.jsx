@@ -46,10 +46,10 @@ import { ClssReplayView } from './jsc_replay_view.jsx'
 
 /** tab id -> the P6 task that fills it ('' = live content now). */
 const C_TABS = [
-    { id: 'flow', task: '' },
-    { id: 'map', task: '' },
     { id: 'library', task: '' },
     { id: 'deploy', task: '' },
+    { id: 'flow', task: '' },
+    { id: 'map', task: '' },
     { id: 'story', task: '' },   // TASK-CS-04 — plan storyboard
     { id: 'run', task: '' },
     { id: 'replay', task: '' },
