@@ -18,6 +18,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
+import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
@@ -33,7 +34,9 @@ import {
     fn_insertMissionTemplate, fn_newOperationFromTemplate,
     fn_templateFits, fn_templateSearch,
 } from '../../../js/core/mission/library/library';
-import { fn_templateDefaults, fn_validateTemplate } from '../../../js/core/mission/library/template';
+import {
+    fn_templateDefaults, fn_validateTemplate, fn_placeholderPaths,
+} from '../../../js/core/mission/library/template';
 import { fn_builtinTemplates } from '../../../js/core/mission/library/builtins';
 import {
     fn_listTemplates, fn_loadTemplate,
@@ -152,24 +155,28 @@ function ClssTemplatePreview(p_props) {
 function ClssParamField(p_props) {
     const c_p = p_props.p_param;
     const c_v = p_props.p_value;
+    const c_bad = p_props.p_invalid === true;
     const c_set = (v) => p_props.p_onChange(p_props.p_name, v);
     switch (c_p.type) {
         case 'number':
             return (
-                <input type="number" className="form-control form-control-sm" data-role="tpl-param"
+                <input type="number" className={'form-control form-control-sm' + (c_bad ? ' is-invalid' : '')}
+                    data-role="tpl-param"
                     data-param={p_props.p_name}
                     value={c_v ?? ''} min={c_p.min} max={c_p.max}
                     title={c_p.hint}
                     onChange={(e) => c_set(e.target.value === '' ? undefined : Number(e.target.value))} />);
         case 'boolean':
             return (
-                <input type="checkbox" className="form-check-input" data-role="tpl-param"
+                <input type="checkbox" className={'form-check-input' + (c_bad ? ' is-invalid' : '')}
+                    data-role="tpl-param"
                     data-param={p_props.p_name} checked={c_v === true}
                     title={c_p.hint}
                     onChange={(e) => c_set(e.target.checked)} />);
         case 'enum':
             return (
-                <select className="form-select form-select-sm" data-role="tpl-param"
+                <select className={'form-select form-select-sm' + (c_bad ? ' is-invalid' : '')}
+                    data-role="tpl-param"
                     data-param={p_props.p_name} value={c_v ?? ''} title={c_p.hint}
                     onChange={(e) => c_set(e.target.value)}>
                     <option value="">{fn_T('tplParamPick', '(pick)')}</option>
@@ -178,6 +185,7 @@ function ClssParamField(p_props) {
                 </select>);
         case 'geo': {
             const c_arr = Array.isArray(c_v) ? c_v : [undefined, undefined, undefined];
+            const c_full = c_arr.every((n) => n !== undefined);
             const c_setIdx = (i, raw) => {
                 const c_out = [...c_arr];
                 c_out[i] = raw === '' ? undefined : Number(raw);
@@ -187,16 +195,18 @@ function ClssParamField(p_props) {
                 <span className="d-inline-flex gap-1 align-items-start" data-role="tpl-param" data-param={p_props.p_name}>
                     {[0, 1, 2].map((i) => (
                         <input key={'g' + i} type="number" step="any"
-                            className="form-control form-control-sm" style={{ width: '90px' }}
+                            className={'form-control form-control-sm'
+                                + (c_bad && (c_full === true || c_arr[i] === undefined) ? ' is-invalid' : '')}
+                            style={{ width: '90px' }}
                             data-axis={i} placeholder={['lat', 'lng', 'alt'][i]}
                             value={c_arr[i] ?? ''} title={c_p.hint}
                             onChange={(e) => c_setIdx(i, e.target.value)} />))}
                     {p_props.p_onMapAction !== undefined && (<>
-                        <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                        <button type="button" className="btn btn-outline-success btn-sm py-0"
                             data-role="tpl-geo-pick" data-param={p_props.p_name}
                             title={fn_T('tplGeoPickTip', 'set the point by clicking on the map')}
                             onClick={() => p_props.p_onMapAction('geo-pick', p_props.p_name)}>⌖</button>
-                        <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                        <button type="button" className="btn btn-outline-success btn-sm py-0"
                             data-role="tpl-geo-area" data-param={p_props.p_name}
                             title={fn_T('tplGeoAreaTip', 'use the operation area centre (or the map centre)')}
                             onClick={() => p_props.p_onMapAction('geo-area', p_props.p_name)}>⌂</button>
@@ -207,8 +217,8 @@ function ClssParamField(p_props) {
             return (
                 <span className="d-inline-flex gap-1 flex-grow-1 align-items-start"
                     data-role="tpl-param" data-param={p_props.p_name}>
-                    <textarea className="form-control form-control-sm flex-grow-1" rows={2}
-                        style={{ fontFamily: 'monospace' }}
+                    <textarea className={'form-control form-control-sm flex-grow-1' + (c_bad ? ' is-invalid' : '')}
+                        rows={2} style={{ fontFamily: 'monospace' }}
                         value={typeof c_v === 'string' ? c_v : JSON.stringify(c_v ?? '')}
                         title={c_p.hint ?? '[[lat,lng],…]'}
                         onChange={(e) => {
@@ -217,11 +227,11 @@ function ClssParamField(p_props) {
                         }} />
                     {p_props.p_onMapAction !== undefined && (
                         <span className="d-inline-flex flex-column gap-1">
-                            <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                            <button type="button" className="btn btn-outline-success btn-sm py-0"
                                 data-role="tpl-poly-draw" data-param={p_props.p_name}
                                 title={fn_T('tplPolyDrawTip', 'draw the polygon on the map')}
                                 onClick={() => p_props.p_onMapAction('poly-draw', p_props.p_name)}>✎</button>
-                            <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                            <button type="button" className="btn btn-outline-success btn-sm py-0"
                                 data-role="tpl-poly-area" data-param={p_props.p_name}
                                 title={fn_T('tplPolyAreaTip', 'use the operation area polygon')}
                                 onClick={() => p_props.p_onMapAction('poly-area', p_props.p_name)}>▣</button>
@@ -229,7 +239,8 @@ function ClssParamField(p_props) {
                 </span>);
         default:
             return (
-                <input type="text" className="form-control form-control-sm" data-role="tpl-param"
+                <input type="text" className={'form-control form-control-sm' + (c_bad ? ' is-invalid' : '')}
+                    data-role="tpl-param"
                     data-param={p_props.p_name} value={c_v ?? ''} title={c_p.hint}
                     onChange={(e) => c_set(e.target.value)} />);
     }
@@ -273,6 +284,7 @@ export function ClssLibraryView(p_props) {
     const [m_src, setSrc] = useState('all');
     const [m_sel, setSel] = useState(null);          // fn_entry() result
     const [m_params, setParams] = useState({});
+    const [m_badParams, setBadParams] = useState(new Set()); // params flagged by the last attempt
     const [m_role, setRole] = useState('');
     const [m_rows, setRows] = useState([]);          // cloud metadata rows
     const [m_userDocs, setUserDocs] = useState({});  // missionId -> DeTemplate
@@ -338,6 +350,44 @@ export function ClssLibraryView(p_props) {
         return true;
     });
 
+    /** param name → body paths where its '{{name}}' sits (for error→field mapping). */
+    const c_paramPaths = useMemo(
+        () => (m_sel !== null ? fn_placeholderPaths(m_sel.tpl.body) : new Map()),
+        [m_sel]);
+
+    /**
+     * Map a failed insert/preview's errors back to the params that fed
+     * them: 'params.<name>…' is direct, a substituted document path
+     * matches by suffix (a mission body lands under missions.<role>.<id>).
+     */
+    const fn_flagParams = useCallback((p_errors) => {
+        const c_bad = new Set();
+        for (const e of p_errors) {
+            if (e.path.startsWith('params.')) {
+                c_bad.add(e.path.slice(7).split('.')[0].replace(/\[\d+\]$/, ''));
+                continue;
+            }
+            for (const [name, paths] of c_paramPaths) {
+                if (paths.some((p) => e.path === p || e.path.endsWith(`.${p}`))) c_bad.add(name);
+            }
+        }
+        return c_bad;
+    }, [c_paramPaths]);
+
+    /** an edit clears the flag — the next attempt re-validates anyway. */
+    const fn_setParam = useCallback((p_name, p_v) => {
+        setParams((prev) => ({
+            ...prev,
+            [p_name]: (typeof p_v === 'function') ? p_v(prev) : p_v,
+        }));
+        setBadParams((prev) => {
+            if (prev.has(p_name) !== true) return prev;
+            const c_next = new Set(prev);
+            c_next.delete(p_name);
+            return c_next;
+        });
+    }, []);
+
     /* ------------------------- cloud round-trip ------------------------- */
 
     /** geo/poly param buttons: pick/draw on the map or seed from the op. */
@@ -351,14 +401,14 @@ export function ClssLibraryView(p_props) {
         };
         if (p_action === 'geo-pick') {
             if (js_opMapEditor.fn_armParamPick('geo',
-                (p_pt) => setParams((prev) => ({ ...prev, [p_name]: c_keepAlt(prev, p_pt) })))) {
+                (p_pt) => fn_setParam(p_name, (prev) => c_keepAlt(prev, p_pt)))) {
                 p_props.p_onSwitchTab?.('map');
             }
             return;
         }
         if (p_action === 'poly-draw') {
             if (js_opMapEditor.fn_armParamPick('poly',
-                (p_pts) => setParams((prev) => ({ ...prev, [p_name]: p_pts })))) {
+                (p_pts) => fn_setParam(p_name, p_pts))) {
                 p_props.p_onSwitchTab?.('map');
             }
             return;
@@ -366,13 +416,13 @@ export function ClssLibraryView(p_props) {
         if (p_action === 'geo-area') {
             const c_pt = fn_mapAnchorDefault(c_op) ?? fn_mapCenter();
             if (c_pt === null) return;
-            setParams((prev) => ({ ...prev, [p_name]: c_keepAlt(prev, c_pt) }));
+            fn_setParam(p_name, (prev) => c_keepAlt(prev, c_pt));
             return;
         }
         if (p_action === 'poly-area') {
             const c_area = fn_mapArea(c_op);
             if (c_area === null) return;
-            setParams((prev) => ({ ...prev, [p_name]: c_area }));
+            fn_setParam(p_name, c_area);
         }
     };
 
@@ -389,6 +439,7 @@ export function ClssLibraryView(p_props) {
                 { role: c_selRole !== '' ? c_selRole : undefined, skipVerify: true });
             if (c_r.ok !== true || c_r.op === undefined) {
                 setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
+                setBadParams(fn_flagParams(c_r.errors));
                 return;
             }
             js_opMapEditor.fn_previewTemplateDoc(c_r.op, c_r.role, c_r.mission);
@@ -396,11 +447,13 @@ export function ClssLibraryView(p_props) {
             const c_r = fn_newOperationFromTemplate(c_tpl, m_params, { skipVerify: true });
             if (c_r.ok !== true || c_r.op === undefined) {
                 setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
+                setBadParams(fn_flagParams(c_r.errors));
                 return;
             }
             js_opMapEditor.fn_previewTemplateDoc(c_r.op);
         }
         setError(null);
+        setBadParams(new Set());
         p_props.p_onSwitchTab?.('map');
     };
 
@@ -443,6 +496,7 @@ export function ClssLibraryView(p_props) {
     const fn_selectEntry = useCallback((p_e) => {
         setError(null);
         setNotice(null);
+        setBadParams(new Set());
         js_opMapEditor.fn_clearTemplatePreview();   // a previous ghost is stale
         if (p_e.stub === true) {
             // fetch the full document before preview/insert
@@ -470,6 +524,8 @@ export function ClssLibraryView(p_props) {
                 { role: c_selRole !== '' ? c_selRole : undefined });
             if (c_r.ok !== true) {
                 setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
+                setNotice(null);
+                setBadParams(fn_flagParams(c_r.errors));
                 return;
             }
             js_opStore.fn_dispatch({ type: 'commit', op: c_r.op });
@@ -477,22 +533,35 @@ export function ClssLibraryView(p_props) {
                 type: 'select', selection: { role: c_r.role, mission: c_r.mission },
             });
             js_opMapEditor.fn_clearTemplatePreview();
+            setError(null);
+            setBadParams(new Set());
             setNotice(fn_T('tplInserted', "inserted '{{id}}' as {{mission}} into {{role}}",
                 { id: c_tpl.id, mission: c_r.mission, role: c_r.role }));
         } else {
-            if (c_op !== null && c_state.dirty === true
-                && !window.confirm(fn_T('tplNewConfirm',
-                    'Replace the current operation? Unsaved changes are lost.'))) {
+            const fn_create = () => {
+                const c_r = fn_newOperationFromTemplate(c_tpl, m_params);
+                if (c_r.ok !== true) {
+                    setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
+                    setNotice(null);
+                    setBadParams(fn_flagParams(c_r.errors));
+                    return;
+                }
+                js_opStore.fn_dispatch({ type: 'newFromTemplate', op: c_r.op, name: c_tpl.id });
+                js_opMapEditor.fn_clearTemplatePreview();
+                setError(null);
+                setBadParams(new Set());
+                setNotice(fn_T('tplCreated', "new operation '{{id}}' created", { id: c_tpl.id }));
+            };
+            if (c_op !== null && c_state.dirty === true) {
+                fn_do_modal_confirmation(
+                    fn_T('tplNewTitle', 'Replace operation'),
+                    fn_T('tplNewConfirm',
+                        'Replace the current operation? Unsaved changes are lost.'),
+                    (p_ok) => { if (p_ok === true) fn_create(); },
+                    'YES', 'bg-warning txt-theme-aware');
                 return;
             }
-            const c_r = fn_newOperationFromTemplate(c_tpl, m_params);
-            if (c_r.ok !== true) {
-                setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
-                return;
-            }
-            js_opStore.fn_dispatch({ type: 'newFromTemplate', op: c_r.op, name: c_tpl.id });
-            js_opMapEditor.fn_clearTemplatePreview();
-            setNotice(fn_T('tplCreated', "new operation '{{id}}' created", { id: c_tpl.id }));
+            fn_create();
         }
     };
 
@@ -615,7 +684,8 @@ export function ClssLibraryView(p_props) {
                                             title={name}>{p.label ?? name}</span>
                                         <ClssParamField p_name={name} p_param={p}
                                             p_value={m_params[name]}
-                                            p_onChange={(k, v) => setParams({ ...m_params, [k]: v })}
+                                            p_invalid={m_badParams.has(name)}
+                                            p_onChange={fn_setParam}
                                             p_onMapAction={fn_mapAction} />
                                     </div>))}
                             </div>)}

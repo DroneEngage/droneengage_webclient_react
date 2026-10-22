@@ -97,6 +97,31 @@ export function fn_scanPlaceholders(p_body: unknown, p_path = 'body'): TemplateS
     return { placeholders: c_names, embedded: c_embedded };
 }
 
+/**
+ * Inverse of the placeholder scan: param name → the document paths
+ * (minus the 'body.' root) where its '{{name}}' sits — lets the form
+ * flag the input behind a post-substitution validation error.
+ */
+export function fn_placeholderPaths(p_body: unknown): Map<string, string[]> {
+    const c_out = new Map<string, string[]>();
+    const walk = (v: unknown, path: string): void => {
+        if (typeof v === 'string') {
+            const m = RE_PLACEHOLDER.exec(v);
+            if (m !== null) {
+                const c_list = c_out.get(m[1]) ?? [];
+                c_list.push(path.slice(5));
+                c_out.set(m[1], c_list);
+            }
+        } else if (Array.isArray(v)) {
+            for (let i = 0; i < v.length; ++i) walk(v[i], `${path}[${i}]`);
+        } else if (fn_isObject(v)) {
+            for (const k of Object.keys(v)) walk(v[k], `${path}.${k}`);
+        }
+    };
+    walk(p_body, 'body');
+    return c_out;
+}
+
 /* ------------------------------------------------------------------ *
  *  Template validation                                                 *
  * ------------------------------------------------------------------ */

@@ -182,6 +182,29 @@ describe('ClssLibraryView', () => {
         expect(m.steps[0].alt).toBe(120);
     });
 
+    test('a missing geo axis flags the field on the failed insert', () => {
+        const { view } = renderLib();
+        act(() => { js_operation.fn_loadFromText(JSON.stringify(OP_BASE), 't.deop'); });
+        fn_click(fn_card(view, 'relay_hold'));
+        const detail = view.querySelector('[data-role="lib-detail"]');
+        // clear the alt axis — the 'wp'/'loiter' steps require [lat,lng,alt]
+        const altAxis = detail.querySelector('[data-param="pos"] [data-axis="2"]');
+        fn_type(altAxis, '');
+        fn_click(detail.querySelector('[data-role="lib-insert"]'));
+        expect(detail.querySelector('[data-role="lib-error"]')).not.toBeNull();
+        expect(js_opStore.fn_getSnapshot().op.missions.relay).toBeUndefined();
+        // only the empty axis is flagged, not the whole triple
+        expect(altAxis.classList.contains('is-invalid')).toBe(true);
+        expect(detail.querySelector('[data-param="pos"] [data-axis="0"]')
+            .classList.contains('is-invalid')).toBe(false);
+        // an edit clears the flag; the retry then lands
+        fn_type(altAxis, '80');
+        expect(altAxis.classList.contains('is-invalid')).toBe(false);
+        fn_click(detail.querySelector('[data-role="lib-insert"]'));
+        expect(js_opStore.fn_getSnapshot().op.missions.relay.relay_hold).toBeDefined();
+        expect(detail.querySelector('[data-role="lib-error"]')).toBeNull();
+    });
+
     test('an operation template replaces the document through newFromTemplate', () => {
         const { view } = renderLib();
         fn_click(fn_card(view, 'survey_solo'));
