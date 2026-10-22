@@ -349,6 +349,19 @@ class ClssOpVerify {
     }
 
     /**
+     * Tick/untick a list of warnings in one shot — the deploy wizard's
+     * select-all over the shown warnings; a single dispatch.
+     */
+    fn_setAckAll(p_findings, p_on) {
+        for (const f of p_findings) {
+            const key = fn_ackKey(f);
+            if (p_on === true) this.m_ack.add(key);
+            else this.m_ack.delete(key);
+        }
+        js_eventEmitter.fn_dispatch(js_event.EE_opVerifyUpdated, null);
+    }
+
+    /**
      * P6-05 — drop every acknowledgement: a changed operation or a
      * changed deploy binding clears acks outright (strictly — not just
      * the stale-key pruning fn_verifyNow does), so the wizard's Verify

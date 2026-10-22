@@ -71,6 +71,7 @@
     "running": "the fleet run is live — vehicles report to the Run tab",
     "gotoRun": "Open Run tab",
     "verifyAckTip": "acknowledge each warning before deploy — the keys are stored with the package",
+    "verifyAckAll": "all",
     "launchTitle": "Launch authorization",
     "launchTip": "a grant lets a READY unit launch unattended inside its envelope — bounded, revocable, never stored",
     "launchSumMissions": "missions: {{list}}",

@@ -60,7 +60,7 @@ import './jsc_deploy_wizard.css';
 const PHASE_BADGE = {
     pending: 'bg-secondary',
     sent: 'bg-info text-dark',
-    ready: 'bg-success',
+    ready: 'text-success',
     fail: 'bg-danger',
     starting: 'bg-info text-dark',
     started: 'bg-primary',
@@ -118,7 +118,7 @@ function fn_armBadge(p_u) {
         return <span className="badge bg-warning text-dark">{fn_T('armedStale', 'armed? (stale)')}</span>;
     }
     return p_u.armed
-        ? <span className="badge bg-success">{fn_T('armed', 'armed')}</span>
+        ? <span className="badge bg-danger">{fn_T('armed', 'armed')}</span>
         : <span className="badge bg-warning text-dark">{fn_T('disarmed', 'disarmed')}</span>;
 }
 
@@ -472,24 +472,38 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                     <div className="text-dark mb-1">
                         {fn_T('verifyAckTip', 'acknowledge each warning before deploy — the keys are stored with the package')}
                     </div>
-                    {c_warnings.map((f, i) => (
-                        <div key={i} className="d-flex align-items-center gap-1">
-                            <label className="form-check-label d-flex align-items-center gap-1 text-dark"
-                                data-role="verify-ack-row">
-                                <input type="checkbox" className="form-check-input mt-0"
-                                    checked={js_opVerify.fn_isAcked(f)}
-                                    onChange={(e) => js_opVerify.fn_setAck(f, e.target.checked)} />
-                                <span><span className="text-muted me-1">{f.rule}</span>{fn_findingText(f)}</span>
-                            </label>
-                            {f.rule === 'PLC-002' && (
-                                <button type="button"
-                                    className="btn btn-outline-warning btn-sm py-0 border-0"
-                                    data-role="verify-rebind-place"
-                                    title={fn_T('verifyRebindTip',
-                                        'open the Map tab and re-bind the moved place (an ack keeps the old position)')}
-                                    onClick={fn_onGotoMap}>
-                                    {fn_T('verifyRebind', 'rebind on map')}</button>)}
-                        </div>))}
+                    <div className="verify-warnings-scroll">
+                        {c_warnings.map((f, i) => (
+                            <div key={i} className="d-flex align-items-center gap-1">
+                                <label className="form-check-label d-flex align-items-center gap-1 text-dark"
+                                    data-role="verify-ack-row">
+                                    <input type="checkbox" className="form-check-input mt-0"
+                                        checked={js_opVerify.fn_isAcked(f)}
+                                        onChange={(e) => js_opVerify.fn_setAck(f, e.target.checked)} />
+                                    <span><span className="text-muted me-1">{f.rule}</span>{fn_findingText(f)}</span>
+                                </label>
+                                {f.rule === 'PLC-002' && (
+                                    <button type="button"
+                                        className="btn btn-outline-warning btn-sm py-0 border-0"
+                                        data-role="verify-rebind-place"
+                                        title={fn_T('verifyRebindTip',
+                                            'open the Map tab and re-bind the moved place (an ack keeps the old position)')}
+                                        onClick={fn_onGotoMap}>
+                                        {fn_T('verifyRebind', 'rebind on map')}</button>)}
+                            </div>))}
+                    </div>
+                    <label className="form-check-label d-flex align-items-center gap-1 mt-1 text-dark"
+                        data-role="verify-ack-all">
+                        <input type="checkbox" className="form-check-input mt-0"
+                            checked={c_warnings.every((f) => js_opVerify.fn_isAcked(f))}
+                            ref={(el) => {
+                                if (el === null) return;
+                                const c_n = c_warnings.filter((f) => js_opVerify.fn_isAcked(f)).length;
+                                el.indeterminate = c_n > 0 && c_n < c_warnings.length;
+                            }}
+                            onChange={(e) => js_opVerify.fn_setAckAll(c_warnings, e.target.checked)} />
+                        {fn_T('verifyAckAll', 'all')}
+                    </label>
                 </div>)}
             {c_infos.length > 0 && (
                 <details className="small text-muted" data-role="verify-infos">

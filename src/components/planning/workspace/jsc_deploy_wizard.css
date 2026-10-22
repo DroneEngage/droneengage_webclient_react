@@ -88,3 +88,9 @@
 .bind-cell-block .bi {
     font-size: .85rem;
 }
+
+/* verify step — the warnings list scrolls past a box height */
+.verify-warnings-scroll {
+    max-height: 240px;
+    overflow-y: auto;
+}
