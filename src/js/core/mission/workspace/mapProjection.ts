@@ -315,12 +315,16 @@ export function fn_mapMissionDraw(p_op: Operation, p_role: string, p_mid: string
             breakBefore: it.breakBefore, ground: it.ground, radius: it.radius,
         });
         if (it.breakBefore === true && c_run.length > 0) {
-            c_tracks.push(c_run);
+            // a lone point paints no segment — the step mark already
+            // shows it; a 1-vertex polyline crashes leaflet-pm's snap
+            // scan (_calcLayerDistances n[0] on undefined) and kills
+            // every draw on the map while the layer exists
+            if (c_run.length > 1) c_tracks.push(c_run);
             c_run = [];
         }
         c_run.push(it.pos);
     }
-    if (c_run.length > 0) c_tracks.push(c_run);
+    if (c_run.length > 1) c_tracks.push(c_run);
 
     const c_patterns: MapPatternMark[] = [];
     if (Array.isArray((c_mDraw as Mission | undefined)?.steps)) {
