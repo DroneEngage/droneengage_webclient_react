@@ -21,6 +21,7 @@ import { js_runStore } from '../../../../js/fleet/js_runStore.js';
 import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../../js/events/js_eventList.js';
 import { fn_opHash } from '../../../../js/core/mission/packageHash';
+import { fn_mapMissions } from '../../../../js/core/mission/workspace/mapProjection';
 import { fn_do_modal_confirmation } from '../../../../js/app/js_main.js';
 import sensor_sdr_mast from '../../../../js/core/mission/test/__golden__/sensor_sdr_mast.op.json';
 
@@ -534,5 +535,84 @@ describe('ClssFlowView — the running plan (SG-03)', () => {
         expect(view.querySelector('[data-role="flow-run-offer"]')).toBeNull();
         expect(view.querySelector('[data-role="flow-run-mismatch"]')).toBeNull();
         expect(view.querySelector('[data-role="flow-runview"]')).toBeNull();
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  MP-0307 — 'use place' picker + linked badge on step rows           *
+ * ------------------------------------------------------------------ */
+
+const OP_PLACE_LINK = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'flow_place_test',
+    roles: { scout: { count: 1, vehicle: 'copter' } },
+    places: {
+        pad: { type: 'point', hint: 'home', pos: [30.001, 31.0005, 40] },
+        yard: {
+            type: 'polygon',
+            points: [[30.001, 31.001], [30.002, 31.001], [30.002, 31.002], [30.001, 31.002]],
+        },
+    },
+    missions: {
+        scout: {
+            scan: {
+                trigger: 'op.start', end: 'hold',
+                steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'w1', nav: 'wp', pos: [30.002, 31.0008, 40] },
+                    { id: 'w2', nav: 'wp', pos: [30.003, 31.0009, 40] },
+                    { id: 'r', nav: 'rtl' },
+                ],
+            },
+        },
+    },
+};
+
+describe("MP-0307 — 'use place' picker on step rows", () => {
+    test('link two steps to one place, move the place, unlink restores identical coords', () => {
+        const { view } = renderFlow();
+        fn_loadExpanded(view, OP_PLACE_LINK);
+        fn_dblclick(fn_block(view, 'scan'));
+        const rows = () => [...view.querySelectorAll('[data-role="flow-side"] [data-role="flow-step"]')];
+        expect(rows()).toHaveLength(4);
+        // takeoff/rtl carry no geometry slot — no control at all
+        expect(rows()[0].querySelector('[data-role="step-place-pick"]')).toBeNull();
+        expect(rows()[3].querySelector('[data-role="step-place-pick"]')).toBeNull();
+        // the w1 picker lists only kind-compatible places ('@pad', not the polygon '@yard')
+        const c_pick1 = rows()[1].querySelector('[data-role="step-place-pick"]');
+        expect([...c_pick1.options].map((o) => o.value)).toEqual(['', '@pad']);
+        // link both wp steps to @pad — two badges, refs on the doc
+        fn_select(c_pick1, '@pad');
+        fn_select(rows()[2].querySelector('[data-role="step-place-pick"]'), '@pad');
+        const fn_steps = () => js_opStore.fn_getSnapshot().op.missions.scout.scan.steps;
+        expect(fn_steps()[1].pos).toBe('@pad');
+        expect(fn_steps()[2].pos).toBe('@pad');
+        expect(view.querySelectorAll('[data-role="step-place-badge"]')).toHaveLength(2);
+        // move the place — every linked step draws at the new position
+        const c_op = js_opStore.fn_getSnapshot().op;
+        act(() => {
+            js_operation.fn_commitEdit({
+                ...c_op,
+                places: { ...c_op.places, pad: { ...c_op.places.pad, pos: [30.009, 31.009, 40] } },
+            });
+        });
+        const c_marks = fn_mapMissions(js_opStore.fn_getSnapshot().op,
+            { role: 'scout', mission: 'scan' })
+            .find((g) => g.mission === 'scan').marks
+            .filter((m) => m.place === '@pad');
+        expect(c_marks).toHaveLength(2);
+        for (const m of c_marks) {
+            expect(m.pos[0]).toBeCloseTo(30.009, 6);
+            expect(m.pos[1]).toBeCloseTo(31.009, 6);
+        }
+        // the authored refs survive the move — only the draw moved
+        expect(fn_steps()[1].pos).toBe('@pad');
+        expect(fn_steps()[2].pos).toBe('@pad');
+        // unlink w1 → inline geometry identical to the place's current pos
+        act(() => { rows()[1].querySelector('[data-role="step-place-unlink"]').click(); });
+        expect(fn_steps()[1].pos).toEqual([30.009, 31.009, 40]);
+        expect(fn_steps()[2].pos).toBe('@pad');
+        expect(view.querySelectorAll('[data-role="step-place-badge"]')).toHaveLength(1);
     });
 });

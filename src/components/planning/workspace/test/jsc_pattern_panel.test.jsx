@@ -281,3 +281,54 @@ describe('ClssPatternPanel — map handles toggle', () => {
         expect(js_patternLayer.fn_handlesOn()).toBe(true);
     });
 });
+
+/* ------------------------------------------------------------------ *
+ *  MP-0307 — 'use place' link/unlink on the pattern geometry row      *
+ * ------------------------------------------------------------------ */
+
+const PLACE_YARD = { type: 'polygon', points: SQ200 };
+const PLACE_PAD = { type: 'point', pos: [30.001, 31.0005, 40] };
+
+function fn_loadPlaces(p_step, p_places) {
+    const c_doc = fn_op(p_step);
+    c_doc.places = p_places;
+    act(() => { js_operation.fn_loadFromText(JSON.stringify(c_doc), 't.deop'); });
+    act(() => {
+        js_opStore.fn_dispatch({
+            type: 'select',
+            selection: { role: 'solo', mission: 'main', step: p_step.id },
+        });
+    });
+}
+
+describe("ClssPatternPanel — 'use place' link on the geometry row", () => {
+    test('survey area: link → badge, unlink → the place polygon verbatim', () => {
+        fn_loadPlaces(SURVEY, { yard: PLACE_YARD, pad: PLACE_PAD });
+        const { view } = fn_render();
+        // only the polygon-kind place is offered for the area slot
+        const c_pick = view.querySelector('[data-role="pat-place-pick"]');
+        expect(c_pick).not.toBeNull();
+        expect([...c_pick.options].map((o) => o.value)).toEqual(['', '@yard']);
+        fn_change(c_pick, '@yard');
+        expect(fn_step('survey_1').area).toBe('@yard');
+        // linked → the badge replaces the picker
+        expect(view.querySelector('[data-role="pat-place-pick"]')).toBeNull();
+        expect(view.querySelector('[data-role="pat-place-badge"]').textContent).toBe('@yard');
+        // unlink writes the place's current geometry back inline, verbatim
+        fn_click(view.querySelector('[data-role="pat-place-unlink"]'));
+        expect(fn_step('survey_1').area).toEqual(SQ200);
+        expect(view.querySelector('[data-role="pat-place-badge"]')).toBeNull();
+    });
+
+    test('orbit center: unlink writes the point trimmed to [lat,lng]', () => {
+        fn_loadPlaces(ORBIT, { pad: PLACE_PAD, yard: PLACE_YARD });
+        const { view } = fn_render();
+        // only the point-kind place is offered for the center slot
+        const c_pick = view.querySelector('[data-role="pat-place-pick"]');
+        expect([...c_pick.options].map((o) => o.value)).toEqual(['', '@pad']);
+        fn_change(c_pick, '@pad');
+        expect(fn_step('orb_1').center).toBe('@pad');
+        fn_click(view.querySelector('[data-role="pat-place-unlink"]'));
+        expect(fn_step('orb_1').center).toEqual([30.001, 31.0005]);
+    });
+});
