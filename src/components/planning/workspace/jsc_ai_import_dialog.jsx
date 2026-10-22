@@ -122,96 +122,105 @@ export function ClssAiImportDialog({ p_onClose }) {
         }
         const c_report = [];
         if (c_doc !== null) {
+            // the site is merged BEFORE validation: a bound place can fix
+            // errors the authored doc alone raises (launch.area 'op.area'
+            // needs a declared area — an unbound '@yard' fails it before
+            // the site ever gets to bind)
+            let c_site = null;
+            if (m_siteText !== null && m_siteText !== '') {
+                const c_res = fn_parseSite(m_siteText);
+                for (const d of c_res.errors) c_diags.push({ ...d, level: 'error' });
+                for (const d of c_res.warnings) c_diags.push({ ...d, level: 'warning' });
+                if (c_res.ok === true) c_site = c_res.site;
+            }
+            if (c_diags.some((d) => d.level !== 'warning')) {
+                setDiags(c_diags);
+                setReport(null);
+                return;   // unparsable site — nothing loads
+            }
+            // the site supplies geometry: merge each site place over
+            // the same-name declaration (or add it) — UNLESS the site
+            // kind differs from the declared kind the refs were
+            // authored against; that is a type mismatch, not a bind
+            const c_places = { ...(c_doc.places ?? {}) };
+            const c_status = {};
+            for (const c_name of Object.keys(c_site?.places ?? {})) {
+                const c_decl = c_places[c_name];
+                const c_entry = c_site.places[c_name];
+                if (c_decl !== undefined && c_decl.type !== c_entry.type) {
+                    c_status[c_name] = {
+                        status: 'mismatch',
+                        detail: `site supplies a ${c_entry.type} but the op declares a ${c_decl.type}`,
+                    };
+                    continue;
+                }
+                const c_merged = { ...(c_decl ?? {}), ...c_entry };
+                // a site bind is a real bind — a placeholder flag on the
+                // declaration (re-import of an unbound import) must not
+                // survive it, or resolve/deploy still treat it unbound
+                delete c_merged.placeholder;
+                c_places[c_name] = c_merged;
+                c_status[c_name] = { status: 'bound', detail: 'bound from the site file' };
+            }
+            for (const c_name of Object.keys(c_places)) {
+                if (c_status[c_name] !== undefined) continue;
+                const c_decl = c_places[c_name];
+                const c_bound = c_decl?.placeholder !== true
+                    && c_decl !== null && typeof c_decl === 'object'
+                    && fn_placeGeometry(c_decl) !== null;
+                c_status[c_name] = c_bound
+                    ? { status: 'bound', detail: 'geometry in the operation' }
+                    : { status: 'missing', detail: 'no geometry — a placeholder was dropped near the anchor; move it into position' };
+            }
+            if (Object.keys(c_places).length > 0) {
+                c_doc = { ...c_doc, places: c_places };
+            }
             const c_v = validateOperation(c_doc);
             for (const d of c_v.errors) c_diags.push({ ...d, level: 'error' });
             for (const d of c_v.warnings) c_diags.push({ ...d, level: 'warning' });
-            if (c_v.ok === true) {
-                let c_site = null;
-                if (m_siteText !== null && m_siteText !== '') {
-                    const c_res = fn_parseSite(m_siteText);
-                    for (const d of c_res.errors) c_diags.push({ ...d, level: 'error' });
-                    for (const d of c_res.warnings) c_diags.push({ ...d, level: 'warning' });
-                    if (c_res.ok === true) c_site = c_res.site;
+            if (c_v.ok === true && Object.keys(c_places).length > 0) {
+                // the A2c resolve pass is the ref-level cross-check:
+                // E_PLACE_TYPE means a declared kind does not fit a
+                // slot referencing it (unfixable by binding — the
+                // declaration kind is wrong); E_PLACE_UNBOUND agrees
+                // with 'missing'
+                const c_res2 = fn_resolvePlaces(c_doc);
+                for (const d of c_res2.warnings) {
+                    c_diags.push({ ...d, level: 'warning' });
                 }
-                if (c_diags.some((d) => d.level !== 'warning')) {
-                    setDiags(c_diags);
-                    setReport(null);
-                    return;   // invalid — nothing loads
-                }
-                // the site supplies geometry: merge each site place over
-                // the same-name declaration (or add it) — UNLESS the site
-                // kind differs from the declared kind the refs were
-                // authored against; that is a type mismatch, not a bind
-                const c_places = { ...(c_doc.places ?? {}) };
-                const c_status = {};
-                for (const c_name of Object.keys(c_site?.places ?? {})) {
-                    const c_decl = c_places[c_name];
-                    const c_entry = c_site.places[c_name];
-                    if (c_decl !== undefined && c_decl.type !== c_entry.type) {
-                        c_status[c_name] = {
-                            status: 'mismatch',
-                            detail: `site supplies a ${c_entry.type} but the op declares a ${c_decl.type}`,
-                        };
-                        continue;
+                for (const d of c_res2.errors) {
+                    const c_m = /place '(@[a-z][a-z0-9_]*)'/.exec(d.message);
+                    const c_name = (c_m !== null) ? c_m[1].slice(1) : null;
+                    if (c_name === null || c_status[c_name] === undefined) continue;
+                    if (d.message.includes('E_PLACE_TYPE')) {
+                        c_status[c_name] = { status: 'mismatch', detail: d.message };
                     }
-                    c_places[c_name] = { ...(c_decl ?? {}), ...c_entry };
-                    c_status[c_name] = { status: 'bound', detail: 'bound from the site file' };
                 }
-                for (const c_name of Object.keys(c_places)) {
-                    if (c_status[c_name] !== undefined) continue;
+                // missing/mismatched declarations become map-visible
+                // placeholders near the op anchor — a self-bound
+                // declaration keeps its own geometry (a mismatch row
+                // only flags that the site disagreed)
+                const c_anchor = fn_homeAnchor(c_places, c_doc);
+                let c_i = 0;
+                for (const c_name of Object.keys(c_status)) {
+                    if (c_status[c_name].status === 'bound') continue;
                     const c_decl = c_places[c_name];
-                    const c_bound = c_decl?.placeholder !== true
-                        && c_decl !== null && typeof c_decl === 'object'
+                    const c_hasGeom = (c_decl !== null && typeof c_decl === 'object')
                         && fn_placeGeometry(c_decl) !== null;
-                    c_status[c_name] = c_bound
-                        ? { status: 'bound', detail: 'geometry in the operation' }
-                        : { status: 'missing', detail: 'no geometry — a placeholder was dropped near the anchor; move it into position' };
+                    if (c_decl?.placeholder !== true && c_hasGeom) continue;
+                    const c_geom = (c_anchor !== null && !c_hasGeom)
+                        ? fn_placeholderGeom(c_decl.type, c_anchor, c_i)
+                        : {};
+                    c_places[c_name] = { ...c_decl, ...c_geom, placeholder: true };
+                    c_i += 1;
                 }
-                if (Object.keys(c_places).length > 0) {
-                    c_doc = { ...c_doc, places: c_places };
-                    // the A2c resolve pass is the ref-level cross-check:
-                    // E_PLACE_TYPE means a declared kind does not fit a
-                    // slot referencing it (unfixable by binding — the
-                    // declaration kind is wrong); E_PLACE_UNBOUND agrees
-                    // with 'missing'
-                    const c_res2 = fn_resolvePlaces(c_doc);
-                    for (const d of c_res2.warnings) {
-                        c_diags.push({ ...d, level: 'warning' });
-                    }
-                    for (const d of c_res2.errors) {
-                        const c_m = /place '(@[a-z][a-z0-9_]*)'/.exec(d.message);
-                        const c_name = (c_m !== null) ? c_m[1].slice(1) : null;
-                        if (c_name === null || c_status[c_name] === undefined) continue;
-                        if (d.message.includes('E_PLACE_TYPE')) {
-                            c_status[c_name] = { status: 'mismatch', detail: d.message };
-                        }
-                    }
-                    // missing/mismatched declarations become map-visible
-                    // placeholders near the op anchor — a self-bound
-                    // declaration keeps its own geometry (a mismatch row
-                    // only flags that the site disagreed)
-                    const c_anchor = fn_homeAnchor(c_places, c_doc);
-                    let c_i = 0;
-                    for (const c_name of Object.keys(c_status)) {
-                        if (c_status[c_name].status === 'bound') continue;
-                        const c_decl = c_places[c_name];
-                        const c_hasGeom = (c_decl !== null && typeof c_decl === 'object')
-                            && fn_placeGeometry(c_decl) !== null;
-                        if (c_decl?.placeholder !== true && c_hasGeom) continue;
-                        const c_geom = (c_anchor !== null && !c_hasGeom)
-                            ? fn_placeholderGeom(c_decl.type, c_anchor, c_i)
-                            : {};
-                        c_places[c_name] = { ...c_decl, ...c_geom, placeholder: true };
-                        c_i += 1;
-                    }
-                    c_doc = { ...c_doc, places: c_places };
-                    for (const c_name of Object.keys(c_status).sort()) {
-                        c_report.push({
-                            name: c_name,
-                            type: c_places[c_name]?.type ?? '?',
-                            ...c_status[c_name],
-                        });
-                    }
+                c_doc = { ...c_doc, places: c_places };
+                for (const c_name of Object.keys(c_status).sort()) {
+                    c_report.push({
+                        name: c_name,
+                        type: c_places[c_name]?.type ?? '?',
+                        ...c_status[c_name],
+                    });
                 }
             }
         }

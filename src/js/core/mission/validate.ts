@@ -687,6 +687,13 @@ interface EventCtx {
     targetClasses: ReadonlySet<string>;
     /** P4B-01 — the operation declares its search `area` (allocate 'op.area' check). */
     hasArea: boolean;
+    /**
+     * DE-0001/D-0016 — op.area is a declared-but-unbound '@name' place
+     * ref: 'op.area' dependents (allocate region/clip, launch.area) warn
+     * like every unbound-ref check instead of erroring — the resolve
+     * pass still refuses at compile if it stays unbound.
+     */
+    areaPendingBind?: boolean;
     /** P4B-09 — seconds before a pending approval is denied (params.approval_timeout_s, default 120). */
     approvalTimeoutS: number;
     /**
@@ -2023,7 +2030,10 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
             } else if (fn_isExpr(alloc.region)) {
                 fn_checkExprValue(alloc.region, `${apath}.region`, allocRoots, err);
             } else if (alloc.region === 'op.area') {
-                if (!ctx.hasArea) err(`${apath}.region`, `'op.area' needs a declared op area`);
+                if (!ctx.hasArea) {
+                    if (ctx.areaPendingBind) warn(`${apath}.region`, `'op.area' names a place that is still unbound — it resolves when a site binds it`);
+                    else err(`${apath}.region`, `'op.area' needs a declared op area`);
+                }
             } else {
                 err(`${apath}.region`, `literal allocate.region must be 'op.area'${exprHint}`);
             }
@@ -2039,7 +2049,8 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
                     if (fn_isExpr(alloc.clip)) fn_checkExprValue(alloc.clip, `${apath}.clip`, allocRoots, err);
                     else err(`${apath}.clip`, `allocate.clip must be 'op.area'${exprHint}`);
                 } else if (!ctx.hasArea) {
-                    err(`${apath}.clip`, `'op.area' needs a declared op area`);
+                    if (ctx.areaPendingBind) warn(`${apath}.clip`, `'op.area' names a place that is still unbound — it resolves when a site binds it`);
+                    else err(`${apath}.clip`, `'op.area' needs a declared op area`);
                 }
             }
             if (fn_isExpr(alloc.max_n)) {
@@ -2447,6 +2458,8 @@ interface RoleLaunchCtx {
     missionsLib: unknown;
     /** the declared+valid op.area polygon */
     opArea?: LatLng[];
+    /** DE-0001/D-0016 — op.area is a declared-but-unbound '@name' place ref: warn, not error */
+    areaPendingBind?: boolean;
     /** doc.handlers (raw) — geofence must resolve rtl|land (D6) */
     handlers: unknown;
     /** params.launch_min_bat when declared */
@@ -2522,7 +2535,8 @@ function fn_validateRoleLaunch(role: Record<string, unknown>, roleName: string,
     const apath = `${lpath}.area`;
     if (launch.area === 'op.area') {
         if (ctx.opArea === undefined) {
-            err(apath, `launch.area 'op.area' needs a declared op area`);
+            if (ctx.areaPendingBind) warn(apath, `launch.area 'op.area' names a place that is still unbound — it resolves when a site binds it`);
+            else err(apath, `launch.area 'op.area' needs a declared op area`);
         }
     } else if (Array.isArray(launch.area)) {
         let ptsOk = launch.area.length >= 3 && launch.area.length <= 200;
@@ -2997,6 +3011,9 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     // resolved op matches an inline polygon exactly.
     let hasArea = false;
     let opAreaPoly: LatLng[] | undefined;
+    // DE-0001/D-0016 — set when op.area is a declared-but-unbound '@name'
+    // ref: 'op.area' dependents warn instead of erroring (unbound-ref rule)
+    let areaPendingBind = false;
     if (doc.area !== undefined) {
         if (fn_checkPlaceSlot(doc.area, 'area', PLACE_SLOT_POLY, 'op area', places, err, warn)) {
             // a '@name' ref — fn_checkPlaceSlot guarantees a bound
@@ -3015,6 +3032,10 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     hasArea = true;
                     opAreaPoly = poly;
                 }
+            } else {
+                const c_areaDecl = places?.get((doc.area as string).slice(1));
+                areaPendingBind = c_areaDecl !== undefined && !c_areaDecl.bound
+                    && PLACE_SLOT_POLY.includes(c_areaDecl.type);
             }
         } else if (!Array.isArray(doc.area)) {
             err('area', 'area must be an array of [lat,lng] points (3..200, convex, at most 20 km across)');
@@ -3155,6 +3176,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
             roleNames: new Set(Object.keys(roles)),
             missionsLib: undefined,
             opArea: hasArea ? opAreaPoly : undefined,
+            areaPendingBind,
             handlers: doc.handlers,
             launchMinBat: fn_isObject(doc.params) && fn_isNum(doc.params.launch_min_bat)
                 ? doc.params.launch_min_bat : undefined,
@@ -3226,6 +3248,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     targetEvents,
                     targetClasses,
                     hasArea,
+                    areaPendingBind,
                     approvalTimeoutS,
                     places,
                     roleRequires: fn_isObject(roleObj)
@@ -3342,7 +3365,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     }
     // P4A-02 — phases/end rules check wait events at root scope (no
     // roleRequires — they are not inside a role library).
-    const rootCtx: EventCtx = { declared, sticky, roles: roleNames, roleMax, registry, targetEvents, targetClasses, hasArea, approvalTimeoutS };
+    const rootCtx: EventCtx = { declared, sticky, roles: roleNames, roleMax, registry, targetEvents, targetClasses, hasArea, areaPendingBind, approvalTimeoutS };
 
     // Phases (no execution semantics in P1 — carried to the package).
     if (doc.phases !== undefined) {

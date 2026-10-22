@@ -13,16 +13,20 @@
  */
 
 /* eslint-disable testing-library/no-unnecessary-act */
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-// jest-jsdom lacks TextDecoder — the FileReader decode path needs it
-import { TextDecoder as NodeTextDecoder } from 'util';
-globalThis.TextDecoder = globalThis.TextDecoder ?? NodeTextDecoder;
+/* global globalThis */
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { TextDecoder as NodeTextDecoder } from 'util';
 import '../../../../js/i18n.js';
 import { ClssAiImportDialog } from '../jsc_ai_import_dialog.jsx';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { fn_placeGeometry } from '../../../../js/core/mission/places/places';
+import C_HG_OP from '../../../../js/core/mission/llm_guide/scenarios/home_guard/operation.json';
+import C_HG_SITE from '../../../../js/core/mission/llm_guide/scenarios/home_guard/site.json';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// jest-jsdom lacks TextDecoder — the FileReader decode path needs it
+globalThis.TextDecoder = globalThis.TextDecoder ?? NodeTextDecoder;
 
 jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
     js_leafletmap: {
@@ -135,6 +139,53 @@ test('site attached: every place binds, the op loads, the dialog closes', async 
     act(() => h.root.unmount());
 });
 
+test('a placeholder declaration bound by the site drops the flag and reports bound', async () => {
+    // re-import of an earlier no-site import: the declarations already
+    // carry placeholder:true + provisional geometry — the site merge
+    // must drop the flag or resolve/deploy still treat them unbound
+    const c_op = {
+        ...C_OP,
+        places: {
+            home_pad: { type: 'point', hint: 'home',
+                pos: [30.0, 31.2, 0], placeholder: true },
+            yard: { type: 'polygon', hint: 'patrol',
+                points: [[30.0, 31.2], [30.01, 31.2], [30.01, 31.21]],
+                placeholder: true },
+        },
+    };
+    const h = fn_mount();
+    const c_ta = h.el.querySelector('[data-role="ai-import-text"]');
+    act(() => {
+        const c_setter = Object.getOwnPropertyDescriptor(
+            window.HTMLTextAreaElement.prototype, 'value').set;
+        c_setter.call(c_ta, JSON.stringify(c_op));
+        c_ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const c_file = new File([JSON.stringify(C_SITE)], 'home.desite',
+        { type: 'application/json' });
+    const c_input = h.el.querySelector('[data-role="ai-import-site-input"]');
+    await act(async () => {
+        Object.defineProperty(c_input, 'files', { value: [c_file], configurable: true });
+        c_input.dispatchEvent(new Event('change', { bubbles: true }));
+        // FileReader settles asynchronously — let it land inside act
+        await new Promise((r) => setTimeout(r, 30));
+    });
+    act(() => {
+        h.el.querySelector('[data-role="ai-import-load"]').dispatchEvent(
+            new MouseEvent('click', { bubbles: true }));
+    });
+    const c_loaded = js_opStore.fn_getSnapshot().op;
+    expect(c_loaded).not.toBeNull();
+    for (const c_name of ['home_pad', 'yard']) {
+        expect(c_loaded.places[c_name].placeholder).toBeUndefined();
+        // the site geometry won over the provisional one
+        expect(c_loaded.places[c_name]).toEqual(C_SITE.places[c_name]);
+    }
+    // every place bound -> the dialog closed like a clean import
+    expect(h.closed.value).toBe(true);
+    act(() => h.root.unmount());
+});
+
 test('no site: every place loads as a map-visible placeholder and the report stays up', () => {
     const h = fn_mount();
     fn_load(h, C_OP);
@@ -192,5 +243,62 @@ test('a site entry whose kind differs from the declaration reports mismatch and 
     const c_row = h.el.querySelector('[data-role="ai-import-bind-row"][data-place="yard"]');
     expect(c_row.getAttribute('data-status')).toBe('mismatch');
     expect(h.closed.value).toBe(false);
+    act(() => h.root.unmount());
+});
+
+// the MP-0311 fixture is the manual-check scenario — home_guard puts a
+// '@yard' ref on op.area and 'op.area' on roles.drone_guard.launch.area,
+// so an unbound import exercises the D-0016 warn-not-error path (a hard
+// error here would block the load before placeholders could be made)
+test('home_guard with its site: every place binds and the op opens', async () => {
+    const h = fn_mount();
+    const c_ta = h.el.querySelector('[data-role="ai-import-text"]');
+    act(() => {
+        const c_setter = Object.getOwnPropertyDescriptor(
+            window.HTMLTextAreaElement.prototype, 'value').set;
+        c_setter.call(c_ta, JSON.stringify(C_HG_OP));
+        c_ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const c_file = new File([JSON.stringify(C_HG_SITE)], 'home.desite',
+        { type: 'application/json' });
+    const c_input = h.el.querySelector('[data-role="ai-import-site-input"]');
+    await act(async () => {
+        Object.defineProperty(c_input, 'files', { value: [c_file], configurable: true });
+        c_input.dispatchEvent(new Event('change', { bubbles: true }));
+        // FileReader settles asynchronously — let it land inside act
+        await new Promise((r) => setTimeout(r, 30));
+    });
+    act(() => {
+        h.el.querySelector('[data-role="ai-import-load"]').dispatchEvent(
+            new MouseEvent('click', { bubbles: true }));
+    });
+    const c_op = js_opStore.fn_getSnapshot().op;
+    expect(c_op?.op).toBe('home_guard');
+    for (const c_name of ['home_pad', 'yard_gate', 'yard', 'patrol_route']) {
+        expect(c_op.places[c_name].placeholder).toBeUndefined();
+        expect(fn_placeGeometry(c_op.places[c_name])).not.toBeNull();
+    }
+    // all bound -> the dialog closed like a clean import
+    expect(h.closed.value).toBe(true);
+    act(() => h.root.unmount());
+});
+
+test('home_guard without a site: every place becomes a map-visible placeholder and the report stays up', () => {
+    const h = fn_mount();
+    fn_load(h, C_HG_OP);
+    const c_op = js_opStore.fn_getSnapshot().op;
+    expect(c_op?.op).toBe('home_guard');
+    for (const c_name of ['home_pad', 'yard_gate', 'yard', 'patrol_route']) {
+        const c_place = c_op.places[c_name];
+        expect(c_place.placeholder).toBe(true);
+        // provisional geometry near the anchor — paints on the map
+        expect(fn_placeGeometry(c_place)).not.toBeNull();
+    }
+    expect(h.closed.value).toBe(false);
+    const c_rows = [...h.el.querySelectorAll('[data-role="ai-import-bind-row"]')];
+    expect(c_rows.length).toBe(4);
+    for (const c_row of c_rows) {
+        expect(c_row.getAttribute('data-status')).toBe('missing');
+    }
     act(() => h.root.unmount());
 });
