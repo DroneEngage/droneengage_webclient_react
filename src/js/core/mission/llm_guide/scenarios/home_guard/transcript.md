@@ -1,15 +1,16 @@
 # home_guard — worked interview transcript
 
 The full example: story → interview → generated artifacts → verifier
-result. The interview follows `../../PROTOCOL_FOR_LLMS.md` §2 — one
+result. The interview follows the authoring procedure §2 (`../../PROTOCOL_FOR_LLMS.md`) — one
 batched round per topic, a default offered for every question, the
 legal/safety line always asked.
 
 ## Story (user input)
 
-See `story.md`: a rover (camera + DE-AI) patrols the home area; on an
-intruder it alerts the GCS and calls a drone (camera + speaker +
-GPIO flash) that follows the intruder, flashes and says
+See `story.md`: on the user's own property a rover (camera + DE-AI)
+patrols the yard; on a person detection it alerts the GCS and asks to
+launch a drone (camera + speaker + GPIO light) that watches the person
+from above while they are inside the yard, flashes and announces
 "GET OUT OF AREA"; the operator approves every launch.
 
 ## Interview
