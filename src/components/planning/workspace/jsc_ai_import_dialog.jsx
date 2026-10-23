@@ -30,6 +30,11 @@ import { fn_mapAnchorDefault } from '../../../js/core/mission/workspace/mapProje
 import { fn_offset, fn_centroid } from '../../../js/core/mission/geo/geoCore';
 import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import i18n from '../../../js/i18n.js';
+import { js_aiBundleState, fn_fixupPrompt } from './jsc_ai_bundle.js';
+
+/* DE-0013 — the fix-up prompt text generator lives in jsc_ai_bundle.js
+ * (the 'AI instructions' zip also packs it); re-exported for callers. */
+export { fn_fixupPrompt } from './jsc_ai_bundle.js';
 
 function fn_T(p_key, p_default) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key });
@@ -101,31 +106,6 @@ function fn_isForeignDoc(p_doc) {
         && (p_doc.fileType !== 'de_operation' || p_doc.schema !== 'de.operation/2');
 }
 
-const C_FIXUP_MAX_ERRORS = 30;
-
-/** The text the operator pastes back to the LLM: what failed, and where the format is documented. */
-export function fn_fixupPrompt(p_diags, p_foreign) {
-    const c_base = `${window.location.origin}/how_to_build_a_mission`;
-    const c_errs = p_diags.filter((d) => d.level !== 'warning');
-    const c_lines = [
-        'My DroneEngage WebClient could not load the operation you wrote.',
-    ];
-    if (p_foreign === true) {
-        c_lines.push('It is not a de.operation/2 document: the top level must be ONE JSON object whose first members are '
-            + '"fileType": "de_operation", "schema": "de.operation/2" and "op": "<name>" — not wrapped in another key, '
-            + `and with no invented sections or action names. The minimal skeleton at the top of ${c_base} shows the exact shape.`);
-    }
-    c_lines.push('', 'Validator errors:');
-    for (const d of c_errs.slice(0, C_FIXUP_MAX_ERRORS)) {
-        c_lines.push(`- ${d.path !== '' ? `${d.path} — ` : ''}${d.message}`);
-    }
-    if (c_errs.length > C_FIXUP_MAX_ERRORS) c_lines.push(`- … and ${c_errs.length - C_FIXUP_MAX_ERRORS} more`);
-    c_lines.push('',
-        `Please correct it using ${c_base} and ${c_base}/schema.json as reference and send the complete corrected JSON. `
-        + 'If you cannot open those links, tell me and I will paste them here — please do not guess the format.');
-    return c_lines.join('\n');
-}
-
 export function ClssAiImportDialog({ p_onClose }) {
     const [m_text, setText] = useState('');
     const [m_siteText, setSiteText] = useState(null);
@@ -155,6 +135,7 @@ export function ClssAiImportDialog({ p_onClose }) {
         }
         const c_report = [];
         setForeign(fn_isForeignDoc(c_doc));
+        js_aiBundleState.foreign = fn_isForeignDoc(c_doc);   // DE-0013 — for the AI-instructions zip
         if (c_doc !== null) {
             // the site is merged BEFORE validation: a bound place can fix
             // errors the authored doc alone raises (launch.area 'op.area'
@@ -169,6 +150,7 @@ export function ClssAiImportDialog({ p_onClose }) {
             }
             if (c_diags.some((d) => d.level !== 'warning')) {
                 setDiags(c_diags);
+                js_aiBundleState.diags = c_diags;
                 setReport(null);
                 return;   // unparsable site — nothing loads
             }
@@ -260,10 +242,12 @@ export function ClssAiImportDialog({ p_onClose }) {
         }
         if (c_diags.some((d) => d.level !== 'warning')) {
             setDiags(c_diags);
+            js_aiBundleState.diags = c_diags;
             setReport(null);
             return;   // invalid — nothing loads
         }
         setDiags(c_diags);
+        js_aiBundleState.diags = c_diags;   // DE-0013 — last result for the AI-instructions zip
         // validated — 'load' replaces the current op (an import is not
         // a merge into whatever happens to be open)
         js_opStore.fn_dispatch({

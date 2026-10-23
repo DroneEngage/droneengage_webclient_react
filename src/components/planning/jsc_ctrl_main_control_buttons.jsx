@@ -2,6 +2,7 @@ import React from 'react';
 
 import ClssMission_Container from './mission/jsc_ctrl_mission_items_control.jsx'
 import { ClssAiImportDialog } from './workspace/jsc_ai_import_dialog.jsx'
+import { fn_downloadAiBundle } from './workspace/jsc_ai_bundle.js'
 
 
 /**
@@ -40,6 +41,14 @@ export default class ClssMain_Control_Buttons extends React.Component {
                             title="import an AI-authored operation (paste or file, + optional site file)"
                             onClick={() => this.setState({ m_aiImport: this.state.m_aiImport !== true })}>
                             {'AI mission…'}</button>
+                        {/* DE-0013 — download the zip an offline AI needs:
+                          * guide + schema + example + starter prompt (+ last
+                          * import's errors when they exist). */}
+                        <button type="button" className="btn btn-outline-info btn-sm py-0 ms-1"
+                            data-role="ai-instructions-dl"
+                            title="download the AI instructions zip (guide + schema + example + prompt — attach it to your AI)"
+                            onClick={() => { fn_downloadAiBundle().catch(() => {}); }}>
+                            {'AI instructions'}</button>
                         {this.state.m_aiImport === true && (
                             <ClssAiImportDialog
                                 p_onClose={() => this.setState({ m_aiImport: false })} />)}

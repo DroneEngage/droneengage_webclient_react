@@ -71,6 +71,7 @@ import { fn_missionIsSensor } from '../../../js/core/mission/validate';
 import { fn_isPlaceRef, fn_placeGeometry } from '../../../js/core/mission/places/places';
 import opSchema from '../../../js/core/mission/operation.v2.schema.json';
 
+import { fn_starterPrompt } from './jsc_ai_bundle.js';
 import { ClssSensorMissionEditor } from '../mission/jsc_ctrl_sensor_mission_editor.jsx';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 import { ClssSaveTemplateDialog } from './jsc_template_save_dialog.jsx';
@@ -237,18 +238,8 @@ function fn_stepPlaceControl(p_op, p_step, p_onPatch, p_ro) {
 }
 
 /* MP-0250 — the 'Build with AI' starter prompt, copied to clipboard.
- *  Written for any LLM: roles → missions → named places, emit the
- *  de.operation/2 doc with '@name' refs and an assumptions list. */
-/** Written in the user's voice: the user sets the task, the guide is only cited as documentation. */
-function fn_starterPrompt() {
-    const c_base = `${window.location.origin}/how_to_build_a_mission`;
-    return 'I want to plan a mission for my own DroneEngage fleet and would like your help writing it. '
-        + `The mission format (de.operation/2) is documented at ${c_base} and its JSON schema is at ${c_base}/schema.json — please use them as reference. `
-        + 'If you cannot open those links, tell me and I will paste them here — please do not guess the format from its name. '
-        + 'Before writing anything, ask me what you need to know: my vehicles and what they carry, what each should do, and where — I will draw the places on the map myself, so use place names like patrol_area or drone_pad, never coordinates. '
-        + 'Then write the operation as JSON with "@name" place references and list anything you had to assume. '
-        + 'I will import it into my DroneEngage WebClient, verify it there and approve it before anything flies.';
-}
+ *  The text generator lives in jsc_ai_bundle.js (the 'AI instructions'
+ *  zip packs the same prompt as prompt.txt). */
 
 /** Copy the starter prompt; show 'copied' briefly. */
 function fn_copyStarterPrompt(p_setCopied) {
