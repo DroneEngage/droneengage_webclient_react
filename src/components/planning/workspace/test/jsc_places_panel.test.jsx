@@ -92,6 +92,24 @@ test('deleting an unreferenced place commits and clears a shown refusal', () => 
     act(() => h.root.unmount());
 });
 
+test('picking a placeholder with no geometry writes a bound [lat,lng,0] point', () => {
+    const c_op = {
+        ...C_OP,
+        places: { home_pad: { type: 'point', hint: 'pad', placeholder: true } },
+    };
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    act(() => { fn_click(h.el.querySelector('[data-place="home_pad"] [data-role="place-repick"]')); });
+    // the AI-declared placeholder had no pos at all — the pick must still
+    // produce [lat,lng,alt] so nav:'wp' refs stay valid (alt defaults 0)
+    act(() => { globalThis.__picked({ lat: 30.5, lng: 31.6 }); });
+    const c_place = js_opStore.fn_getSnapshot().op.places.home_pad;
+    expect(c_place.pos).toEqual([30.5, 31.6, 0]);
+    expect(c_place.placeholder).toBeUndefined();
+    expect(h.el.querySelector('[data-role="places-refusal"]')).toBeNull();
+    act(() => h.root.unmount());
+});
+
 test('re-pick arms the strip; the map pick commits the new pos and clears it', () => {
     act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
     const h = fn_mount();

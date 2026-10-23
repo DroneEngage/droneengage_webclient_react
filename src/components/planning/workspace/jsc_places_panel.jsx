@@ -145,11 +145,10 @@ function fn_onPicked(p_ll) {
     c_places[c_name] = {
         ...(c_old ?? { type: 'point' }),
         type: 'point',
-        // DE-0014 — keep an existing alt: a 2-element re-pick would strip
-        // pos[2] and the commit is refused wherever a nav step needs alt
-        pos: (c_old?.pos?.length === 3)
-            ? [p_ll.lat, p_ll.lng, c_old.pos[2]]
-            : [p_ll.lat, p_ll.lng],
+        // DE-0014 — always 3-element: a map pick anchors a GROUND point so
+        // alt defaults to 0; a 2-element pos is refused wherever a nav
+        // step needs [lat,lng,alt] and there is no UI to add alt later
+        pos: [p_ll.lat, p_ll.lng, c_old?.pos?.[2] ?? 0],
     };
     delete c_places[c_name].placeholder;   // a pick is the bind
     fn_commitPlaces(c_places);
