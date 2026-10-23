@@ -244,6 +244,7 @@ function fn_starterPrompt() {
     const c_base = `${window.location.origin}/how_to_build_a_mission`;
     return 'I want to plan a mission for my own DroneEngage fleet and would like your help writing it. '
         + `The mission format (de.operation/2) is documented at ${c_base} and its JSON schema is at ${c_base}/schema.json — please use them as reference. `
+        + 'If you cannot open those links, tell me and I will paste them here — please do not guess the format from its name. '
         + 'Before writing anything, ask me what you need to know: my vehicles and what they carry, what each should do, and where — I will draw the places on the map myself, so use place names like patrol_area or drone_pad, never coordinates. '
         + 'Then write the operation as JSON with "@name" place references and list anything you had to assume. '
         + 'I will import it into my DroneEngage WebClient, verify it there and approve it before anything flies.';

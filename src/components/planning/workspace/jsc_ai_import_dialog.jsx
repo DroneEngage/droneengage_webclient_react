@@ -95,11 +95,44 @@ function fn_placeholderGeom(p_kind, p_anchor, p_index) {
     }
 }
 
+/** true when the parsed text is JSON but not a de.operation/2 document at all (an LLM that guessed the format). */
+function fn_isForeignDoc(p_doc) {
+    return p_doc !== null && typeof p_doc === 'object'
+        && (p_doc.fileType !== 'de_operation' || p_doc.schema !== 'de.operation/2');
+}
+
+const C_FIXUP_MAX_ERRORS = 30;
+
+/** The text the operator pastes back to the LLM: what failed, and where the format is documented. */
+export function fn_fixupPrompt(p_diags, p_foreign) {
+    const c_base = `${window.location.origin}/how_to_build_a_mission`;
+    const c_errs = p_diags.filter((d) => d.level !== 'warning');
+    const c_lines = [
+        'My DroneEngage WebClient could not load the operation you wrote.',
+    ];
+    if (p_foreign === true) {
+        c_lines.push('It is not a de.operation/2 document: the top level must be ONE JSON object whose first members are '
+            + '"fileType": "de_operation", "schema": "de.operation/2" and "op": "<name>" — not wrapped in another key, '
+            + `and with no invented sections or action names. The minimal skeleton at the top of ${c_base} shows the exact shape.`);
+    }
+    c_lines.push('', 'Validator errors:');
+    for (const d of c_errs.slice(0, C_FIXUP_MAX_ERRORS)) {
+        c_lines.push(`- ${d.path !== '' ? `${d.path} — ` : ''}${d.message}`);
+    }
+    if (c_errs.length > C_FIXUP_MAX_ERRORS) c_lines.push(`- … and ${c_errs.length - C_FIXUP_MAX_ERRORS} more`);
+    c_lines.push('',
+        `Please correct it using ${c_base} and ${c_base}/schema.json as reference and send the complete corrected JSON. `
+        + 'If you cannot open those links, tell me and I will paste them here — please do not guess the format.');
+    return c_lines.join('\n');
+}
+
 export function ClssAiImportDialog({ p_onClose }) {
     const [m_text, setText] = useState('');
     const [m_siteText, setSiteText] = useState(null);
     const [m_diags, setDiags] = useState([]);
     const [m_report, setReport] = useState(null);
+    const [m_foreign, setForeign] = useState(false);
+    const [m_copied, setCopied] = useState(false);
     const m_opFileRef = useRef(null);
     const m_siteFileRef = useRef(null);
 
@@ -121,6 +154,7 @@ export function ClssAiImportDialog({ p_onClose }) {
             c_diags.push({ path: '', message: `operation is not valid JSON — ${e.message}` });
         }
         const c_report = [];
+        setForeign(fn_isForeignDoc(c_doc));
         if (c_doc !== null) {
             // the site is merged BEFORE validation: a bound place can fix
             // errors the authored doc alone raises (launch.area 'op.area'
@@ -291,6 +325,23 @@ export function ClssAiImportDialog({ p_onClose }) {
                     ref={m_siteFileRef} data-role="ai-import-site-input"
                     onChange={(e) => fn_readInto(e, setSiteText)} />
             </div>
+            {m_foreign === true && m_diags.some((d) => d.level !== 'warning') && (
+                <div className="mt-1 text-danger fw-bold smaller2" data-role="ai-import-foreign">
+                    {fn_T('aiImportForeign', 'This is not a de.operation/2 document — the AI most likely could not open the guide and guessed the format. Copy the fix-up prompt below and give it back to the AI.')}</div>)}
+            {m_diags.some((d) => d.level !== 'warning') && (
+                <div className="mt-1" data-role="ai-import-fixup-row">
+                    <button type="button" className="btn btn-sm btn-outline-info py-0"
+                        data-role="ai-import-fixup"
+                        title={fn_T('aiImportFixupTip', 'copy a prompt with these errors for the AI that wrote the operation')}
+                        onClick={() => {
+                            setCopied(true);
+                            setTimeout(() => setCopied(false), 1500);
+                            if (navigator.clipboard !== undefined && navigator.clipboard !== null) {
+                                navigator.clipboard.writeText(fn_fixupPrompt(m_diags, m_foreign)).catch(() => {});
+                            }
+                        }}>
+                        {m_copied === true ? fn_T('aiCopied', 'copied') : fn_T('aiImportFixup', 'copy fix-up prompt')}</button>
+                </div>)}
             {m_diags.length > 0 && (
                 <div className="mt-1" data-role="ai-import-diags"
                     style={{ maxHeight: '160px', overflowY: 'auto' }}>

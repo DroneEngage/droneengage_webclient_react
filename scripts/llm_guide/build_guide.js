@@ -37,12 +37,16 @@ const INDEX_LIMIT = 60 * 1024;   // ≈15k tokens — one LLM context chunk
 
 const { fn_renderCatalog } = require('../../src/js/core/mission/llm_guide/catalog.ts');
 const { fn_registeredRules } = require('../../src/js/core/mission/verify/index.ts');
+const { validateOperation } = require('../../src/js/core/mission/validate.ts');
 
 const pkg = require('../../package.json');
 const schema = JSON.parse(fs.readFileSync(path.join(MISSION, 'operation.v2.schema.json'), 'utf8'));
+const SKELETON_FILE = path.join(MISSION, 'llm_guide', 'skeleton.operation.json');
+const skeleton = JSON.parse(fs.readFileSync(SKELETON_FILE, 'utf8'));
 const protocol = fs.readFileSync(path.join(MISSION, 'llm_guide', 'PROTOCOL_FOR_LLMS.md'), 'utf8').trim();
 
 const EXAMPLES = [
+    ['skeleton.operation.json', 'the smallest valid de.operation/2 — start from this shape'],
     ['home_guard.operation.json', 'the de.operation/2 an LLM produced (named places, no coordinates)'],
     ['home_guard.site.json', 'the de.site/1 an operator drew — binds every @name to real geometry'],
     ['home_guard.verify_report.json', 'the verifier findings the op + site produced after binding'],
@@ -123,6 +127,36 @@ const index = [
     `- Locations are named places (\`@home_pad\`) that the operator draws on`,
     `  the map; the document never needs real coordinates.`,
     ``,
+    `## Minimal skeleton — the exact document shape`,
+    ``,
+    `Every operation is ONE top-level JSON object with these three required`,
+    `members first — not wrapped in another key. Roles, missions and places`,
+    `are maps keyed by name; each mission's \`steps\` use only the step kinds`,
+    `and capability ids documented below. This skeleton passes validation:`,
+    ``,
+    '```json',
+    JSON.stringify(skeleton, null, 2),
+    '```',
+    ``,
+    `Common mistakes the validator rejects:`,
+    ``,
+    `- wrapping the document: \`{"de.operation/2": {...}}\` — the schema id is the`,
+    `  value of \`"schema"\`, not a key; \`"fileType": "de_operation"\` and \`"op"\``,
+    `  are required too`,
+    `- inventing top-level sections (\`info\`, \`parties\`, a flat global \`steps\``,
+    `  list with \`step: 1, 2, …\` and \`next\`) — behaviour lives in`,
+    `  \`missions.<role>.<mission>.steps\`, sequencing comes from \`trigger\`, events,`,
+    `  \`gate\` and \`branch\``,
+    `- inventing action names (\`follow_target\`, \`gpio_flash\`, \`speak\`) — only`,
+    `  the capability ids in the building-block catalog exist (\`sound.say\`,`,
+    `  \`gpio.write\`, …); "follow" is the \`orbit_target\` template or the`,
+    `  \`visual_tracker.*\` capability`,
+    `- writing coordinates or sizes for places — declare \`{type, hint}\` and`,
+    `  reference \`"@name"\`; the operator draws the geometry`,
+    ``,
+    `If this page or \`schema.json\` could not be fetched, the format cannot be`,
+    `reconstructed from the name alone — ask the user to paste the page instead.`,
+    ``,
     `## Endpoints`,
     ``,
     `| GET | returns |`,
@@ -162,6 +196,17 @@ const index = [
 
 /* ---------------- checks + write --------------------------------------- */
 
+// the skeleton is shown as "this passes validation" — keep that true
+const skelCheck = validateOperation(skeleton);
+if (skelCheck.ok !== true) {
+    console.error(`skeleton.operation.json fails validation: ${skelCheck.errors.map((e) => `${e.path} ${e.message}`).join('; ')}`);
+    process.exit(1);
+}
+const SKELETON_WINDOW = 6 * 1024;   // fetchers that truncate still see the shape
+if (index.indexOf('"fileType": "de_operation"') > SKELETON_WINDOW) {
+    console.error(`the skeleton starts after the first ${SKELETON_WINDOW} bytes of index.md`);
+    process.exit(1);
+}
 const missing = fn_registeredRules().filter((r) => !index.includes(r.id));
 if (missing.length > 0) {
     console.error(`verifier rule ids missing from index.md: ${missing.map((r) => r.id).join(', ')}`);
@@ -193,6 +238,7 @@ const llms = [
     ``,
     `- [How to build a mission](how_to_build_a_mission): format reference, recommended interview, building-block catalog and verifier rules`,
     `- [de.operation/2 schema](how_to_build_a_mission/schema.json): the JSON schema the validator enforces`,
+    `- [minimal skeleton](how_to_build_a_mission/examples/skeleton.operation.json): the smallest valid operation — start from this shape`,
     `- [home_guard operation](how_to_build_a_mission/examples/home_guard.operation.json): a worked example`,
     `- [home_guard site](how_to_build_a_mission/examples/home_guard.site.json): the matching site file`,
     `- [home_guard verify report](how_to_build_a_mission/examples/home_guard.verify_report.json): verifier output after binding`,
@@ -223,5 +269,6 @@ for (const dir of OUT_DIRS) {
     for (const [dst, src] of Object.entries(copies)) {
         fs.copyFileSync(path.join(SCENARIO, src), path.join(exDir, dst));
     }
+    fs.copyFileSync(SKELETON_FILE, path.join(exDir, 'skeleton.operation.json'));
     console.log(`wrote ${dir} (index.md ${Buffer.byteLength(index)} bytes, ${fn_registeredRules().length} rules)`);
 }

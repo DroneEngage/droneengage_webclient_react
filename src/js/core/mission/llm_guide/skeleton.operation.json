@@ -1,0 +1,31 @@
+{
+  "fileType": "de_operation",
+  "schema": "de.operation/2",
+  "op": "my_operation",
+  "comment": "one sentence: what the operation does",
+  "events": {
+    "alert.intruder": { "payload": { "tid": "string" } }
+  },
+  "places": {
+    "home_pad": { "type": "point", "hint": "pad" },
+    "patrol_route": { "type": "route", "hint": "patrol" }
+  },
+  "roles": {
+    "rover_scout": { "count": 1, "vehicle": "rover", "requires": ["camera", "perceive"] }
+  },
+  "missions": {
+    "rover_scout": {
+      "patrol": {
+        "trigger": "op.start",
+        "steps": [
+          { "id": "start", "nav": "wp", "pos": "@home_pad" },
+          { "id": "lap", "pattern": "corridor", "path": "@patrol_route", "width": 6, "spacing": 8, "alt": 2, "speed": 2 }
+        ],
+        "end": "hold"
+      }
+    }
+  },
+  "assumptions": [
+    { "id": "a1", "text": "patrol speed 2 m/s (default, not confirmed by the user)" }
+  ]
+}

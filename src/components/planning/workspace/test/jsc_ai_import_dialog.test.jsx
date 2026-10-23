@@ -18,7 +18,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TextDecoder as NodeTextDecoder } from 'util';
 import '../../../../js/i18n.js';
-import { ClssAiImportDialog } from '../jsc_ai_import_dialog.jsx';
+import { ClssAiImportDialog, fn_fixupPrompt } from '../jsc_ai_import_dialog.jsx';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { fn_placeGeometry } from '../../../../js/core/mission/places/places';
 import C_HG_OP from '../../../../js/core/mission/llm_guide/scenarios/home_guard/operation.json';
@@ -300,5 +300,52 @@ test('home_guard without a site: every place becomes a map-visible placeholder a
     for (const c_row of c_rows) {
         expect(c_row.getAttribute('data-status')).toBe('missing');
     }
+    act(() => h.root.unmount());
+});
+
+// MP-0322: the shape Gemini produced in the MP-0252 run - a guessed format,
+// wrapped in a "de.operation/2" key with invented sections and actions
+const C_GUESSED = {
+    'de.operation/2': {
+        info: { name: 'Perimeter Security & Intruder Response' },
+        places: { drone_pad: { description: 'Home pad' } },
+        parties: { rover: 'RoadRunner', drone: 'SkyGuardian' },
+        steps: [{ step: 1, party: 'drone', action: 'follow_target', target: 'rover' }],
+    },
+};
+
+test('a guessed (non de.operation/2) document is explained and offers a fix-up prompt', () => {
+    js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 'before' }, dirty: false });
+    const h = fn_mount();
+    fn_load(h, C_GUESSED);
+    // nothing loads
+    expect(js_opStore.fn_getSnapshot().op?.op).toBe('home_guard');
+    expect(h.el.querySelector('[data-role="ai-import-foreign"]')).not.toBeNull();
+    const c_writes = [];
+    Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: (t) => { c_writes.push(t); return Promise.resolve(); } },
+        configurable: true,
+    });
+    act(() => {
+        h.el.querySelector('[data-role="ai-import-fixup"]').dispatchEvent(
+            new MouseEvent('click', { bubbles: true }));
+    });
+    expect(c_writes.length).toBe(1);
+    const c_text = c_writes[0];
+    expect(c_text.includes('"fileType": "de_operation"')).toBeTruthy();
+    expect(c_text.includes('/how_to_build_a_mission/schema.json')).toBeTruthy();
+    expect(c_text.includes('fileType must be "de_operation"')).toBeTruthy();
+    expect(c_text.includes('do not guess the format')).toBeTruthy();
+    act(() => h.root.unmount());
+});
+
+test('a valid-format document with errors gets the fix-up prompt but not the foreign hint', () => {
+    const h = fn_mount();
+    fn_load(h, { ...C_OP, missions: { drone: { respond: { trigger: 'op.start', steps: [{ id: 'x', do: 'follow_target' }] } } } });
+    expect(h.el.querySelector('[data-role="ai-import-foreign"]')).toBeNull();
+    expect(h.el.querySelector('[data-role="ai-import-fixup"]')).not.toBeNull();
+    const c_text = fn_fixupPrompt([{ path: 'a', message: 'b', level: 'error' }, { path: 'c', message: 'w', level: 'warning' }], false);
+    expect(c_text.includes('- a — b')).toBeTruthy();
+    expect(c_text.includes('- c — w')).toBeFalsy();
     act(() => h.root.unmount());
 });
