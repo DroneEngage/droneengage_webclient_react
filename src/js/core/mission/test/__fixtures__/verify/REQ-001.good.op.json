@@ -1,0 +1,18 @@
+{
+    "_note": "MP-0331 — REQ-001 GOOD: role 'eye' declares 'camera' and invokes camera.capture.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "req001_good",
+    "roles": { "eye": { "count": 1, "vehicle": "copter", "requires": ["camera"] } },
+    "missions": {
+        "eye": {
+            "snap": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "s", "do": "camera.capture" }
+                ]
+            }
+        }
+    }
+}

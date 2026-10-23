@@ -1145,10 +1145,13 @@ describe('TASK-P5-03 acceptance', () => {
         // the expected warning set, locked per the task's acceptance list:
         // GEO-LAYERS (8 layers < 9 worst case), LIV-002 x2 (manual-fire
         // 'payload.dropped' serve + 'detect.person' trigger), SAF-022 x2
-        // (the flying roles have no battery_low/comm_lost handlers)
+        // (the flying roles have no battery_low/comm_lost handlers),
+        // REQ-002 x2 (spotter declares 'camera'/'visual_tracker' but its
+        // only mission is a gen orbit — MP-0331)
         expect(findings.filter((f) => f.sev === 'warning')
             .map((f) => f.rule).sort())
-            .toEqual(['GEO-LAYERS', 'LIV-002', 'LIV-002', 'SAF-022', 'SAF-022']);
+            .toEqual(['GEO-LAYERS', 'LIV-002', 'LIV-002',
+                'REQ-002', 'REQ-002', 'SAF-022', 'SAF-022']);
     });
 
     test('the compiled Phase-1/SU goldens report no package errors', () => {

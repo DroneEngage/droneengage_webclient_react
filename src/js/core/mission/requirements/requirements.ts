@@ -26,7 +26,10 @@
  * What never derives one:
  *  - sys.* / op.* / v1.* names — system machinery, not unit capabilities
  *  - events the op itself emits (op-internal facts/commands)
- *  - declared events carrying `target` (e.g. detect.detected) — world-
+ *  - detect.* event names — geo-projector products (obs 6546 ->
+ *    facts); detect.enable/disable ACTIONS still need the ns, but
+ *    waiting on a detect.* fact never does
+ *  - declared events carrying `target` (e.g. detect.person) — world-
  *    model products; the perception need is the 'perceive' capability
  *  - other waited-on declared events nothing produces (alert.all_clear)
  *    — operator `fire_event` duties, not capabilities
@@ -263,10 +266,14 @@ function fn_useEvent(
 ): void {
     if (typeof p_name !== 'string' || !RE_DOTTED.test(p_name)) return;
     if (p_name.startsWith('sys.') || p_name.startsWith('op.') || p_name.startsWith('v1.')) return;
+    // geo-projector product: detect.* facts are world-model surface
+    // wherever the projector runs — never the waiting role's
+    // capability (detect.* ACTIONS attribute the ns via fn_useAction)
+    if (p_name.startsWith('detect.')) return;
     if (opEmitted.has(p_name)) return;
     const c_decl = p_op.events?.[p_name];
-    // world-model product (detect.detected) — the perception capability
-    // is what the plan really needs, captured by the perceive steps
+    // world-model product (declared with `target`) — the perception
+    // capability is what the plan really needs, captured by perceive
     if (c_decl !== undefined && c_decl.target !== undefined) return;
 
     const c_tokens = p_name.split('.');

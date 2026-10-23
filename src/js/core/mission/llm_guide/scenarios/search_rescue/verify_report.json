@@ -6,7 +6,7 @@
     "seed": 42
   },
   "errors": 0,
-  "warnings": 5,
+  "warnings": 6,
   "info": 19,
   "findings": [
     {
@@ -43,6 +43,13 @@
       "path": "end.on",
       "msg": "'end.on' waits for 'sar.stand_down', which nothing in the plan produces — the operation ends only on a manual GCS fire (1086)",
       "ack": "LIV-006@end.on#cf8dd7d6"
+    },
+    {
+      "sev": "warning",
+      "rule": "REQ-002",
+      "path": "roles.copter_mark.requires",
+      "msg": "role 'copter_mark' requires 'camera' but no mission uses it — declare the intent or drop the entry",
+      "ack": "REQ-002@roles.copter_mark.requires#55694a3d"
     },
     {
       "sev": "info",

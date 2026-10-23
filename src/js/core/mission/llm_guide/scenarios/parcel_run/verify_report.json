@@ -6,7 +6,7 @@
     "seed": 42
   },
   "errors": 0,
-  "warnings": 7,
+  "warnings": 8,
   "info": 18,
   "findings": [
     {
@@ -57,6 +57,13 @@
       "path": "end.on",
       "msg": "'end.on' waits for 'deliver.abort', which nothing in the plan produces — the operation ends only on a manual GCS fire (1086)",
       "ack": "LIV-006@end.on#e8d80095"
+    },
+    {
+      "sev": "warning",
+      "rule": "REQ-002",
+      "path": "roles.courier.requires",
+      "msg": "role 'courier' requires 'camera' but no mission uses it — declare the intent or drop the entry",
+      "ack": "REQ-002@roles.courier.requires#5edc6246"
     },
     {
       "sev": "info",
