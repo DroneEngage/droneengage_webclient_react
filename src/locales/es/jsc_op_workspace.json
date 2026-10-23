@@ -590,5 +590,11 @@
     "reqDutyFire": "disparar un evento manualmente",
     "reqDutyAck": "reconocer una suposición",
     "libFleetFit": "encaja en su flota",
-    "libFleetMiss": "no encaja en su flota"
+    "libFleetMiss": "no encaja en su flota",
+    "aiImportReqTitle": "paquete de misión '{{name}}' — requisitos antes de importar",
+    "aiImportReqFit": "encaja en su flota",
+    "aiImportReqMiss": "falta: {{what}}",
+    "aiImportReqPlaces": "lugares por dibujar",
+    "aiImportReqDuties": "tareas del operador",
+    "aiImportReqGo": "lea la ficha — validar + cargar continúa con el flujo de importación normal"
 }

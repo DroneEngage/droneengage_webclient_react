@@ -18,6 +18,13 @@
  * paints on the map and the user drags it into place; D-0016 keeps the
  * load legal (unbound refs warn at validation) while PLC-001 keeps
  * deploy blocked until every placeholder is truly bound.
+ *
+ * MP-0339 (MR-D2) — the op file input also accepts .demission
+ * packages: the requirements sheet (with a fit verdict against the
+ * saved de.fleet/1 doc when one exists) renders BEFORE anything
+ * loads; validate+load then runs the same pipeline on the package's
+ * operation.json, so unbound places become placeholders exactly like
+ * an AI import.
  */
 import React, { useEffect, useRef, useState } from 'react';
 
@@ -32,13 +39,17 @@ import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import i18n from '../../../js/i18n.js';
 import { fn_do_modal_alert } from '../../../js/app/js_main.js';
 import { js_aiBundleState, fn_fixupPrompt } from './jsc_ai_bundle.js';
+import { fn_readDemission } from '../../../js/core/mission/package_file/demission';
+import { fn_fitFleet } from '../../../js/core/mission/fleet/fit';
+import { fn_savedFleet } from '../../../js/plan/js_templates.js';
+import { fn_capNsIcon } from '../../../js/shared/js_cap_icons.js';
 
 /* DE-0013 — the fix-up prompt text generator lives in jsc_ai_bundle.js
  * (the 'AI instructions' zip also packs it); re-exported for callers. */
 export { fn_fixupPrompt } from './jsc_ai_bundle.js';
 
-function fn_T(p_key, p_default) {
-    return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key });
+function fn_T(p_key, p_default, p_opts) {
+    return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
 }
 
 /** Read a picked file into a state setter (same FileReader idiom). */
@@ -50,6 +61,33 @@ function fn_readInto(e, p_set) {
     reader.onloadend = function (evt) {
         if (evt.target.readyState !== FileReader.DONE) return;
         p_set(new TextDecoder('utf-8').decode(evt.target.result));
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+/**
+ * MR-D2 — read the picked op file; a .demission package unpacks first
+ * (fn_readDemission) so its requirements sheet can show before load —
+ * the operation text fills the textarea, and the standard
+ * validate+load pipeline applies unchanged.
+ */
+function fn_readOpFile(e, p_setText, p_setDemission) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (file === null || file === undefined) return;
+    const reader = new FileReader();
+    reader.onloadend = function (evt) {
+        if (evt.target.readyState !== FileReader.DONE) return;
+        const c_bytes = new Uint8Array(evt.target.result);
+        if (file.name.toLowerCase().endsWith('.demission')) {
+            const c_read = fn_readDemission(c_bytes);
+            p_setDemission({ name: file.name, read: c_read });
+            p_setText(c_read.operation !== undefined
+                ? JSON.stringify(c_read.operation, null, 2) : '');
+            return;
+        }
+        p_setDemission(null);
+        p_setText(new TextDecoder('utf-8').decode(c_bytes));
     };
     reader.readAsArrayBuffer(file);
 }
@@ -110,6 +148,8 @@ function fn_isForeignDoc(p_doc) {
 export function ClssAiImportDialog({ p_onClose }) {
     const [m_text, setText] = useState('');
     const [m_siteText, setSiteText] = useState(null);
+    /** MR-D2 — the picked .demission package {name, read:DemissionRead}. */
+    const [m_demission, setDemission] = useState(null);
     const [m_diags, setDiags] = useState([]);
     const [m_report, setReport] = useState(null);
     const [m_foreign, setForeign] = useState(false);
@@ -266,21 +306,85 @@ export function ClssAiImportDialog({ p_onClose }) {
         setReport(c_report);
     };
 
+    /** MR-D2 — the picked package's sheet + fit vs the saved fleet. */
+    const fn_renderDemission = () => {
+        const c_read = m_demission.read;
+        const c_sheet = c_read.requirements;
+        const c_fleet = fn_savedFleet();
+        const c_fit = (c_sheet !== undefined && c_fleet !== null)
+            ? fn_fitFleet(c_sheet, c_fleet) : null;
+        return (
+            <div className="mt-1 border border-secondary rounded p-1"
+                data-role="ai-import-req">
+                <strong className="txt-theme-aware smaller2" data-role="ai-import-req-title">
+                    {fn_T('aiImportReqTitle', "mission package '{{name}}' — requirements before import",
+                        { name: m_demission.name })}</strong>
+                {c_read.errors.map((err, i) => (
+                    <div key={`dem-err${i}`} className="text-danger"
+                        data-role="ai-import-req-err">{err}</div>))}
+                {c_sheet !== undefined && Object.keys(c_sheet.roles).map((c_roleName) => {
+                    const c_role = c_sheet.roles[c_roleName];
+                    const c_roleFit = c_fit?.roles?.[c_roleName];
+                    const c_caps = (c_role.capabilities ?? [])
+                        .filter((cap) => cap.because.some((b) => b.what !== 'declared in role.requires'));
+                    return (
+                        <div key={`demr-${c_roleName}`} className="d-flex flex-wrap align-items-center gap-1 mt-1"
+                            data-role="ai-import-req-role" data-role-name={c_roleName}>
+                            <code className="txt-theme-aware">{c_roleName}</code>
+                            <span className="text-muted smaller2">
+                                {c_role.vehicle}{' ×'}{c_role.count.min === c_role.count.max
+                                    ? c_role.count.min : `${c_role.count.min}-${c_role.count.max}`}
+                            </span>
+                            {c_caps.map((cap) => {
+                                const c_icon = fn_capNsIcon(cap.ns);
+                                return c_icon !== undefined
+                                    ? <i key={cap.ns} className={`bi ${c_icon}`} title={cap.ns} />
+                                    : <span key={cap.ns} className="badge bg-secondary">{cap.ns}</span>;
+                            })}
+                            {c_roleFit !== null && c_roleFit !== undefined && (
+                                <span className={`badge ${c_roleFit.fit === true ? 'bg-success' : 'bg-warning text-dark'}`}
+                                    data-role="ai-import-req-fit"
+                                    title={(c_roleFit.reasons ?? []).filter((r) => !r.ok).map((r) => r.text).join('\n')}>
+                                    {c_roleFit.fit === true
+                                        ? fn_T('aiImportReqFit', 'fits your fleet')
+                                        : fn_T('aiImportReqMiss', 'missing: {{what}}', {
+                                            what: (c_roleFit.reasons.find((r) => !r.ok)?.text ?? ''),
+                                        })}
+                                </span>)}
+                        </div>);
+                })}
+                {c_sheet !== undefined && Object.keys(c_sheet.places ?? {}).length > 0 && (
+                    <div className="mt-1 text-muted smaller2" data-role="ai-import-req-places">
+                        {fn_T('aiImportReqPlaces', 'places to draw')}: {Object.keys(c_sheet.places).join(', ')}
+                    </div>)}
+                {c_sheet !== undefined && (c_sheet.operator_duties ?? []).length > 0 && (
+                    <div className="mt-1 text-muted smaller2" data-role="ai-import-req-duties">
+                        {fn_T('aiImportReqDuties', 'operator duties')}: {c_sheet.operator_duties.map((d) => d.why).join(' · ')}
+                    </div>)}
+                {c_read.ok === true && (
+                    <div className="mt-1 text-muted smaller2">
+                        {fn_T('aiImportReqGo', 'read the sheet — validate + load continues with the normal import flow')}
+                    </div>)}
+            </div>
+        );
+    };
+
     return (
         <div className="border border-info rounded p-2 mt-1" data-role="ai-import-dialog"
             style={{ background: 'rgba(0,0,0,0.35)', fontSize: '12px' }}>
             <strong className="txt-theme-aware" data-role="ai-import-title">
                 {fn_T('aiImportTitle', 'Import AI mission')}</strong>
+            {m_demission !== null && fn_renderDemission()}
             <div className="mt-1" data-role="ai-import-op">
                 <textarea className="form-control form-control-sm" rows={8}
                     data-role="ai-import-text"
                     placeholder={fn_T('aiImportTextTip', 'paste the de.operation/2 JSON here')}
-                    value={m_text} onChange={(e) => setText(e.target.value)} />
+                    value={m_text} onChange={(e) => { setDemission(null); setText(e.target.value); }} />
             </div>
             <div className="d-flex flex-wrap align-items-center gap-1 mt-1">
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
                     data-role="ai-import-op-file"
-                    title={fn_T('aiImportOpFileTip', 'load a .deop/.json operation file')}
+                    title={fn_T('aiImportOpFileTip', 'load a .deop/.json operation file or a .demission package')}
                     onClick={() => m_opFileRef.current?.click()}>
                     {fn_T('aiImportOpFile', 'op file…')}</button>
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
@@ -303,9 +407,9 @@ export function ClssAiImportDialog({ p_onClose }) {
                     {m_report !== null
                         ? fn_T('aiImportClose', 'close')
                         : fn_T('aiImportCancel', 'cancel')}</button>
-                <input type="file" accept=".deop,.json" className="hidden"
+                <input type="file" accept=".deop,.demission,.json" className="hidden"
                     ref={m_opFileRef} data-role="ai-import-op-input"
-                    onChange={(e) => fn_readInto(e, setText)} />
+                    onChange={(e) => fn_readOpFile(e, setText, setDemission)} />
                 <input type="file" accept=".desite,.json" className="hidden"
                     ref={m_siteFileRef} data-role="ai-import-site-input"
                     onChange={(e) => fn_readInto(e, setSiteText)} />

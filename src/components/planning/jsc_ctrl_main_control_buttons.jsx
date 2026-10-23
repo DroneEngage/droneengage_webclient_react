@@ -35,11 +35,13 @@ export default class ClssMain_Control_Buttons extends React.Component {
                 <div id="c_missioncontrol_section" className="col-12">
                     {/* MP-0305 — Import AI mission: paste/load an
                      *  AI-authored operation (+optional site file),
-                     *  validate, then load into the workspace. */}
+                     *  validate, then load into the workspace.
+                     *  MP-0339 — the file input also opens .demission
+                     *  packages (requirements sheet first). */}
                     <div className="col col-sm-12 margin_zero">
                         <button type="button" className="btn btn-outline-info btn-sm py-0"
                             data-role="ai-import-open"
-                            title="import an AI-authored operation (paste or file, + optional site file)"
+                            title="import an AI-authored operation or a .demission package (paste or file, + optional site file)"
                             onClick={() => this.setState({ m_aiImport: this.state.m_aiImport !== true })}>
                             {'AI mission…'}</button>
                         {/* DE-0013 — download the zip an offline AI needs:

@@ -590,5 +590,11 @@
     "reqDutyFire": "вручную послать событие",
     "reqDutyAck": "подтвердить допущение",
     "libFleetFit": "подходит вашему флоту",
-    "libFleetMiss": "не подходит вашему флоту"
+    "libFleetMiss": "не подходит вашему флоту",
+    "aiImportReqTitle": "пакет миссии '{{name}}' — требования перед импортом",
+    "aiImportReqFit": "подходит вашему флоту",
+    "aiImportReqMiss": "не хватает: {{what}}",
+    "aiImportReqPlaces": "места для отрисовки",
+    "aiImportReqDuties": "обязанности оператора",
+    "aiImportReqGo": "прочтите лист — «проверить + загрузить» продолжит обычный импорт"
 }

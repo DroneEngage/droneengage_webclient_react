@@ -590,5 +590,11 @@
     "reqDutyFire": "déclencher un événement manuellement",
     "reqDutyAck": "reconnaître une hypothèse",
     "libFleetFit": "convient à votre flotte",
-    "libFleetMiss": "ne convient pas à votre flotte"
+    "libFleetMiss": "ne convient pas à votre flotte",
+    "aiImportReqTitle": "paquet de mission '{{name}}' — besoins avant import",
+    "aiImportReqFit": "convient à votre flotte",
+    "aiImportReqMiss": "manquant : {{what}}",
+    "aiImportReqPlaces": "lieux à dessiner",
+    "aiImportReqDuties": "tâches de l'opérateur",
+    "aiImportReqGo": "lisez la fiche — valider + charger continue avec le flux d'import normal"
 }

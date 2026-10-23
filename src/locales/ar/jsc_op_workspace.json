@@ -590,5 +590,11 @@
     "reqDutyFire": "إطلاق حدث يدوياً",
     "reqDutyAck": "الإقرار بافتراض",
     "libFleetFit": "يناسب أسطولك",
-    "libFleetMiss": "لا يناسب أسطولك"
+    "libFleetMiss": "لا يناسب أسطولك",
+    "aiImportReqTitle": "حزمة مهمة '{{name}}' — المتطلبات قبل الاستيراد",
+    "aiImportReqFit": "يناسب أسطولك",
+    "aiImportReqMiss": "ناقص: {{what}}",
+    "aiImportReqPlaces": "أماكن للرسم",
+    "aiImportReqDuties": "مهام المشغل",
+    "aiImportReqGo": "اقرأ الورقة — تحقق + تحميل يواصل تدفق الاستيراد المعتاد"
 }

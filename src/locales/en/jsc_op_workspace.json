@@ -590,5 +590,11 @@
     "reqDutyFire": "fire an event manually",
     "reqDutyAck": "acknowledge an assumption",
     "libFleetFit": "fits your fleet",
-    "libFleetMiss": "doesn't fit your fleet"
+    "libFleetMiss": "doesn't fit your fleet",
+    "aiImportReqTitle": "mission package '{{name}}' — requirements before import",
+    "aiImportReqFit": "fits your fleet",
+    "aiImportReqMiss": "missing: {{what}}",
+    "aiImportReqPlaces": "places to draw",
+    "aiImportReqDuties": "operator duties",
+    "aiImportReqGo": "read the sheet — validate + load continues with the normal import flow"
 }
