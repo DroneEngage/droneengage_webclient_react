@@ -48,6 +48,7 @@ import type {
 } from '../types';
 import { PHASE1_EVENT_NAMES } from '../capabilities.stub';
 import { fn_roleCountRange } from '../deploy/binding';
+import { fn_missionIsSensor } from '../validate';
 import { fn_rolePlans } from '../verify/endurance';
 import type { VerifyCtx } from '../verify/types';
 
@@ -105,6 +106,12 @@ export interface ReqRole {
     auto_launch?: boolean;
     /** authored role.launch envelope, verbatim — only when present. */
     launch?: RoleLaunch;
+    /**
+     * every mission of the role is sensor-only (no nav/set/pattern) —
+     * a static unit may serve it (the S1 fit rule); false also when
+     * the role has no missions at all.
+     */
+    sensor_only: boolean;
     capabilities: ReqCapability[];
     limits: ReqLimits;
 }
@@ -554,10 +561,13 @@ export function fn_deriveRequirements(p_op: Operation, p_ctx?: VerifyCtx): Requi
             : null;
         const c_maxAlt = c_launch?.max_alt_m ?? c_build.maxAlt;
 
+        const c_missions = Object.values(p_op.missions?.[c_roleName] ?? {});
         const c_out: ReqRole = {
             vehicle: c_role.vehicle ?? 'any',
             count: fn_roleCountRange(c_role.count as RoleCount | undefined),
             start: c_role.start ?? 'air',
+            sensor_only: c_missions.length > 0
+                && c_missions.every((m) => fn_missionIsSensor(m as Mission)),
             ...(c_role.auto_launch === true ? { auto_launch: true } : {}),
             ...(c_launch !== undefined ? { launch: c_launch } : {}),
             capabilities: [...c_build.caps.values()].map((c_b) => c_b.cap),

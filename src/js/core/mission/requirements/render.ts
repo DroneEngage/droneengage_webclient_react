@@ -190,6 +190,7 @@ export function fn_renderRequirements(p_sheet: RequirementsSheet): string {
             c_role.start === 'ground' ? 'starts on the ground' : 'starts airborne',
         ];
         if (c_role.auto_launch === true) c_bits.push('may launch unattended');
+        if (c_role.sensor_only) c_bits.push('sensor missions only — a static unit may serve it');
         c_lines.push(`### ${c_name} — ${c_bits.join(', ')}`, '');
 
         const c_launch = fn_renderLaunch(p_sheet, c_name);
