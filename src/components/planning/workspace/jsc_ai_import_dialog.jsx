@@ -30,6 +30,7 @@ import { fn_mapAnchorDefault } from '../../../js/core/mission/workspace/mapProje
 import { fn_offset, fn_centroid } from '../../../js/core/mission/geo/geoCore';
 import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import i18n from '../../../js/i18n.js';
+import { fn_do_modal_alert } from '../../../js/app/js_main.js';
 import { js_aiBundleState, fn_fixupPrompt } from './jsc_ai_bundle.js';
 
 /* DE-0013 — the fix-up prompt text generator lives in jsc_ai_bundle.js
@@ -317,11 +318,17 @@ export function ClssAiImportDialog({ p_onClose }) {
                     <button type="button" className="btn btn-sm btn-outline-info py-0"
                         data-role="ai-import-fixup"
                         title={fn_T('aiImportFixupTip', 'copy a prompt with these errors for the AI that wrote the operation')}
-                        onClick={() => {
-                            setCopied(true);
-                            setTimeout(() => setCopied(false), 1500);
-                            if (navigator.clipboard !== undefined && navigator.clipboard !== null) {
-                                navigator.clipboard.writeText(fn_fixupPrompt(m_diags, m_foreign)).catch(() => {});
+                        onClick={async () => {
+                            if (navigator.clipboard == null) {
+                                fn_do_modal_alert('Copy fix-up prompt', 'Clipboard is not available in this context (insecure origin or unsupported browser).');
+                                return;
+                            }
+                            try {
+                                await navigator.clipboard.writeText(fn_fixupPrompt(m_diags, m_foreign));
+                                setCopied(true);
+                                setTimeout(() => setCopied(false), 1500);
+                            } catch {
+                                fn_do_modal_alert('Copy fix-up prompt', 'Could not copy the fix-up prompt to the clipboard.');
                             }
                         }}>
                         {m_copied === true ? fn_T('aiCopied', 'copied') : fn_T('aiImportFixup', 'copy fix-up prompt')}</button>
