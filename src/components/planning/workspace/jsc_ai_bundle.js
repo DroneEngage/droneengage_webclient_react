@@ -198,15 +198,16 @@ export function fn_bundleEntries(p_guideTexts, p_diags, p_foreign) {
     return c_entries;
 }
 
-/** Fetch the guide files, zip everything, download. */
+/** Fetch the guide files, zip everything, download.
+ *  Rejects (no download) if any required file cannot be fetched, so the
+ *  operator never gets an apparently-successful but incomplete zip. */
 export async function fn_downloadAiBundle() {
     const c_texts = await Promise.all(C_GUIDE_FILES.map(async (f) => {
-        try {
-            const c_res = await fetch(f.url);
-            return c_res.ok === true ? await c_res.text() : null;
-        } catch {
-            return null;
+        const c_res = await fetch(f.url);
+        if (c_res.ok !== true) {
+            throw new Error(`Could not fetch ${f.url}: ${c_res.status} ${c_res.statusText}`);
         }
+        return c_res.text();
     }));
     const c_entries = fn_bundleEntries(c_texts, js_aiBundleState.diags, js_aiBundleState.foreign);
     const c_zip = fn_zipStore(c_entries);

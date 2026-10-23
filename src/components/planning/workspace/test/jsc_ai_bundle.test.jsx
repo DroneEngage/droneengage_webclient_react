@@ -5,7 +5,7 @@
  * last import validation produced real errors.
  */
 import { TextEncoder as NodeTextEncoder, TextDecoder as NodeTextDecoder } from 'util';
-import { fn_crc32, fn_zipStore, fn_bundleEntries } from '../jsc_ai_bundle.js';
+import { fn_crc32, fn_zipStore, fn_bundleEntries, fn_downloadAiBundle } from '../jsc_ai_bundle.js';
 
 // jsdom lacks the Encoding API the module uses — polyfill like the
 // ai-import dialog test does for TextDecoder.
@@ -83,9 +83,19 @@ test('fn_bundleEntries adds errors.txt + fixup_prompt.txt only on real errors', 
     expect(c_errs.find((e) => e.name === 'fixup_prompt.txt').text).toContain('could not load');
 });
 
-test('skipped guide files are simply absent from the zip', () => {
-    const c_entries = fn_bundleEntries(['G', null, null, null, null], [], false);
-    const c_names = c_entries.map((e) => e.name);
-    expect(c_names).toContain('how_to_build_a_mission.md');
-    expect(c_names).not.toContain('schema.json');
+test('fn_downloadAiBundle rejects when a guide file cannot be fetched', async () => {
+    const c_fetch = jest.spyOn(global, 'fetch').mockImplementation((url) => {
+        if (String(url).includes('schema.json')) {
+            return Promise.resolve({ ok: false, status: 500, statusText: 'Server Error' });
+        }
+        return Promise.resolve({ ok: true, text: () => Promise.resolve('mock') });
+    });
+    await expect(fn_downloadAiBundle()).rejects.toThrow('schema.json');
+    c_fetch.mockRestore();
+});
+
+test('fn_downloadAiBundle rejects on a network error', async () => {
+    const c_fetch = jest.spyOn(global, 'fetch').mockImplementation(() => Promise.reject(new Error('network down')));
+    await expect(fn_downloadAiBundle()).rejects.toThrow('network down');
+    c_fetch.mockRestore();
 });
