@@ -588,5 +588,7 @@
     "reqDutyStart": "start a mission manually",
     "reqDutyGate": "release an operator checkpoint",
     "reqDutyFire": "fire an event manually",
-    "reqDutyAck": "acknowledge an assumption"
+    "reqDutyAck": "acknowledge an assumption",
+    "libFleetFit": "fits your fleet",
+    "libFleetMiss": "doesn't fit your fleet"
 }

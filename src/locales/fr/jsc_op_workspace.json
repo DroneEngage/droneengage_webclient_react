@@ -588,5 +588,7 @@
     "reqDutyStart": "démarrer une mission manuellement",
     "reqDutyGate": "libérer un point de contrôle opérateur",
     "reqDutyFire": "déclencher un événement manuellement",
-    "reqDutyAck": "reconnaître une hypothèse"
+    "reqDutyAck": "reconnaître une hypothèse",
+    "libFleetFit": "convient à votre flotte",
+    "libFleetMiss": "ne convient pas à votre flotte"
 }

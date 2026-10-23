@@ -588,5 +588,7 @@
     "reqDutyStart": "iniciar una misión manualmente",
     "reqDutyGate": "liberar un punto de control del operador",
     "reqDutyFire": "disparar un evento manualmente",
-    "reqDutyAck": "reconocer una suposición"
+    "reqDutyAck": "reconocer una suposición",
+    "libFleetFit": "encaja en su flota",
+    "libFleetMiss": "no encaja en su flota"
 }

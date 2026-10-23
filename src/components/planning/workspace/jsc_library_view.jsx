@@ -13,6 +13,12 @@
  *
  * "Fits selected role" = vehicle class + `needs` capability namespaces
  * against the role's bound unit (deploy draft) — no binding, no check.
+ *
+ * MP-0341 (MR-E2): operation-template cards also show the derived
+ * role/vehicle summary ('rover ×1, copter ×1') and, when the operator
+ * has a saved de.fleet/1 doc (js_templates.fn_savedFleet), a
+ * fits/missing badge from fn_fitFleet — the same matching rules the
+ * deploy wizard runs, answered offline.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -37,8 +43,10 @@ import { fn_templateDefaults, fn_validateTemplate } from '../../../js/core/missi
 import { fn_builtinTemplates } from '../../../js/core/mission/library/builtins';
 import {
     fn_listTemplates, fn_loadTemplate,
-    fn_listPayload, fn_rowPayload,
+    fn_listPayload, fn_rowPayload, fn_savedFleet,
 } from '../../../js/plan/js_templates.js';
+import { fn_deriveRequirements } from '../../../js/core/mission/requirements/requirements';
+import { fn_fitFleet } from '../../../js/core/mission/fleet/fit';
 import { ClssSaveTemplateDialog } from './jsc_template_save_dialog.jsx';
 
 function fn_T(p_key, p_default, p_opts) {
@@ -71,6 +79,34 @@ function fn_fitTarget(p_op, p_role) {
         c_caps = c_role?.requires;
     }
     return { vehicle: c_role?.vehicle, caps: c_caps };
+}
+
+/**
+ * MR-E2 — an operation template's body run through the requirements
+ * deriver. The body's $param placeholders stay unresolved (params only
+ * fill step payloads), so the derived sheet is complete for fit.
+ */
+function fn_opSheet(p_tpl) {
+    const c_body = p_tpl?.body;
+    if (c_body === null || typeof c_body !== 'object'
+        || c_body.roles === null || typeof c_body.roles !== 'object') return null;
+    try {
+        return fn_deriveRequirements({
+            fileType: 'de_operation', schema: 'de.operation/2', op: p_tpl.id,
+            roles: c_body.roles,
+            missions: c_body.missions ?? {},
+            places: c_body.places ?? {},
+        });
+    } catch {
+        return null;
+    }
+}
+
+/** MR-E2 — 'rover ×1, copter ×1' from the derived sheet's roles. */
+function fn_roleSummary(p_sheet) {
+    return Object.values(p_sheet.roles).map((r) =>
+        `${r.vehicle} ×${r.count.min === r.count.max ? r.count.min : `${r.count.min}-${r.count.max}`}`)
+        .join(', ');
 }
 
 /** a compact step summary for the preview — nav/do/gate/emit/pattern/gen. */
@@ -326,6 +362,24 @@ export function ClssLibraryView(p_props) {
         : (c_roles.includes(c_state.selection.role ?? '') ? c_state.selection.role : c_roles[0] ?? '');
     const c_fitTarget = fn_fitTarget(c_op, c_fitRole);
 
+    // MR-E2 — the saved fleet (null when none) and per-operation-template
+    // sheet + fit verdict, derived once per catalog/fleet change
+    const c_fleet = fn_savedFleet();
+    const c_opInfo = useMemo(() => {
+        const c_map = new Map();
+        for (const e of c_entries) {
+            if (e.tpl.kind !== 'operation') continue;
+            const c_sheet = fn_opSheet(e.tpl);
+            c_map.set(e.tpl.id, {
+                sheet: c_sheet,
+                summary: c_sheet !== null ? fn_roleSummary(c_sheet) : null,
+                fit: (c_sheet !== null && c_fleet !== null)
+                    ? fn_fitFleet(c_sheet, c_fleet) : null,
+            });
+        }
+        return c_map;
+    }, [c_entries, c_fleet]);
+
     const c_visible = c_entries.filter((e) => {
         if (m_src === 'builtin' && e.source !== 'builtin') return false;
         if (m_src === 'user' && e.source !== 'user') return false;
@@ -558,6 +612,11 @@ export function ClssLibraryView(p_props) {
                         const c_sel = m_sel !== null && m_sel.tpl.id === e.tpl.id && m_sel.source === e.source;
                         const c_fit = e.tpl.kind === 'mission'
                             ? fn_templateFits(e.tpl, c_fitTarget) : { fit: true, reasons: [] };
+                        const c_op = c_opInfo.get(e.tpl.id);
+                        const c_fleetBad = (c_op?.fit !== null && c_op?.fit !== undefined)
+                            ? Object.values(c_op.fit.roles)
+                                .flatMap((r) => r.reasons).filter((r) => !r.ok)
+                            : [];
                         return (
                             <div key={e.source + ':' + (e.cloudId ?? e.tpl.id)}
                                 className={'border rounded p-1 mb-1 '
@@ -590,6 +649,22 @@ export function ClssLibraryView(p_props) {
                                         data-role="lib-unfit"
                                         title={c_fit.reasons.map((r) => r.code + (r.detail !== undefined ? `: ${r.detail}` : '')).join('; ')}>
                                         {fn_T('libNoFit', "doesn't fit the selected role")}</div>)}
+                                {e.tpl.kind === 'operation' && c_op?.summary !== null
+                                    && c_op?.summary !== undefined && c_op.summary !== '' && (
+                                    <div className="text-muted" style={{ fontSize: '11px' }}
+                                        data-role="lib-roles">{c_op.summary}</div>)}
+                                {e.tpl.kind === 'operation' && c_op?.fit !== null
+                                    && c_op?.fit !== undefined && (
+                                    <div style={{ fontSize: '11px' }} data-role="lib-fleet-fit"
+                                        title={c_fleetBad.map((r) => r.text).join('\n')}>
+                                        {c_op.fit.fits === true
+                                            ? <span className="badge bg-success">
+                                                {fn_T('libFleetFit', 'fits your fleet')}</span>
+                                            : <span className="badge bg-warning text-dark">
+                                                {c_fleetBad.length > 0
+                                                    ? c_fleetBad[0].text
+                                                    : fn_T('libFleetMiss', "doesn't fit your fleet")}</span>}
+                                    </div>)}
                             </div>
                         );
                     })}

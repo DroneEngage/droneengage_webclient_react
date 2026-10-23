@@ -588,5 +588,7 @@
     "reqDutyStart": "بدء مهمة يدوياً",
     "reqDutyGate": "تحرير نقطة تفتيش للمشغّل",
     "reqDutyFire": "إطلاق حدث يدوياً",
-    "reqDutyAck": "الإقرار بافتراض"
+    "reqDutyAck": "الإقرار بافتراض",
+    "libFleetFit": "يناسب أسطولك",
+    "libFleetMiss": "لا يناسب أسطولك"
 }
