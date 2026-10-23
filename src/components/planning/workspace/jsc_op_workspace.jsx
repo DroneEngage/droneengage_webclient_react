@@ -43,6 +43,7 @@ import { ClssDeployWizard } from './jsc_deploy_wizard.jsx'
 import { ClssPlanStoryView } from './jsc_plan_story_view.jsx'
 import { ClssRunView } from './jsc_run_view.jsx'
 import { ClssReplayView } from './jsc_replay_view.jsx'
+import { ClssRequirementsView } from './jsc_requirements_view.jsx'
 
 /** tab id -> the P6 task that fills it ('' = live content now). */
 const C_TABS = [
@@ -53,6 +54,7 @@ const C_TABS = [
     { id: 'story', task: '' },   // TASK-CS-04 — plan storyboard
     { id: 'run', task: '' },
     { id: 'replay', task: '' },
+    { id: 'requirements', task: '' },   // MP-0340 — the de.requirements/1 sheet
 ];
 
 function fn_T(p_key, p_default) {
@@ -339,6 +341,8 @@ export function ClssOpWorkspace() {
                             <ClssLibraryView p_onSwitchTab={setTab} />)}
                         {c_t.id === 'deploy' && (
                             <ClssDeployWizard p_onSwitchTab={setTab} />)}
+                        {c_t.id === 'requirements' && (
+                            <ClssRequirementsView />)}
                         {c_t.id === 'story' && (
                             <ClssPlanStoryView />)}
                         {c_t.id === 'run' && (
