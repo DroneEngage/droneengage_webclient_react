@@ -154,7 +154,8 @@ describe('op map editor — Library template-param capture + ghost preview', () 
         };
         js_opMapEditor.fn_onShapeCreated(c_layer);
         expect(js_leafletmap.fn_hideItem).toHaveBeenCalledWith(c_layer);
-        expect(cb).toHaveBeenCalledWith([[1, 2], [3, 4], [5, 6]]);
+        // the drawn polygon is a closed shape — the ring repeats point 0
+        expect(cb).toHaveBeenCalledWith([[1, 2], [3, 4], [5, 6], [1, 2]]);
         js_leafletmap.m_Map = null;
     });
 

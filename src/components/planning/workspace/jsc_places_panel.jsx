@@ -21,7 +21,7 @@
  * armed kind disambiguates. 'locked' rides the place record
  * (additionalProperties:true) — a locked layer never gets pm:edit.
  */
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 
 import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
@@ -63,6 +63,11 @@ const m_map = {
     pendingKind: null,          // the kind armed by the last draw click
     layers: new Map(),          // place name -> painted L layer
     pickTarget: null,           // 'new' | place name being re-picked
+    pickCancel: null,           // the map's one-shot pick cancel hook
+    // DE-0014 — React-state channels the module-level handlers report on:
+    // the component registers these on mount (null when unmounted)
+    refusalSet: null,           // (text|null) -> the last refused commit's message
+    pickDone: null,             // () -> a one-shot pick finished (clears the armed strip)
 };
 
 /** Read the live op; create a bare document first when none is open
@@ -74,14 +79,21 @@ function fn_op() {
     return js_opStore.fn_getSnapshot().op;
 }
 
-/** Write a new places map as one 'commit' action. */
+/** Write a new places map as one 'commit' action. DE-0014 — the store
+ *  re-validates the produced document and refuses bad edits; surface the
+ *  refusal instead of letting the button look dead (e.g. deleting a
+ *  place that is still '@'-referenced). */
 function fn_commitPlaces(p_places) {
     const c_op = fn_op();
     if (c_op === null) return;
-    js_opStore.fn_dispatch({
+    const c_res = js_opStore.fn_dispatch({
         type: 'commit',
         op: { ...c_op, places: p_places },
     });
+    m_map.refusalSet?.(c_res?.ok === true
+        ? null
+        : (c_res?.errors ?? []).map(
+            (d) => (d.path !== '' ? `${d.path} — ` : '') + d.message).join('; '));
 }
 
 /** 'place_1', 'place_2', … — first id not already declared. */
@@ -133,10 +145,15 @@ function fn_onPicked(p_ll) {
     c_places[c_name] = {
         ...(c_old ?? { type: 'point' }),
         type: 'point',
-        pos: [p_ll.lat, p_ll.lng],
+        // DE-0014 — always 3-element: a map pick anchors a GROUND point so
+        // alt defaults to 0; a 2-element pos is refused wherever a nav
+        // step needs [lat,lng,alt] and there is no UI to add alt later
+        pos: [p_ll.lat, p_ll.lng, c_old?.pos?.[2] ?? 0],
     };
     delete c_places[c_name].placeholder;   // a pick is the bind
     fn_commitPlaces(c_places);
+    m_map.pickCancel = null;               // the pick consumed itself
+    m_map.pickDone?.();   // DE-0014 — clear the armed strip
 }
 
 /** Geometry off a painted (pm-edited) layer back into its record. */
@@ -234,18 +251,35 @@ function fn_clearPlaces() {
 export function ClssPlacesPanel({ p_active }) {
     const c_state = useOpStore();
     const c_places = useMemo(() => c_state.op?.places ?? {}, [c_state.op]);
+    // DE-0014 — visible state for things the store/map used to do silently
+    const [m_refusal, setRefusal] = useState(null);   // last refused commit text
+    const [m_armedPick, setArmedPick] = useState(null); // 'new' | place name
 
     // subscribe the draw pipeline for the component's lifetime
     useEffect(() => {
         const c_self = {};
         const c_cb = (_me, p_layer) => fn_onShapeCreated(p_layer);
         js_eventEmitter.fn_subscribe(js_event.EE_opMapShapeCreated, c_self, c_cb);
+        // DE-0014 — the module-level commit/pick paths report through these
+        m_map.refusalSet = setRefusal;
+        m_map.pickDone = () => setArmedPick(null);
         return () => {
             js_eventEmitter.fn_unsubscribe(js_event.EE_opMapShapeCreated, c_self);
+            m_map.refusalSet = null;
+            m_map.pickDone = null;
             fn_clearPlaces();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps -- install once
     }, []);
+
+    // Esc while a pick is armed clears the armed strip (the map's own
+    // Esc cancels the pick itself — fn_pickMapPoint listens for it too)
+    useEffect(() => {
+        if (m_armedPick === null) return;
+        const c_onKey = (e) => { if (e.key === 'Escape') setArmedPick(null); };
+        document.addEventListener('keydown', c_onKey);
+        return () => document.removeEventListener('keydown', c_onKey);
+    }, [m_armedPick]);
 
     // repaint whenever the op (or this tab's activity) changes
     useEffect(() => {
@@ -338,7 +372,8 @@ export function ClssPlacesPanel({ p_active }) {
         c_map.pm.disableDraw();
         if (p_kind === 'point') {
             m_map.pickTarget = 'new';
-            js_leafletmap.fn_pickMapPoint(fn_onPicked);
+            setArmedPick('new');   // DE-0014 — show the armed strip
+            m_map.pickCancel = js_leafletmap.fn_pickMapPoint(fn_onPicked);
             return;
         }
         m_map.pendingKind = p_kind;
@@ -352,6 +387,9 @@ export function ClssPlacesPanel({ p_active }) {
         js_leafletmap.m_Map?.pm.disableDraw();
         m_map.pendingKind = null;
         m_map.pickTarget = null;
+        m_map.pickCancel?.();   // DE-0014 — detach the armed click listener too
+        m_map.pickCancel = null;
+        setArmedPick(null);
     };
 
     const fn_patch = (p_name, p_changes) => {
@@ -380,7 +418,8 @@ export function ClssPlacesPanel({ p_active }) {
 
     const fn_repick = (p_name) => {
         m_map.pickTarget = p_name;
-        js_leafletmap.fn_pickMapPoint(fn_onPicked);
+        setArmedPick(p_name);   // DE-0014 — show the armed strip
+        m_map.pickCancel = js_leafletmap.fn_pickMapPoint(fn_onPicked);
     };
 
     return (
@@ -419,6 +458,22 @@ export function ClssPlacesPanel({ p_active }) {
                     ref={m_siteFileRef} data-role="places-import-input"
                     onChange={fn_onSiteFile} />
             </div>
+
+            {m_armedPick !== null && (
+                <div className="text-info smaller2 mt-1 d-flex align-items-center gap-1"
+                    data-role="places-pick-armed">
+                    {m_armedPick === 'new'
+                        ? fn_T('placePickArmedNew', 'click the map to drop the new point')
+                        : fn_T('placePickArmed', 'click the map to move @{{name}}', { name: m_armedPick })}
+                    <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                        data-role="places-pick-cancel"
+                        title={fn_T('placePickCancelTip', 'cancel the armed pick (Esc also works)')}
+                        onClick={fn_cancelDraw}>
+                        {fn_T('placePickCancel', 'cancel pick')}</button>
+                </div>)}
+            {m_refusal !== null && (
+                <div className="text-danger smaller2 mt-1" data-role="places-refusal">
+                    {fn_T('placesRefusal', 'edit refused')}: {m_refusal}</div>)}
 
             {c_names.length === 0 && (
                 <div className="text-muted smaller2 mt-1" data-role="places-empty">

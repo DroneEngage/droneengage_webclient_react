@@ -1,0 +1,95 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`de.fleet/1 — snapshot from live units snapshot 1`] = `
+Object {
+  "captured": "2026-01-01T00:00:00Z",
+  "fileType": "de_fleet",
+  "name": "yard fleet",
+  "schema": "de.fleet/1",
+  "units": Object {
+    "guard_drone": Object {
+      "caps": Object {
+        "camera": Object {
+          "actions": Array [
+            "capture",
+          ],
+          "module": "droneengage_camera",
+        },
+        "comm": Object {
+          "actions": Array [
+            "pkg_schemas",
+          ],
+        },
+        "gpio": Object {
+          "actions": Array [
+            "write",
+            "read",
+          ],
+          "module": "droneengage_rpi_gpio",
+          "resources": Object {
+            "button_a": "input",
+            "strobe_light": "output",
+          },
+        },
+        "sound": Object {
+          "actions": Array [
+            "say",
+            "play",
+          ],
+          "module": "droneengage_sound",
+          "resources": Object {
+            "warn_clip": "clip",
+          },
+        },
+      },
+      "party": "p-guard",
+      "pkg_schemas": Array [
+        "de.package/2.2",
+      ],
+      "vehicle": "copter",
+    },
+    "mast_cam": Object {
+      "caps": Object {
+        "camera": Object {
+          "actions": Array [
+            "capture",
+            "record",
+          ],
+          "events": Array [
+            "captured",
+          ],
+          "module": "droneengage_camera",
+        },
+      },
+      "party": "p-mast",
+      "vehicle": "static",
+    },
+    "yard_rover": Object {
+      "caps": Object {
+        "camera": Object {
+          "actions": Array [
+            "capture",
+            "record",
+          ],
+          "events": Array [
+            "captured",
+          ],
+          "module": "droneengage_camera",
+        },
+        "perceive": Object {
+          "actions": Array [
+            "configure",
+            "restore",
+          ],
+          "module": "droneengage_perceive",
+        },
+      },
+      "party": "p-rover",
+      "pkg_schemas": Array [
+        "de.package/2.2",
+      ],
+      "vehicle": "rover",
+    },
+  },
+}
+`;

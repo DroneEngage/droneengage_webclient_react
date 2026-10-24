@@ -2,6 +2,8 @@ import React from 'react';
 
 import ClssMission_Container from './mission/jsc_ctrl_mission_items_control.jsx'
 import { ClssAiImportDialog } from './workspace/jsc_ai_import_dialog.jsx'
+import { fn_downloadAiBundle } from './workspace/jsc_ai_bundle.js'
+import { fn_do_modal_alert } from '../../js/app/js_main.js'
 
 
 /**
@@ -33,13 +35,27 @@ export default class ClssMain_Control_Buttons extends React.Component {
                 <div id="c_missioncontrol_section" className="col-12">
                     {/* MP-0305 — Import AI mission: paste/load an
                      *  AI-authored operation (+optional site file),
-                     *  validate, then load into the workspace. */}
+                     *  validate, then load into the workspace.
+                     *  MP-0339 — the file input also opens .demission
+                     *  packages (requirements sheet first). */}
                     <div className="col col-sm-12 margin_zero">
                         <button type="button" className="btn btn-outline-info btn-sm py-0"
                             data-role="ai-import-open"
-                            title="import an AI-authored operation (paste or file, + optional site file)"
+                            title="import an AI-authored operation or a .demission package (paste or file, + optional site file)"
                             onClick={() => this.setState({ m_aiImport: this.state.m_aiImport !== true })}>
                             {'AI mission…'}</button>
+                        {/* DE-0013 — download the zip an offline AI needs:
+                          * guide + schema + example + starter prompt (+ last
+                          * import's errors when they exist). */}
+                        <button type="button" className="btn btn-outline-info btn-sm py-0 ms-1"
+                            data-role="ai-instructions-dl"
+                            title="download the AI instructions zip (guide + schema + example + prompt — attach it to your AI)"
+                            onClick={() => {
+                                fn_downloadAiBundle().catch((err) => {
+                                    fn_do_modal_alert('AI instructions', `Could not build the bundle: ${err.message}`);
+                                });
+                            }}>
+                            {'AI instructions'}</button>
                         {this.state.m_aiImport === true && (
                             <ClssAiImportDialog
                                 p_onClose={() => this.setState({ m_aiImport: false })} />)}

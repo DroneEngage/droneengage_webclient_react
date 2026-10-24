@@ -41,6 +41,7 @@ import './safety';
 import './capability';
 import './sensor';
 import './places';
+import './requirements';
 // --- end rule modules ---
 
 export type {

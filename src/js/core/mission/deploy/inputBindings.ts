@@ -1,0 +1,148 @@
+/**
+ * MP-0335 (MR-B3) — bind-time input bindings for the deploy wizard
+ * (pure — the same discipline as binding.ts: plain data in, no DOM,
+ * no session, no sockets).
+ *
+ * An op's `inputs` declarations name unit-specific values the mission
+ * needs (MP-0333). At Bind each input is mapped to a resource key the
+ * bound unit advertises (the PF-02 `resources` surface, read through
+ * fn_inputCandidates): the picker offers the candidates of the unit
+ * bound to the input's role, an authored `default` pre-fills the
+ * choice, and the chosen values ride the deploy record (`deploy.inputs`)
+ * — per-binding, never written into the op doc.
+ *
+ * fn_checkInputBindings is the deploy gate: an input with no chosen
+ * value and no default is unbound and blocks deploy; a choice outside
+ * the unit's candidates blocks it too. fn_deployResolveInputs folds the
+ * chosen values into the op before compile (fn_resolveInputs) so the
+ * package carries literal resource keys.
+ */
+import type { Operation, OpInput } from '../types';
+import type { CapCapsMap } from '../capTypes';
+import { fn_inputCandidates } from '../inputs/inputs';
+import { fn_resolveInputs, type InputResolveResult } from '../inputs/resolve';
+import type { BindingDiag, DeployVehicle, RoleBinding } from './deployTypes';
+
+/** one declared input as the bind step shows it. */
+export interface InputBindState {
+    name: string;
+    decl: OpInput;
+    /** the role's first bound unit (its advert fills the picker). */
+    party?: string;
+    /** the unit's offered candidate keys for decl.kind (sorted). */
+    candidates?: string[];
+    /** the effective value — the binder's pick, else decl.default. */
+    value?: string;
+    /** a value was chosen or defaulted. */
+    bound: boolean;
+    /** bound but outside the candidates list. */
+    invalid: boolean;
+}
+
+/** the op's declared inputs, in declaration order. */
+export function fn_deployInputs(p_op: Operation): { name: string; decl: OpInput }[] {
+    return Object.entries(p_op.inputs ?? {})
+        .filter((e): e is [string, OpInput] =>
+            e[1] !== null && typeof e[1] === 'object')
+        .map(([name, decl]) => ({ name, decl }));
+}
+
+/** sanitize a persisted `deploy.inputs` record — strings only. */
+export function fn_sanitizeInputValues(p_raw: unknown): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (p_raw === null || typeof p_raw !== 'object' || Array.isArray(p_raw)) return out;
+    for (const [k, v] of Object.entries(p_raw as Record<string, unknown>)) {
+        if (typeof v === 'string' && v !== '') out[k] = v;
+    }
+    return out;
+}
+
+function fn_boundVehicle(
+    p_binding: RoleBinding, p_role: string,
+    p_byParty: Record<string, DeployVehicle>,
+): DeployVehicle | undefined {
+    const first = (p_binding[p_role] ?? [])[0];
+    return first === undefined ? undefined : p_byParty[first];
+}
+
+/**
+ * Per-input bind state for the picker: the bound unit's candidates,
+ * the effective value (choice or default) and whether it is usable.
+ */
+export function fn_inputBindState(
+    p_op: Operation,
+    p_binding: RoleBinding,
+    p_values: Record<string, string> | undefined,
+    p_vehicles: DeployVehicle[],
+): InputBindState[] {
+    const byParty: Record<string, DeployVehicle> = {};
+    for (const v of p_vehicles) byParty[v.party] = v;
+    return fn_deployInputs(p_op).map(({ name, decl }) => {
+        const v = fn_boundVehicle(p_binding, decl.role, byParty);
+        const candidates = v === undefined
+            ? undefined
+            : fn_inputCandidates(v.caps as CapCapsMap | undefined, decl.kind);
+        const value = p_values?.[name] ?? decl.default;
+        return {
+            name, decl,
+            party: v?.party,
+            candidates,
+            value,
+            bound: value !== undefined && value !== '',
+            invalid: value !== undefined && value !== ''
+                && candidates !== undefined && !candidates.includes(value),
+        };
+    });
+}
+
+/**
+ * The deploy gate — errors for inputs the op needs but the binding
+ * leaves unset (no pick, no default) or set outside the bound unit's
+ * candidates. The wizard ANDs this into the bind step's Next.
+ */
+export function fn_checkInputBindings(
+    p_op: Operation,
+    p_binding: RoleBinding,
+    p_values: Record<string, string> | undefined,
+    p_vehicles: DeployVehicle[] = [],
+): BindingDiag[] {
+    const errors: BindingDiag[] = [];
+    for (const s of fn_inputBindState(p_op, p_binding, p_values, p_vehicles)) {
+        if (!s.bound) {
+            errors.push({
+                path: `inputs.${s.name}`,
+                message: `input '${s.name}' (role '${s.decl.role}') is unbound — pick a ${s.decl.kind} resource on the bound unit`,
+            });
+        } else if (s.invalid) {
+            errors.push({
+                path: `inputs.${s.name}`,
+                message: `input '${s.name}' is '${s.value}' — unit ${s.party} offers ${s.decl.kind}: ${(s.candidates ?? []).join(', ')}`,
+            });
+        }
+    }
+    return errors;
+}
+
+/**
+ * Resolve the op for compile: substitute each '$input.<name>' ref with
+ * the bound value (or its default) and strip the declarations — the
+ * package then reads exactly like a hard-coded op. Candidates are
+ * checked against the unit bound to each input's role.
+ */
+export function fn_deployResolveInputs(
+    p_op: Operation,
+    p_binding: RoleBinding,
+    p_values: Record<string, string> | undefined,
+    p_vehicles: DeployVehicle[],
+): InputResolveResult {
+    const byParty: Record<string, DeployVehicle> = {};
+    for (const v of p_vehicles) byParty[v.party] = v;
+    return fn_resolveInputs(p_op, p_values, {
+        candidates: (name, decl) => {
+            const v = fn_boundVehicle(p_binding, decl.role, byParty);
+            return v === undefined
+                ? undefined
+                : fn_inputCandidates(v.caps as CapCapsMap | undefined, decl.kind);
+        },
+    });
+}

@@ -35,6 +35,7 @@ import { fn_opHash } from '../packageHash';
 import type { RoleBinding } from '../deploy/deployTypes';
 import {
     fn_deployWizardInitial, fn_deploySanitizeBinding, fn_deployBindingEqual,
+    fn_deployInputsEqual,
     type DeployWizardState,
 } from '../deploy/deployWizard';
 
@@ -1061,7 +1062,9 @@ export class ClssOpStore {
                     && c_next.opHash === this.m_state.deploy.opHash
                     && c_next.run === this.m_state.deploy.run
                     && c_next.tStart === this.m_state.deploy.tStart
-                    && fn_deployBindingEqual(c_next.binding, this.m_state.deploy.binding);
+                    && fn_deployBindingEqual(c_next.binding, this.m_state.deploy.binding)
+                    // MP-0335 — an inputs-only pick must still land
+                    && fn_deployInputsEqual(c_next.inputs, this.m_state.deploy.inputs);
                 if (c_same) return fn_ok(false);
                 this.m_state = { ...this.m_state, deploy: c_next };
                 this.fn_emit();

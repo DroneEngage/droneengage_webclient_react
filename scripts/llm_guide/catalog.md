@@ -391,6 +391,7 @@ compiler accept.
 | endBackstop | `timeout`, `then` |
 | fence | `id`, `keep`, `hard` |
 | genSpec | `type` |
+| input | `kind`, `role` |
 | mission | `trigger`, `end` |
 | onExitAction | `do` |
 | opEnd | `on`, `then` |

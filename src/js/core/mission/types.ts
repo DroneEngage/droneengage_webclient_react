@@ -219,6 +219,25 @@ export interface OpAssumption {
     text: string;
 }
 
+/**
+ * MP-0333 (MR-B1) — one declared bind-time input in `op.inputs`: a
+ * unit-specific value the mission needs (a gpio pin name, a sound clip,
+ * a camera channel) resolved at bind, never compiled raw.
+ * `kind` is '<ns>.<resource-class>' against the PF-02 advert surface —
+ * the bound unit must advertise `ns` AND carry a resources[key] entry
+ * of that class. `role` names the role whose bound unit supplies the
+ * value; `why` is the provenance text the sheet/picker shows.
+ * `default` is a literal candidate key used when the binder leaves the
+ * input untouched — absent = required (the resolve pass refuses).
+ * Stripped by the resolve pass — never on the wire.
+ */
+export interface OpInput {
+    kind: string;
+    role: string;
+    why?: string;
+    default?: string;
+}
+
 /** Literal constants; ${...} expressions are reserved for Phase 4B. */
 export type ParamValue = number | string | boolean;
 
@@ -799,6 +818,14 @@ export interface Operation {
      * before deploy (D4a ack-gated warnings). Stripped by the resolve pass.
      */
     assumptions?: OpAssumption[];
+    /**
+     * MP-0333 (MR-B1) — declared bind-time inputs (name -> OpInput).
+     * Action `with` resource params may reference one as the whole-string
+     * value '$input.<name>'; the resolve pass substitutes the bound value
+     * before compile and strips this member. A '<tpl>.<name>' key is a
+     * template-declared input namespaced by library insert (D-0022).
+     */
+    inputs?: Record<string, OpInput>;
     handlers?: {
         comm_lost?: HandlerAction;
         battery_low?: HandlerAction;

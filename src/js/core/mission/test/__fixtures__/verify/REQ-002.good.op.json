@@ -1,0 +1,18 @@
+{
+    "_note": "MP-0331 — REQ-002 GOOD: the only requires entry ('camera') is used by the mission.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "req002_good",
+    "roles": { "eye": { "count": 1, "vehicle": "copter", "requires": ["camera"] } },
+    "missions": {
+        "eye": {
+            "snap": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "s", "do": "camera.capture" }
+                ]
+            }
+        }
+    }
+}

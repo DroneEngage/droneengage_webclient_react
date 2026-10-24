@@ -91,6 +91,12 @@
             "type": "array",
             "items": { "$ref": "#/$defs/assumption" },
             "description": "MP-0297 (AIM-A2a) — AI-authored assumptions the operator must acknowledge before deploy (one ack-gated warning finding each, D4a). Stripped by the resolve pass. Additive: no version bump."
+        },
+        "inputs": {
+            "type": "object",
+            "propertyNames": { "$ref": "#/$defs/inputName" },
+            "additionalProperties": { "$ref": "#/$defs/input" },
+            "description": "MP-0333 (MR-B1) — declared bind-time inputs: named unit-specific values the mission needs (gpio pin names, sound clips, camera channels). Steps reference one as '$input.<name>' inside action `with` resource params; the resolve pass substitutes the bound value before compile and strips this member — the op stays fleet-agnostic. Additive: no version bump."
         }
     },
     "$defs": {
@@ -137,6 +143,23 @@
                 "radius_m":    { "type": "number", "exclusiveMinimum": 0, "description": "circle only" },
                 "points":      { "type": "array", "items": { "$ref": "#/$defs/fencePoint" }, "minItems": 2,
                                  "description": "polygon/polyline/route only (polygon needs >= 3, validator-enforced)" }
+            }
+        },
+        "inputName": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+            "description": "MP-0333 — an op.inputs key: a plain identifier, or '<tpl>.<name>' when a library insert namespaces a template-declared input (D-0022)."
+        },
+        "input": {
+            "type": "object",
+            "required": ["kind", "role"],
+            "additionalProperties": true,
+            "description": "MP-0333 — one bind-time input declaration. kind is '<ns>.<resource-class>' against the PF-02 advert surface (the bound unit must advertise ns AND carry a resources[key] of that class); role names the role whose bound unit supplies the value; why is the provenance text the sheet/picker shows; default is a literal candidate key used when the binder leaves the input untouched — absent = required (resolve refuses).",
+            "properties": {
+                "kind":    { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$" },
+                "role":    { "$ref": "#/$defs/stepId" },
+                "why":     { "type": "string" },
+                "default": { "type": "string" }
             }
         },
         "assumption": {

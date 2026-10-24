@@ -918,7 +918,15 @@ export class ClssOpMapEditor {
             const c_pick = this.m_paramPick;
             this.m_paramPick = null;
             const c_ring = (p_layer.getLatLngs?.()?.[0] ?? []).map((p) => [p.lat, p.lng]);
-            if (c_pick !== null && c_ring.length >= 3) c_pick.cb(c_ring);
+            // the Polygon tool draws a closed shape — a poly param closes
+            // it explicitly (first point repeated): a line outline shows
+            // the return segment, a polygon ignores the duplicate
+            if (c_ring.length >= 3
+                && (c_ring[0][0] !== c_ring[c_ring.length - 1][0]
+                    || c_ring[0][1] !== c_ring[c_ring.length - 1][1])) {
+                c_ring.push([...c_ring[0]]);
+            }
+            if (c_pick !== null && c_ring.length >= 4) c_pick.cb(c_ring);
             return;
         }
         if (!this.m_active) return;

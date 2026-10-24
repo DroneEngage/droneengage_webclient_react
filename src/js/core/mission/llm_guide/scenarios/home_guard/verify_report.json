@@ -6,7 +6,7 @@
     "seed": 42
   },
   "errors": 0,
-  "warnings": 4,
+  "warnings": 6,
   "info": 18,
   "findings": [
     {
@@ -36,6 +36,20 @@
       "path": "end.on",
       "msg": "'end.on' waits for 'alert.all_clear', which nothing in the plan produces — the operation ends only on a manual GCS fire (1086)",
       "ack": "LIV-006@end.on#52edccb6"
+    },
+    {
+      "sev": "warning",
+      "rule": "REQ-002",
+      "path": "roles.drone_guard.requires",
+      "msg": "role 'drone_guard' requires 'camera' but no mission uses it — declare the intent or drop the entry",
+      "ack": "REQ-002@roles.drone_guard.requires#a2cfa71e"
+    },
+    {
+      "sev": "warning",
+      "rule": "REQ-002",
+      "path": "roles.rover_scout.requires",
+      "msg": "role 'rover_scout' requires 'camera' but no mission uses it — declare the intent or drop the entry",
+      "ack": "REQ-002@roles.rover_scout.requires#2a7984b8"
     },
     {
       "sev": "info",

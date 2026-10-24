@@ -15,6 +15,7 @@
  */
 
 import * as js_session from '../state/session.js';
+import { fn_parseFleet } from '../core/mission/fleet/fleet';
 
 const C_UNIT = '_general_';
 const C_KIND = 'de_operation';
@@ -188,4 +189,50 @@ export function fn_savedPayload(p_payload, p_rq) {
         return { error: c_s.slice(5).replace(/^:/, '') };
     }
     return { missionId: p_payload.missionId, version: p_payload.version };
+}
+
+/* ------------------------------------------------------------------ *
+ *  MP-0341 (MR-E2) — the operator's saved de.fleet/1 doc               *
+ *                                                                    *
+ *  'Save my fleet' snapshots the live unit list (fn_fleetFromVehicles) *
+ *  and a .demission carrying fleet.json lands here on import — so the *
+ *  library can badge operation templates 'fits your fleet' with no    *
+ *  units online. Persisted in localStorage like the deploy session    *
+ *  blob (js_opDeploy C_PERSIST_KEY); a malformed/absent blob reads     *
+ *  as null, never throws.                                             *
+ * ------------------------------------------------------------------ */
+
+const C_FLEET_KEY = 'de_fleet_v1';
+
+/** persist a parsed de.fleet/1 doc (a FleetFile object or its JSON text). */
+export function fn_saveFleet(p_fleet) {
+    try {
+        const c_txt = typeof p_fleet === 'string' ? p_fleet : JSON.stringify(p_fleet);
+        window.localStorage.setItem(C_FLEET_KEY, c_txt);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** the saved fleet as a parsed FleetFile, or null when absent/invalid. */
+export function fn_savedFleet() {
+    try {
+        const c_raw = window.localStorage.getItem(C_FLEET_KEY);
+        if (c_raw === null || c_raw === '') return null;
+        const c_parsed = fn_parseFleet(JSON.parse(c_raw));
+        return c_parsed.ok === true ? c_parsed.fleet : null;
+    } catch {
+        return null;
+    }
+}
+
+/** drop the saved fleet — the operator's 'forget my fleet' path. */
+export function fn_clearSavedFleet() {
+    try {
+        window.localStorage.removeItem(C_FLEET_KEY);
+        return true;
+    } catch {
+        return false;
+    }
 }
