@@ -28,6 +28,10 @@ import {
     fn_spanM, fn_containsXySimple, type LatLng,
 } from './geo/geoCore';
 import { OP_EVENT_NAMES, SYS_EVENT_PAYLOADS, type Operation } from './types';
+import {
+    fn_inputSlot, fn_scanInputRefs, INPUT_RESOURCE_PARAMS, RE_INPUT_KIND,
+    RE_INPUT_NAME, type InputRefSite,
+} from './inputs/inputs';
 
 export interface ValidationError {
     /** JSON-pointer-ish path, e.g. "missions.cam_scout.wide_search.steps[2]". */
@@ -221,6 +225,9 @@ const PLACE_HINTS = fn_enumSet('placeHint');
 const RE_PLACE_REF = fn_pattern('placeRef');
 const PLACE_KEYS = fn_allowedKeys('place');
 const ASSUMPTION_KEYS = fn_allowedKeys('assumption');
+
+/** MP-0333/0334 — bind-time inputs ($defs.input*, R8 schema-sourced). */
+const INPUT_KEYS = fn_allowedKeys('input');
 
 /** P4A-02 — gate forms: exactly one must be present. */
 const GATE_FORMS = ['event', 'all_of', 'any_of', 'time_at', 'arrive_at'] as const;
@@ -896,6 +903,13 @@ function fn_checkCapDo(p_do: unknown, p_with: unknown, path: string, ctx: EventC
                 ? fn_checkParams(action, p_with)
                 : fn_checkParamsExpr(action, p_with);
             for (const e of chk.errors) {
+                // MP-0334 — a '$input.<name>' ref is a bind-time
+                // placeholder: it counts as present but skips the
+                // type/min/max check (the bound value resolves before
+                // compile); 'unknown param' still stands
+                if (fn_isObject(p_with) && typeof p_with[e.path] === 'string'
+                    && /^\$input\./.test(p_with[e.path] as string)
+                    && e.message !== 'unknown param') continue;
                 err(`${path}.with.${e.path}`, e.message);
             }
         }
@@ -2713,6 +2727,79 @@ function fn_capPayloadType(p: CapParam): string | undefined {
     return types.every((t) => map(t) === first) ? first : undefined;
 }
 
+/**
+ * MP-0334 (MR-B2) — op.inputs + '$input.<name>' references (INP rules):
+ *   INP-001  error    a ref names no declared input
+ *   INP-002  warning  a declared input is never referenced (REQ-002's
+ *                     shape — intent vs derived truth)
+ *   INP-003  error    a ref outside an action `with` resource param
+ *   INP-004  error    the marker embedded in a larger/ill-formed string
+ *   INP-005  error    a malformed declaration (name/kind/role/default)
+ */
+function fn_validateInputs(doc: Record<string, unknown>, roleNames: ReadonlySet<string>, err: Sink, warn: Sink): void {
+    const declared = new Set<string>();
+    const inputs = doc.inputs;
+    if (inputs !== undefined) {
+        if (!fn_isObject(inputs)) {
+            err('inputs', 'inputs must be an object {name: {kind, role, why?, default?}}');
+        } else {
+            for (const name of Object.keys(inputs)) {
+                const ipath = `inputs.${name}`;
+                if (!RE_INPUT_NAME.test(name)) {
+                    err(ipath, `input name '${name}' must match ${RE_INPUT_NAME.source} (INP-005)`);
+                }
+                const decl = inputs[name];
+                if (!fn_isObject(decl)) {
+                    err(ipath, 'an input declaration must be an object {kind, role, why?, default?} (INP-005)');
+                    continue;
+                }
+                fn_warnUnknownKeys(decl, INPUT_KEYS, ipath, warn);
+                if (typeof decl.kind !== 'string' || !RE_INPUT_KIND.test(decl.kind)) {
+                    err(`${ipath}.kind`, `input kind must be '<ns>.<resource-class>' matching ${RE_INPUT_KIND.source} (INP-005)`);
+                }
+                if (typeof decl.role !== 'string' || !RE_ID.test(decl.role)) {
+                    err(`${ipath}.role`, `input role must be a role name matching ${RE_ID.source} (INP-005)`);
+                } else if (!roleNames.has(decl.role)) {
+                    err(`${ipath}.role`, `input '${name}' binds role '${decl.role}' — not declared in op.roles (INP-005)`);
+                }
+                if (decl.why !== undefined && typeof decl.why !== 'string') {
+                    err(`${ipath}.why`, 'why must be a string (INP-005)');
+                }
+                if (decl.default !== undefined && typeof decl.default !== 'string') {
+                    err(`${ipath}.default`, 'default must be a string resource key (INP-005)');
+                }
+                declared.add(name);
+            }
+        }
+    }
+
+    // '$input.<name>' references — whole-string values on action `with`
+    // resource params only (the INPUT_RESOURCE_PARAMS vocabulary)
+    const sites: InputRefSite[] = [];
+    fn_scanInputRefs(doc, '', sites);
+    const used = new Set<string>();
+    for (const s of sites) {
+        if (s.malformed) {
+            err(s.path, `'$input.' refs are whole values only — no interpolation (INP-004)`);
+            continue;
+        }
+        if (!fn_inputSlot(s.path)) {
+            err(s.path, `'$input.${s.name}' is only allowed inside an action 'with' resource param (${[...INPUT_RESOURCE_PARAMS].join('/')}) (INP-003)`);
+            continue;
+        }
+        if (s.name !== undefined && !declared.has(s.name)) {
+            err(s.path, `input ref '$input.${s.name}' is not declared in op.inputs (INP-001)`);
+            continue;
+        }
+        if (s.name !== undefined) used.add(s.name);
+    }
+    for (const name of declared) {
+        if (!used.has(name)) {
+            warn(`inputs.${name}`, `input '${name}' is declared but never referenced — declare the intent or drop it (INP-002)`);
+        }
+    }
+}
+
 export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegistry; registryRole?: string }): ValidationResult {
     const errors: ValidationError[] = [];
     const warnings: ValidationError[] = [];
@@ -3212,6 +3299,9 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                 fn_isObject(r) && typeof r.vehicle === 'string' ? r.vehicle : 'any');
         }
     }
+
+    // MP-0334 — declared bind-time inputs + '$input.<name>' references.
+    fn_validateInputs(doc, roleNames, err, warn);
 
     // Mission libraries per role.
     const allMissionIds = new Set<string>();
