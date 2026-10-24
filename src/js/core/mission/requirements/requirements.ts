@@ -611,13 +611,13 @@ export function fn_deriveRequirements(p_op: Operation, p_ctx?: VerifyCtx): Requi
         }
     }
 
-    // MR-B slot: mirror op.inputs when that schema exists
+    // MR-B slot: mirror op.inputs (name -> {kind, role, why?})
     const c_inputs: ReqInput[] = [];
     const c_opInputs = (p_op as { inputs?: unknown }).inputs;
-    if (Array.isArray(c_opInputs)) {
-        for (const c_i of c_opInputs) {
-            if (c_i !== null && typeof c_i === 'object' && typeof (c_i as ReqInput).name === 'string') {
-                c_inputs.push(c_i as ReqInput);
+    if (c_opInputs !== null && typeof c_opInputs === 'object' && !Array.isArray(c_opInputs)) {
+        for (const [c_name, c_d] of Object.entries(c_opInputs as Record<string, ReqInput>)) {
+            if (c_d !== null && typeof c_d === 'object') {
+                c_inputs.push({ name: c_name, kind: c_d.kind, role: c_d.role, why: c_d.why });
             }
         }
     }

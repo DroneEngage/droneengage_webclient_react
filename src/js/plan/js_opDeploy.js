@@ -46,6 +46,9 @@ import {
     fn_vehicleFitsRole, fn_validateBinding, fn_suggestBinding,
     fn_roleVehicleClass, fn_roleMissions, fn_roleNeedsArm,
 } from '../core/mission/deploy/binding';
+import {
+    fn_checkInputBindings, fn_deployResolveInputs,
+} from '../core/mission/deploy/inputBindings';
 import { fn_opFenceAppliesToRole } from './js_op_fence.js';
 import {
     CDeploySession, fn_prepareMsg, fn_startMsg, fn_abortMsg, fn_statusMsg,
@@ -320,7 +323,12 @@ class ClssOpDeploy {
     fn_validate() {
         const op = js_operation.m_operation;
         if (op === null) return { ok: false, errors: [{ path: 'operation', message: 'no operation loaded' }], partyRole: {}, roleClass: {} };
-        return fn_validateBinding(op, this.fn_binding(), this.fn_vehicles());
+        const check = fn_validateBinding(op, this.fn_binding(), this.fn_vehicles());
+        // MP-0335/DE-0015 — every declared input must be bound too
+        check.errors.push(...fn_checkInputBindings(
+            op, this.fn_binding(), this.fn_deploy()?.inputs, this.fn_vehicles()));
+        check.ok = check.errors.length === 0;
+        return check;
     }
 
     /**
@@ -363,6 +371,17 @@ class ClssOpDeploy {
             this.m_compile = out;
             return out;
         }
+        // MP-0335/DE-0015 — substitute bound '$input.' values before
+        // compile; an unbound input was already refused by fn_validate,
+        // a value outside the unit's candidates refuses here
+        const c_in = fn_deployResolveInputs(
+            op, c_binding, this.fn_deploy()?.inputs, this.fn_vehicles());
+        if (!c_in.ok) {
+            out.errors = c_in.errors;
+            this.m_compile = out;
+            return out;
+        }
+        const c_resolvedOp = c_in.op ?? op;
         const byParty = {};
         for (const v of this.fn_vehicles()) byParty[v.party] = v;
 
@@ -383,7 +402,7 @@ class ClssOpDeploy {
             const registry = (firstUnit?.m_Capabilities)
                 ? fn_registryFromUnitCaps(firstUnit.m_Capabilities, parties[0])
                 : fn_registryFromStub();
-            const res = compileOperation(op, { role: roleName, vehicle: cls.cls },
+            const res = compileOperation(c_resolvedOp, { role: roleName, vehicle: cls.cls },
                 { fleet: true, registry });
             if (!res.ok || res.package === undefined) {
                 out.ok = false;
