@@ -1,0 +1,153 @@
+/**
+ * DE-0013 — 'AI instructions' bundle.
+ *
+ * External LLMs cannot or will not fetch URLs, so the guide/schema links
+ * in the starter prompt and fix-up prompt are dead ends for them. This
+ * module packs everything an AI needs into one downloadable zip the
+ * operator attaches to the AI session: the guide page, the JSON schema,
+ * the home_guard worked example, the starter prompt, a README, and —
+ * when the last import validation produced errors — the error list plus
+ * the fix-up prompt text.
+ *
+ * The zip is assembled client-side with a store-only writer (no
+ * compression — the files are a few hundred KB of text), so no npm
+ * dependency is added. MP-0338 moved the writer to
+ * core/mission/package_file/zipStore.ts — the .demission package
+ * shares it; the names are re-exported here for the bundle's users.
+ */
+
+import { fn_crc32 as fn_crc32Impl, fn_zipStore as fn_zipStoreImpl }
+    from '../../../js/core/mission/package_file/zipStore';
+
+/** re-exported: the DE-0013 test + callers keep importing from here. */
+export const fn_crc32 = fn_crc32Impl;
+export const fn_zipStore = fn_zipStoreImpl;
+
+/* ----------------------------------------------------------
+ * last import result — jsc_ai_import_dialog writes here on every
+ * 'validate + load' so the bundle can ship the error lines.
+ * ---------------------------------------------------------- */
+export const js_aiBundleState = {
+    diags: [],      // last validation diags ({path, message, level})
+    foreign: false, // last doc was not de.operation/2 at all
+};
+
+const C_FIXUP_MAX_ERRORS = 30;
+
+/** The text the operator pastes back to the LLM: what failed, and where the format is documented.
+ *  Lives here (with the bundle) — jsc_ai_import_dialog re-exports it. */
+export function fn_fixupPrompt(p_diags, p_foreign) {
+    const c_base = `${window.location.origin}/how_to_build_a_mission`;
+    const c_errs = p_diags.filter((d) => d.level !== 'warning');
+    const c_lines = [
+        'My DroneEngage WebClient could not load the operation you wrote.',
+    ];
+    if (p_foreign === true) {
+        c_lines.push('It is not a de.operation/2 document: the top level must be ONE JSON object whose first members are '
+            + '"fileType": "de_operation", "schema": "de.operation/2" and "op": "<name>" — not wrapped in another key, '
+            + `and with no invented sections or action names. The minimal skeleton at the top of ${c_base} shows the exact shape.`);
+    }
+    c_lines.push('', 'Validator errors:');
+    for (const d of c_errs.slice(0, C_FIXUP_MAX_ERRORS)) {
+        c_lines.push(`- ${d.path !== '' ? `${d.path} — ` : ''}${d.message}`);
+    }
+    if (c_errs.length > C_FIXUP_MAX_ERRORS) c_lines.push(`- … and ${c_errs.length - C_FIXUP_MAX_ERRORS} more`);
+    c_lines.push('',
+        `Please correct it using ${c_base} and ${c_base}/schema.json as reference and send the complete corrected JSON. `
+        + 'If you cannot open those links, tell me and I will paste them here — please do not guess the format.');
+    return c_lines.join('\n');
+}
+
+/* ----------------------------------------------------------
+ * starter prompt — used by the bundle AND by flow_view's
+ * 'copy prompt' button (single definition lives here).
+ * ---------------------------------------------------------- */
+export function fn_starterPrompt() {
+    const c_base = `${window.location.origin}/how_to_build_a_mission`;
+    return 'I want to plan a mission for my own DroneEngage fleet and would like your help writing it. '
+        + `The mission format (de.operation/2) is documented at ${c_base} and its JSON schema is at ${c_base}/schema.json — please use them as reference. `
+        + 'If you cannot open those links, tell me and I will paste them here — please do not guess the format from its name. '
+        + 'Before writing anything, ask me what you need to know: my vehicles and what they carry, what each should do, and where — I will draw the places on the map myself, so use place names like patrol_area or drone_pad, never coordinates. '
+        + 'Then write the operation as JSON with "@name" place references and list anything you had to assume. '
+        + 'I will import it into my DroneEngage WebClient, verify it there and approve it before anything flies.';
+}
+
+/* ----------------------------------------------------------
+ * bundle contents
+ * ---------------------------------------------------------- */
+
+const C_GUIDE_FILES = [
+    { url: '/how_to_build_a_mission/index.md', name: 'how_to_build_a_mission.md' },
+    { url: '/how_to_build_a_mission/schema.json', name: 'schema.json' },
+    { url: '/how_to_build_a_mission/examples/home_guard.operation.json', name: 'examples/home_guard.operation.json' },
+    { url: '/how_to_build_a_mission/examples/home_guard.site.json', name: 'examples/home_guard.site.json' },
+    { url: '/how_to_build_a_mission/examples/home_guard.verify_report.json', name: 'examples/home_guard.verify_report.json' },
+];
+
+const C_README = `DroneEngage AI mission bundle
+=============================
+
+How to use:
+1. Attach this zip (or paste the files) to your AI assistant — it does
+   not need to open any links.
+2. Tell it your mission story in your own words. It should interview
+   you first (vehicles and what they carry, what each should do, where
+   things happen, numbers, who approves launches, legal/safety), then
+   write the mission.
+3. The mission it gives you must be ONE JSON document matching
+   de.operation/2 (see schema.json and the worked example in
+   examples/). If it invents a different document shape, it did not
+   read the guide — send it fixup_prompt.txt or point it at the guide.
+4. Paste the JSON into the WebClient "AI mission…" import box, fix
+   whatever the validator reports, bind the places, approve — nothing
+   flies until you say so.
+
+Files:
+- how_to_build_a_mission.md     the authoring guide (protocol + blocks + rules)
+- schema.json                   the de.operation/2 JSON schema
+- examples/home_guard.*         a complete worked example (operation, site, verify report)
+- prompt.txt                    a ready-made starter prompt you can paste first
+- errors.txt / fixup_prompt.txt only present when a previous import failed validation
+`;
+
+/** Pure entry list — everything except the fetched guide files. */
+export function fn_bundleEntries(p_guideTexts, p_diags, p_foreign) {
+    const c_entries = [{ name: 'README.txt', text: C_README }];
+    for (let i = 0; i < C_GUIDE_FILES.length; i++) {
+        if (p_guideTexts[i] !== null) c_entries.push({ name: C_GUIDE_FILES[i].name, text: p_guideTexts[i] });
+    }
+    c_entries.push({ name: 'prompt.txt', text: fn_starterPrompt() });
+    const c_errs = (p_diags ?? []).filter((d) => d.level !== 'warning');
+    if (c_errs.length > 0) {
+        c_entries.push({
+            name: 'errors.txt',
+            text: c_errs.map((d) => `${d.path !== '' ? `${d.path} — ` : ''}${d.message}`).join('\n'),
+        });
+        c_entries.push({ name: 'fixup_prompt.txt', text: fn_fixupPrompt(p_diags, p_foreign) });
+    }
+    return c_entries;
+}
+
+/** Fetch the guide files, zip everything, download.
+ *  Rejects (no download) if any required file cannot be fetched, so the
+ *  operator never gets an apparently-successful but incomplete zip. */
+export async function fn_downloadAiBundle() {
+    const c_texts = await Promise.all(C_GUIDE_FILES.map(async (f) => {
+        const c_res = await fetch(f.url);
+        if (c_res.ok !== true) {
+            throw new Error(`Could not fetch ${f.url}: ${c_res.status} ${c_res.statusText}`);
+        }
+        return c_res.text();
+    }));
+    const c_entries = fn_bundleEntries(c_texts, js_aiBundleState.diags, js_aiBundleState.foreign);
+    const c_zip = fn_zipStore(c_entries);
+    const c_blob = new Blob([c_zip], { type: 'application/zip' });
+    const c_url = URL.createObjectURL(c_blob);
+    const c_a = document.createElement('a');
+    c_a.href = c_url;
+    c_a.download = 'droneengage_ai_instructions.zip';
+    document.body.appendChild(c_a);
+    c_a.click();
+    c_a.remove();
+    URL.revokeObjectURL(c_url);
+}

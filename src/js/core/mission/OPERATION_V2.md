@@ -30,6 +30,7 @@ the file.
 | `fences` | array | — | operation geofences (P4A-12, Appendix I) — compiled into every package |
 | `places` | object | — | **MP-0297** — named place declarations (`name → place`); geometry bound from a `de.site/1` site file or the places panel; stripped at resolve, never on the wire |
 | `assumptions` | array | — | **MP-0297** — AI-authored assumptions (`{id, text}`) the operator acknowledges before deploy; stripped at resolve |
+| `inputs` | object | — | **MP-0333** — bind-time input declarations (`name → {kind, role, why?, default?}`); `kind` is `<ns>.<resource-class>` on the PF-02 advert surface, `role` names the role whose bound unit supplies the value. Action `with` resource params reference one as the whole-string value `'$input.<name>'`; the resolve pass substitutes the bound value before compile and strips this member — the op stays fleet-agnostic |
 
 `*` `roles` may be omitted only when `missions` is omitted too (an empty op
 is legal). If `missions.<role>` exists, `roles.<role>` must be declared.

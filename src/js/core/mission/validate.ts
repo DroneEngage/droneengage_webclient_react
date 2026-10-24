@@ -28,6 +28,10 @@ import {
     fn_spanM, fn_containsXySimple, type LatLng,
 } from './geo/geoCore';
 import { OP_EVENT_NAMES, SYS_EVENT_PAYLOADS, type Operation } from './types';
+import {
+    fn_inputSlot, fn_scanInputRefs, INPUT_RESOURCE_PARAMS, RE_INPUT_KIND,
+    RE_INPUT_NAME, type InputRefSite,
+} from './inputs/inputs';
 
 export interface ValidationError {
     /** JSON-pointer-ish path, e.g. "missions.cam_scout.wide_search.steps[2]". */
@@ -221,6 +225,9 @@ const PLACE_HINTS = fn_enumSet('placeHint');
 const RE_PLACE_REF = fn_pattern('placeRef');
 const PLACE_KEYS = fn_allowedKeys('place');
 const ASSUMPTION_KEYS = fn_allowedKeys('assumption');
+
+/** MP-0333/0334 — bind-time inputs ($defs.input*, R8 schema-sourced). */
+const INPUT_KEYS = fn_allowedKeys('input');
 
 /** P4A-02 — gate forms: exactly one must be present. */
 const GATE_FORMS = ['event', 'all_of', 'any_of', 'time_at', 'arrive_at'] as const;
@@ -687,6 +694,13 @@ interface EventCtx {
     targetClasses: ReadonlySet<string>;
     /** P4B-01 — the operation declares its search `area` (allocate 'op.area' check). */
     hasArea: boolean;
+    /**
+     * DE-0001/D-0016 — op.area is a declared-but-unbound '@name' place
+     * ref: 'op.area' dependents (allocate region/clip, launch.area) warn
+     * like every unbound-ref check instead of erroring — the resolve
+     * pass still refuses at compile if it stays unbound.
+     */
+    areaPendingBind?: boolean;
     /** P4B-09 — seconds before a pending approval is denied (params.approval_timeout_s, default 120). */
     approvalTimeoutS: number;
     /**
@@ -889,6 +903,13 @@ function fn_checkCapDo(p_do: unknown, p_with: unknown, path: string, ctx: EventC
                 ? fn_checkParams(action, p_with)
                 : fn_checkParamsExpr(action, p_with);
             for (const e of chk.errors) {
+                // MP-0334 — a '$input.<name>' ref is a bind-time
+                // placeholder: it counts as present but skips the
+                // type/min/max check (the bound value resolves before
+                // compile); 'unknown param' still stands
+                if (fn_isObject(p_with) && typeof p_with[e.path] === 'string'
+                    && /^\$input\./.test(p_with[e.path] as string)
+                    && e.message !== 'unknown param') continue;
                 err(`${path}.with.${e.path}`, e.message);
             }
         }
@@ -2023,7 +2044,10 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
             } else if (fn_isExpr(alloc.region)) {
                 fn_checkExprValue(alloc.region, `${apath}.region`, allocRoots, err);
             } else if (alloc.region === 'op.area') {
-                if (!ctx.hasArea) err(`${apath}.region`, `'op.area' needs a declared op area`);
+                if (!ctx.hasArea) {
+                    if (ctx.areaPendingBind) warn(`${apath}.region`, `'op.area' names a place that is still unbound — it resolves when a site binds it`);
+                    else err(`${apath}.region`, `'op.area' needs a declared op area`);
+                }
             } else {
                 err(`${apath}.region`, `literal allocate.region must be 'op.area'${exprHint}`);
             }
@@ -2039,7 +2063,8 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
                     if (fn_isExpr(alloc.clip)) fn_checkExprValue(alloc.clip, `${apath}.clip`, allocRoots, err);
                     else err(`${apath}.clip`, `allocate.clip must be 'op.area'${exprHint}`);
                 } else if (!ctx.hasArea) {
-                    err(`${apath}.clip`, `'op.area' needs a declared op area`);
+                    if (ctx.areaPendingBind) warn(`${apath}.clip`, `'op.area' names a place that is still unbound — it resolves when a site binds it`);
+                    else err(`${apath}.clip`, `'op.area' needs a declared op area`);
                 }
             }
             if (fn_isExpr(alloc.max_n)) {
@@ -2447,6 +2472,8 @@ interface RoleLaunchCtx {
     missionsLib: unknown;
     /** the declared+valid op.area polygon */
     opArea?: LatLng[];
+    /** DE-0001/D-0016 — op.area is a declared-but-unbound '@name' place ref: warn, not error */
+    areaPendingBind?: boolean;
     /** doc.handlers (raw) — geofence must resolve rtl|land (D6) */
     handlers: unknown;
     /** params.launch_min_bat when declared */
@@ -2522,7 +2549,8 @@ function fn_validateRoleLaunch(role: Record<string, unknown>, roleName: string,
     const apath = `${lpath}.area`;
     if (launch.area === 'op.area') {
         if (ctx.opArea === undefined) {
-            err(apath, `launch.area 'op.area' needs a declared op area`);
+            if (ctx.areaPendingBind) warn(apath, `launch.area 'op.area' names a place that is still unbound — it resolves when a site binds it`);
+            else err(apath, `launch.area 'op.area' needs a declared op area`);
         }
     } else if (Array.isArray(launch.area)) {
         let ptsOk = launch.area.length >= 3 && launch.area.length <= 200;
@@ -2697,6 +2725,79 @@ function fn_capPayloadType(p: CapParam): string | undefined {
     const first = map(types[0]);
     if (first === undefined) return undefined;
     return types.every((t) => map(t) === first) ? first : undefined;
+}
+
+/**
+ * MP-0334 (MR-B2) — op.inputs + '$input.<name>' references (INP rules):
+ *   INP-001  error    a ref names no declared input
+ *   INP-002  warning  a declared input is never referenced (REQ-002's
+ *                     shape — intent vs derived truth)
+ *   INP-003  error    a ref outside an action `with` resource param
+ *   INP-004  error    the marker embedded in a larger/ill-formed string
+ *   INP-005  error    a malformed declaration (name/kind/role/default)
+ */
+function fn_validateInputs(doc: Record<string, unknown>, roleNames: ReadonlySet<string>, err: Sink, warn: Sink): void {
+    const declared = new Set<string>();
+    const inputs = doc.inputs;
+    if (inputs !== undefined) {
+        if (!fn_isObject(inputs)) {
+            err('inputs', 'inputs must be an object {name: {kind, role, why?, default?}}');
+        } else {
+            for (const name of Object.keys(inputs)) {
+                const ipath = `inputs.${name}`;
+                if (!RE_INPUT_NAME.test(name)) {
+                    err(ipath, `input name '${name}' must match ${RE_INPUT_NAME.source} (INP-005)`);
+                }
+                const decl = inputs[name];
+                if (!fn_isObject(decl)) {
+                    err(ipath, 'an input declaration must be an object {kind, role, why?, default?} (INP-005)');
+                    continue;
+                }
+                fn_warnUnknownKeys(decl, INPUT_KEYS, ipath, warn);
+                if (typeof decl.kind !== 'string' || !RE_INPUT_KIND.test(decl.kind)) {
+                    err(`${ipath}.kind`, `input kind must be '<ns>.<resource-class>' matching ${RE_INPUT_KIND.source} (INP-005)`);
+                }
+                if (typeof decl.role !== 'string' || !RE_ID.test(decl.role)) {
+                    err(`${ipath}.role`, `input role must be a role name matching ${RE_ID.source} (INP-005)`);
+                } else if (!roleNames.has(decl.role)) {
+                    err(`${ipath}.role`, `input '${name}' binds role '${decl.role}' — not declared in op.roles (INP-005)`);
+                }
+                if (decl.why !== undefined && typeof decl.why !== 'string') {
+                    err(`${ipath}.why`, 'why must be a string (INP-005)');
+                }
+                if (decl.default !== undefined && typeof decl.default !== 'string') {
+                    err(`${ipath}.default`, 'default must be a string resource key (INP-005)');
+                }
+                declared.add(name);
+            }
+        }
+    }
+
+    // '$input.<name>' references — whole-string values on action `with`
+    // resource params only (the INPUT_RESOURCE_PARAMS vocabulary)
+    const sites: InputRefSite[] = [];
+    fn_scanInputRefs(doc, '', sites);
+    const used = new Set<string>();
+    for (const s of sites) {
+        if (s.malformed) {
+            err(s.path, `'$input.' refs are whole values only — no interpolation (INP-004)`);
+            continue;
+        }
+        if (!fn_inputSlot(s.path)) {
+            err(s.path, `'$input.${s.name}' is only allowed inside an action 'with' resource param (${[...INPUT_RESOURCE_PARAMS].join('/')}) (INP-003)`);
+            continue;
+        }
+        if (s.name !== undefined && !declared.has(s.name)) {
+            err(s.path, `input ref '$input.${s.name}' is not declared in op.inputs (INP-001)`);
+            continue;
+        }
+        if (s.name !== undefined) used.add(s.name);
+    }
+    for (const name of declared) {
+        if (!used.has(name)) {
+            warn(`inputs.${name}`, `input '${name}' is declared but never referenced — declare the intent or drop it (INP-002)`);
+        }
+    }
 }
 
 export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegistry; registryRole?: string }): ValidationResult {
@@ -2997,6 +3098,9 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     // resolved op matches an inline polygon exactly.
     let hasArea = false;
     let opAreaPoly: LatLng[] | undefined;
+    // DE-0001/D-0016 — set when op.area is a declared-but-unbound '@name'
+    // ref: 'op.area' dependents warn instead of erroring (unbound-ref rule)
+    let areaPendingBind = false;
     if (doc.area !== undefined) {
         if (fn_checkPlaceSlot(doc.area, 'area', PLACE_SLOT_POLY, 'op area', places, err, warn)) {
             // a '@name' ref — fn_checkPlaceSlot guarantees a bound
@@ -3015,6 +3119,10 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     hasArea = true;
                     opAreaPoly = poly;
                 }
+            } else {
+                const c_areaDecl = places?.get((doc.area as string).slice(1));
+                areaPendingBind = c_areaDecl !== undefined && !c_areaDecl.bound
+                    && PLACE_SLOT_POLY.includes(c_areaDecl.type);
             }
         } else if (!Array.isArray(doc.area)) {
             err('area', 'area must be an array of [lat,lng] points (3..200, convex, at most 20 km across)');
@@ -3155,6 +3263,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
             roleNames: new Set(Object.keys(roles)),
             missionsLib: undefined,
             opArea: hasArea ? opAreaPoly : undefined,
+            areaPendingBind,
             handlers: doc.handlers,
             launchMinBat: fn_isObject(doc.params) && fn_isNum(doc.params.launch_min_bat)
                 ? doc.params.launch_min_bat : undefined,
@@ -3191,6 +3300,9 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
         }
     }
 
+    // MP-0334 — declared bind-time inputs + '$input.<name>' references.
+    fn_validateInputs(doc, roleNames, err, warn);
+
     // Mission libraries per role.
     const allMissionIds = new Set<string>();
     // P4A-02 — roles whose missions are ALL sensor missions (or that have
@@ -3226,6 +3338,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     targetEvents,
                     targetClasses,
                     hasArea,
+                    areaPendingBind,
                     approvalTimeoutS,
                     places,
                     roleRequires: fn_isObject(roleObj)
@@ -3342,7 +3455,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     }
     // P4A-02 — phases/end rules check wait events at root scope (no
     // roleRequires — they are not inside a role library).
-    const rootCtx: EventCtx = { declared, sticky, roles: roleNames, roleMax, registry, targetEvents, targetClasses, hasArea, approvalTimeoutS };
+    const rootCtx: EventCtx = { declared, sticky, roles: roleNames, roleMax, registry, targetEvents, targetClasses, hasArea, areaPendingBind, approvalTimeoutS };
 
     // Phases (no execution semantics in P1 — carried to the package).
     if (doc.phases !== undefined) {

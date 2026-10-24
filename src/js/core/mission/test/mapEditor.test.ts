@@ -127,6 +127,11 @@ describe('P6-03 — mapProjection draws the op document', () => {
         expect(holds[0].holdLabel).toContain('45s');
         expect(holds[0].holdLabel).toContain('rtl');
         expect(main.tracks.length).toBeGreaterThanOrEqual(1);
+        // a track is a line — 'scan' has one positioned step, so it
+        // paints no track (the mark covers it); a 1-vertex polyline
+        // crashes leaflet-pm's snap scan and kills every draw
+        expect(scan.tracks).toHaveLength(0);
+        expect(scan.marks).toHaveLength(1);
         // sensor/template distinction — 'scan' is a flight mission here
         expect(scan.kind).toBe('flight');
     });

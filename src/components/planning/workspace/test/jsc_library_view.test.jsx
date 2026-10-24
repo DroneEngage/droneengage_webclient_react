@@ -18,6 +18,7 @@ import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_operation } from '../../../../js/plan/js_operation.js';
 import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../../js/events/js_eventList.js';
+import { fn_saveFleet } from '../../../../js/plan/js_templates.js';
 
 // checked at act() call time — safe to set after the imports
 window.IS_REACT_ACT_ENVIRONMENT = true;
@@ -81,6 +82,53 @@ const USER_TPL_DOC = {
     },
 };
 
+/** MP-0341 — a saved home_guard-style op template (rover ×1, copter ×1;
+ *  the copter's warn mission does sound.say). */
+const HOME_GUARD_TPL = {
+    fileType: 'de_template',
+    schema: 'de.template/1',
+    kind: 'operation',
+    id: 'home_guard',
+    title: 'Home guard',
+    body: {
+        fileType: 'de_operation', schema: 'de.operation/2', op: 'home_guard',
+        roles: {
+            guard_rover: { count: 1, vehicle: 'rover', requires: ['camera'] },
+            drone_guard: { count: 1, vehicle: 'copter', requires: ['camera'] },
+        },
+        missions: {
+            guard_rover: { watch: { trigger: 'op.start', end: 'hold',
+                steps: [{ id: 'snap', do: 'camera.capture' }] } },
+            drone_guard: {
+                patrol: { trigger: 'op.start', end: 'rtl', steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'r', nav: 'rtl' }] },
+                warn: { trigger: 'manual', end: 'hold',
+                    steps: [{ id: 'say', do: 'sound.say' }] },
+            },
+        },
+    },
+};
+
+/** fleets for the fits-my-fleet badge — the second drops 'sound'. */
+const FLEET_OK = {
+    fileType: 'de_fleet', schema: 'de.fleet/1',
+    units: {
+        yard_bot: { vehicle: 'rover', caps: { camera: { actions: ['capture'] } } },
+        sky_one: { vehicle: 'copter', caps: {
+            camera: { actions: ['capture'] },
+            sound: { actions: ['say'] },
+        } },
+    },
+};
+const FLEET_NO_SOUND = {
+    fileType: 'de_fleet', schema: 'de.fleet/1',
+    units: {
+        yard_bot: { vehicle: 'rover', caps: { camera: { actions: ['capture'] } } },
+        sky_one: { vehicle: 'copter', caps: { camera: { actions: ['capture'] } } },
+    },
+};
+
 const m_roots = [];
 
 function renderLib() {
@@ -117,6 +165,7 @@ afterEach(() => {
         js_opStore.fn_dispatch({ type: 'reset' });
     });
     document.body.innerHTML = '';
+    window.localStorage.clear();
     mockFacade = null;
     mockVehicle = null;
 });
@@ -333,5 +382,65 @@ describe('ClssLibraryView', () => {
         expect(c_saved.args.o.meta.ver).toBe(1);
         expect(c_saved.args.data.id).toBe('my_op_tpl');
         expect(c_saved.args.data.body.op).toBe('lib_test');
+    });
+
+    /**
+     * MP-0341 (MR-E2) — the operation-template card shows the derived
+     * role summary and, with a saved fleet, the fits/missing badge.
+     * Helper: list a stub row, select it, deliver the full doc.
+     */
+    function fn_loadHomeGuard(p_view, p_calls) {
+        act(() => {
+            js_eventEmitter.fn_dispatch(js_event.EE_Mission_Loaded, {
+                list: true, rq: p_calls.listRq,
+                missions: [{ missionId: 'rowhg', name: 'Home guard',
+                    kind: 'de_operation', version: 1,
+                    meta: { template: true, tkind: 'operation',
+                        template_id: 'home_guard', title: 'Home guard',
+                        tags: [], needs: [] } }],
+            });
+        });
+        fn_click(fn_card(p_view, 'home_guard'));
+        act(() => {
+            js_eventEmitter.fn_dispatch(js_event.EE_Mission_Loaded, {
+                rq: p_calls.loadRq,
+                mission: { missionId: 'rowhg', name: 'Home guard',
+                    kind: 'de_operation', data: HOME_GUARD_TPL },
+            });
+        });
+    }
+
+    test("operation template card shows 'rover ×1, copter ×1' + the fleet badge", () => {
+        const c_calls = { listRq: null, loadRq: null };
+        mockFacade = {
+            API_listMissions: (o) => { c_calls.listRq = o.rq; },
+            API_loadMission: (u, id, o) => { c_calls.loadRq = o.rq; },
+        };
+        fn_saveFleet(FLEET_OK);
+        const { view } = renderLib();
+        fn_loadHomeGuard(view, c_calls);
+        const card = fn_card(view, 'home_guard');
+        expect(card.querySelector('[data-role="lib-roles"]').textContent)
+            .toContain('rover ×1, copter ×1');
+        const badge = card.querySelector('[data-role="lib-fleet-fit"]');
+        expect(badge).not.toBeNull();
+        expect(badge.textContent).toContain('fits your fleet');
+    });
+
+    test('the badge flips to missing when the saved fleet lacks a used capability', () => {
+        const c_calls = { listRq: null, loadRq: null };
+        mockFacade = {
+            API_listMissions: (o) => { c_calls.listRq = o.rq; },
+            API_loadMission: (u, id, o) => { c_calls.loadRq = o.rq; },
+        };
+        fn_saveFleet(FLEET_NO_SOUND);
+        const { view } = renderLib();
+        fn_loadHomeGuard(view, c_calls);
+        const badge = fn_card(view, 'home_guard')
+            .querySelector('[data-role="lib-fleet-fit"]');
+        expect(badge).not.toBeNull();
+        // fn_fitFleet names the missing ns + the step that needs it
+        expect(badge.textContent).toContain('sound');
+        expect(badge.textContent).toContain('warn.say');
     });
 });

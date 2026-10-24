@@ -9,6 +9,9 @@
  * component only renders state and calls the store APIs.
  *
  * Steps:
+ *   req     MR-E3 — the mission's de.requirements/1 sheet + live-fleet
+ *           fit, shown before the bind matrix (a wizard view, not a
+ *           DEPLOY_STEPS step: the step arithmetic is core's)
  *   bind    roles × online-unit list with fit reasons + Suggest
  *   verify  the full P5 verifier over the store binding (incl. the
  *           dynamic Worker checks at the deploy anchor count — the
@@ -42,6 +45,12 @@ import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_fleetClock } from '../../../js/fleet/js_fleetClock.js';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { fn_roleCountRange } from '../../../js/core/mission/deploy/binding';
+import {
+    fn_checkInputBindings, fn_inputBindState,
+} from '../../../js/core/mission/deploy/inputBindings';
+import { fn_deriveRequirements } from '../../../js/core/mission/requirements/requirements';
+import { fn_fleetFromVehicles } from '../../../js/core/mission/fleet/fleet';
+import { fn_fitFleet } from '../../../js/core/mission/fleet/fit';
 import {
     fn_deployNextStep, fn_deployBack, fn_deployGoto, fn_deployStepIndex,
     DEPLOY_STEPS,
@@ -145,11 +154,18 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
     const [m_hoverCell, setHoverCell] = useState(null);
     /** P4F-06 — per-party authorize-card inputs {typed, validS, mapOn}. */
     const [m_launchForm, setLaunchForm] = useState({});
+    /** MR-E3 — the requirements page shows until the operator Next's
+     *  past it; a different op document re-opens it. */
+    const [m_reqSeen, setReqSeen] = useState(false);
     const m_prevStep = useRef(c_deploy.step);
 
     // a GCS reload restores the persisted wizard record once the SAME
     // operation is loaded (fn_restore is op-hash gated — safe to nudge)
     useEffect(() => { js_opDeploy.fn_restore(); }, []);
+
+    // MR-E3 — loading/committing a different op re-opens the
+    // requirements page (what the mission needs may have changed)
+    useEffect(() => { setReqSeen(false); }, [c_op]);
 
     // countdown/armed display tick — 1 s repaint while mounted
     useEffect(() => {
@@ -178,12 +194,33 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
     const c_warnings = c_findings.filter((f) => f.sev === 'warning');
     const c_infos = c_findings.filter((f) => f.sev === 'info');
     const c_dynRunning = js_opVerify.fn_dynRunning();
+    /** MR-B3 — bind-time inputs: picker state per declared input
+     *  (candidates from the bound unit's advertised resources) and the
+     *  deploy gate — every input bound, none outside the candidates. */
+    const c_inputStates = (c_op !== null && c_op !== undefined)
+        ? fn_inputBindState(c_op, c_deploy.binding, c_deploy.inputs, c_vehicles)
+        : [];
+    const c_inputsErrors = (c_op !== null && c_op !== undefined)
+        ? fn_checkInputBindings(c_op, c_deploy.binding, c_deploy.inputs, c_vehicles)
+        : [];
+    const c_inputsOk = c_inputStates.every((s) => s.bound && !s.invalid);
+    /** MR-E3 — the requirements page stands in for the bind matrix
+     *  while the wizard is at 'bind' and the sheet is unseen. */
+    const c_showReq = c_deploy.step === 'bind' && c_op !== null && c_op !== undefined && !m_reqSeen;
 
     /* ------------------------------- handlers ------------------------------- */
 
     const fn_onToggle = useCallback((p_role, p_party) => {
         js_opDeploy.fn_toggleBound(p_role, p_party);
     }, []);
+
+    /** MR-B3 — record a bind-time input pick on the deploy record. */
+    const fn_onInput = useCallback((p_name, p_value) => {
+        const c_next = { ...(c_deploy.inputs ?? {}) };
+        if (p_value === '') delete c_next[p_name];
+        else c_next[p_name] = p_value;
+        js_opDeploy.fn_setDeploy({ inputs: c_next });
+    }, [c_deploy]);
 
     const fn_onBack = useCallback(() => {
         js_opDeploy.fn_setDeploy(fn_deployBack(c_deploy));
@@ -201,8 +238,14 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
      */
     const fn_onNext = useCallback(() => {
         setStepErrors([]);
+        if (c_deploy.step === 'bind' && !m_reqSeen && c_op !== null && c_op !== undefined) {
+            // MR-E3 — requirements page acknowledged: show the matrix
+            setReqSeen(true);
+            return;
+        }
         if (c_deploy.step === 'bind') {
-            if (!c_gates.bindingOk) return;
+            // MR-B3 — deploy stays blocked until every input is bound
+            if (!c_gates.bindingOk || !c_inputsOk) return;
             // entering verify: full re-verify + the dynamic Worker run
             // against THIS binding (deploy = the full 20 anchors)
             js_opVerify.fn_verifyNow(c_deploy.binding);
@@ -221,7 +264,7 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
         if (c_deploy.step === 'prepare' && c_gates.allReady) {
             js_opDeploy.fn_setDeploy({ step: 'start' });
         }
-    }, [c_deploy, c_gates]);
+    }, [c_deploy, c_gates, c_op, m_reqSeen, c_inputsOk]);
 
     const fn_onReverify = useCallback(() => {
         js_opVerify.fn_verifyNow(c_deploy.binding);
@@ -276,6 +319,88 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
 
     /* ------------------------------- sections ------------------------------- */
 
+    /**
+     * MR-E3 — the requirements page: the derived de.requirements/1
+     * sheet against the live fleet snapshot (fn_fitFleet — the same
+     * matching rules the bind matrix runs). The operator sees what the
+     * mission needs, why, and which roles the online units already
+     * satisfy, before binding anything.
+     */
+    const fn_renderReq = () => {
+        const c_sheet = fn_deriveRequirements(c_op);
+        const c_fit = fn_fitFleet(c_sheet, fn_fleetFromVehicles(c_vehicles));
+        const c_roleNames = Object.keys(c_sheet.roles);
+        const c_places = Object.keys(c_sheet.places ?? {});
+        const c_duties = c_sheet.operator_duties ?? [];
+        return (
+            <div data-role="step-req">
+                <div className="d-flex align-items-center mb-2">
+                    <strong>{fn_T('reqTitle', 'Mission requirements')}</strong>
+                    <span className="ms-2 small text-secondary">
+                        {fn_T('reqTip', 'what the mission needs and why — before choosing units')}
+                    </span>
+                </div>
+                <div className="table-responsive">
+                    <table className="bind-grid" data-role="req-roles">
+                        <thead>
+                            <tr>
+                                <th className="bind-corner"></th>
+                                <th>{fn_T('metaRequired', 'required')}</th>
+                                <th>{fn_T('metaVehicle', 'vehicle')}</th>
+                                <th>{fn_T('requires', 'requires')}</th>
+                                <th>{fn_T('reqFit', 'fleet')}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {c_roleNames.map((c_roleName) => {
+                                const c_role = c_sheet.roles[c_roleName];
+                                const c_roleFit = c_fit.roles[c_roleName];
+                                const c_caps = (c_role?.capabilities ?? [])
+                                    .filter((cap) => cap.because.some((b) => b.what !== 'declared in role.requires'));
+                                const c_bad = (c_roleFit?.reasons ?? []).filter((r) => !r.ok);
+                                return (
+                                    <tr key={c_roleName} data-role="req-role" data-role-name={c_roleName}>
+                                        <td className="bind-unit-name">{c_roleName}</td>
+                                        <td>{c_role.count.min === c_role.count.max
+                                            ? c_role.count.min : `${c_role.count.min}-${c_role.count.max}`}</td>
+                                        <td>{c_role.vehicle}</td>
+                                        <td>{c_caps.length === 0 ? '—' : c_caps.map((cap) => fn_reqIcon(cap.ns))}</td>
+                                        <td>
+                                            {c_roleFit?.fit === true
+                                                ? <span className="badge bg-success" data-role="req-fit">
+                                                    {fn_T('reqFitOk', 'fits the fleet')}
+                                                    {c_roleFit.units.length > 0 ? ` — ${c_roleFit.units.join(', ')}` : ''}
+                                                </span>
+                                                : <span className="badge bg-warning text-dark" data-role="req-fit"
+                                                    title={c_bad.map((r) => r.text).join('\n')}>
+                                                    {c_vehicles.length === 0
+                                                        ? fn_T('reqNoUnits', 'no units online')
+                                                        : fn_T('reqFitBad', 'not satisfied')}
+                                                </span>}
+                                            {c_bad.length > 0 && (
+                                                <div className="small text-warning">
+                                                    {c_bad.map((r, i) => <div key={i}>{r.text}</div>)}
+                                                </div>)}
+                                        </td>
+                                    </tr>);
+                            })}
+                            {c_roleNames.length === 0 && (
+                                <tr><td colSpan={5} className="text-muted">{fn_T('reqNoRoles', 'the operation declares no roles')}</td></tr>)}
+                        </tbody>
+                    </table>
+                </div>
+                {c_places.length > 0 && (
+                    <div className="mt-2 small" data-role="req-places">
+                        <i className="bi bi-geo-alt me-1" />{fn_T('reqPlaces', 'places to draw')}: {c_places.join(', ')}
+                    </div>)}
+                {c_duties.length > 0 && (
+                    <div className="mt-1 small" data-role="req-duties">
+                        <i className="bi bi-person-check me-1" />{fn_T('reqDuties', 'operator duties')}: {c_duties.map((d) => d.why).join(' · ')}
+                    </div>)}
+            </div>
+        );
+    };
+
     const fn_renderBind = () => {
         const c_roles = Object.keys(c_op?.roles ?? {});
         const c_partyRole = js_opDeploy.fn_partyRole();
@@ -309,7 +434,14 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                     className={`bind-cell ${c_boundHere ? 'bind-cell-bound' : (c_bad.length === 0 ? 'bind-cell-fit' : 'bind-cell-block')}`}
                     title={c_title}
                     data-role="bind-cell" data-party={v.party} data-role-name={roleName}
+                    role="button" tabIndex={0}
                     onClick={() => fn_onToggle(roleName, v.party)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            fn_onToggle(roleName, v.party);
+                        }
+                    }}
                     onMouseEnter={() => setHoverCell({ party: v.party, role: roleName })}
                     onMouseLeave={() => setHoverCell(null)}>
                     {c_boundHere
@@ -402,7 +534,7 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                                                     title={fn_T('noSupervisorTip', 'no supervisor — cannot hold a deploy package')} />)}
                                             {v.deVersion !== undefined && (
                                                 <span className="badge bg-secondary me-1">{v.deVersion}</span>)}
-                                            {v.isStatic === true ? 'static' : (v.vehicleClass ?? '?')}
+                                            {v.isStatic === true ? fn_T('vehicleStatic', 'static') : (v.vehicleClass ?? '?')}
                                             {' '}
                                             {v.pkgSchemas === undefined
                                                 ? <i className="bi bi-question-circle" title={fn_T('pkgSchemaTip', 'package schemas the unit accepts')} />
@@ -430,9 +562,45 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                     {' · '}<i className="bi bi-dash bind-cell-block" /> {fn_T('lgBlock', 'blocked + missing cap icons')}
                     {' · '}<i className="bi bi-exclamation-octagon text-danger" /> {fn_T('noSupervisor', 'no supervisor')}
                 </div>
+                {c_inputStates.length > 0 && (
+                    <div className="mt-2" data-role="bind-inputs">
+                        <div className="small text-secondary mb-1">
+                            {fn_T('bindInputs', 'Unit-specific values the mission needs')}
+                        </div>
+                        {c_inputStates.map((s) => (
+                            <div key={s.name} className="d-flex align-items-center mb-1"
+                                data-role="bind-input" data-input={s.name}>
+                                <span className="me-2">{s.name}
+                                    <span className="text-secondary ms-1">({s.decl.role})</span></span>
+                                <select className="form-select form-select-sm w-auto"
+                                    data-role="bind-input-select"
+                                    value={s.value ?? ''}
+                                    onChange={(e) => fn_onInput(s.name, e.target.value)}>
+                                    <option value="">
+                                        {s.party === undefined
+                                            ? fn_T('inputNoUnit', '— bind a unit first —')
+                                            : fn_T('inputPick', '— pick —')}
+                                    </option>
+                                    {(s.candidates ?? []).map((k) => (
+                                        <option key={k} value={k}>{k}</option>))}
+                                    {s.bound && !(s.candidates ?? []).includes(s.value) && (
+                                        <option value={s.value}>{s.value}</option>)}
+                                </select>
+                                <span className="small text-secondary ms-2">{s.decl.why ?? ''}</span>
+                                {s.invalid && (
+                                    <span className="small text-danger ms-2">
+                                        {fn_T('inputBad', 'not on this unit')}
+                                    </span>)}
+                            </div>))}
+                    </div>)}
                 {c_check.errors.length > 0 && (
                     <div className="alert alert-danger py-1 small" data-role="bind-errors">
                         {c_check.errors.map((e, i) => (
+                            <div key={i}>{e.path}: {e.message}</div>))}
+                    </div>)}
+                {c_inputsErrors.length > 0 && (
+                    <div className="alert alert-danger py-1 small" data-role="bind-input-errors">
+                        {c_inputsErrors.map((e, i) => (
                             <div key={i}>{e.path}: {e.message}</div>))}
                     </div>)}
             </div>
@@ -890,6 +1058,18 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
 
             {/* step pills — clicks may only go backwards (goto clamps) */}
             <ul className="nav nav-pills mb-2" data-role="deploy-steps">
+                {/* MR-E3 — requirements pill while the wizard is at bind;
+                    clicking it re-opens the sheet (it is a view, not a
+                    DEPLOY_STEPS step, so it lives outside the map) */}
+                {c_deploy.step === 'bind' && c_op !== null && c_op !== undefined && (
+                    <li className="nav-item">
+                        <button type="button"
+                            className={`nav-link py-0 px-2 me-1 ${c_showReq ? 'active' : ''}`}
+                            data-role="deploy-step" data-step="req"
+                            onClick={() => setReqSeen(false)}>
+                            {fn_T('stepReq', '0 · Requirements')}
+                        </button>
+                    </li>)}
                 {DEPLOY_STEPS.map((s) => {
                     const c_i = fn_deployStepIndex(s);
                     return (
@@ -912,7 +1092,8 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                         <div key={i}>{e.path !== '' ? `${e.path}: ` : ''}{e.message}</div>))}
                 </div>)}
 
-            {c_deploy.step === 'bind' && fn_renderBind()}
+            {c_showReq && fn_renderReq()}
+            {c_deploy.step === 'bind' && !c_showReq && fn_renderBind()}
             {c_deploy.step === 'verify' && fn_renderVerify()}
             {c_deploy.step === 'prepare' && fn_renderPrepare()}
             {c_deploy.step === 'start' && fn_renderStart()}
@@ -926,7 +1107,8 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                     {fn_T('wizBack', 'Back')}
                 </button>
                 <button type="button" className="btn btn-primary btn-sm"
-                    data-role="deploy-next" disabled={c_nextStep === null || c_deploy.step === 'start'}
+                    data-role="deploy-next"
+                    disabled={!c_showReq && (c_nextStep === null || c_deploy.step === 'start')}
                     onClick={fn_onNext}>
                     {c_deploy.step === 'verify' ? fn_T('prepare', 'PREPARE fleet') : fn_T('wizNext', 'Next')}
                 </button>

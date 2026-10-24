@@ -40,7 +40,16 @@ const C_SPEEDS = [10, 60, 120];
 /* MP-0250 — the 'Build with AI' starter prompt, copied to clipboard.
  *  Written for any LLM: roles → missions → named places, emit the
  *  de.operation/2 doc with '@name' refs and an assumptions list. */
-const C_STARTER_PROMPT = 'Build me a DroneEngage operation. Interview me for anything you need: the vehicles (roles), what each one does (missions made of nav, gate, branch, emit, do and pattern steps), and where things happen — name places like patrol_area or drone_pad instead of coordinates. Emit a de.operation/2 JSON that uses "@name" place references for positions, and list everything you assumed under "assumptions".';
+/** Written in the user's voice: the user sets the task, the guide is only cited as documentation. */
+function fn_starterPrompt() {
+    const c_base = `${window.location.origin}/how_to_build_a_mission`;
+    return 'I want to plan a mission for my own DroneEngage fleet and would like your help writing it. '
+        + `The mission format (de.operation/2) is documented at ${c_base} and its JSON schema is at ${c_base}/schema.json — please use them as reference. `
+        + 'If you cannot open those links, tell me and I will paste them here — please do not guess the format from its name. '
+        + 'Before writing anything, ask me what you need to know: my vehicles and what they carry, what each should do, and where — I will draw the places on the map myself, so use place names like patrol_area or drone_pad, never coordinates. '
+        + 'Then write the operation as JSON with "@name" place references and list anything you had to assume. '
+        + 'I will import it into my DroneEngage WebClient, verify it there and approve it before anything flies.';
+}
 
 /** '@name' badges for the op's declared places + the AI help pair. */
 function fn_placeBadges(p_op) {
@@ -73,7 +82,7 @@ function fn_aiHelp(p_copied, p_setCopied) {
                     p_setCopied(true);
                     setTimeout(() => p_setCopied(false), 1500);
                     if (navigator.clipboard !== undefined && navigator.clipboard !== null) {
-                        navigator.clipboard.writeText(C_STARTER_PROMPT).catch(() => {});
+                        navigator.clipboard.writeText(fn_starterPrompt()).catch(() => {});
                     }
                 }}>
                 {p_copied === true ? fn_T('aiCopied', 'copied') : fn_T('aiCopy', 'copy prompt')}</button>

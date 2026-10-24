@@ -71,6 +71,7 @@ import { fn_missionIsSensor } from '../../../js/core/mission/validate';
 import { fn_isPlaceRef, fn_placeGeometry } from '../../../js/core/mission/places/places';
 import opSchema from '../../../js/core/mission/operation.v2.schema.json';
 
+import { fn_starterPrompt } from './jsc_ai_bundle.js';
 import { ClssSensorMissionEditor } from '../mission/jsc_ctrl_sensor_mission_editor.jsx';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 import { ClssSaveTemplateDialog } from './jsc_template_save_dialog.jsx';
@@ -237,16 +238,15 @@ function fn_stepPlaceControl(p_op, p_step, p_onPatch, p_ro) {
 }
 
 /* MP-0250 — the 'Build with AI' starter prompt, copied to clipboard.
- *  Written for any LLM: roles → missions → named places, emit the
- *  de.operation/2 doc with '@name' refs and an assumptions list. */
-const C_STARTER_PROMPT = 'Build me a DroneEngage operation. Interview me for anything you need: the vehicles (roles), what each one does (missions made of nav, gate, branch, emit, do and pattern steps), and where things happen — name places like patrol_area or drone_pad instead of coordinates. Emit a de.operation/2 JSON that uses "@name" place references for positions, and list everything you assumed under "assumptions".';
+ *  The text generator lives in jsc_ai_bundle.js (the 'AI instructions'
+ *  zip packs the same prompt as prompt.txt). */
 
 /** Copy the starter prompt; show 'copied' briefly. */
 function fn_copyStarterPrompt(p_setCopied) {
     p_setCopied(true);
     setTimeout(() => p_setCopied(false), 1500);
     if (navigator.clipboard !== undefined && navigator.clipboard !== null) {
-        navigator.clipboard.writeText(C_STARTER_PROMPT).catch(() => {});
+        navigator.clipboard.writeText(fn_starterPrompt()).catch(() => {});
     }
 }
 

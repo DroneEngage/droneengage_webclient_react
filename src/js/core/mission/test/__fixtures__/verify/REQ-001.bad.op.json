@@ -1,0 +1,18 @@
+{
+    "_note": "MP-0331 — REQ-001 BAD: role 'eye' invokes camera.capture but its requires omits 'camera'.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "req001_bad",
+    "roles": { "eye": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "eye": {
+            "snap": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "s", "do": "camera.capture" }
+                ]
+            }
+        }
+    }
+}

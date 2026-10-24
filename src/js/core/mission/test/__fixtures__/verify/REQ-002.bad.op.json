@@ -1,0 +1,18 @@
+{
+    "_note": "MP-0331 — REQ-002 BAD: role 'eye' requires 'sound' but no mission uses it (camera is used).",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "req002_bad",
+    "roles": { "eye": { "count": 1, "vehicle": "copter", "requires": ["camera", "sound"] } },
+    "missions": {
+        "eye": {
+            "snap": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "s", "do": "camera.capture" }
+                ]
+            }
+        }
+    }
+}

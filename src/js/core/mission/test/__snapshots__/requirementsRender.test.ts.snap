@@ -1,0 +1,45 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`fn_renderRequirements — home_guard renders the worked example (snapshot) 1`] = `
+"# Mission requirements — home_guard
+
+> a rover patrols the yard and detects intruders; on a person detection the guard drone launches, orbits the intruder, flashes a strobe and warns 'GET OUT OF AREA' — the launch and every activation need operator approval
+
+Any fleet that can field the units below can fly this operation —
+capability namespaces are what each unit must advertise; the
+places are shapes the site still has to draw.
+
+## Units needed
+
+### rover_scout — **1 rover**, starts airborne
+
+- limits: endurance n/a · range n/a · ceiling 2 m
+- **camera** *(declared in requires — no step uses it)*
+- **perceive** — actions: perceive.configure; classes: person — perceive (classes: person, min_conf 0.6) — 'watch' step 'det'
+
+### drone_guard — **1 copter**, starts on the ground, may launch unattended
+
+- unattended launch envelope: ≤ 60 m alt · ≤ 500 m from home · ≤ 15m 0s airborne · battery ≥ 60% · area op.area · missions: follow_intruder · sources: gcs · ≤ 1 launches per grant
+- limits: endurance n/a · range n/a · battery ≥ 60% at launch · ceiling 60 m
+- **camera** *(declared in requires — no step uses it)*
+- **gpio** — actions: gpio.write; resources: strobe_light — do gpio.write — 'warn' step 'flash'; on_exit gpio.write [0] — 'warn'
+- **sound** — actions: sound.say — do sound.say — 'warn' step 'say'
+
+## Places to draw
+
+- **home_pad** — point (pad) — nav land — 'return_home' step 'land_pad'
+- **yard_gate** — point (staging) — nav wp — 'patrol' step 'enter'
+- **yard** — polygon (patrol) — op.area; fence yard_bounds
+- **patrol_route** — route (patrol) — pattern corridor — 'patrol' step 'lap'
+
+## Operator duties
+
+- approve mission activation — role 'drone_guard' 'follow_intruder' — mission 'follow_intruder' activation needs operator approval
+- start a mission manually — role 'drone_guard' 'return_home' — mission 'return_home' activates on a manual GCS fire only
+- approve unattended launch — role 'drone_guard' — role 'drone_guard' may auto-launch — every launch grant needs a live approval
+- fire an event manually — 'alert.all_clear' — nothing in the plan produces 'alert.all_clear' — a manual GCS fire releases end.on
+- acknowledge an assumption — 'a1' — orbit radius 60 m and altitude 40 m are workable defaults for a home yard
+- acknowledge an assumption — 'a2' — an intruder stays inside the yard boundary while being followed — the keep-inside fence ends the follow at the edge
+- acknowledge an assumption — 'a3' — 'strobe_light' is the configured de_rpi_gpio pin name for the warning flash
+"
+`;
