@@ -45,6 +45,9 @@ import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_fleetClock } from '../../../js/fleet/js_fleetClock.js';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { fn_roleCountRange } from '../../../js/core/mission/deploy/binding';
+import {
+    fn_checkInputBindings, fn_inputBindState,
+} from '../../../js/core/mission/deploy/inputBindings';
 import { fn_deriveRequirements } from '../../../js/core/mission/requirements/requirements';
 import { fn_fleetFromVehicles } from '../../../js/core/mission/fleet/fleet';
 import { fn_fitFleet } from '../../../js/core/mission/fleet/fit';
@@ -191,6 +194,16 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
     const c_warnings = c_findings.filter((f) => f.sev === 'warning');
     const c_infos = c_findings.filter((f) => f.sev === 'info');
     const c_dynRunning = js_opVerify.fn_dynRunning();
+    /** MR-B3 — bind-time inputs: picker state per declared input
+     *  (candidates from the bound unit's advertised resources) and the
+     *  deploy gate — every input bound, none outside the candidates. */
+    const c_inputStates = (c_op !== null && c_op !== undefined)
+        ? fn_inputBindState(c_op, c_deploy.binding, c_deploy.inputs, c_vehicles)
+        : [];
+    const c_inputsErrors = (c_op !== null && c_op !== undefined)
+        ? fn_checkInputBindings(c_op, c_deploy.binding, c_deploy.inputs, c_vehicles)
+        : [];
+    const c_inputsOk = c_inputStates.every((s) => s.bound && !s.invalid);
     /** MR-E3 — the requirements page stands in for the bind matrix
      *  while the wizard is at 'bind' and the sheet is unseen. */
     const c_showReq = c_deploy.step === 'bind' && c_op !== null && c_op !== undefined && !m_reqSeen;
@@ -200,6 +213,14 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
     const fn_onToggle = useCallback((p_role, p_party) => {
         js_opDeploy.fn_toggleBound(p_role, p_party);
     }, []);
+
+    /** MR-B3 — record a bind-time input pick on the deploy record. */
+    const fn_onInput = useCallback((p_name, p_value) => {
+        const c_next = { ...(c_deploy.inputs ?? {}) };
+        if (p_value === '') delete c_next[p_name];
+        else c_next[p_name] = p_value;
+        js_opDeploy.fn_setDeploy({ inputs: c_next });
+    }, [c_deploy]);
 
     const fn_onBack = useCallback(() => {
         js_opDeploy.fn_setDeploy(fn_deployBack(c_deploy));
@@ -223,7 +244,8 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
             return;
         }
         if (c_deploy.step === 'bind') {
-            if (!c_gates.bindingOk) return;
+            // MR-B3 — deploy stays blocked until every input is bound
+            if (!c_gates.bindingOk || !c_inputsOk) return;
             // entering verify: full re-verify + the dynamic Worker run
             // against THIS binding (deploy = the full 20 anchors)
             js_opVerify.fn_verifyNow(c_deploy.binding);
@@ -242,7 +264,7 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
         if (c_deploy.step === 'prepare' && c_gates.allReady) {
             js_opDeploy.fn_setDeploy({ step: 'start' });
         }
-    }, [c_deploy, c_gates, c_op, m_reqSeen]);
+    }, [c_deploy, c_gates, c_op, m_reqSeen, c_inputsOk]);
 
     const fn_onReverify = useCallback(() => {
         js_opVerify.fn_verifyNow(c_deploy.binding);
@@ -540,9 +562,45 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                     {' · '}<i className="bi bi-dash bind-cell-block" /> {fn_T('lgBlock', 'blocked + missing cap icons')}
                     {' · '}<i className="bi bi-exclamation-octagon text-danger" /> {fn_T('noSupervisor', 'no supervisor')}
                 </div>
+                {c_inputStates.length > 0 && (
+                    <div className="mt-2" data-role="bind-inputs">
+                        <div className="small text-secondary mb-1">
+                            {fn_T('bindInputs', 'Unit-specific values the mission needs')}
+                        </div>
+                        {c_inputStates.map((s) => (
+                            <div key={s.name} className="d-flex align-items-center mb-1"
+                                data-role="bind-input" data-input={s.name}>
+                                <span className="me-2">{s.name}
+                                    <span className="text-secondary ms-1">({s.decl.role})</span></span>
+                                <select className="form-select form-select-sm w-auto"
+                                    data-role="bind-input-select"
+                                    value={s.value ?? ''}
+                                    onChange={(e) => fn_onInput(s.name, e.target.value)}>
+                                    <option value="">
+                                        {s.party === undefined
+                                            ? fn_T('inputNoUnit', '— bind a unit first —')
+                                            : fn_T('inputPick', '— pick —')}
+                                    </option>
+                                    {(s.candidates ?? []).map((k) => (
+                                        <option key={k} value={k}>{k}</option>))}
+                                    {s.bound && !(s.candidates ?? []).includes(s.value) && (
+                                        <option value={s.value}>{s.value}</option>)}
+                                </select>
+                                <span className="small text-secondary ms-2">{s.decl.why ?? ''}</span>
+                                {s.invalid && (
+                                    <span className="small text-danger ms-2">
+                                        {fn_T('inputBad', 'not on this unit')}
+                                    </span>)}
+                            </div>))}
+                    </div>)}
                 {c_check.errors.length > 0 && (
                     <div className="alert alert-danger py-1 small" data-role="bind-errors">
                         {c_check.errors.map((e, i) => (
+                            <div key={i}>{e.path}: {e.message}</div>))}
+                    </div>)}
+                {c_inputsErrors.length > 0 && (
+                    <div className="alert alert-danger py-1 small" data-role="bind-input-errors">
+                        {c_inputsErrors.map((e, i) => (
                             <div key={i}>{e.path}: {e.message}</div>))}
                     </div>)}
             </div>

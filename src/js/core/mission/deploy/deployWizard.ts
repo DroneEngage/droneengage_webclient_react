@@ -16,6 +16,7 @@
  *   allStarted  every bound unit answered started  start   -> run
  */
 import type { RoleBinding } from './deployTypes';
+import { fn_sanitizeInputValues } from './inputBindings';
 
 /** the wizard's ordered steps ('run' = every unit answered started). */
 export const DEPLOY_STEPS = ['bind', 'verify', 'prepare', 'start', 'run'] as const;
@@ -34,6 +35,12 @@ export interface DeployWizardState {
     run: string;
     /** fleet-ms start stamp once START was sent; 0 = none / not sent */
     tStart: number;
+    /**
+     * MP-0335 (MR-B3) — chosen bind-time input values (input name ->
+     * resource key on the bound unit). Per-binding, sanitized on
+     * restore; the op doc itself stays fleet-agnostic.
+     */
+    inputs?: Record<string, string>;
 }
 
 /** every gate the current step's "Next" needs — the impure store fills it. */
@@ -145,11 +152,13 @@ export function fn_deployRestore(p_raw: unknown): DeployWizardState {
     const c_opHash = typeof c_raw.opHash === 'string' ? c_raw.opHash : '';
     const c_tStart = (typeof c_raw.tStart === 'number' && isFinite(c_raw.tStart))
         ? c_raw.tStart : 0;
+    const c_inputs = fn_sanitizeInputValues(c_raw.inputs);
     if (fn_deployStepIndex(c_step) > fn_deployStepIndex('verify') && c_run === '') {
         // a prepare-or-later step without a run cannot be restored
         return { ...c_s, opHash: c_opHash };
     }
-    return { step: c_step, opHash: c_opHash, run: c_run, tStart: c_tStart };
+    return { step: c_step, opHash: c_opHash, run: c_run, tStart: c_tStart,
+        ...(Object.keys(c_inputs).length > 0 ? { inputs: c_inputs } : {}) };
 }
 
 /**
@@ -167,6 +176,18 @@ export function fn_deploySanitizeBinding(p_raw: unknown): RoleBinding {
         if (c_list.length > 0) out[role] = [...new Set(c_list)];
     }
     return out;
+}
+
+/** two input-bindings name the same values per input (MP-0335). */
+export function fn_deployInputsEqual(
+    p_a: Record<string, string> | null | undefined,
+    p_b: Record<string, string> | null | undefined,
+): boolean {
+    const a = p_a ?? {};
+    const b = p_b ?? {};
+    const ka = Object.keys(a).filter((k) => a[k] !== '');
+    const kb = Object.keys(b).filter((k) => b[k] !== '');
+    return ka.length === kb.length && ka.every((k) => a[k] === b[k]);
 }
 
 /** two bindings name the same parties per role (order-insensitive). */
