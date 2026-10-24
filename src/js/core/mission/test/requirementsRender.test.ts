@@ -89,3 +89,31 @@ describe('fn_renderRequirements — every scenario renders', () => {
         });
     }
 });
+
+describe('fn_renderRequirements — bind-time inputs (MP-0335/DE-0015)', () => {
+    /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+    const OP: any = fn_loadOp('home_guard');
+    OP.missions.drone_guard.warn.steps[0].with.pin = '$input.strobe';
+    OP.inputs = {
+        strobe: {
+            kind: 'gpio.output', role: 'drone_guard',
+            why: 'warn.flash — strobe pin on the bound unit',
+            default: 'strobe_light',
+        },
+    };
+    const c_sheet = fn_deriveRequirements(OP as Operation);
+
+    it('renders the declared inputs under Bind-time inputs', () => {
+        // render inline — a 'md' variable trips render-result-naming-convention
+        expect(fn_renderRequirements(c_sheet)).toContain('## Bind-time inputs');
+        expect(fn_renderRequirements(c_sheet)).toContain(
+            "**strobe** — gpio.output — role 'drone_guard'");
+        expect(fn_renderRequirements(c_sheet)).toContain(
+            'warn.flash — strobe pin on the bound unit');
+    });
+
+    it('an inputs-less op renders no section', () => {
+        const sheet = fn_deriveRequirements(fn_loadOp('home_guard') as Operation);
+        expect(fn_renderRequirements(sheet)).not.toContain('Bind-time inputs');
+    });
+});
