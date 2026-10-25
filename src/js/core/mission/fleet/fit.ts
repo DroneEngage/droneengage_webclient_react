@@ -15,8 +15,8 @@
  *    a used capability, provenance from the sheet's because entries
  *  - 'not enough units' — fewer fitting units than count.min
  *  - 'limits exceeded' — the role's endurance need outruns the unit's
- *    airframe endurance after reserve; airframe absent = 'unknown',
- *    never a verdict
+ *    airframe endurance after reserve; airframe absent or its numbers
+ *    incomplete = 'unknown', never a verdict
  *
  * Pure module — no DOM, no network, no clock, no mutation of inputs.
  */
@@ -111,7 +111,9 @@ function fn_opFromSheet(p_sheet: RequirementsSheet): Operation {
 /**
  * The role's sheet limits vs one unit's airframe. Returns failing
  * reasons only; a unit without airframe numbers reports nothing —
- * 'unknown' is honest, not a verdict.
+ * 'unknown' is honest, not a verdict. A hand-edited de.fleet/1 airframe
+ * missing endurance_s/reserve_pct counts as 'without numbers': the
+ * absent field must never become a NaN verdict (MP-0344).
  */
 function fn_limitReasons(
     p_role: string, p_unitName: string, p_limits: RequirementsSheet['roles'][string]['limits'],
@@ -120,7 +122,9 @@ function fn_limitReasons(
     const c_out: FleetFitReason[] = [];
     const c_af = p_unit?.airframe;
     if (c_af === undefined) return c_out;
-    if (p_limits.endurance_s !== null) {
+    if (p_limits.endurance_s !== null
+        && Number.isFinite(c_af.endurance_s)
+        && Number.isFinite(c_af.reserve_pct)) {
         const c_usable = c_af.endurance_s * (1 - c_af.reserve_pct);
         c_out.push(c_usable >= p_limits.endurance_s
             ? {

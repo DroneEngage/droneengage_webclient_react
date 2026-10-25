@@ -11,6 +11,7 @@
 import { fn_deriveRequirements } from '../requirements/requirements';
 import { fn_fitFleet } from '../fleet/fit';
 import type { FleetFile } from '../fleet/fleet';
+import type { Airframe } from '../verify/types';
 import type { Operation } from '../types';
 
 // jest injects describe/it/expect at runtime; no @types/jest (tsconfig
@@ -144,7 +145,32 @@ describe('fn_fitFleet — home_guard', () => {
         const c_sheet = JSON.parse(JSON.stringify(sheet));
         c_sheet.roles.drone_guard.limits.endurance_s = 600;
         const r = fn_fitFleet(c_sheet, weakGuard);
-        expect(r.roles['drone_guard'].reasons.some(
-            (x) => x.code === 'limits' && !x.ok)).toBe(true);
+        const c_failing = r.roles['drone_guard'].reasons
+            .filter((x) => x.code === 'limits' && !x.ok);
+        expect(c_failing).toHaveLength(1);
+        expect(c_failing[0].text).toContain('limits exceeded');
+        expect(c_failing[0].text.includes('NaN')).toBe(false);
+    });
+
+    it('an incomplete airframe reads as unknown — never a verdict', () => {
+        // hand-edited de.fleet/1: airframe present but its numbers are
+        // not (or are not numbers) — MP-0344
+        const c_fleetWith = (airframe: Airframe) => fn_fleet({
+            yard_rover: FLEET_FITS.units['yard_rover'],
+            guard_drone: { ...FLEET_FITS.units['guard_drone'], airframe },
+        });
+        const c_sheet = JSON.parse(JSON.stringify(sheet));
+        c_sheet.roles.drone_guard.limits.endurance_s = 600;
+        for (const c_airframe of [
+            {} as Airframe,
+            { endurance_s: 10 } as Airframe,
+            { endurance_s: 10, reserve_pct: 'a lot' } as unknown as Airframe,
+        ]) {
+            const r = fn_fitFleet(c_sheet, c_fleetWith(c_airframe));
+            expect(r.roles['drone_guard'].reasons.some(
+                (x) => x.code === 'limits')).toBe(false);
+            expect(r.roles['drone_guard'].fit).toBe(true);
+            expect(r.fits).toBe(true);
+        }
     });
 });
