@@ -363,7 +363,9 @@ export function ClssLibraryView(p_props) {
     const c_fitTarget = fn_fitTarget(c_op, c_fitRole);
 
     // MR-E2 — the saved fleet (null when none) and per-operation-template
-    // sheet + fit verdict, derived once per catalog/fleet change
+    // sheet + fit verdict, derived once per catalog/fleet change.
+    // MP-0345: fn_savedFleet caches on the stored text, so c_fleet keeps
+    // one identity between saves and this memo actually caches.
     const c_fleet = fn_savedFleet();
     const c_opInfo = useMemo(() => {
         const c_map = new Map();

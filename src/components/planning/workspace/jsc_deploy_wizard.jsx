@@ -35,7 +35,7 @@
  * ABORT is always visible (P4A-09): it sends {a:"abort"} to the run's
  * units and returns the wizard to Bind, keeping the binding draft.
  */
-import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
@@ -195,6 +195,24 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
      *  while the wizard is at 'bind' and the sheet is unseen. */
     const c_showReq = c_deploy.step === 'bind' && c_op !== null && c_op !== undefined && !m_reqSeen;
 
+    /**
+     * MP-0345 — the requirements page's derive+fit runs once per
+     * (op, fleet) change, not per render: the 1 s repaint would
+     * otherwise recompute it every second while the page is shown.
+     * fn_vehicles() returns a fresh array each call, so the memo keys
+     * on a content signature, not the array identity.
+     */
+    const c_fleetSig = JSON.stringify(c_vehicles);
+    const c_reqData = useMemo(() => {
+        if (c_op === null || c_op === undefined) return null;
+        const c_sheet = fn_deriveRequirements(c_op);
+        return {
+            sheet: c_sheet,
+            fit: fn_fitFleet(c_sheet, fn_fleetFromVehicles(c_vehicles)),
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- c_fleetSig stands in for the fresh-array c_vehicles
+    }, [c_op, c_fleetSig]);
+
     /* ------------------------------- handlers ------------------------------- */
 
     const fn_onToggle = useCallback((p_role, p_party) => {
@@ -305,8 +323,9 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
      * satisfy, before binding anything.
      */
     const fn_renderReq = () => {
-        const c_sheet = fn_deriveRequirements(c_op);
-        const c_fit = fn_fitFleet(c_sheet, fn_fleetFromVehicles(c_vehicles));
+        if (c_reqData === null) return null;
+        const c_sheet = c_reqData.sheet;
+        const c_fit = c_reqData.fit;
         const c_roleNames = Object.keys(c_sheet.roles);
         const c_places = Object.keys(c_sheet.places ?? {});
         const c_duties = c_sheet.operator_duties ?? [];
