@@ -18,6 +18,7 @@ import { EVENTS as js_event } from '../js/events/js_eventList.js';
 
 import ClssAlertDialog from './dialogs/jsc_alertDialog.jsx';
 import ClssConfirmationDialog from './dialogs/jsc_confirmationDialog.jsx';
+import ClssInputDialog from './dialogs/jsc_inputDialog.jsx';
 import ClssApplyAllDialog from './dialogs/jsc_applyAllDialog.jsx';
 import ClssMissionLoadDialog from './dialogs/jsc_missionLoadDialog.jsx';
 import ClssCloudMissionDialog from './planning/cloud/jsc_cloud_mission_dialog.jsx';
@@ -43,6 +44,7 @@ import ClssOpDeployDialog from './planning/mission/jsc_op_deploy_dialog.jsx';
 const DIALOG_COMPONENTS = {
     alertDialog:         ClssAlertDialog,
     confirmationDialog:  ClssConfirmationDialog,
+    inputDialog:         ClssInputDialog,
     applyAllDialog:      ClssApplyAllDialog,
     missionLoadDialog:   ClssMissionLoadDialog,
     cloudMissionDialog:  ClssCloudMissionDialog,

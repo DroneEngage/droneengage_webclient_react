@@ -459,6 +459,24 @@ export function fn_do_modal_alert(p_title, p_message, p_callback, p_okCaption, p
 	});
 }
 
+/**
+ * The app's replacement for window.prompt: a modal with one text field.
+ * @param {string}   p_title
+ * @param {string}   p_message  label shown above the input (may be '')
+ * @param {string}   p_value    initial input value
+ * @param {function} p_callback fn(value) - fired on OK only (Cancel closes silently)
+ */
+export function fn_do_modal_prompt(p_title, p_message, p_value, p_callback, p_okCaption, p_style) {
+	js_dialogs.fn_showInputDialog({
+		p_title: p_title,
+		p_message: p_message,
+		p_value: p_value,
+		p_callback: p_callback,
+		p_okCaption: p_okCaption,
+		p_style: p_style
+	});
+}
+
 
 export function fn_do_modal_apply_all(p_mission) {
 	if (p_mission === null || p_mission === undefined) return;

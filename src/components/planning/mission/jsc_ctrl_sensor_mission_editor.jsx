@@ -20,6 +20,8 @@
 import React from 'react';
 import i18n from '../../../js/i18n.js';
 import { js_operation } from '../../../js/plan/js_operation.js';
+import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
+import { fn_capActionHidden } from '../../../js/config/js_siteConfig.js';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
 
 const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
@@ -45,7 +47,7 @@ export class ClssSensorMissionEditor extends React.Component {
     }
 
     fn_actions() {
-        return this.props.p_registry?.actions?.() ?? [];
+        return (this.props.p_registry?.actions?.() ?? []).filter((a) => !fn_capActionHidden(a));
     }
 
     fn_nextStepId(p_mis) {
@@ -92,7 +94,7 @@ export class ClssSensorMissionEditor extends React.Component {
         const c_actions = this.fn_actions();
         const c_known = c_actions.includes(p_do);
         return (
-            <div className="d-flex flex-wrap align-items-center gap-1">
+            <div className="d-flex flex-wrap align-items-center gap-2">
                 <select className={c_selectCls} data-role={p_path + '-do'} title="capability action"
                     value={p_do ?? ''}
                     onChange={(e) => p_onDo(e.target.value)}>
@@ -115,13 +117,14 @@ export class ClssSensorMissionEditor extends React.Component {
 
         if (c_kind === 'do') {
             c_commits.push(
-                <div key={c_key + 'd'} className="d-flex flex-wrap align-items-center gap-1 mb-1">
-                    <input type="number" className={c_inputCls} style={{ width: '72px' }}
+                <div key={c_key + 'd'} className="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <input type="number" min="1" className={c_inputCls} style={{ width: '72px' }}
                         key={c_key + 'to' + (p_step.timeout ?? '')} data-role="timeout"
                         title="timeout s (default 10)" placeholder="timeout"
                         defaultValue={p_step.timeout ?? ''}
                         onBlur={(e) => {
                             const v = e.target.value === '' ? undefined : Number(e.target.value);
+                            if (v !== undefined && (!Number.isFinite(v) || v <= 0)) { e.target.value = p_step.timeout ?? ''; return; }
                             if (v !== p_step.timeout) this.fn_patchStep(p_idx, { timeout: v });
                         }} />
                     <select className={c_selectCls} data-role="on_error" title="on error"
@@ -134,7 +137,7 @@ export class ClssSensorMissionEditor extends React.Component {
         } else if (c_kind === 'gate') {
             const c_gate = p_step.gate ?? {};
             c_commits.push(
-                <div key={c_key + 'g'} className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                <div key={c_key + 'g'} className="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <input type="text" className={c_inputCls} style={{ width: '130px' }}
                         key={c_key + 'ev' + (c_gate.event ?? '')} data-role="gate-event"
                         title="wait until this event fires (declared event, op.*, sys.* or v1.<n>)"
@@ -143,13 +146,14 @@ export class ClssSensorMissionEditor extends React.Component {
                             const v = e.target.value.trim();
                             if (v !== c_gate.event) this.fn_patchStep(p_idx, { gate: { ...c_gate, event: v } });
                         }} />
-                    <input type="number" className={c_inputCls} style={{ width: '80px' }}
+                    <input type="number" min="1" max="86400" className={c_inputCls} style={{ width: '80px' }}
                         key={c_key + 'ga' + (c_gate.max_age_s ?? '')} data-role="max-age"
                         title={i18n.t('maxAgeTip', { ns: 'opPanel' })}
                         placeholder={i18n.t('maxAge', { ns: 'opPanel' })}
                         defaultValue={c_gate.max_age_s ?? ''}
                         onBlur={(e) => {
                             const v = e.target.value === '' ? undefined : Number(e.target.value);
+                            if (v !== undefined && (!Number.isInteger(v) || v < 1 || v > 86400)) { e.target.value = c_gate.max_age_s ?? ''; return; }
                             if (v !== c_gate.max_age_s) {
                                 const g = { ...c_gate };
                                 if (v === undefined) delete g.max_age_s;
@@ -157,12 +161,13 @@ export class ClssSensorMissionEditor extends React.Component {
                                 this.fn_patchStep(p_idx, { gate: g });
                             }
                         }} />
-                    <input type="number" className={c_inputCls} style={{ width: '72px' }}
+                    <input type="number" min="1" className={c_inputCls} style={{ width: '72px' }}
                         key={c_key + 'gt' + (p_step.timeout ?? '')} data-role="timeout"
                         title="timeout s" placeholder="timeout"
                         defaultValue={p_step.timeout ?? ''}
                         onBlur={(e) => {
                             const v = e.target.value === '' ? undefined : Number(e.target.value);
+                            if (v !== undefined && (!Number.isFinite(v) || v <= 0)) { e.target.value = p_step.timeout ?? ''; return; }
                             if (v !== p_step.timeout) this.fn_patchStep(p_idx, { timeout: v });
                         }} />
                     <select className={c_selectCls} data-role="on_timeout" title="on timeout"
@@ -176,7 +181,7 @@ export class ClssSensorMissionEditor extends React.Component {
             const c_br = p_step.branch ?? {};
             const c_target = (key, v) => this.fn_patchStep(p_idx, { branch: { ...c_br, [key]: v === '' ? undefined : v } });
             c_commits.push(
-                <div key={c_key + 'b'} className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                <div key={c_key + 'b'} className="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <input type="text" className={c_inputCls} style={{ width: '130px' }}
                         key={c_key + 'bev' + (c_br.if_event ?? '')} data-role="if_event"
                         title="branch on this event"
@@ -199,27 +204,29 @@ export class ClssSensorMissionEditor extends React.Component {
                         {this.props.p_targets.map((m) => <option key={c_key + 'e' + m} value={m}>{m}</option>)}
                         <option value="standby">standby</option>
                     </select>
-                    <input type="number" className={c_inputCls} style={{ width: '80px' }}
+                    <input type="number" min="1" max="86400" className={c_inputCls} style={{ width: '80px' }}
                         key={c_key + 'ba' + (c_br.max_age_s ?? '')} data-role="max-age"
                         title={i18n.t('maxAgeTip', { ns: 'opPanel' })}
                         placeholder={i18n.t('maxAge', { ns: 'opPanel' })}
                         defaultValue={c_br.max_age_s ?? ''}
                         onBlur={(e) => {
                             const v = e.target.value === '' ? undefined : Number(e.target.value);
+                            if (v !== undefined && (!Number.isInteger(v) || v < 1 || v > 86400)) { e.target.value = c_br.max_age_s ?? ''; return; }
                             if (v !== c_br.max_age_s) c_target('max_age_s', v);
                         }} />
-                    <input type="number" className={c_inputCls} style={{ width: '72px' }}
+                    <input type="number" min="1" className={c_inputCls} style={{ width: '72px' }}
                         key={c_key + 'bt' + (p_step.timeout ?? '')} data-role="timeout"
                         title="timeout s" placeholder="timeout"
                         defaultValue={p_step.timeout ?? ''}
                         onBlur={(e) => {
                             const v = e.target.value === '' ? undefined : Number(e.target.value);
+                            if (v !== undefined && (!Number.isFinite(v) || v <= 0)) { e.target.value = p_step.timeout ?? ''; return; }
                             if (v !== p_step.timeout) this.fn_patchStep(p_idx, { timeout: v });
                         }} />
                 </div>);
         } else if (c_kind === 'emit') {
             c_commits.push(
-                <div key={c_key + 'e'} className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                <div key={c_key + 'e'} className="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <input type="text" className={c_inputCls} style={{ width: '130px' }}
                         key={c_key + 'em' + (p_step.emit ?? '')} data-role="emit-event"
                         title="emit this event (declared event or v1.<n>)"
@@ -265,10 +272,12 @@ export class ClssSensorMissionEditor extends React.Component {
 
         return (
             <div key={c_key} data-role="sensor-step" data-kind={c_kind}
-                className="ps-1 mb-1 border-start border-secondary">
-                <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
-                    <span className="badge bg-secondary">{c_kind}</span>
-                    <input type="text" className={c_inputCls} style={{ width: '90px' }}
+                className="ps-2 pb-1 mb-2 border-start border-secondary">
+                <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span className="badge rounded-pill bg-dark border border-secondary text-muted"
+                        style={{ fontSize: '11px' }} title="step order">{p_idx + 1}</span>
+                    <span className="badge bg-secondary" style={{ fontSize: '12px', padding: '4px 8px' }}>{c_kind}</span>
+                    <input type="text" className={c_inputCls} style={{ width: '150px' }}
                         key={c_key + 'id' + p_step.id} data-role="step-id"
                         title="step id"
                         defaultValue={p_step.id}
@@ -276,15 +285,26 @@ export class ClssSensorMissionEditor extends React.Component {
                             const v = e.target.value.trim();
                             if (v !== '' && v !== p_step.id) this.fn_patchStep(p_idx, { id: v });
                         }} />
-                    <button type="button" className="btn btn-outline-secondary btn-sm"
-                        title="move up" disabled={p_idx === 0}
-                        onClick={() => js_operation.fn_moveStep(this.props.p_role, this.props.p_missionId, p_idx, -1)}>↑</button>
-                    <button type="button" className="btn btn-outline-secondary btn-sm"
-                        title="move down" disabled={p_idx === p_count - 1}
-                        onClick={() => js_operation.fn_moveStep(this.props.p_role, this.props.p_missionId, p_idx, 1)}>↓</button>
-                    <button type="button" className="btn btn-outline-danger btn-sm"
+                    <span className="d-flex gap-1 ms-2">
+                        <button type="button" className={'btn btn-link btn-sm p-0 px-1 ' + (p_idx === 0 ? 'text-secondary' : 'text-white')}
+                            style={{ fontSize: '14px', lineHeight: 1, textDecoration: 'none' }}
+                            title="move up" disabled={p_idx === 0}
+                            onClick={() => js_operation.fn_moveStep(this.props.p_role, this.props.p_missionId, p_idx, -1)}>▲</button>
+                        <button type="button" className={'btn btn-link btn-sm p-0 px-1 ' + (p_idx === p_count - 1 ? 'text-secondary' : 'text-white')}
+                            style={{ fontSize: '14px', lineHeight: 1, textDecoration: 'none' }}
+                            title="move down" disabled={p_idx === p_count - 1}
+                            onClick={() => js_operation.fn_moveStep(this.props.p_role, this.props.p_missionId, p_idx, 1)}>▼</button>
+                    </span>
+                    <button type="button" className="btn btn-link btn-sm text-danger p-0 px-1"
+                        style={{ fontSize: '13px', lineHeight: 1, textDecoration: 'none' }}
                         title="delete this step"
-                        onClick={() => js_operation.fn_removeStep(this.props.p_role, this.props.p_missionId, p_idx)}>✕</button>
+                        onClick={() => {
+                            fn_do_modal_confirmation('Delete Step',
+                                `Delete step '${p_step.id}' from mission '${this.props.p_missionId}'?`,
+                                (p_approved) => {
+                                    if (p_approved === true) js_operation.fn_removeStep(this.props.p_role, this.props.p_missionId, p_idx);
+                                }, 'YES', 'bg-danger txt-theme-aware');
+                        }}><i className="bi bi-trash"></i></button>
                 </div>
                 {c_kind === 'do' && this.fn_renderCapDo('step' + p_idx, p_step.do, p_step.with,
                     (v) => this.fn_patchStep(p_idx, { do: v }),
@@ -306,25 +326,29 @@ export class ClssSensorMissionEditor extends React.Component {
         const c_isRepeat = c_mis.end === 'repeat';
 
         return (
-            <div data-role="sensor-editor" className="ps-2 mb-1">
+            <div data-role="sensor-editor" className="ps-2 mb-2 mt-1">
                 {c_steps.map((s, i) => this.fn_renderStep(s, i, c_steps.length, c_gateBranchBefore[i]))}
-                <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <span className="text-muted">add:</span>
-                    <button type="button" className="btn btn-outline-primary btn-sm" data-role="add-do"
+                    <button type="button" className="btn btn-link btn-sm text-info p-0 px-1" data-role="add-do"
+                        style={{ textDecoration: 'none' }}
                         title="add a do step (run a capability action)"
                         disabled={c_actions.length === 0}
                         onClick={() => this.fn_addStep('do')}>+ do</button>
-                    <button type="button" className="btn btn-outline-primary btn-sm" data-role="add-gate"
+                    <button type="button" className="btn btn-link btn-sm text-info p-0 px-1" data-role="add-gate"
+                        style={{ textDecoration: 'none' }}
                         title="add a gate step (wait for an event)"
                         onClick={() => this.fn_addStep('gate')}>+ gate</button>
-                    <button type="button" className="btn btn-outline-primary btn-sm" data-role="add-branch"
+                    <button type="button" className="btn btn-link btn-sm text-info p-0 px-1" data-role="add-branch"
+                        style={{ textDecoration: 'none' }}
                         title="add a branch step (must be the last step)"
                         onClick={() => this.fn_addStep('branch')}>+ branch</button>
-                    <button type="button" className="btn btn-outline-primary btn-sm" data-role="add-emit"
+                    <button type="button" className="btn btn-link btn-sm text-info p-0 px-1" data-role="add-emit"
+                        style={{ textDecoration: 'none' }}
                         title="add an emit step (fire an event)"
                         onClick={() => this.fn_addStep('emit')}>+ emit</button>
                 </div>
-                <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
+                <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <span className="text-muted">end:</span>
                     <select className={c_selectCls} data-role="mission-end"
                         title="what the supervisor does when the mission completes"
@@ -336,20 +360,21 @@ export class ClssSensorMissionEditor extends React.Component {
                     {c_isRepeat && (
                         <React.Fragment>
                             <span className="text-muted">repeat_min_s:</span>
-                            <input type="number" className={c_inputCls} style={{ width: '72px' }}
+                            <input type="number" min="1" className={c_inputCls} style={{ width: '72px' }}
                                 key={'rms' + (c_mis.repeat_min_s ?? '') + this.key} data-role="repeat-min"
                                 title="minimum seconds between repeat starts (default 5)"
                                 defaultValue={c_mis.repeat_min_s ?? ''}
                                 onBlur={(e) => {
                                     const v = e.target.value === '' ? null : Number(e.target.value);
+                                    if (v !== null && (!Number.isFinite(v) || v <= 0)) { e.target.value = c_mis.repeat_min_s ?? ''; return; }
                                     if (v !== (c_mis.repeat_min_s ?? null)) this.fn_patchMission({ repeat_min_s: v });
                                 }} />
                         </React.Fragment>)}
                 </div>
-                <div className="mb-1">
+                <div className="mb-2">
                     <span className="text-muted">on_exit:</span>
                     {c_onExit.map((x, i) => (
-                        <div key={'onx' + i + this.key} className="d-flex flex-wrap align-items-center gap-1 mb-1 ps-2">
+                        <div key={'onx' + i + this.key} className="d-flex flex-wrap align-items-center gap-2 mb-2 ps-2">
                             {this.fn_renderCapDo('onx' + i, x.do, x.with,
                                 (v) => {
                                     const next = c_onExit.map((e, j) => j === i ? { ...e, do: v } : e);
@@ -359,14 +384,21 @@ export class ClssSensorMissionEditor extends React.Component {
                                     const next = c_onExit.map((e, j) => j === i ? { ...e, with: w } : e);
                                     this.fn_patchMission({ on_exit: next });
                                 })}
-                            <button type="button" className="btn btn-outline-danger btn-sm"
+                            <button type="button" className="btn btn-link btn-sm text-danger p-0 px-1"
+                                style={{ fontSize: '13px', lineHeight: 1, textDecoration: 'none' }}
                                 title="remove this on_exit action"
                                 onClick={() => {
-                                    const next = c_onExit.filter((e, j) => j !== i);
-                                    this.fn_patchMission({ on_exit: next.length === 0 ? null : next });
-                                }}>✕</button>
+                                    fn_do_modal_confirmation('Remove on_exit',
+                                        `Remove on_exit action '${x.do}'?`,
+                                        (p_approved) => {
+                                            if (p_approved !== true) return;
+                                            const next = c_onExit.filter((e, j) => j !== i);
+                                            this.fn_patchMission({ on_exit: next.length === 0 ? null : next });
+                                        }, 'YES', 'bg-danger txt-theme-aware');
+                                }}><i className="bi bi-trash"></i></button>
                         </div>))}
-                    <button type="button" className="btn btn-outline-primary btn-sm" data-role="add-on-exit"
+                    <button type="button" className="btn btn-link btn-sm text-info p-0 px-1" data-role="add-on-exit"
+                        style={{ textDecoration: 'none' }}
                         title="add an on_exit action (runs when the pass exits)"
                         disabled={c_actions.length === 0}
                         onClick={() => this.fn_patchMission({ on_exit: [...c_onExit, { do: c_actions[0] }] })}>+ on_exit</button>

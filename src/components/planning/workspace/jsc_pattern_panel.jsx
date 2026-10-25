@@ -21,6 +21,7 @@ import i18n from '../../../js/i18n.js';
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
+import { fn_capActionHidden } from '../../../js/config/js_siteConfig.js';
 import { usePatternStep } from '../../../js/hooks/usePatternStep.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import * as js_session from '../../../js/state/session.js';
@@ -30,6 +31,7 @@ import {
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
 import {
     fn_patternGeom, fn_patternHeading,
+    fn_patternAnchor, fn_patternMoveCenterPatch,
 } from '../../../js/core/mission/workspace/patternProjection';
 import {
     fn_placeGeoms, fn_stepPlaceResolved,
@@ -135,7 +137,7 @@ export function ClssPatternPanel() {
     const c_caps = c_unit?.m_Capabilities;
     const c_registry = (c_caps === null || c_caps === undefined)
         ? fn_registryFromStub() : fn_registryFromUnitCaps(c_caps, c_unit.m_unitName);
-    const c_actions = c_registry.actions?.() ?? [];
+    const c_actions = (c_registry.actions?.() ?? []).filter((a) => !fn_capActionHidden(a));
 
     const c_stepPath = `missions.${c_sel.role}.${c_sel.mission}.steps[${c_sel.index}]`;
     const c_findings = [];
@@ -259,8 +261,13 @@ export function ClssPatternPanel() {
                                 }} />
                             <button type="button" className="btn btn-outline-danger btn-sm py-0"
                                 data-role={`pat-lane-${p_end}-del-${p_i}`}
-                                onClick={() => fn_laneActionPatch(p_end,
-                                    c_list.filter((_, i) => i !== p_i))}>✕</button>
+                                onClick={() => fn_do_modal_confirmation(
+                                    fn_T('patLaneDelTitle', 'Delete Action'),
+                                    fn_T('patLaneDelBody', "Remove action '{{do}}' from lane {{end}}?", { do: p_a.do, end: p_end }),
+                                    (p_ok) => {
+                                        if (p_ok === true) fn_laneActionPatch(p_end,
+                                            c_list.filter((_, i) => i !== p_i));
+                                    }, 'YES', 'bg-danger txt-theme-aware')}>✕</button>
                         </div>
                     );
                 })}
@@ -292,6 +299,16 @@ export function ClssPatternPanel() {
     const c_triggMode = (c_ct === undefined || c_ct === 'off') ? 'off'
         : (c_ct === 'auto') ? 'auto' : 'dist';
     const c_heading = fn_patternHeading(c_step);
+    /* the geometry anchor as [lat,lng] — orbit/expanding_square store
+     * `center`, vertex kinds get the centroid; drives the center row */
+    const c_anchor = (c_geoLinked !== true) ? fn_patternAnchor(c_stepResolved) : null;
+    const fn_centerCommit = (p_idx, p_v) => {
+        if (p_v === undefined || c_anchor === null) return;
+        const c_ll = [c_anchor[0], c_anchor[1]];
+        c_ll[p_idx] = p_v;
+        const c_patch = fn_patternMoveCenterPatch(c_step, c_ll);
+        if (c_patch !== null) fn_patch(c_patch);
+    };
     const c_terrWarn = (c_step.frame === 'terrain' && c_pat.terrain !== null
         && c_pat.terrain.known === true && c_pat.terrain.enabled !== true);
 
@@ -368,6 +385,24 @@ export function ClssPatternPanel() {
                     </select>
                 )}
             </FnRow>
+
+            {/* pattern position: lat/lng — patches orbit/expanding_square
+                center, translates every vertex for survey/corridor (hidden
+                while the geometry rides a @place link) */}
+            {c_anchor !== null && (
+                <FnRow role="pat-center-row" label={fn_T('patCenter', 'center')}>
+                    <FnNumField role="pat-center-lat" step="any" width="110px"
+                        title={fn_T('patCenterLatTip', 'latitude (deg) — moves the whole pattern')}
+                        value={c_anchor[0]}
+                        onCommit={(v) => fn_centerCommit(0, v)} />
+                    <FnNumField role="pat-center-lng" step="any" width="110px"
+                        title={fn_T('patCenterLngTip', 'longitude (deg) — moves the whole pattern')}
+                        value={c_anchor[1]}
+                        onCommit={(v) => fn_centerCommit(1, v)} />
+                </FnRow>)}
+
+            <div className="row g-1">
+                <div className="col-xl-6">
 
             {/* kind-specific geometry numbers */}
             {c_kind === 'corridor' && (
@@ -452,8 +487,12 @@ export function ClssPatternPanel() {
                                 title={fn_T('patSpacingResTip', 'resolved lane spacing')}>
                                 {`→ ${c_draw.spacingM.toFixed(1)} m`}</span>)}
                     </FnRow></>)}
+            </>)}
+                </div>
+                <div className="col-xl-6">
 
-                {/* heading / start / overshoot / inset */}
+            {/* heading / start / overshoot / inset */}
+            {c_isLane === true && (<>
                 <FnRow role="pat-heading-row" label={fn_T('patHeading', 'heading deg')}>
                     <FnNumField role="pat-heading" min={0} max={360} width="70px"
                         value={c_step.heading}
@@ -529,6 +568,8 @@ export function ClssPatternPanel() {
                 {fn_renderLaneActions('start')}
                 {fn_renderLaneActions('end')}
             </>)}
+                </div>
+            </div>
 
             {/* summary */}
             {c_summary !== null && (

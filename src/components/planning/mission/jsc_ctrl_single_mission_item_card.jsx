@@ -4,6 +4,7 @@ import * as js_siteConfig from '../../../js/config/js_siteConfig.js'
 
 import {EVENTS as js_event} from '../../../js/events/js_eventList.js'
 import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js'
+import { fn_do_modal_confirmation } from '../../../js/app/js_main.js'
 
 import {CWayPointLocation} from './jsc_ctrl_waypoint_location.jsx'
 import {CWayPointAction} from './jsc_ctrl_waypoint_actions.jsx'
@@ -51,15 +52,15 @@ export class ClssSingle_Mission_Item_Card extends React.Component {
         if (!this.props.p_shape || !this.props.p_shape.m_main_de_mission) return;
         this.m_waypoint_location.fn_editShape();
         this.m_waypoint_actions.fn_editShape();
-        if ((js_siteConfig.CONST_FEATURE.DISABLE_P2P !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_P2P !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_P2P===false))
+        if ((js_siteConfig.CONST_FEATURE.HIDE_OLD_V1 !== true) && (js_siteConfig.CONST_FEATURE.DISABLE_P2P !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_P2P !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_P2P===false))
         {
             this.p2p.fn_editShape();
         }
-        if ((js_siteConfig.CONST_FEATURE.DISABLE_SDR !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_SDR !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_SDR===false))
+        if ((js_siteConfig.CONST_FEATURE.HIDE_OLD_V1 !== true) && (js_siteConfig.CONST_FEATURE.DISABLE_SDR !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_SDR !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_SDR===false))
         {
             this.sdr.fn_editShape();
         }
-        if ((js_siteConfig.CONST_FEATURE.DISABLE_GPIO !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO===false))
+        if ((js_siteConfig.CONST_FEATURE.HIDE_OLD_V1 !== true) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO===false))
         {
             this.gpio.fn_editShape();
         }
@@ -74,7 +75,12 @@ export class ClssSingle_Mission_Item_Card extends React.Component {
     fn_deleteMe ()
     {
         if (!this.props.p_shape || !this.props.p_shape.m_main_de_mission) return;
-        this.props.p_shape.m_main_de_mission.fn_deleteMe(this.props.p_shape.id);
+        const Me = this;
+        fn_do_modal_confirmation('Delete Mission Item',
+            'Are you sure you want to delete mission item #' + this.props.p_shape.order + '?', function (p_approved) {
+                if (p_approved !== true) return;
+                Me.props.p_shape.m_main_de_mission.fn_deleteMe(Me.props.p_shape.id);
+            }, 'YES', 'bg-danger txt-theme-aware');
     }
 
     componentDidUpdate() 
@@ -108,7 +114,7 @@ export class ClssSingle_Mission_Item_Card extends React.Component {
             </div>);
 
 
-        if ((js_siteConfig.CONST_FEATURE.DISABLE_P2P !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_P2P !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_P2P===false))
+        if ((js_siteConfig.CONST_FEATURE.HIDE_OLD_V1 !== true) && (js_siteConfig.CONST_FEATURE.DISABLE_P2P !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_P2P !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_P2P===false))
         {
             tabs.push(<li id={'h' + this.key} key={'h_p2p' + this.key} className="nav-item nav-units">
                     <a className={"nav-link user-select-none txt-theme-aware "} data-bs-toggle="tab" href={"#tab_p2p" + this.key}>P2P</a>
@@ -120,7 +126,7 @@ export class ClssSingle_Mission_Item_Card extends React.Component {
         }
     
 
-        if ((js_siteConfig.CONST_FEATURE.DISABLE_SDR !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_SDR !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_SDR===false))
+        if ((js_siteConfig.CONST_FEATURE.HIDE_OLD_V1 !== true) && (js_siteConfig.CONST_FEATURE.DISABLE_SDR !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_SDR !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_SDR===false))
         {
             tabs.push(<li id={'h' + this.key} key={'h_sdr' + this.key} className="nav-item nav-units">
                     <a className={"nav-link user-select-none txt-theme-aware "} data-bs-toggle="tab" href={"#tab_sdr" + this.key}>SDR</a>
@@ -131,7 +137,7 @@ export class ClssSingle_Mission_Item_Card extends React.Component {
                     </div>);
         }
     
-        if ((js_siteConfig.CONST_FEATURE.DISABLE_GPIO !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO===false))
+        if ((js_siteConfig.CONST_FEATURE.HIDE_OLD_V1 !== true) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO !== undefined) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO !==null) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO===false))
         {
             tabs.push(<li id={'h' + this.key} key={'h_gpio' + this.key} className="nav-item nav-units">
                     <a className={"nav-link user-select-none txt-theme-aware "} data-bs-toggle="tab" href={"#tab_gpio" + this.key}>GPIO</a>

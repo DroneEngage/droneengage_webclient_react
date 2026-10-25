@@ -13,6 +13,7 @@ import {
     fn_do_modal_cloud_missions,
     fn_do_modal_apply_all,
     fn_do_modal_class_pick,
+    fn_do_modal_prompt,
 } from '../../../js/app/js_main.js'
 import { js_operation } from '../../../js/plan/js_operation.js'
 import { js_opVerify } from '../../../js/plan/js_opVerify.js'
@@ -195,25 +196,28 @@ export class ClssOperationPanel extends React.Component {
         const c_plan = this.props.p_mission;
         if (c_plan === null || c_plan === undefined) return;
         const c_old = this.fn_currentRole();
-        const c_in = window.prompt('Role name (the part of the operation one drone flies):', c_old);
-        if (c_in === null) return;
-        const c_name = c_in.trim();
-        if (c_name === '' || c_name === c_old) return;
-        if (!js_operation.fn_isValidId(c_name)) {
-            fn_do_modal_alert('Rename Role', `Role name '${c_name}' must be lowercase letters, digits and _ (e.g. scout).`);
-            return;
-        }
-        if (js_mapmission_planmanager.fn_getPlanByRole(c_name) !== null) {
-            fn_do_modal_alert('Rename Role', `Another tab already uses role '${c_name}'.`);
-            return;
-        }
-        if (js_operation.fn_roles().includes(c_old)) {
-            const c_res = js_operation.fn_renameRole(c_old, c_name);
-            if (c_res.ok !== true) { this.fn_bump(); return; }
-        }
-        c_plan.m_role = c_name;
-        js_operation.fn_notifyChanged();   // tab titles and headers
-        this.fn_bump();
+        const Me = this;
+        fn_do_modal_prompt('Rename Role',
+            'Role name (the part of the operation one drone flies):', c_old,
+            function (p_in) {
+                const c_name = (p_in ?? '').trim();
+                if (c_name === '' || c_name === c_old) return;
+                if (!js_operation.fn_isValidId(c_name)) {
+                    fn_do_modal_alert('Rename Role', `Role name '${c_name}' must be lowercase letters, digits and _ (e.g. scout).`);
+                    return;
+                }
+                if (js_mapmission_planmanager.fn_getPlanByRole(c_name) !== null) {
+                    fn_do_modal_alert('Rename Role', `Another tab already uses role '${c_name}'.`);
+                    return;
+                }
+                if (js_operation.fn_roles().includes(c_old)) {
+                    const c_res = js_operation.fn_renameRole(c_old, c_name);
+                    if (c_res.ok !== true) { Me.fn_bump(); return; }
+                }
+                c_plan.m_role = c_name;
+                js_operation.fn_notifyChanged();   // tab titles and headers
+                Me.fn_bump();
+            });
     }
 
     // ------------------------------------------------------------------
@@ -480,9 +484,13 @@ export class ClssOperationPanel extends React.Component {
     }
 
     fn_onMissionRename(p_role, p_id) {
-        const c_name = window.prompt('New name for mission ' + p_id + ':', p_id);
-        if (c_name === null || c_name.trim() === '' || c_name.trim() === p_id) return;
-        this.fn_onMissionEdit(p_role, p_id, { name: c_name.trim() });
+        const Me = this;
+        fn_do_modal_prompt('Rename Mission', `New name for mission ${p_id}:`, p_id,
+            function (p_in) {
+                const c_name = (p_in ?? '').trim();
+                if (c_name === '' || c_name === p_id) return;
+                Me.fn_onMissionEdit(p_role, p_id, { name: c_name });
+            });
     }
 
     fn_onMissionDelete(p_role, p_id) {
@@ -561,10 +569,14 @@ export class ClssOperationPanel extends React.Component {
     fn_onRenameOperation() {
         const c_op = js_operation.m_operation;
         if (c_op === null) return;
-        const c_name = window.prompt('Operation name:', c_op.op);
-        if (c_name === null || c_name.trim() === '' || c_name.trim() === c_op.op) return;
-        js_operation.fn_renameOperation(c_name.trim());
-        this.fn_bump();
+        const Me = this;
+        fn_do_modal_prompt('Rename Operation', 'Operation name:', c_op.op,
+            function (p_in) {
+                const c_name = (p_in ?? '').trim();
+                if (c_name === '' || c_name === c_op.op) return;
+                js_operation.fn_renameOperation(c_name);
+                Me.fn_bump();
+            });
     }
 
     fn_renderMissions(p_role, p_key) {
@@ -624,8 +636,8 @@ export class ClssOperationPanel extends React.Component {
                     const c_stepsOpen = this.state.m_sensorExpanded[m.id] === true;
                     return (
                     <div key={'opmr' + m.id + p_key} data-mission={m.id}
-                        className={(c_sensor === true ? '' : 'd-flex flex-wrap align-items-center gap-1 ') + 'mb-1 ps-1 pt-1 ' + (c_mapId === m.id ? ' border-start border-info' : '')}>
-                        <div className="d-flex flex-wrap align-items-center gap-1">
+                        className={(c_sensor === true ? '' : 'd-flex flex-wrap align-items-center gap-1 ') + 'mb-2 ps-1 pt-1 ' + (c_mapId === m.id ? ' border-start border-info' : '')}>
+                        <div className="d-flex flex-wrap align-items-center gap-2">
                         <span className="txt-theme-aware" style={{ minWidth: '90px' }} title={`${m.steps} step(s)`}>{m.id}</span>
                         {c_sensor === true && (
                             <span className="badge bg-info" data-role="sensor-mission"
@@ -640,12 +652,17 @@ export class ClssOperationPanel extends React.Component {
                             onChange={(e) => {
                                 const t = e.target.value;
                                 if (t === 'event') {
-                                    const ev = window.prompt('Start this mission when event (dotted name, e.g. person.found):', m.event || '');
-                                    if (ev === null || ev.trim() === '') return;
-                                    this.fn_onMissionEdit(p_role, m.id, { trigger: 'event', event: ev.trim() });
-                                } else {
-                                    this.fn_onMissionEdit(p_role, m.id, { trigger: t });
+                                    const Me = this;
+                                    fn_do_modal_prompt('Mission Trigger',
+                                        'Start this mission when event (dotted name, e.g. person.found):', m.event || '',
+                                        function (p_in) {
+                                            const ev = (p_in ?? '').trim();
+                                            if (ev === '') return;
+                                            Me.fn_onMissionEdit(p_role, m.id, { trigger: 'event', event: ev });
+                                        });
+                                    return;
                                 }
+                                this.fn_onMissionEdit(p_role, m.id, { trigger: t });
                             }}>
                             <option value="op.start">start with the run</option>
                             <option value="manual">manual (operator)</option>
@@ -692,7 +709,7 @@ export class ClssOperationPanel extends React.Component {
                         {`On the unit but not in this operation: ${c_unitOnly.join(', ')} - the next Op:Upload replaces the unit's package and removes them.`}
                     </div>
                 )}
-                <div className="d-flex flex-wrap align-items-center gap-1">
+                <div className={'d-flex flex-wrap align-items-center gap-1' + (c_list.length > 0 || c_unitOnly.length > 0 ? ' mt-1 pt-1 border-top border-secondary' : '')}>
                     <input className="form-control form-control-sm w-auto txt-theme-aware bg-dark" data-role="new-mission"
                         type="text" placeholder="new mission name"
                         title="Name for the new mission (lowercase, e.g. search_north)"
@@ -1022,23 +1039,27 @@ export class ClssOperationPanel extends React.Component {
             fn_do_modal_alert('Cloud Save', 'No operation loaded — import the mission or load a .deop file first.');
             return;
         }
-        const missionName = window.prompt('Enter cloud name:', c_op.op);
-        if (missionName === null || missionName === '') return;
+        const Me = this;
+        fn_do_modal_prompt('Cloud Save', 'Enter cloud name:', c_op.op,
+            function (p_in) {
+                const missionName = (p_in ?? '').trim();
+                if (missionName === '') return;
 
-        // P4A-02 — the operation's content hash (the same op_hash packages
-        // carry) so cloud listings can match an op version by hash
-        let c_opHash = null;
-        try { c_opHash = fn_opHash(c_op); } catch (e) { c_opHash = null; }
+                // P4A-02 — the operation's content hash (the same op_hash packages
+                // carry) so cloud listings can match an op version by hash
+                let c_opHash = null;
+                try { c_opHash = fn_opHash(c_op); } catch (e) { c_opHash = null; }
 
-        this.m_cloudSaveRq = 'rq' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-        js_session.fn_getAndruavFacade().API_saveMission('_general_', js_operation.m_cloudId, missionName, c_op, {
-            kind: 'de_operation',
-            meta: { op: c_op.op, roles: js_operation.fn_roles(), op_hash: c_opHash },
-            rq: this.m_cloudSaveRq,
-        });
-        // TASK-SG-02 — the story graph persists beside the save
-        // (topology-only form; dedup by op_hash inside)
-        js_operation.fn_archiveOpArtifacts({ op: c_op });
+                Me.m_cloudSaveRq = 'rq' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+                js_session.fn_getAndruavFacade().API_saveMission('_general_', js_operation.m_cloudId, missionName, c_op, {
+                    kind: 'de_operation',
+                    meta: { op: c_op.op, roles: js_operation.fn_roles(), op_hash: c_opHash },
+                    rq: Me.m_cloudSaveRq,
+                });
+                // TASK-SG-02 — the story graph persists beside the save
+                // (topology-only form; dedup by op_hash inside)
+                js_operation.fn_archiveOpArtifacts({ op: c_op });
+            });
     }
 
     /**
@@ -1421,55 +1442,63 @@ export class ClssOperationPanel extends React.Component {
                 <EventBridge eventName={js_event.EE_msgFromUnit_WayPoints} onEvent={(p) => this.fn_onUnitWayPoints(p)} />
                 <EventBridge eventName={js_event.EE_wpReadStatus} onEvent={(p) => this.fn_onWpReadStatus(p)} />
                 <EventBridge eventName={js_event.EE_allocUpdated} onEvent={() => this.fn_bump()} />
-                <div className="d-flex flex-wrap gap-1 align-items-center">
-                    <button id='op_btn_reset' key={'op1b' + c_key} className="btn btn-danger btn-sm ctrlbtn"
-                        title="Remove all plans from the map and clear the loaded operation"
-                        type="button" onClick={() => this.fn_onReset()} >RESET</button>
-                    {c_static === false && (
-                        <button id='op_btn_clear_map' key={'op1c' + c_key} className="btn btn-warning btn-sm ctrlbtn" data-role="clear-map"
-                            title="Remove the drawn plan from the map only (the operation and the unit are not touched) so the next waypoints start a new plan"
-                            disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
-                            type="button" onClick={() => this.fn_onClearMap()} >Clear map</button>
-                    )}
-                    {c_static === false && (
-                        <button id='op_btn_read_fc' key={'op1d' + c_key} className={"btn btn-warning btn-sm ctrlbtn" + c_wpview.cls} data-role="read-fc"
-                            title={c_wpview.title !== '' ? c_wpview.title : "Load the mission stored on this tab's drone flight controller (e.g. uploaded by Mission Planner) onto the map, then 'Add from map' to keep it as a mission"}
-                            disabled={c_wpview.busy === true}
-                            type="button" onClick={() => this.fn_onReadFC()} >{c_wpview.busy === true && <span className='spinner-border spinner-border-sm me-1'></span>}Read FC{c_wpview.label}</button>
-                    )}
-                    <button id='op_btn_load' key={'op2' + c_key} className="btn btn-warning btn-sm ctrlbtn"
-                        title="Load a .deop operation file"
-                        type="button" onClick={() => this.fileRef.current.click()} >Op:Load</button>
-                    <input type='file' accept='.deop,.json,.de' ref={this.fileRef} className="hidden"
-                        onChange={(e) => this.fn_onLoadFile(e)} />
-                    <button id='op_btn_save' key={'op3' + c_key} className="btn btn-info btn-sm ctrlbtn"
-                        title="Save the current operation as .deop"
-                        type="button" onClick={() => this.fn_onSave()} >Op:Save</button>
-                    <button id='op_btn_cloud_save' key={'op7' + c_key} className="btn btn-info btn-sm ctrlbtn"
-                        title="Save the current operation to cloud storage"
-                        type="button" onClick={() => this.fn_onCloudSave()} >Op:CloudSave</button>
-                    <button id='op_btn_cloud_load' key={'op8' + c_key} className="btn btn-info btn-sm ctrlbtn"
-                        title="Load an operation from cloud storage"
-                        type="button" onClick={() => this.fn_onCloudLoad()} >Op:CloudLoad</button>
-                    <button id='op_btn_compile' key={'op5' + c_key} className="btn btn-success btn-sm ctrlbtn"
-                        title="Compile this tab's role for this tab's drone"
-                        type="button" onClick={() => this.fn_onCompile()} >Op:Compile</button>
-                    {c_static === false && (
-                        <button id='op_btn_apply_all' key={'op5b' + c_key} className="btn btn-success btn-sm ctrlbtn"
-                            title="Apply settings (altitude, speed, ...) to all waypoints on the map"
-                            disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
-                            type="button" onClick={() => fn_do_modal_apply_all(this.props.p_mission)} >Apply All</button>
-                    )}
-                    <button id='op_btn_upload_pkg' key={'op6' + c_key} className="btn btn-danger btn-sm ctrlbtn"
-                        data-role="op-upload"
-                        title={c_uploadTip}
-                        disabled={c_vgate.ok !== true}
-                        type="button" onClick={() => this.fn_onUploadPackage()} >
-                        Op:Upload{c_vgate.errors > 0 ? ` (${c_vgate.errors})` : ''}</button>
-                    <button id='op_btn_deploy' key={'op9' + c_key} className="btn btn-primary btn-sm ctrlbtn"
-                        title="P4A-09: bind vehicles to roles and two-phase deploy the fleet (1094 PREPARE/START)"
-                        type="button" onClick={() => js_dialogs.fn_showOpDeploy()} >Op:Deploy</button>
-                    <label className="form-check-label d-flex align-items-center gap-1 text-muted"
+                <div className="d-flex flex-wrap align-items-center column-gap-3 row-gap-2">
+                    <div className="d-flex gap-1">
+                        <button id='op_btn_reset' key={'op1b' + c_key} className="btn btn-danger btn-sm ctrlbtn"
+                            title="Remove all plans from the map and clear the loaded operation"
+                            type="button" onClick={() => this.fn_onReset()} >RESET</button>
+                        {c_static === false && (
+                            <button id='op_btn_clear_map' key={'op1c' + c_key} className="btn btn-warning btn-sm ctrlbtn" data-role="clear-map"
+                                title="Remove the drawn plan from the map only (the operation and the unit are not touched) so the next waypoints start a new plan"
+                                disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
+                                type="button" onClick={() => this.fn_onClearMap()} >Clear map</button>
+                        )}
+                        {c_static === false && (
+                            <button id='op_btn_read_fc' key={'op1d' + c_key} className={"btn btn-warning btn-sm ctrlbtn" + c_wpview.cls} data-role="read-fc"
+                                title={c_wpview.title !== '' ? c_wpview.title : "Load the mission stored on this tab's drone flight controller (e.g. uploaded by Mission Planner) onto the map, then 'Add from map' to keep it as a mission"}
+                                disabled={c_wpview.busy === true}
+                                type="button" onClick={() => this.fn_onReadFC()} >{c_wpview.busy === true && <span className='spinner-border spinner-border-sm me-1'></span>}Read FC{c_wpview.label}</button>
+                        )}
+                    </div>
+                    <div className="vr"></div>
+                    <div className="d-flex gap-1">
+                        <button id='op_btn_load' key={'op2' + c_key} className="btn btn-warning btn-sm ctrlbtn"
+                            title="Load a .deop operation file"
+                            type="button" onClick={() => this.fileRef.current.click()} >Op:Load</button>
+                        <input type='file' accept='.deop,.json,.de' ref={this.fileRef} className="hidden"
+                            onChange={(e) => this.fn_onLoadFile(e)} />
+                        <button id='op_btn_save' key={'op3' + c_key} className="btn btn-info btn-sm ctrlbtn"
+                            title="Save the current operation as .deop"
+                            type="button" onClick={() => this.fn_onSave()} >Op:Save</button>
+                        <button id='op_btn_cloud_save' key={'op7' + c_key} className="btn btn-info btn-sm ctrlbtn"
+                            title="Save the current operation to cloud storage"
+                            type="button" onClick={() => this.fn_onCloudSave()} >Op:CloudSave</button>
+                        <button id='op_btn_cloud_load' key={'op8' + c_key} className="btn btn-info btn-sm ctrlbtn"
+                            title="Load an operation from cloud storage"
+                            type="button" onClick={() => this.fn_onCloudLoad()} >Op:CloudLoad</button>
+                    </div>
+                    <div className="vr"></div>
+                    <div className="d-flex gap-1">
+                        <button id='op_btn_compile' key={'op5' + c_key} className="btn btn-success btn-sm ctrlbtn"
+                            title="Compile this tab's role for this tab's drone"
+                            type="button" onClick={() => this.fn_onCompile()} >Op:Compile</button>
+                        {c_static === false && (
+                            <button id='op_btn_apply_all' key={'op5b' + c_key} className="btn btn-success btn-sm ctrlbtn"
+                                title="Apply settings (altitude, speed, ...) to all waypoints on the map"
+                                disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
+                                type="button" onClick={() => fn_do_modal_apply_all(this.props.p_mission)} >Apply All</button>
+                        )}
+                        <button id='op_btn_upload_pkg' key={'op6' + c_key} className="btn btn-danger btn-sm ctrlbtn"
+                            data-role="op-upload"
+                            title={c_uploadTip}
+                            disabled={c_vgate.ok !== true}
+                            type="button" onClick={() => this.fn_onUploadPackage()} >
+                            Op:Upload{c_vgate.errors > 0 ? ` (${c_vgate.errors})` : ''}</button>
+                        <button id='op_btn_deploy' key={'op9' + c_key} className="btn btn-primary btn-sm ctrlbtn"
+                            title="P4A-09: bind vehicles to roles and two-phase deploy the fleet (1094 PREPARE/START)"
+                            type="button" onClick={() => js_dialogs.fn_showOpDeploy()} >Op:Deploy</button>
+                    </div>
+                    <label className="form-check-label d-flex align-items-center gap-1 text-muted ms-1"
                         title="P4B-05: this GCS collects sys.alloc.bid traffic and publishes the sector assignment (prec 2). Off = vehicles coordinate among themselves (prec 1)">
                         <input type="checkbox" className="form-check-input mt-0" data-role="alloc-coordinate"
                             checked={js_allocCoord.m_coordinate}

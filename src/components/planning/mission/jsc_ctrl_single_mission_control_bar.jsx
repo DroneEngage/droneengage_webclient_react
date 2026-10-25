@@ -20,7 +20,8 @@ import {
     fn_readMissionFile,
     fn_do_modal_apply_all,
     fn_do_modal_mission_load,
-    fn_do_modal_cloud_missions
+    fn_do_modal_cloud_missions,
+    fn_do_modal_prompt
     } from '../../../js/app/js_main.js'
 
 
@@ -274,15 +275,19 @@ export class ClssSingleMissionControlBar extends React.Component {
         const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.m_selected_unit);
         const c_mission_text = this.props.p_mission.fn_exportToDE_V1(v_andruavUnit);
 
-        const missionName = window.prompt("Enter mission name:", "Mission " + new Date().toISOString().slice(0, 10));
-        if (missionName === null || missionName === "") return;
+        fn_do_modal_prompt("Save Mission to Cloud", "Enter mission name:",
+            "Mission " + new Date().toISOString().slice(0, 10),
+            function (p_in) {
+                const missionName = (p_in ?? '').trim();
+                if (missionName === '') return;
 
-        const unitId = '_general_';
-        const missionData = JSON.parse(c_mission_text);
+                const unitId = '_general_';
+                const missionData = JSON.parse(c_mission_text);
 
-        // P1F-01/02: tag v1 plans as de_plan; missionId null lets the storage
-        // server mint a uuid (pre-P1F-01 servers insert a NULL-id row).
-        js_session.fn_getAndruavFacade().API_saveMission(unitId, null, missionName, missionData, { kind: 'de_plan' });
+                // P1F-01/02: tag v1 plans as de_plan; missionId null lets the storage
+                // server mint a uuid (pre-P1F-01 servers insert a NULL-id row).
+                js_session.fn_getAndruavFacade().API_saveMission(unitId, null, missionName, missionData, { kind: 'de_plan' });
+            });
     }
 
     /**

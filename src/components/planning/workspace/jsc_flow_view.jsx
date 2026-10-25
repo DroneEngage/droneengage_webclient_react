@@ -61,7 +61,7 @@ import { fn_opsnapMissionId, fn_shortHash } from '../../../js/core/mission/repla
 import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
 import { CRunGraphBuilder } from '../../../js/core/mission/graph/runGraph';
 import { fn_runOverlay, fn_overlayEdgeKey } from '../../../js/core/mission/graph/overlay';
-import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
+import { fn_do_modal_confirmation, fn_do_modal_prompt } from '../../../js/app/js_main.js';
 import {
     fn_flowLayout, fn_flowRemoveConsumer, fn_flowGateInsert, fn_flowNewMission,
     fn_flowPortPhase, fn_flowPortEnd,
@@ -79,6 +79,9 @@ import { fn_missionEventDecls, fn_rowPayload } from '../../../js/plan/js_templat
 
 const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
 const c_selectCls = 'form-select form-select-sm w-auto txt-theme-aware bg-dark';
+// uniform-width select for the op fields (End rule / Phases / Handlers) —
+// width comes from .css_op_field in css_planning.css, not w-auto
+const c_selectClsOp = 'form-select form-select-sm txt-theme-aware bg-dark css_op_field';
 
 /** arrow stroke per liveness strength (dead = red dashed). */
 const C_ARROW_COLOR = {
@@ -840,13 +843,18 @@ export function ClssFlowView(p_props) {
                             // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
                             title={fn_T('flowWhenTip', 'when — a ${…} condition on the trigger event; empty clears')}
                             onClick={() => {
-                                // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
-                                const v = window.prompt('when (${…}):', p_block.triggerWhen ?? '');
-                                if (v === null) return;
-                                fn_dispatch({
-                                    type: 'updateMission', role: p_block.role, id: p_block.mission,
-                                    changes: { when: v.trim() === '' ? null : v.trim() },
-                                });
+                                fn_do_modal_prompt(
+                                    fn_T('flowWhenTitle', 'Trigger condition'),
+                                    // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
+                                    fn_T('flowWhenPrompt', 'when (${…}) — a condition on the trigger event; empty clears'),
+                                    p_block.triggerWhen ?? '',
+                                    (p_in) => {
+                                        const v = (p_in ?? '').trim();
+                                        fn_dispatch({
+                                            type: 'updateMission', role: p_block.role, id: p_block.mission,
+                                            changes: { when: v === '' ? null : v },
+                                        });
+                                    });
                             }}>when{p_block.triggerWhen !== undefined ? ' ✓' : ''}</button>
                         <select className={c_selectCls} data-role="trigger-once-per" style={{ fontSize: '11px' }}
                             title={fn_T('flowOncePerTip', 'once per target | event | run; empty clears')}
@@ -932,15 +940,23 @@ export function ClssFlowView(p_props) {
                             value={typeof p_block.approval === 'string' ? p_block.approval : 'veto'}
                             onChange={(e) => {
                                 const v = e.target.value;
-                                let c_val = v;
                                 if (v === 'veto') {
-                                    const s = window.prompt('auto_with_veto seconds:', '60');
-                                    if (s === null || Number(s) <= 0) return;
-                                    c_val = { auto_with_veto: Number(s) };
+                                    fn_do_modal_prompt(
+                                        fn_T('flowVetoTitle', 'Auto-approve'),
+                                        fn_T('flowVetoPrompt', 'auto_with_veto seconds:'), '60',
+                                        (p_in) => {
+                                            const s = Number((p_in ?? '').trim());
+                                            if (!Number.isFinite(s) || s <= 0) return;
+                                            fn_dispatch({
+                                                type: 'updateMission', role: p_block.role, id: p_block.mission,
+                                                changes: { approval: { auto_with_veto: s } },
+                                            });
+                                        });
+                                    return;
                                 }
                                 fn_dispatch({
                                     type: 'updateMission', role: p_block.role, id: p_block.mission,
-                                    changes: { approval: c_val },
+                                    changes: { approval: v },
                                 });
                             }}>
                             {C_APPROVALS.map((a) => <option key={'ap' + a} value={a}>{a}</option>)}
@@ -1194,7 +1210,11 @@ export function ClssFlowView(p_props) {
                                     <button type="button" className="btn btn-outline-danger py-0 px-1"
                                         style={{ fontSize: '11px', lineHeight: 1.4 }}
                                         data-role="op-event-del" title={fn_T('flowDeleteTip', 'delete')}
-                                        onClick={() => fn_dispatch({ type: 'setEvent', name, changes: null })}>✕</button>
+                                        onClick={() => fn_do_modal_confirmation(
+                                            fn_T('flowDeleteEventTitle', 'Delete Event'),
+                                            fn_T('flowDeleteEventBody', "Delete event '{{name}}'?", { name }),
+                                            (p_ok) => { if (p_ok === true) fn_dispatch({ type: 'setEvent', name, changes: null }); },
+                                            'YES', 'bg-danger txt-theme-aware')}>✕</button>
                                 </div>))}
                             <OpEventAdder onAdd={(n) => fn_dispatch({ type: 'setEvent', name: n, changes: {} })} />
                         </div>
@@ -1203,10 +1223,9 @@ export function ClssFlowView(p_props) {
                             {c_phases.map((ph, i) => (
                                 <div key={'oph' + i} data-role="op-phase-row"
                                     className="d-flex align-items-center gap-1 mb-1">
-                                    <span className="txt-theme-aware" title={ph.id}
-                                        style={{ width: '5.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    <span className="txt-theme-aware css_op_label" title={ph.id}>
                                         {ph.id}</span>
-                                    <select className={c_selectCls} data-role="op-phase-enter"
+                                    <select className={c_selectClsOp} data-role="op-phase-enter"
                                         title={fn_T('flowPhaseEnterOnTip', 'first sighting of this event makes the phase current')}
                                         value={ph.enter_on ?? ''}
                                         onChange={(e) => fn_dispatch({
@@ -1220,7 +1239,11 @@ export function ClssFlowView(p_props) {
                                     <button type="button" className="btn btn-outline-danger py-0 px-1"
                                         style={{ fontSize: '11px', lineHeight: 1.4 }}
                                         data-role="op-phase-del" title={fn_T('flowDeleteTip', 'delete')}
-                                        onClick={() => fn_dispatch({ type: 'setPhase', id: ph.id, phase: null })}>✕</button>
+                                        onClick={() => fn_do_modal_confirmation(
+                                            fn_T('flowDeletePhaseTitle', 'Delete Phase'),
+                                            fn_T('flowDeletePhaseBody', "Delete phase '{{name}}'?", { name: ph.id }),
+                                            (p_ok) => { if (p_ok === true) fn_dispatch({ type: 'setPhase', id: ph.id, phase: null }); },
+                                            'YES', 'bg-danger txt-theme-aware')}>✕</button>
                                 </div>))}
                             <OpPhaseAdder onAdd={(n) => fn_dispatch({
                                 type: 'setPhase', phase: { id: n, missions: [] },
@@ -1241,7 +1264,7 @@ export function ClssFlowView(p_props) {
                                 <React.Fragment>
                                     <div className="d-flex align-items-center gap-1 mb-1">
                                         <span className="text-muted">on:</span>
-                                        <input type="text" className={c_inputCls} style={{ width: '150px' }}
+                                        <input type="text" className={c_inputCls + ' css_op_field_wide'}
                                             key={'oeo' + JSON.stringify(c_end.on)}
                                             data-role="op-end-on"
                                             title={fn_T('flowEndOnTip', 'the operation ends when one of these events is first seen (comma-separated)')}
@@ -1261,15 +1284,19 @@ export function ClssFlowView(p_props) {
                                         <button type="button" className="btn btn-outline-danger py-0 px-1"
                                             style={{ fontSize: '11px', lineHeight: 1.4 }}
                                             data-role="op-end-del" title={fn_T('flowDeleteTip', 'delete')}
-                                            onClick={() => fn_dispatch({ type: 'setEnd', end: null })}>✕</button>
+                                            onClick={() => fn_do_modal_confirmation(
+                                                fn_T('flowDeleteEndTitle', 'Delete End Rule'),
+                                                fn_T('flowDeleteEndBody', 'Delete the operation end rule?'),
+                                                (p_ok) => { if (p_ok === true) fn_dispatch({ type: 'setEnd', end: null }); },
+                                                'YES', 'bg-danger txt-theme-aware')}>✕</button>
                                     </div>
                                     <div className="d-flex flex-wrap align-items-center gap-1">
                                         <span className="text-muted">then:</span>
                                         {c_roleNames.map((r) => (
                                             <span key={'oer' + r} className="d-inline-flex align-items-center gap-1">
-                                                <span className="text-muted" style={{ width: '5.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                                                <span className="text-muted css_op_label"
                                                     title={r}>{r}:</span>
-                                                <select className={c_selectCls} data-role={'op-end-then-' + r}
+                                                <select className={c_selectClsOp} data-role={'op-end-then-' + r}
                                                     value={c_end.then?.[r] ?? ''}
                                                     onChange={(e) => {
                                                         const c_then = { ...(c_end.then ?? {}) };
@@ -1294,9 +1321,9 @@ export function ClssFlowView(p_props) {
                                     : ['continue', 'rtl', 'land'];
                                 return (
                                     <div key={'oh' + k} className="d-flex align-items-center gap-1 mb-1">
-                                        <span className="text-muted" style={{ width: '5.5rem' }}>
+                                        <span className="text-muted css_op_label">
                                             {fn_T('flowHandler_' + k, k)}:</span>
-                                        <select className={c_selectCls} data-role={'op-handler-' + k}
+                                        <select className={c_selectClsOp} data-role={'op-handler-' + k}
                                             value={c_handlers[k] ?? ''}
                                             onChange={(e) => fn_dispatch({
                                                 type: 'setHandler', key: k,
@@ -1892,7 +1919,12 @@ function ClssFlowSteps(p_props) {
                         onClick={() => js_operation.fn_moveStep(p_props.role, p_props.mission, i, 1)}>↓</button>
                     <button type="button" className="btn btn-outline-danger btn-sm py-0"
                         data-role="step-del" disabled={p_props.p_ro === true}
-                        onClick={() => js_operation.fn_removeStep(p_props.role, p_props.mission, i)}>✕</button>
+                        onClick={() => fn_do_modal_confirmation(
+                            fn_T('flowDeleteStepTitle', 'Delete Step'),
+                            fn_T('flowDeleteStepBody', "Delete step '{{id}}' from mission '{{mission}}'?",
+                                { id: s?.id ?? String(i + 1), mission: p_props.mission }),
+                            (p_ok) => { if (p_ok === true) js_operation.fn_removeStep(p_props.role, p_props.mission, i); },
+                            'YES', 'bg-danger txt-theme-aware')}>✕</button>
                 </div>))}
             <div className="text-muted" data-role="flow-steps-note">
                 {fn_T('flowJumpMapTip', 'edit nav positions on the Map tab')}

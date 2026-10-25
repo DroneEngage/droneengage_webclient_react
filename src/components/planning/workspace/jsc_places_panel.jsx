@@ -33,7 +33,7 @@ import { fn_parseSite, fn_serializeSite } from '../../../js/core/mission/places/
 import { fn_siteSummary } from '../../../js/core/mission/places/siteSummary';
 import { fn_placeGeometry } from '../../../js/core/mission/places/places';
 import * as js_helpers from '../../../js/helpers/js_helpers.js';
-import { fn_do_modal_alert } from '../../../js/app/js_main.js';
+import { fn_do_modal_alert, fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import schemaJson from '../../../js/core/mission/operation.v2.schema.json';
 import i18n from '../../../js/i18n.js';
 
@@ -53,6 +53,12 @@ const C_DRAW_TAG = 'place';
 const C_DRAW_SHAPE = {
     polygon: 'Polygon', circle: 'Circle',
     polyline: 'Line', route: 'Line',
+};
+
+/** bootstrap-icon per draw kind (matches the map toolbar icons). */
+const C_DRAW_ICON = {
+    polygon: 'bi-pentagon', circle: 'bi-circle',
+    polyline: 'bi-bezier2', route: 'bi-signpost-2', point: 'bi-geo-alt',
 };
 
 /* ------------------------------------------------------------------ *
@@ -411,9 +417,15 @@ export function ClssPlacesPanel({ p_active }) {
     };
 
     const fn_remove = (p_name) => {
-        const c_places = { ...(fn_op()?.places ?? {}) };
-        delete c_places[p_name];
-        fn_commitPlaces(c_places);
+        fn_do_modal_confirmation(
+            fn_T('placeDeleteTitle', 'Delete Place'),
+            fn_T('placeDeleteBody', "Remove place '{{name}}'?", { name: p_name }),
+            (p_ok) => {
+                if (p_ok !== true) return;
+                const c_places = { ...(fn_op()?.places ?? {}) };
+                delete c_places[p_name];
+                fn_commitPlaces(c_places);
+            }, 'YES', 'bg-danger txt-theme-aware');
     };
 
     const fn_repick = (p_name) => {
@@ -433,27 +445,28 @@ export function ClssPlacesPanel({ p_active }) {
                         data-role={`place-draw-${c_kind}`}
                         title={fn_T(`placeDraw.${c_kind}Tip`, `draw a ${c_kind} place on the map`)}
                         onClick={() => fn_draw(c_kind)}>
+                        <i className={`bi ${C_DRAW_ICON[c_kind] ?? 'bi-vector-pen'} me-1`}></i>
                         {fn_T(`placeDraw.${c_kind}`, c_kind)}</button>))}
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="place-draw-cancel"
                     title={fn_T('placeDrawCancelTip', 'cancel the current draw')}
                     onClick={fn_cancelDraw}>
-                    {fn_T('placeDrawCancel', 'cancel')}</button>
+                    <i className="bi bi-x-lg me-1"></i>{fn_T('placeDrawCancel', 'cancel')}</button>
                 <button type="button" className="btn btn-outline-primary btn-sm py-0"
                     data-role="places-export"
                     title={fn_T('placesExportTip', 'export bound places to a .desite site file')}
                     onClick={fn_exportSite}>
-                    {fn_T('placesExport', 'export site')}</button>
+                    <i className="bi bi-download me-1"></i>{fn_T('placesExport', 'export site')}</button>
                 <button type="button" className="btn btn-outline-primary btn-sm py-0"
                     data-role="places-import"
                     title={fn_T('placesImportTip', 'import a .desite site file')}
                     onClick={() => m_siteFileRef.current?.click()}>
-                    {fn_T('placesImport', 'import site')}</button>
+                    <i className="bi bi-upload me-1"></i>{fn_T('placesImport', 'import site')}</button>
                 <button type="button" className="btn btn-outline-primary btn-sm py-0"
                     data-role="places-summary"
                     title={fn_T('placesSummaryTip', 'download the coordinate-free LLM summary (types, sizes, distances — no coordinates)')}
                     onClick={fn_exportSummary}>
-                    {fn_T('placesSummary', 'LLM summary')}</button>
+                    <i className="bi bi-stars me-1"></i>{fn_T('placesSummary', 'LLM summary')}</button>
                 <input type="file" accept=".desite,.json" className="hidden"
                     ref={m_siteFileRef} data-role="places-import-input"
                     onChange={fn_onSiteFile} />

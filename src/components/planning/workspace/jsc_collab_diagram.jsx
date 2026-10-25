@@ -226,14 +226,20 @@ function fn_icon(p_icon) {
 export class ClssCollabDiagram extends React.Component {
     constructor(props) {
         super(props);
-        this.state = { m_now: 0 };
+        this.state = { m_now: 0, m_zoom: 1, m_vcx: null, m_vcy: null };
         this.m_flag_mounted = false;
         this.m_raf = 0;
         this.m_svg = null;
         this.m_appear = new Map();   // message id -> ms it first formed
+        this.m_drag = null;          // {x,y,cx,cy,moved} while panning
         this.fn_tick = this.fn_tick.bind(this);
         this.fn_exportSvg = this.fn_exportSvg.bind(this);
         this.fn_exportMmd = this.fn_exportMmd.bind(this);
+        this.fn_zoomBy = this.fn_zoomBy.bind(this);
+        this.m_onWheel = (e) => {
+            e.preventDefault();
+            this.fn_zoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, e);
+        };
     }
 
     /**
@@ -447,6 +453,25 @@ export class ClssCollabDiagram extends React.Component {
             fn_collabMermaid(this.props.p_graph,
                 this.props.p_times ?? null, this.props.p_t0 ?? null),
             `${this.fn_exportName()}.mmd`, 'text/plain;charset=utf-8');
+    }
+
+    /** viewBox zoom: ×factor clamped 0.5..4; a wheel event anchors on the cursor */
+    fn_zoomBy(p_f, p_e) {
+        this.setState((s) => {
+            const c_z2 = Math.min(4, Math.max(0.5, s.m_zoom * p_f));
+            if (c_z2 === s.m_zoom) return null;
+            let c_vx = s.m_vcx ?? C_W / 2, c_vy = s.m_vcy ?? C_H / 2;
+            if (p_e !== undefined && p_e.clientX !== undefined && this.m_svg !== null) {
+                const r = this.m_svg.getBoundingClientRect();
+                const fx = (p_e.clientX - r.left) / r.width - 0.5;
+                const fy = (p_e.clientY - r.top) / r.height - 0.5;
+                c_vx += fx * (C_W / s.m_zoom - C_W / c_z2);
+                c_vy += fy * (C_H / s.m_zoom - C_H / c_z2);
+            }
+            c_vx = Math.min(C_W - C_W / (2 * c_z2), Math.max(C_W / (2 * c_z2), c_vx));
+            c_vy = Math.min(C_H - C_H / (2 * c_z2), Math.max(C_H / (2 * c_z2), c_vy));
+            return { m_zoom: c_z2, m_vcx: c_vx, m_vcy: c_vy };
+        });
     }
 
     render() {
@@ -714,19 +739,60 @@ export class ClssCollabDiagram extends React.Component {
 
         return (
             <div className="cb-card">
-                {c_export && (
-                    <div className="cb-export" data-role="cb-export">
+                <div className="cb-export" data-role="cb-export">
+                    <button type="button" data-role="cb-zoom-out"
+                        title={fn_T('collab.zoomOut', 'zoom out')}
+                        onClick={() => this.fn_zoomBy(1 / 1.25)}>−</button>
+                    <button type="button" data-role="cb-zoom-reset"
+                        title={fn_T('collab.zoomReset', 'reset zoom (scroll inside the diagram zooms too)')}
+                        onClick={() => this.setState({ m_zoom: 1, m_vcx: null, m_vcy: null })}>
+                        {`${Math.round(this.state.m_zoom * 100)}%`}</button>
+                    <button type="button" data-role="cb-zoom-in"
+                        title={fn_T('collab.zoomIn', 'zoom in')}
+                        onClick={() => this.fn_zoomBy(1.25)}>+</button>
+                    {c_export && (<>
                         <button type="button" data-role="cb-exp-svg"
                             title={fn_T('collab.exp.svg', 'download the diagram as .svg')}
                             onClick={this.fn_exportSvg}>svg</button>
                         <button type="button" data-role="cb-exp-mmd"
                             title={fn_T('collab.exp.mmd', 'download a Mermaid flowchart (.mmd)')}
                             onClick={this.fn_exportMmd}>mmd</button>
-                    </div>)}
-                <svg className="cb-svg" viewBox={`0 0 ${C_W} ${C_H}`}
+                    </>)}
+                </div>
+                <svg className="cb-svg"
+                    viewBox={`${(this.state.m_vcx ?? C_W / 2) - C_W / (2 * this.state.m_zoom)} ${(this.state.m_vcy ?? C_H / 2) - C_H / (2 * this.state.m_zoom)} ${C_W / this.state.m_zoom} ${C_H / this.state.m_zoom}`}
                     xmlns="http://www.w3.org/2000/svg"
-                    ref={(e) => { this.m_svg = e; }}
-                    onClick={() => {
+                    ref={(e) => {
+                        if (e !== null && this.m_svg !== e) {
+                            e.addEventListener('wheel', this.m_onWheel, { passive: false });
+                        }
+                        this.m_svg = e;
+                    }}
+                    onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        this.m_drag = { x: e.clientX, y: e.clientY,
+                            cx: this.state.m_vcx ?? C_W / 2, cy: this.state.m_vcy ?? C_H / 2,
+                            moved: false };
+                        e.currentTarget.setPointerCapture?.(e.pointerId);
+                    }}
+                    onPointerMove={(e) => {
+                        const d = this.m_drag;
+                        if (d === null || this.m_svg === null) return;
+                        const r = this.m_svg.getBoundingClientRect();
+                        const z = this.state.m_zoom;
+                        if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 4) d.moved = true;
+                        if (d.moved === false) return;
+                        this.setState({
+                            m_vcx: Math.min(C_W - C_W / (2 * z), Math.max(C_W / (2 * z),
+                                d.cx - (e.clientX - d.x) * (C_W / z) / r.width)),
+                            m_vcy: Math.min(C_H - C_H / (2 * z), Math.max(C_H / (2 * z),
+                                d.cy - (e.clientY - d.y) * (C_H / z) / r.height)),
+                        });
+                    }}
+                    onPointerUp={() => {
+                        const d = this.m_drag;
+                        this.m_drag = null;
+                        if (d !== null && d.moved === true) return;
                         this.props.fn_onSelect?.(null);
                         this.props.fn_onActorSelect?.(null);
                     }}

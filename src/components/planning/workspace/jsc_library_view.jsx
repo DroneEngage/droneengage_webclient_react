@@ -48,6 +48,7 @@ import {
 import { fn_deriveRequirements } from '../../../js/core/mission/requirements/requirements';
 import { fn_fitFleet } from '../../../js/core/mission/fleet/fit';
 import { ClssSaveTemplateDialog } from './jsc_template_save_dialog.jsx';
+import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...p_opts });
@@ -536,19 +537,25 @@ export function ClssLibraryView(p_props) {
             setNotice(fn_T('tplInserted', "inserted '{{id}}' as {{mission}} into {{role}}",
                 { id: c_tpl.id, mission: c_r.mission, role: c_r.role }));
         } else {
-            if (c_op !== null && c_state.dirty === true
-                && !window.confirm(fn_T('tplNewConfirm',
-                    'Replace the current operation? Unsaved changes are lost.'))) {
+            const fn_create = () => {
+                const c_r = fn_newOperationFromTemplate(c_tpl, m_params);
+                if (c_r.ok !== true) {
+                    setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
+                    return;
+                }
+                js_opStore.fn_dispatch({ type: 'newFromTemplate', op: c_r.op, name: c_tpl.id });
+                js_opMapEditor.fn_clearTemplatePreview();
+                setNotice(fn_T('tplCreated', "new operation '{{id}}' created", { id: c_tpl.id }));
+            };
+            if (c_op !== null && c_state.dirty === true) {
+                fn_do_modal_confirmation(
+                    fn_T('tplNewTitle', 'New Operation'),
+                    fn_T('tplNewConfirm', 'Replace the current operation? Unsaved changes are lost.'),
+                    (p_ok) => { if (p_ok === true) fn_create(); },
+                    'YES', 'bg-warning txt-theme-aware');
                 return;
             }
-            const c_r = fn_newOperationFromTemplate(c_tpl, m_params);
-            if (c_r.ok !== true) {
-                setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
-                return;
-            }
-            js_opStore.fn_dispatch({ type: 'newFromTemplate', op: c_r.op, name: c_tpl.id });
-            js_opMapEditor.fn_clearTemplatePreview();
-            setNotice(fn_T('tplCreated', "new operation '{{id}}' created", { id: c_tpl.id }));
+            fn_create();
         }
     };
 

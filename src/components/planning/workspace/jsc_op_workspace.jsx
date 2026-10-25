@@ -30,6 +30,7 @@ import { fn_opHash } from '../../../js/core/mission/packageHash'
 import {
     fn_do_modal_alert,
     fn_do_modal_cloud_missions,
+    fn_do_modal_prompt,
 } from '../../../js/app/js_main.js'
 import i18n from '../../../js/i18n.js'
 
@@ -103,21 +104,24 @@ export function ClssOpWorkspace() {
             return;
         }
         const c_op2 = js_operation.m_operation;
-        const missionName = window.prompt('Enter cloud name:', c_op2.op);
-        if (missionName === null || missionName === '') return;
+        fn_do_modal_prompt('Cloud Save', 'Enter cloud name:', c_op2.op,
+            (p_in) => {
+                const missionName = (p_in ?? '').trim();
+                if (missionName === '') return;
 
-        let c_opHash = null;
-        try { c_opHash = fn_opHash(c_op2); } catch (e) { c_opHash = null; }
+                let c_opHash = null;
+                try { c_opHash = fn_opHash(c_op2); } catch (e) { c_opHash = null; }
 
-        m_cloudSaveRq.current = 'rq' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-        js_session.fn_getAndruavFacade().API_saveMission('_general_', js_operation.m_cloudId, missionName, c_op2, {
-            kind: 'de_operation',
-            meta: { op: c_op2.op, roles: js_operation.fn_roles(), op_hash: c_opHash },
-            rq: m_cloudSaveRq.current,
-        });
-        // TASK-SG-02 — the story graph persists beside the save
-        // (topology-only form; dedup by op_hash inside)
-        js_operation.fn_archiveOpArtifacts({ op: c_op2 });
+                m_cloudSaveRq.current = 'rq' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+                js_session.fn_getAndruavFacade().API_saveMission('_general_', js_operation.m_cloudId, missionName, c_op2, {
+                    kind: 'de_operation',
+                    meta: { op: c_op2.op, roles: js_operation.fn_roles(), op_hash: c_opHash },
+                    rq: m_cloudSaveRq.current,
+                });
+                // TASK-SG-02 — the story graph persists beside the save
+                // (topology-only form; dedup by op_hash inside)
+                js_operation.fn_archiveOpArtifacts({ op: c_op2 });
+            });
     }, []);
 
     /**
