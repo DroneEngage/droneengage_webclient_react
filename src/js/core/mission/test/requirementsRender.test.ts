@@ -44,6 +44,7 @@ const RE_COORD = /"(lat|lng|lon)"|\[\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+\s*\]|\b-?\d{2
 
 describe('fn_renderRequirements — home_guard', () => {
     const sheet = fn_deriveRequirements(fn_loadOp('home_guard') as Operation);
+    // eslint-disable-next-line testing-library/render-result-naming-convention -- not a testing-library render
     const md = fn_renderRequirements(sheet);
 
     it('renders the worked example (snapshot)', () => {
@@ -82,6 +83,7 @@ describe('fn_renderRequirements — every scenario renders', () => {
     for (const name of SCENARIOS) {
         it(`${name} renders without throwing, no coordinates`, () => {
             const sheet = fn_deriveRequirements(fn_loadOp(name) as Operation);
+            // eslint-disable-next-line testing-library/render-result-naming-convention -- not a testing-library render
             const md = fn_renderRequirements(sheet);
             expect(md).toContain(`# Mission requirements — ${name}`);
             expect(md).toContain('## Units needed');

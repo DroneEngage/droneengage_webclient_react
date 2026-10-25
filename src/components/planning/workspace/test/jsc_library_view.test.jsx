@@ -18,7 +18,8 @@ import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_operation } from '../../../../js/plan/js_operation.js';
 import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../../js/events/js_eventList.js';
-import { fn_saveFleet } from '../../../../js/plan/js_templates.js';
+import { fn_saveFleet, fn_clearSavedFleet } from '../../../../js/plan/js_templates.js';
+import * as js_fit from '../../../../js/core/mission/fleet/fit';
 
 // checked at act() call time — safe to set after the imports
 window.IS_REACT_ACT_ENVIRONMENT = true;
@@ -442,5 +443,51 @@ describe('ClssLibraryView', () => {
         // fn_fitFleet names the missing ns + the step that needs it
         expect(badge.textContent).toContain('sound');
         expect(badge.textContent).toContain('warn.say');
+    });
+
+    test('re-rendering without a catalog or fleet change does not re-run fn_fitFleet', () => {
+        const c_calls = { listRq: null, loadRq: null };
+        mockFacade = {
+            API_listMissions: (o) => { c_calls.listRq = o.rq; },
+            API_loadMission: (u, id, o) => { c_calls.loadRq = o.rq; },
+        };
+        fn_saveFleet(FLEET_OK);
+        const { view, root } = renderLib();
+        fn_loadHomeGuard(view, c_calls);
+        // MP-0345 — the saved-fleet read caches on the stored text, so
+        // the badge memo holds across renders that change nothing
+        const fitSpy = jest.spyOn(js_fit, 'fn_fitFleet');
+        try {
+            act(() => { root.render(<ClssLibraryView />); });
+            act(() => { root.render(<ClssLibraryView />); });
+            expect(fitSpy).not.toHaveBeenCalled();
+        } finally {
+            fitSpy.mockRestore();
+        }
+    });
+
+    test('saving or clearing the fleet updates the badges on the next render', () => {
+        const c_calls = { listRq: null, loadRq: null };
+        mockFacade = {
+            API_listMissions: (o) => { c_calls.listRq = o.rq; },
+            API_loadMission: (u, id, o) => { c_calls.loadRq = o.rq; },
+        };
+        fn_saveFleet(FLEET_OK);
+        const { view, root } = renderLib();
+        fn_loadHomeGuard(view, c_calls);
+        expect(fn_card(view, 'home_guard')
+            .querySelector('[data-role="lib-fleet-fit"]').textContent)
+            .toContain('fits your fleet');
+        // a different fleet re-parses and the badge flips
+        act(() => { fn_saveFleet(FLEET_NO_SOUND); });
+        act(() => { root.render(<ClssLibraryView />); });
+        expect(fn_card(view, 'home_guard')
+            .querySelector('[data-role="lib-fleet-fit"]').textContent)
+            .toContain('sound');
+        // clearing drops the badge entirely
+        act(() => { fn_clearSavedFleet(); });
+        act(() => { root.render(<ClssLibraryView />); });
+        expect(fn_card(view, 'home_guard')
+            .querySelector('[data-role="lib-fleet-fit"]')).toBeNull();
     });
 });

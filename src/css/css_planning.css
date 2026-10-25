@@ -187,3 +187,23 @@
 		max-height: 60vh;
 	}
 }
+
+/* Operation editor (flow view) — uniform sizing for the on/then/handler
+   fields so the End-rule, Phases and Handlers grids line up. */
+.css_op_label {
+	display: inline-block;
+	width: 5.5rem;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.css_op_field {
+	width: 6.5rem !important;
+	flex: 0 0 auto;
+}
+
+.css_op_field_wide {
+	width: 11rem !important;
+	flex: 0 0 auto;
+}

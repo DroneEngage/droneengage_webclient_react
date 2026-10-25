@@ -215,13 +215,31 @@ export function fn_saveFleet(p_fleet) {
     }
 }
 
+/**
+ * MP-0345 — the parsed fleet is cached on the stored text: repeated
+ * reads while the blob is unchanged return the SAME object, so a
+ * render-time caller can key useMemo on the result instead of paying
+ * getItem+parse+fit every render. Writes go through localStorage
+ * (fn_saveFleet / fn_clearSavedFleet / an import), so the cache
+ * invalidates itself on the next read — no version counter needed.
+ */
+let m_fleetCache = { raw: null, fleet: null };
+
 /** the saved fleet as a parsed FleetFile, or null when absent/invalid. */
 export function fn_savedFleet() {
     try {
         const c_raw = window.localStorage.getItem(C_FLEET_KEY);
-        if (c_raw === null || c_raw === '') return null;
+        if (c_raw === null || c_raw === '') {
+            m_fleetCache = { raw: null, fleet: null };
+            return null;
+        }
+        if (c_raw === m_fleetCache.raw) return m_fleetCache.fleet;
         const c_parsed = fn_parseFleet(JSON.parse(c_raw));
-        return c_parsed.ok === true ? c_parsed.fleet : null;
+        m_fleetCache = {
+            raw: c_raw,
+            fleet: c_parsed.ok === true ? c_parsed.fleet : null,
+        };
+        return m_fleetCache.fleet;
     } catch {
         return null;
     }

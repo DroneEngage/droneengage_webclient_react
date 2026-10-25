@@ -6,13 +6,7 @@
  * coordinates, and every listed file must be present.
  */
 
-// jsdom lacks TextEncoder/TextDecoder — the Node ones fill in (the
-// ai-bundle test does the same).
-/* eslint-disable-next-line @typescript-eslint/no-var-requires */
-const { TextEncoder: NodeTextEncoder, TextDecoder: NodeTextDecoder } = require('util');
-(globalThis as { TextEncoder?: unknown }).TextEncoder ??= NodeTextEncoder;
-(globalThis as { TextDecoder?: unknown }).TextDecoder ??= NodeTextDecoder;
-
+/* global globalThis */
 import { fn_deriveRequirements } from '../requirements/requirements';
 import { fn_writeDemission, fn_readDemission, fn_siteTemplate } from '../package_file/demission';
 import { fn_zipRead } from '../package_file/zipStore';
@@ -36,6 +30,13 @@ declare const expect: (actual: any) => {
 declare function require(id: string): any;
 declare const __dirname: string;
 /* eslint-enable no-unused-vars */
+
+// jsdom lacks TextEncoder/TextDecoder — the Node ones fill in (the
+// ai-bundle test does the same).
+/* eslint-disable-next-line @typescript-eslint/no-var-requires */
+const { TextEncoder: NodeTextEncoder, TextDecoder: NodeTextDecoder } = require('util');
+(globalThis as { TextEncoder?: unknown }).TextEncoder ??= NodeTextEncoder;
+(globalThis as { TextDecoder?: unknown }).TextDecoder ??= NodeTextDecoder;
 
 const FS = require('fs');
 const PATH = require('path');

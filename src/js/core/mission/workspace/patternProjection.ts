@@ -596,6 +596,31 @@ export function fn_patternCenterPatch(p_step: PatternStep, p_ll: LatLng): Record
     return { center: [fn_roundDeg(p_ll[0]), fn_roundDeg(p_ll[1])] };
 }
 
+/**
+ * Move the whole pattern so its anchor lands at p_ll — the center drag
+ * AND the panel's lat/lng fields share this: orbit/expanding_square
+ * patch {center}, vertex kinds (survey/corridor) translate every
+ * vertex by the anchor→p_ll offset.
+ */
+export function fn_patternMoveCenterPatch(p_step: PatternStep,
+    p_ll: LatLng): Record<string, unknown> | null {
+    if (Array.isArray(p_step.center)) {
+        return fn_patternCenterPatch(p_step, p_ll);
+    }
+    const key = fn_patternGeomKey(p_step);
+    if (key === '') return null;
+    const anchor = fn_patternAnchor(p_step);
+    if (anchor === null) return null;
+    const proj = fn_project(anchor);
+    const dEnu = proj.toEnu(p_ll);
+    const pts = fn_patternVertices(p_step).map((p) => {
+        const e = proj.toEnu(p);
+        const lla = proj.toLla([e[0] + dEnu[0], e[1] + dEnu[1]]);
+        return [fn_roundDeg(lla[0]), fn_roundDeg(lla[1])] as LatLng;
+    });
+    return { [key]: pts };
+}
+
 /** the radius handle → {r} (orbit) or {max_r} (expanding_square). */
 export function fn_patternRadiusPatch(p_step: PatternStep, p_ll: LatLng): Record<string, unknown> | null {
     if (!Array.isArray(p_step.center)) return null;

@@ -5,6 +5,7 @@ import * as js_session from '../../../js/state/session.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
 import { fn_closeDialog as fn_closeDialogService } from '../../../js/app/dialogService.js';
+import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import ClssModalDialogBase from '../../dialogs/jsc_modalDialog_base.jsx';
 
 /**
@@ -196,18 +197,22 @@ class ClssCloudMissionDialog extends ClssModalDialogBase {
 
         const missionName = mission.name || mission.missionId;
 
-        // Native confirm so the prompt sits above this modal (z-index).
-        if (!window.confirm('Are you sure you want to delete "' + missionName + '" from cloud storage?')) return;
+        // the dialog stack keeps this modal under the confirmation and
+        // restores it when the confirmation closes
+        fn_do_modal_confirmation('Delete Cloud Mission',
+            `Are you sure you want to delete "${missionName}" from cloud storage?`,
+            (p_ok) => {
+                if (p_ok !== true) return;
+                js_session.fn_getAndruavFacade().API_deleteMission(missionId);
 
-        js_session.fn_getAndruavFacade().API_deleteMission(missionId);
+                const remaining = this.state.missions.filter((m) => m.missionId !== missionId);
+                this.setState({
+                    missions: remaining,
+                    selectedMissionId: this.state.selectedMissionId === missionId ? null : this.state.selectedMissionId,
+                });
 
-        const remaining = this.state.missions.filter((m) => m.missionId !== missionId);
-        this.setState({
-            missions: remaining,
-            selectedMissionId: this.state.selectedMissionId === missionId ? null : this.state.selectedMissionId,
-        });
-
-        if (this.p_deleteCallback) this.p_deleteCallback(missionId);
+                if (this.p_deleteCallback) this.p_deleteCallback(missionId);
+            }, 'YES', 'bg-danger txt-theme-aware');
     }
 
     fn_closeDialog() {

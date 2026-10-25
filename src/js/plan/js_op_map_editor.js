@@ -33,6 +33,7 @@ import { js_opVerify } from './js_opVerify.js';
 import { js_opDeploy } from './js_opDeploy.js';
 import { js_fleetRoster } from '../fleet/js_fleetRoster.js';
 import * as js_session from '../state/session.js';
+import { js_dialogs } from '../app/dialogService.js';
 import { fn_isStaticUnit } from '../core/mission/vehicleClass';
 import { fn_missionIsSensor } from '../core/mission/validate';
 import { fn_roleVehicle, fn_rolePackage } from '../core/mission/verify/estimate';
@@ -791,14 +792,18 @@ export class ClssOpMapEditor {
             {
                 label: fn_t('mapFenceRename', "rename fence '{{id}}'", { id: c_f.id }),
                 fn: () => {
-                    const c_in = window.prompt(
-                        fn_t('mapFenceIdPrompt', 'Fence id (lowercase letters, digits and _):'), c_f.id);
-                    if (c_in === null) return;
-                    const c_name = c_in.trim();
-                    if (c_name === '' || c_name === c_f.id) return;
-                    // invalid or taken ids are refused by the store — the
-                    // verdict lands in the panel's diag line verbatim
-                    c_patch({ id: c_name });
+                    js_dialogs.fn_showInputDialog({
+                        p_title: fn_t('mapFenceRenameTitle', 'Rename Fence'),
+                        p_message: fn_t('mapFenceIdPrompt', 'Fence id (lowercase letters, digits and _):'),
+                        p_value: c_f.id,
+                        p_callback: (p_in) => {
+                            const c_name = (p_in ?? '').trim();
+                            if (c_name === '' || c_name === c_f.id) return;
+                            // invalid or taken ids are refused by the store — the
+                            // verdict lands in the panel's diag line verbatim
+                            c_patch({ id: c_name });
+                        },
+                    });
                 },
             },
             {
@@ -817,7 +822,15 @@ export class ClssOpMapEditor {
             },
             {
                 label: fn_t('mapDeleteFence', "delete fence '{{id}}'", { id: c_f.id }),
-                fn: () => this.fn_dispatchOp({ type: 'setFence', fence: null, previousId: c_f.id }),
+                fn: () => js_dialogs.fn_showConfirmationDialog({
+                    p_title: fn_t('mapDeleteFenceTitle', 'Delete Fence'),
+                    p_message: fn_t('mapDeleteFenceBody', "Delete fence '{{id}}'?", { id: c_f.id }),
+                    p_yesCaption: 'YES',
+                    p_style: 'bg-danger txt-theme-aware',
+                    p_callback: (p_ok) => {
+                        if (p_ok === true) this.fn_dispatchOp({ type: 'setFence', fence: null, previousId: c_f.id });
+                    },
+                }),
             },
         ];
     }

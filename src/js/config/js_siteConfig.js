@@ -124,9 +124,12 @@ export let CONST_FEATURE = {
     DISABLE_UDPPROXY_UPDATE: false,
     DISABLE_SWARM: false,
     DISABLE_SWARM_DESTINATION_PONTS: false,
-    DISABLE_P2P: false,
-    DISABLE_SDR: false,
-    DISABLE_GPIO: false,
+    DISABLE_P2P: true,
+    DISABLE_SDR: true,
+    DISABLE_GPIO: true,
+    // TEMPORARY — hides leftover v1 planning UI (the mission-item card's
+    // P2P/SDR/GPIO module tabs). Will be removed when v1 is removed.
+    HIDE_OLD_V1: true,
     DISABLE_VOICE: false,
     DISABLE_TRACKING: false,
     DISABLE_TRACKING_AI: false,
@@ -137,6 +140,21 @@ export let CONST_FEATURE = {
     DISABLE_TELNET: false,
     DISABLE_SENDING_NEWS: false
 };
+
+/**
+ * True when a capability action id ('<ns>.<verb>', e.g. 'sdr.scan') belongs
+ * to a module disabled via CONST_FEATURE.DISABLE_* — the v2 pickers filter
+ * these out (the registry itself keeps them so existing ops still verify).
+ */
+export function fn_capActionHidden(p_name) {
+    if (typeof p_name !== 'string') return false;
+    switch (p_name.split('.')[0]) {
+        case 'p2p':  return CONST_FEATURE.DISABLE_P2P === true;
+        case 'sdr':  return CONST_FEATURE.DISABLE_SDR === true;
+        case 'gpio': return CONST_FEATURE.DISABLE_GPIO === true;
+        default:     return false;
+    }
+}
 
 /**
  * Notice yoy cannot define new languages here.

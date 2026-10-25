@@ -103,6 +103,7 @@ export const js_dialogs = {
     // --- Simple modal dialogs (props passed straight through) ---
     fn_showAlertDialog(props) { fn_openDialog('alertDialog', props); },
     fn_showConfirmationDialog(props) { fn_openDialog('confirmationDialog', props); },
+    fn_showInputDialog(props) { fn_openDialog('inputDialog', props); },
     fn_showApplyAllDialog(props) { fn_openDialog('applyAllDialog', props); },
     fn_showMissionLoadDialog(props) { fn_openDialog('missionLoadDialog', props); },
     fn_showCloudMissionDialog(props) { fn_openDialog('cloudMissionDialog', props); },

@@ -68,27 +68,27 @@ export function ClssOpMapPanel({ p_active }) {
                     data-role="map-draw-area"
                     title={fn_T('mapDrawAreaTip', 'draw the operation area polygon on the map')}
                     onClick={() => js_opMapEditor.fn_drawArea()}>
-                    {fn_T('mapDrawArea', 'draw the operation area')}</button>
+                    <i className="bi bi-bounding-box me-1"></i>{fn_T('mapDrawArea', 'draw the operation area')}</button>
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
                     data-role="map-draw-fence-poly"
                     title={fn_T('mapDrawFencePolyTip', 'draw a polygon fence')}
                     onClick={() => js_opMapEditor.fn_drawFence('Polygon')}>
-                    {fn_T('mapDrawFencePoly', 'draw a fence (polygon)')}</button>
+                    <i className="bi bi-pentagon me-1"></i>{fn_T('mapDrawFencePoly', 'draw a fence (polygon)')}</button>
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
                     data-role="map-draw-fence-circle"
                     title={fn_T('mapDrawFenceCircleTip', 'draw a circle fence')}
                     onClick={() => js_opMapEditor.fn_drawFence('Circle')}>
-                    {fn_T('mapDrawFenceCircle', 'draw a fence (circle)')}</button>
+                    <i className="bi bi-circle me-1"></i>{fn_T('mapDrawFenceCircle', 'draw a fence (circle)')}</button>
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
                     data-role="map-draw-fence-line"
                     title={fn_T('mapDrawFenceLineTip', 'draw a line fence')}
                     onClick={() => js_opMapEditor.fn_drawFence('Line')}>
-                    {fn_T('mapDrawFenceLine', 'draw a fence (line)')}</button>
+                    <i className="bi bi-bezier2 me-1"></i>{fn_T('mapDrawFenceLine', 'draw a fence (line)')}</button>
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="map-draw-cancel"
                     title={fn_T('mapDrawCancelTip', 'cancel the current draw')}
                     onClick={() => { js_opMapEditor.fn_cancelDraw(); js_patternLayer.fn_cancelDraw(); }}>
-                    {fn_T('mapDrawCancel', 'cancel draw')}</button>
+                    <i className="bi bi-x-lg me-1"></i>{fn_T('mapDrawCancel', 'cancel draw')}</button>
                 {/* P6-03B — Add pattern: pick a kind, then draw its shape.
                  *  Disabled (with the reason as the tooltip) on static
                  *  roles / sensor / template missions / no selection. */}

@@ -187,7 +187,7 @@ export function ClssRequirementsView() {
     }
 
     return (
-        <div className="css_margin_top_small" data-role="requirements-view">
+        <div className="css_margin_top_small pe-2" data-role="requirements-view">
             <div className="d-flex align-items-center mb-2">
                 <h6 className="mb-0 me-2">{fn_T('reqTitle', 'Mission requirements')}</h6>
                 <button type="button" className="btn btn-sm btn-outline-info py-0"
