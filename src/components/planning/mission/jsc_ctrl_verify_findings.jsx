@@ -175,7 +175,8 @@ export class ClssVerifyFindings extends React.Component {
                 </div>
                 {c_findings.length === 0 && (
                     <div className="text-muted" data-role="no-findings">{this.T('noFindings')}</div>)}
-                <div style={{ maxHeight: '160px', overflowY: 'auto' }}>
+                {/* no fixed-height cap — the drawer/page scrolls, rows are never clipped */}
+                <div>
                     {[...c_groups.entries()].map(([group, list]) => (
                         <div key={'vfg' + group + this.key} data-role="finding-group" data-group={group}>
                             <div className="text-muted ps-1" data-role="finding-group-name">{group}</div>

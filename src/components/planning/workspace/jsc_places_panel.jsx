@@ -32,6 +32,7 @@ import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { fn_parseSite, fn_serializeSite } from '../../../js/core/mission/places/siteFile';
 import { fn_siteSummary } from '../../../js/core/mission/places/siteSummary';
 import { fn_placeGeometry } from '../../../js/core/mission/places/places';
+import { fn_mapAnchorDefault } from '../../../js/core/mission/workspace/mapProjection';
 import * as js_helpers from '../../../js/helpers/js_helpers.js';
 import { fn_do_modal_alert, fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import schemaJson from '../../../js/core/mission/operation.v2.schema.json';
@@ -60,6 +61,15 @@ const C_DRAW_ICON = {
     polygon: 'bi-pentagon', circle: 'bi-circle',
     polyline: 'bi-bezier2', route: 'bi-signpost-2', point: 'bi-geo-alt',
 };
+
+/** Proposed drone home — green (hint), never the blue real-home icon. */
+const C_HOME_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+    + '<path d="M12 2.5 2.5 11.5h2.6V21h4.4v-5.6h5V21h4.4v-9.5h2.6z" '
+    + 'fill="#1e9e50" stroke="#0b5e2e" stroke-width="1" stroke-linejoin="round"/></svg>';
+const fn_homeIcon = () => L.divIcon({
+    className: '', html: C_HOME_SVG, iconSize: [24, 24], iconAnchor: [12, 24],
+});
 
 /* ------------------------------------------------------------------ *
  *  Module-level draw/paint peer (Leaflet, outside React state)        *
@@ -185,7 +195,28 @@ function fn_paintPlace(p_name, p_place) {
         dashArray: (p_place.locked === true) ? '4 4' : undefined,
     };
     let c_layer = null;
-    if (p_place.type === 'point') {
+    if (p_place.type === 'point' && p_place.hint === 'home') {
+        // proposed drone home: a draggable green marker — dragging IS
+        // the edit (same commit path as pm:edit / re-pick)
+        if (!Array.isArray(p_place.pos)) return null;
+        c_layer = L.marker([p_place.pos[0], p_place.pos[1]], {
+            icon: fn_homeIcon(), pmIgnore: true,
+            draggable: p_place.locked !== true,
+        });
+        if (p_place.locked !== true) {
+            c_layer.on('dragend', () => {
+                const c_ll = c_layer.getLatLng();
+                const c_places = { ...(fn_op()?.places ?? {}) };
+                const c_cur = c_places[p_name];
+                if (c_cur === undefined) return;
+                c_places[p_name] = {
+                    ...c_cur, pos: [c_ll.lat, c_ll.lng, c_cur.pos?.[2] ?? 0],
+                };
+                delete c_places[p_name].placeholder;
+                fn_commitPlaces(c_places);
+            });
+        }
+    } else if (p_place.type === 'point') {
         if (!Array.isArray(p_place.pos)) return null;
         c_layer = L.circleMarker([p_place.pos[0], p_place.pos[1]],
             { ...c_style, radius: 7, fillOpacity: 0.8 });
@@ -434,6 +465,37 @@ export function ClssPlacesPanel({ p_active }) {
         m_map.pickCancel = js_leafletmap.fn_pickMapPoint(fn_onPicked);
     };
 
+    /** One 'home_<role>' point per flying role (plain 'home' when there
+     *  are none) — seeded at the op area centroid, else the map centre;
+     *  the user drags the green marker into position. */
+    const fn_addHomes = () => {
+        const c_op = fn_op();
+        if (c_op === null) return;
+        const c_area = fn_mapAnchorDefault(c_op);
+        const c_center = (c_area !== null) ? c_area : (() => {
+            const c = js_leafletmap.m_Map?.getCenter();
+            return (c !== null && c !== undefined) ? [c.lat, c.lng] : null;
+        })();
+        if (c_center === null) {
+            fn_do_modal_alert('Home', 'No map centre to seed on — open the map first.');
+            return;
+        }
+        const c_roles = Object.keys(c_op.roles ?? {})
+            .filter((r) => c_op.roles[r]?.vehicle !== 'static');
+        const c_names = (c_roles.length > 0) ? c_roles.map((r) => `home_${r}`) : ['home'];
+        const c_places = { ...(c_op.places ?? {}) };
+        let c_added = 0;
+        for (const c_name of c_names) {
+            if (c_places[c_name] !== undefined) continue;
+            c_places[c_name] = {
+                type: 'point', hint: 'home',
+                pos: [c_center[0], c_center[1], 0],
+            };
+            ++c_added;
+        }
+        if (c_added > 0) fn_commitPlaces(c_places);
+    };
+
     return (
         <div className="border rounded p-1 mt-1" data-role="places-panel">
             <div className="d-flex flex-wrap align-items-center gap-1">
@@ -447,6 +509,11 @@ export function ClssPlacesPanel({ p_active }) {
                         onClick={() => fn_draw(c_kind)}>
                         <i className={`bi ${C_DRAW_ICON[c_kind] ?? 'bi-vector-pen'} me-1`}></i>
                         {fn_T(`placeDraw.${c_kind}`, c_kind)}</button>))}
+                <button type="button" className="btn btn-outline-success btn-sm py-0"
+                    data-role="place-add-homes"
+                    title={fn_T('placeAddHomesTip', "add a draggable 'home_<role>' hint point for every flying role — the proposed drone staging (seeded at the op area / map centre)")}
+                    onClick={fn_addHomes}>
+                    <i className="bi bi-house-door me-1"></i>{fn_T('placeAddHomes', 'home')}</button>
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="place-draw-cancel"
                     title={fn_T('placeDrawCancelTip', 'cancel the current draw')}

@@ -44,7 +44,7 @@ import {
     fn_mapMissions, fn_mapMissionDraw, fn_mapArea, fn_mapFences,
     fn_mapStaticRoles, fn_mapFindings, fn_mapDragPatch, fn_mapInsertIndex,
     fn_mapNewWpStep, fn_mapAnchorDefault, fn_mastFootprint,
-    fn_mapNewFenceId,
+    fn_mapNewFenceId, fn_homePlacePos,
 } from '../core/mission/workspace/mapProjection';
 import { fn_opFencePathStyle } from './js_op_fence.js';
 import { js_patternLayer } from './js_pattern_layer.js';
@@ -1387,16 +1387,19 @@ export class ClssOpMapEditor {
             });
         }
         if (out.length >= p_n) return out.slice(0, p_n);
-        // fill to n with the simulated grid (mixed bound+simulated fleet)
+        // fill to n with the simulated grid (mixed bound+simulated fleet) —
+        // centred on the role's 'home' hint place when one is bound
+        // (proposed staging: the drone launches near its own home)
+        const c_ref = fn_homePlacePos(p_op, p_role) ?? p_ref;
         let i = out.length;
-        const c_proj = fn_ll(p_ref);
+        const c_proj = fn_ll(c_ref);
         while (out.length < p_n) {
             const c_fill = (i % 5 - 2) * 20;
             const c_row = Math.floor(i / 5) * 20;
             const c_dLat = c_row / 111320;
             const c_dLng = c_fill / (111320 * Math.cos(c_proj[0] * Math.PI / 180) || 1);
             out.push({
-                party: `prev-${i}`, pos: [p_ref[0] + c_dLat, p_ref[1] + c_dLng, 0],
+                party: `prev-${i}`, pos: [c_ref[0] + c_dLat, c_ref[1] + c_dLng, 0],
                 bat: 90, cur_prio: 0, idle: true,
             });
             ++i;

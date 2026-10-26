@@ -504,6 +504,34 @@ export function fn_mapAnchorDefault(p_op: Operation | null): LatLng | null {
 }
 
 /**
+ * A flying role's proposed home: a bound 'home'-hinted point place named
+ * `home_<role>` wins (per-drone staging — endurance legs start there),
+ * then the shared `home` place, then any home-hinted point place in name
+ * order. Null when none is bound — callers fall back to the preview
+ * anchor / area centroid / map centre.
+ */
+export function fn_homePlacePos(p_op: Operation | null, p_role?: string): LatLng | null {
+    const c_places = p_op?.places ?? {};
+    const isHome = (name: string): LatLng | null => {
+        const d = c_places[name];
+        if (d === null || typeof d !== 'object' || d.hint !== 'home'
+            || d.placeholder === true || !Array.isArray(d.pos)) return null;
+        return [d.pos[0], d.pos[1]];
+    };
+    if (p_role !== undefined) {
+        const own = isHome(`home_${p_role}`);
+        if (own !== null) return own;
+    }
+    const shared = isHome('home');
+    if (shared !== null) return shared;
+    for (const name of Object.keys(c_places).sort()) {
+        const pos = isHome(name);
+        if (pos !== null) return pos;
+    }
+    return null;
+}
+
+/**
  * op.fences in document order (the editable layer list). A fence whose
  * geometry is a '@name' place ref draws the bound place's shape — the
  * `place` field stays on the projection so the editor keeps it
