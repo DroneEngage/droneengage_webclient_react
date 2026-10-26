@@ -60,7 +60,7 @@ function fn_llmGuideRateLimit(req, res, next) {
 function fn_llmGuideHeaders(res, contentType) {
   res.set({
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET',
+    'Access-Control-Allow-Methods': 'GET, POST',
     'Cache-Control': LLM_GUIDE_CACHE_CONTROL,
     'Content-Type': contentType,
   });
@@ -111,6 +111,44 @@ app.get('/how_to_build_a_mission/examples/:file', fn_llmGuideRateLimit, (req, re
 
 app.get('/llms.txt', fn_llmGuideRateLimit, (req, res) => {
   fn_sendGuideFile(res, 'llms.txt', 'text/plain; charset=utf-8');
+});
+
+// MP-0254 (AIM-F2) — POST /how_to_build_a_mission/validate runs the same
+// validate + verify pipeline the editor and deploy gate run, so external
+// LLMs can self-correct before import. JSON body capped at 512 KB (a
+// larger body answers 413 through the error handler below), per-IP rate
+// limit shared with the guide GETs, nothing is stored. The TS mission
+// core loads lazily on the first call (tsx require hook) so startup and
+// the GET routes never pay for it.
+let c_validateApi = null;
+app.post('/how_to_build_a_mission/validate',
+  express.json({ limit: '512kb' }),
+  fn_llmGuideRateLimit,
+  (req, res) => {
+    try {
+      if (c_validateApi === null) {
+        c_validateApi = require('./scripts/llm_guide/validate');
+      }
+      const { status, payload } = c_validateApi.fn_validateBody(req.body);
+      fn_llmGuideHeaders(res, 'application/json');
+      res.status(status).json(payload);
+    } catch (e) {
+      fn_llmGuideHeaders(res, 'application/json');
+      res.status(503).json({ ok: false, error: `validator unavailable — ${e.message}` });
+    }
+  });
+
+// JSON-body parse errors under the guide namespace (oversized body,
+// malformed JSON) answer JSON, never the default HTML error page.
+app.use('/how_to_build_a_mission', (err, req, res, next) => {
+  void next;
+  const status = err.status || err.statusCode || 500;
+  fn_llmGuideHeaders(res, 'application/json');
+  res.status(status).json({
+    ok: false,
+    error: err.type === 'entity.too.large' ? 'body too large'
+      : err.expose === true ? err.message : 'bad request',
+  });
 });
 
 // anything else under the guide namespace is a real 404, never index.html
