@@ -225,7 +225,7 @@ interface DynSample {
 }
 
 /** target-bearing trigger event: sys.target_*, a detection or payload.tgt. */
-function fn_eventIsTarget(p_op: Operation, p_name: string): boolean {
+export function fn_eventIsTarget(p_op: Operation, p_name: string): boolean {
     if (p_name.startsWith('sys.target_')) return true;
     const decl = p_op.events?.[p_name];
     return decl !== null && typeof decl === 'object'
@@ -234,7 +234,7 @@ function fn_eventIsTarget(p_op: Operation, p_name: string): boolean {
 }
 
 /** every declared target class of the operation (sorted, unique). */
-function fn_targetClasses(p_op: Operation): string[] {
+export function fn_targetClasses(p_op: Operation): string[] {
     const out = new Set<string>();
     for (const decl of Object.values(p_op.events ?? {})) {
         if (decl !== null && typeof decl === 'object' && typeof decl.target === 'string') {
@@ -245,7 +245,7 @@ function fn_targetClasses(p_op: Operation): string[] {
 }
 
 /** the dotted path a member chain reads ('target.cls') or null. */
-function fn_memberPath(p_n: ExprNode): string | null {
+export function fn_memberPath(p_n: ExprNode): string | null {
     if (p_n.t === 'name') return p_n.n ?? null;
     if (p_n.t === 'member' && Array.isArray(p_n.a) && p_n.a.length === 1) {
         const base = fn_memberPath(p_n.a[0]);
