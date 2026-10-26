@@ -13,7 +13,10 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../../js/i18n.js';
-import { ClssLibraryView } from '../jsc_library_view.jsx';
+import { ClssLibraryView, fn_fitPolyParams } from '../jsc_library_view.jsx';
+import { fn_newOperationFromTemplate } from '../../../../js/core/mission/library/library';
+import surveySolo from '../../../../js/core/mission/library/op_survey_solo.template.json';
+import perimeterPatrol from '../../../../js/core/mission/library/op_perimeter_patrol.template.json';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_operation } from '../../../../js/plan/js_operation.js';
 import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
@@ -489,5 +492,30 @@ describe('ClssLibraryView', () => {
         act(() => { root.render(<ClssLibraryView />); });
         expect(fn_card(view, 'home_guard')
             .querySelector('[data-role="lib-fleet-fit"]')).toBeNull();
+    });
+});
+
+describe('fn_fitPolyParams — a map-closed ring fits its use', () => {
+    // the map's polygon capture repeats the first point (bug report: a
+    // survey area drawn and closed on the map failed "SIMPLE polygon")
+    const C_RING = [
+        [22.170317206007137, 40.16907888152317],
+        [22.117541735898875, 40.178699162820266],
+        [22.095281093122725, 40.09555244589536],
+        [22.15887360353369, 40.09967542359412],
+    ];
+    const C_CLOSED = [...C_RING, [...C_RING[0]]];
+
+    test('a survey area drops the repeated closing point and the op builds', () => {
+        const c_fit = fn_fitPolyParams(surveySolo, { area: C_CLOSED });
+        expect(c_fit.area).toEqual(C_RING);
+        const c_r = fn_newOperationFromTemplate(surveySolo, c_fit, { skipVerify: true });
+        expect((c_r.errors ?? []).map((e) => e.message ?? e)).not.toContainEqual(
+            expect.stringContaining('SIMPLE polygon'));
+    });
+
+    test('a perimeter path keeps (or gets) its return-to-start point', () => {
+        expect(fn_fitPolyParams(perimeterPatrol, { perimeter: C_CLOSED }).perimeter).toEqual(C_CLOSED);
+        expect(fn_fitPolyParams(perimeterPatrol, { perimeter: C_RING }).perimeter).toEqual(C_CLOSED);
     });
 });

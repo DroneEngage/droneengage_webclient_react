@@ -282,6 +282,31 @@ function ClssParamField(p_props) {
     }
 }
 
+/**
+ * A 'poly' param arrives as a ring (map draw, op area or typed text).
+ * DE polygons close themselves, so a repeated first point at the end
+ * breaks the SIMPLE-polygon check of a survey `area`; a param the template
+ * uses as a `path` (perimeter patrol) needs that return-to-start point.
+ * The map's param capture always closes the ring — fit it to its use.
+ */
+export function fn_fitPolyParams(p_tpl, p_params) {
+    const c_body = JSON.stringify(p_tpl?.body ?? {});
+    const c_out = { ...p_params };
+    for (const [name, decl] of Object.entries(p_tpl?.params ?? {})) {
+        if (decl?.type !== 'poly') continue;
+        const c_v = c_out[name];
+        if (!Array.isArray(c_v) || c_v.length < 3) continue;
+        const c_first = c_v[0];
+        const c_last = c_v[c_v.length - 1];
+        const c_closed = Array.isArray(c_first) && Array.isArray(c_last)
+            && c_first[0] === c_last[0] && c_first[1] === c_last[1];
+        const c_asPath = c_body.includes(`"path":"{{${name}}}"`);
+        if (c_asPath && !c_closed) c_out[name] = [...c_v, [...c_first]];
+        else if (!c_asPath && c_closed && c_v.length >= 4) c_out[name] = c_v.slice(0, -1);
+    }
+    return c_out;
+}
+
 /** the map centre — the last-resort anchor when no op area exists. */
 function fn_mapCenter() {
     const c_c = js_leafletmap.m_Map?.getCenter?.();
@@ -487,7 +512,7 @@ export function ClssLibraryView(p_props) {
         if (m_sel === null) return;
         const c_tpl = m_sel.tpl;
         if (c_tpl.kind === 'mission') {
-            const c_r = fn_insertMissionTemplate(c_op, c_tpl, m_params,
+            const c_r = fn_insertMissionTemplate(c_op, c_tpl, fn_fitPolyParams(c_tpl, m_params),
                 { role: c_selRole !== '' ? c_selRole : undefined, skipVerify: true });
             if (c_r.ok !== true || c_r.op === undefined) {
                 setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
@@ -496,7 +521,7 @@ export function ClssLibraryView(p_props) {
             }
             js_opMapEditor.fn_previewTemplateDoc(c_r.op, c_r.role, c_r.mission);
         } else {
-            const c_r = fn_newOperationFromTemplate(c_tpl, m_params, { skipVerify: true });
+            const c_r = fn_newOperationFromTemplate(c_tpl, fn_fitPolyParams(c_tpl, m_params), { skipVerify: true });
             if (c_r.ok !== true || c_r.op === undefined) {
                 setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
                 setBadParams(fn_flagParams(c_r.errors));
@@ -572,7 +597,7 @@ export function ClssLibraryView(p_props) {
                 setError(fn_T('tplNoOp', 'no operation loaded — create or load one first'));
                 return;
             }
-            const c_r = fn_insertMissionTemplate(c_op, c_tpl, m_params,
+            const c_r = fn_insertMissionTemplate(c_op, c_tpl, fn_fitPolyParams(c_tpl, m_params),
                 { role: c_selRole !== '' ? c_selRole : undefined });
             if (c_r.ok !== true) {
                 setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
@@ -591,7 +616,7 @@ export function ClssLibraryView(p_props) {
                 { id: c_tpl.id, mission: c_r.mission, role: c_r.role }));
         } else {
             const fn_create = () => {
-                const c_r = fn_newOperationFromTemplate(c_tpl, m_params);
+                const c_r = fn_newOperationFromTemplate(c_tpl, fn_fitPolyParams(c_tpl, m_params));
                 if (c_r.ok !== true) {
                     setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
                     setNotice(null);

@@ -1523,8 +1523,10 @@ export class ClssOperationPanel extends React.Component {
                                 type="button" onClick={() => this.fn_onReadFC()} >{c_wpview.busy === true && <span className='spinner-border spinner-border-sm me-1'></span>}Read FC{c_wpview.label}</button>
                         )}
                     </div>
-                    <div className="vr"></div>
-                    <div className="d-flex gap-1">
+                    <div className="vr op-legacy-dup"></div>
+                    {/* op-legacy-dup: duplicates of the workspace header / Deploy tab —
+                     *  the workspace hides them (jsc_op_workspace.jsx), the classic planner keeps them */}
+                    <div className="d-flex gap-1 op-legacy-dup">
                         <button id='op_btn_load' key={'op2' + c_key} className="btn btn-warning btn-sm ctrlbtn"
                             title="Load a .deop operation file"
                             type="button" onClick={() => this.fileRef.current.click()} >Op:Load</button>
@@ -1542,7 +1544,7 @@ export class ClssOperationPanel extends React.Component {
                     </div>
                     <div className="vr"></div>
                     <div className="d-flex gap-1">
-                        <button id='op_btn_compile' key={'op5' + c_key} className="btn btn-success btn-sm ctrlbtn"
+                        <button id='op_btn_compile' key={'op5' + c_key} className="btn btn-success btn-sm ctrlbtn op-legacy-dup"
                             title="Compile this tab's role for this tab's drone"
                             type="button" onClick={() => this.fn_onCompile()} >Op:Compile</button>
                         {c_static === false && (
@@ -1551,13 +1553,13 @@ export class ClssOperationPanel extends React.Component {
                                 disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
                                 type="button" onClick={() => fn_do_modal_apply_all(this.props.p_mission)} >Apply All</button>
                         )}
-                        <button id='op_btn_upload_pkg' key={'op6' + c_key} className="btn btn-danger btn-sm ctrlbtn"
+                        <button id='op_btn_upload_pkg' key={'op6' + c_key} className="btn btn-danger btn-sm ctrlbtn op-legacy-dup"
                             data-role="op-upload"
                             title={c_uploadTip}
                             disabled={c_vgate.ok !== true}
                             type="button" onClick={() => this.fn_onUploadPackage()} >
                             Op:Upload{c_vgate.errors > 0 ? ` (${c_vgate.errors})` : ''}</button>
-                        <button id='op_btn_deploy' key={'op9' + c_key} className="btn btn-primary btn-sm ctrlbtn"
+                        <button id='op_btn_deploy' key={'op9' + c_key} className="btn btn-primary btn-sm ctrlbtn op-legacy-dup"
                             title="P4A-09: bind vehicles to roles and two-phase deploy the fleet (1094 PREPARE/START)"
                             type="button" onClick={() => js_dialogs.fn_showOpDeploy()} >Op:Deploy</button>
                     </div>

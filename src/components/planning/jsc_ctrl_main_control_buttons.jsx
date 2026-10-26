@@ -38,7 +38,7 @@ export default class ClssMain_Control_Buttons extends React.Component {
                      *  validate, then load into the workspace.
                      *  MP-0339 — the file input also opens .demission
                      *  packages (requirements sheet first). */}
-                    <div className="col col-sm-12 margin_zero">
+                    <div className="col col-sm-12 margin_zero" data-role="ai-row">
                         <button type="button" className="btn btn-outline-info btn-sm py-0"
                             data-role="ai-import-open"
                             title="import an AI-authored operation or a .demission package (paste or file, + optional site file)"

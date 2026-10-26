@@ -8,7 +8,7 @@
  *
  * The header carries the document chrome: operation name + dirty dot,
  * Save (.deop), Save to cloud, Load, Undo/Redo and the live findings
- * counts. The findings drawer (P5-01's ClssVerifyFindings) sits under
+ * counts. The findings drawer (jsc_findings_panel.jsx — a to-do list over the P5-01 store) sits under
  * the tab body so it is visible on every tab; clicking a finding sets
  * the store's shared selection. Keyboard: Ctrl+Z / Ctrl+Shift+Z /
  * Ctrl+S, tab switching with Alt+1…7.
@@ -17,6 +17,7 @@
  * validation or verification (js_opChecks fills state.checks).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import './jsc_op_workspace.css';
 
 import * as js_helpers from '../../../js/helpers/js_helpers.js'
 import * as js_session from '../../../js/state/session.js'
@@ -35,7 +36,7 @@ import {
 import i18n from '../../../js/i18n.js'
 
 import ClssMain_Control_Buttons from '../jsc_ctrl_main_control_buttons.jsx'
-import { ClssVerifyFindings } from '../mission/jsc_ctrl_verify_findings.jsx'
+import { ClssFindingsPanel } from './jsc_findings_panel.jsx'
 import { ClssFlowView } from './jsc_flow_view.jsx'
 import { ClssLibraryView } from './jsc_library_view.jsx'
 import { ClssOpMapPanel } from './jsc_op_map_panel.jsx'
@@ -46,16 +47,17 @@ import { ClssRunView } from './jsc_run_view.jsx'
 import { ClssReplayView } from './jsc_replay_view.jsx'
 import { ClssRequirementsView } from './jsc_requirements_view.jsx'
 
-/** tab id -> the P6 task that fills it ('' = live content now). */
+/** tab id -> the P6 task that fills it ('' = live content now).
+ *  Order follows the work: pick, design, place, preview, check, fly, review. */
 const C_TABS = [
     { id: 'library', task: '' },
-    { id: 'deploy', task: '' },
     { id: 'flow', task: '' },
     { id: 'map', task: '' },
     { id: 'story', task: '' },   // TASK-CS-04 — plan storyboard
+    { id: 'requirements', task: '' },   // MP-0340 — the de.requirements/1 sheet
+    { id: 'deploy', task: '' },
     { id: 'run', task: '' },
     { id: 'replay', task: '' },
-    { id: 'requirements', task: '' },   // MP-0340 — the de.requirements/1 sheet
 ];
 
 function fn_T(p_key, p_default) {
@@ -68,6 +70,9 @@ export function ClssOpWorkspace() {
     const c_state = useOpStore();
     const [m_tab, setTab] = useState('map');
     const [m_drawer, setDrawer] = useState(true);
+    const [m_fileMenu, setFileMenu] = useState(false);
+    const [m_legacy, setLegacy] = useState(false);   // show the classic panel's duplicate Op:* buttons
+    const m_drawerRef = useRef(null);
     const [m_cloudNote, setCloudNote] = useState(null);
     const m_loadFileRef = useRef(null);
     const m_cloudSaveRq = useRef(null);
@@ -220,7 +225,7 @@ export function ClssOpWorkspace() {
     }, []);
 
     // keyboard: Ctrl+Z / Ctrl+Shift+Z (undo/redo), Ctrl+S (save),
-    // Alt+1…6 (tabs). Editable controls keep their own keys.
+    // Alt+1…8 (tabs). Editable controls keep their own keys.
     useEffect(() => {
         const fn_onKey = (e) => {
             const t = e.target;
@@ -256,6 +261,11 @@ export function ClssOpWorkspace() {
     const c_nWarn = c_checks.warnings.length + c_findings.filter((f) => f.sev === 'warning').length;
     const c_nInfo = c_findings.filter((f) => f.sev === 'info').length;
 
+    const fn_showFindings = () => {
+        setDrawer(true);
+        m_drawerRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    };
+
     const c_tabs = C_TABS.map((c_t, c_i) => (
         <li key={'opwt' + c_t.id} className="nav-item">
             <button type="button"
@@ -286,18 +296,32 @@ export function ClssOpWorkspace() {
                     data-role="op-save" disabled={!c_canEdit}
                     title={fn_T('saveTip', 'save as a .deop file (Ctrl+S)')}
                     onClick={fn_onSave}>{fn_T('save', 'Save')}</button>
-                <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="op-cloud-save" disabled={!c_canEdit}
-                    title={fn_T('cloudSaveTip', 'save the operation to cloud storage')}
-                    onClick={fn_onCloudSave}>{fn_T('cloudSave', 'Save to cloud')}</button>
-                <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="op-load-file"
-                    title={fn_T('loadTip', 'load a .deop file')}
-                    onClick={() => m_loadFileRef.current?.click()}>{fn_T('load', 'Load')}</button>
-                <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="op-load-cloud"
-                    title={fn_T('loadCloudTip', 'load an operation from cloud storage')}
-                    onClick={fn_onCloudLoad}>{fn_T('cloudLoad', 'Cloud')}</button>
+                {/* the rest of the file actions live in one menu; they stay
+                 *  mounted (hidden) so shortcuts and tests reach them */}
+                <span className="position-relative">
+                    <button type="button" className="btn btn-outline-info btn-sm py-0"
+                        data-role="op-file-menu" aria-expanded={m_fileMenu}
+                        title={fn_T('fileMenuTip', 'more file actions: cloud save, load')}
+                        onClick={() => setFileMenu(m_fileMenu !== true)}>▾</button>
+                    <div className="dropdown-menu" data-role="op-file-menu-list"
+                        style={{ display: m_fileMenu ? 'block' : 'none' }}
+                        onClick={() => setFileMenu(false)}
+                        onKeyDown={(e) => { if (e.key === 'Escape') setFileMenu(false); }}
+                        role="menu" tabIndex={-1}>
+                        <button type="button" className="dropdown-item small"
+                            data-role="op-cloud-save" disabled={!c_canEdit}
+                            title={fn_T('cloudSaveTip', 'save the operation to cloud storage')}
+                            onClick={fn_onCloudSave}>{fn_T('cloudSave', 'Save to cloud')}</button>
+                        <button type="button" className="dropdown-item small"
+                            data-role="op-load-file"
+                            title={fn_T('loadTip', 'load a .deop file')}
+                            onClick={() => m_loadFileRef.current?.click()}>{fn_T('load', 'Load')}</button>
+                        <button type="button" className="dropdown-item small"
+                            data-role="op-load-cloud"
+                            title={fn_T('loadCloudTip', 'load an operation from cloud storage')}
+                            onClick={fn_onCloudLoad}>{fn_T('cloudLoad', 'Cloud')}</button>
+                    </div>
+                </span>
                 <input type="file" accept=".deop,.json" className="hidden" ref={m_loadFileRef}
                     data-role="op-load-input" onChange={fn_onLoadFile} />
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
@@ -308,7 +332,16 @@ export function ClssOpWorkspace() {
                     data-role="op-redo" disabled={!c_canRedo}
                     title={fn_T('redoTip', 'redo (Ctrl+Shift+Z)')}
                     onClick={fn_redo}>{fn_T('redo', 'Redo')}</button>
-                <span className="ms-auto d-flex gap-1" data-role="check-counts">
+                <span className="ms-auto" />
+                <button type="button" className="btn btn-info btn-sm py-0"
+                    data-role="op-check-deploy" disabled={c_op === null}
+                    title={fn_T('checkDeployTip', 'open the Deploy tab: bind units, run the checks, deploy')}
+                    onClick={() => setTab('deploy')}>{fn_T('checkDeploy', 'Check and deploy')}</button>
+                <span className="d-flex gap-1" data-role="check-counts"
+                    role="button" tabIndex={0} style={{ cursor: 'pointer' }}
+                    title={fn_T('countsTip', 'show the findings')}
+                    onClick={fn_showFindings}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fn_showFindings(); }}>
                     <span className="badge bg-danger" data-role="count-error"
                         title={fn_T('errorsTip', 'validation + verifier errors')}>{c_nErr}</span>
                     <span className="badge bg-warning text-dark" data-role="count-warning"
@@ -330,15 +363,21 @@ export function ClssOpWorkspace() {
                         className={'tab-pane' + (m_tab === c_t.id ? ' show active' : '')}
                         data-role="workspace-pane" data-tab={c_t.id}
                         style={m_tab === c_t.id ? undefined : { display: 'none' }}>
-                        {c_t.id === 'map' && (<>
+                        {c_t.id === 'map' && (<div className={'ws-map' + (m_legacy ? '' : ' ws-hide-legacy')}>
                             {/* TASK-P6-03 — the interactive Leaflet editor beside
                              *  the classic role/editors panel (kept 1:1). The
                              *  panel's own Verify list is suppressed here: the
                              *  workspace's findings drawer shows it on every tab. */}
                             <ClssOpMapPanel p_active={m_tab === 'map'} />
                             <ClssPlacesPanel p_active={m_tab === 'map'} />
+                            <button type="button" className="btn btn-link btn-sm p-0 text-muted"
+                                data-role="legacy-tools-toggle" style={{ fontSize: '11px' }}
+                                title={fn_T('legacyToolsTip', 'Op:Load/Save/Cloud, Op:Compile/Upload/Deploy — the header and the Deploy tab do the same')}
+                                onClick={() => setLegacy(m_legacy !== true)}>
+                                {(m_legacy ? '▾ ' : '▸ ') + fn_T('legacyTools', 'Legacy role tools')}
+                            </button>
                             <ClssMain_Control_Buttons p_hideVerify={true} p_workspace={true} />
-                        </>)}
+                        </div>)}
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}
                         {c_t.id === 'library' && (
@@ -362,14 +401,14 @@ export function ClssOpWorkspace() {
             </div>
 
             {/* findings drawer — visible on every tab */}
-            <div className="css_margin_top_small" data-role="findings-drawer">
+            <div className="css_margin_top_small" data-role="findings-drawer" ref={m_drawerRef}>
                 <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
                     data-role="findings-toggle"
                     onClick={() => setDrawer(m_drawer !== true)}>
                     {(m_drawer === true ? '▾ ' : '▸ ') + fn_T('findings', 'Findings')}
                 </button>
                 {m_drawer === true && (
-                    <ClssVerifyFindings p_onFinding={fn_onFinding} />)}
+                    <ClssFindingsPanel p_onFinding={fn_onFinding} />)}
             </div>
         </div>
     );

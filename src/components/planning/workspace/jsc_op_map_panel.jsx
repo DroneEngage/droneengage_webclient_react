@@ -19,6 +19,10 @@ import { js_patternLayer } from '../../../js/plan/js_pattern_layer.js';
 import { fn_mapLayerLegend } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_patternGate } from '../../../js/core/mission/workspace/patternProjection';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
+import { js_opStore } from '../../../js/core/mission/workspace/opStore';
+import { ClssAiImportDialog } from './jsc_ai_import_dialog.jsx';
+import { fn_downloadAiBundle } from './jsc_ai_bundle.js';
+import { fn_do_modal_alert } from '../../../js/app/js_main.js';
 import i18n from '../../../js/i18n.js';
 
 function fn_T(p_key, p_default, p_params) {
@@ -36,6 +40,7 @@ const CONST_GATE_KEY = {
 export function ClssOpMapPanel({ p_active }) {
     const c_state = useOpStore();
     const [, setTick] = useState(0);
+    const [m_aiImport, setAiImport] = useState(false);
 
     // the editor lives exactly while the Map tab is shown
     useEffect(() => {
@@ -52,6 +57,16 @@ export function ClssOpMapPanel({ p_active }) {
     const c_canEdit = c_state.op !== null;
     // P6-03B — the Add-pattern gate (the tooltip names the refusal).
     const c_patGate = fn_patternGate(c_state.op, c_state.selection);
+    // the missions a pattern can go into (same gate, asked per mission) —
+    // the picker below makes the selection reachable from the Map tab
+    const c_patMissions = [];
+    for (const [c_role, c_ms] of Object.entries(c_state.op?.missions ?? {})) {
+        for (const c_mid of Object.keys(c_ms ?? {})) {
+            if (fn_patternGate(c_state.op, { role: c_role, mission: c_mid }).ok === true) {
+                c_patMissions.push({ role: c_role, mission: c_mid });
+            }
+        }
+    }
     const c_patGateTip = (c_patGate.ok === true)
         ? fn_T('mapAddPatternTip', 'draw a mission pattern on the map')
         : fn_T(CONST_GATE_KEY[c_patGate.reason] ?? 'patGateNoMission',
@@ -62,50 +77,102 @@ export function ClssOpMapPanel({ p_active }) {
             <EventBridge eventName={js_event.EE_opMapEditorChanged}
                 onEvent={() => setTick((v) => v + 1)} />
 
-            {/* draw tools — one store action per finished shape */}
-            <div className="d-flex flex-wrap gap-1" data-role="map-tools">
-                <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="map-draw-area"
-                    title={fn_T('mapDrawAreaTip', 'draw the operation area polygon on the map')}
-                    onClick={() => js_opMapEditor.fn_drawArea()}>
-                    <i className="bi bi-bounding-box me-1"></i>{fn_T('mapDrawArea', 'draw the operation area')}</button>
-                <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="map-draw-fence-poly"
-                    title={fn_T('mapDrawFencePolyTip', 'draw a polygon fence')}
-                    onClick={() => js_opMapEditor.fn_drawFence('Polygon')}>
-                    <i className="bi bi-pentagon me-1"></i>{fn_T('mapDrawFencePoly', 'draw a fence (polygon)')}</button>
-                <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="map-draw-fence-circle"
-                    title={fn_T('mapDrawFenceCircleTip', 'draw a circle fence')}
-                    onClick={() => js_opMapEditor.fn_drawFence('Circle')}>
-                    <i className="bi bi-circle me-1"></i>{fn_T('mapDrawFenceCircle', 'draw a fence (circle)')}</button>
-                <button type="button" className="btn btn-outline-info btn-sm py-0"
-                    data-role="map-draw-fence-line"
-                    title={fn_T('mapDrawFenceLineTip', 'draw a line fence')}
-                    onClick={() => js_opMapEditor.fn_drawFence('Line')}>
-                    <i className="bi bi-bezier2 me-1"></i>{fn_T('mapDrawFenceLine', 'draw a fence (line)')}</button>
-                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+            {/* draw tools — one store action per finished shape. Grouped:
+             *  operation area · fences · patterns, then AI on the right. */}
+            <div className="ws-toolbar" data-role="map-tools">
+                <div className="ws-tgroup">
+                    <span className="ws-tlabel">{fn_T('mapGrpOperation', 'Operation')}</span>
+                    <button type="button" className="btn btn-outline-info btn-sm py-0"
+                        data-role="map-draw-area"
+                        title={fn_T('mapDrawAreaTip', 'draw the operation area polygon on the map')}
+                        onClick={() => js_opMapEditor.fn_drawArea()}>
+                        <i className="bi bi-bounding-box me-1"></i>{fn_T('mapAreaShort', 'area')}</button>
+                </div>
+                <div className="ws-tgroup">
+                    <span className="ws-tlabel">{fn_T('mapGrpFence', 'Fence')}</span>
+                    <div className="btn-group btn-group-sm">
+                        <button type="button" className="btn btn-outline-info py-0"
+                            data-role="map-draw-fence-poly"
+                            title={fn_T('mapDrawFencePolyTip', 'draw a polygon fence')}
+                            onClick={() => js_opMapEditor.fn_drawFence('Polygon')}>
+                            <i className="bi bi-pentagon me-1"></i>{fn_T('mapShapePolygon', 'polygon')}</button>
+                        <button type="button" className="btn btn-outline-info py-0"
+                            data-role="map-draw-fence-circle"
+                            title={fn_T('mapDrawFenceCircleTip', 'draw a circle fence')}
+                            onClick={() => js_opMapEditor.fn_drawFence('Circle')}>
+                            <i className="bi bi-circle me-1"></i>{fn_T('mapShapeCircle', 'circle')}</button>
+                        <button type="button" className="btn btn-outline-info py-0"
+                            data-role="map-draw-fence-line"
+                            title={fn_T('mapDrawFenceLineTip', 'draw a line fence')}
+                            onClick={() => js_opMapEditor.fn_drawFence('Line')}>
+                            <i className="bi bi-bezier2 me-1"></i>{fn_T('mapShapeLine', 'line')}</button>
+                    </div>
+                </div>
+                <div className="ws-tgroup">
+                    <span className="ws-tlabel">{fn_T('mapGrpPattern', 'Pattern')}</span>
+                    {c_patMissions.length > 0 && (
+                        <select className="form-select form-select-sm d-inline-block"
+                            style={{ width: 'auto' }} data-role="map-pattern-mission"
+                            title={fn_T('mapPatternMissionTip', 'the flight mission the pattern is added to')}
+                            value={c_patGate.ok === true ? `${c_patGate.role}|${c_patGate.mission}` : ''}
+                            onChange={(e) => {
+                                const [c_role, c_mid] = e.target.value.split('|');
+                                if (c_mid === undefined) return;
+                                js_opStore.fn_dispatch({ type: 'select', selection: { role: c_role, mission: c_mid } });
+                            }}>
+                            <option value="">{fn_T('mapPatternPickMission', 'into mission…')}</option>
+                            {c_patMissions.map((m) => (
+                                <option key={`pm-${m.role}-${m.mission}`} value={`${m.role}|${m.mission}`}>
+                                    {`${m.role} · ${m.mission}`}</option>))}
+                        </select>)}
+                    {/* P6-03B — Add pattern: pick a kind, then draw its shape.
+                     *  Disabled (with the reason as the tooltip) on static
+                     *  roles / sensor / template missions / no selection. */}
+                    <select className="form-select form-select-sm d-inline-block"
+                        style={{ width: 'auto' }} data-role="map-add-pattern"
+                        disabled={!c_canEdit || c_patGate.ok !== true}
+                        title={c_patGateTip} value=""
+                        onChange={(e) => {
+                            if (e.target.value !== '') js_patternLayer.fn_startDraw(e.target.value);
+                        }}>
+                        <option value="">{fn_T('mapAddPattern', 'add pattern…')}</option>
+                        <option value="survey">{fn_T('patKindSurvey', 'survey')}</option>
+                        <option value="corridor">{fn_T('patKindCorridor', 'corridor')}</option>
+                        <option value="orbit">{fn_T('patKindOrbit', 'orbit')}</option>
+                        <option value="expanding_square">{fn_T('patKindSq', 'expanding square')}</option>
+                    </select>
+                    {c_patGate.ok !== true && (
+                        <span className="text-muted" data-role="map-pattern-why" style={{ fontSize: '12px' }}>
+                            {c_patMissions.length === 0
+                                ? fn_T('mapPatternNone', 'no flight mission can take a pattern yet — add one in Flow')
+                                : c_patGateTip}</span>)}
+                </div>
+                <button type="button" className="btn btn-link btn-sm py-0 text-muted"
                     data-role="map-draw-cancel"
                     title={fn_T('mapDrawCancelTip', 'cancel the current draw')}
                     onClick={() => { js_opMapEditor.fn_cancelDraw(); js_patternLayer.fn_cancelDraw(); }}>
                     <i className="bi bi-x-lg me-1"></i>{fn_T('mapDrawCancel', 'cancel draw')}</button>
-                {/* P6-03B — Add pattern: pick a kind, then draw its shape.
-                 *  Disabled (with the reason as the tooltip) on static
-                 *  roles / sensor / template missions / no selection. */}
-                <select className="form-select form-select-sm d-inline-block"
-                    style={{ width: 'auto' }} data-role="map-add-pattern"
-                    disabled={!c_canEdit || c_patGate.ok !== true}
-                    title={c_patGateTip} value=""
-                    onChange={(e) => {
-                        if (e.target.value !== '') js_patternLayer.fn_startDraw(e.target.value);
-                    }}>
-                    <option value="">{fn_T('mapAddPattern', 'add pattern…')}</option>
-                    <option value="survey">{fn_T('patKindSurvey', 'survey')}</option>
-                    <option value="corridor">{fn_T('patKindCorridor', 'corridor')}</option>
-                    <option value="orbit">{fn_T('patKindOrbit', 'orbit')}</option>
-                    <option value="expanding_square">{fn_T('patKindSq', 'expanding square')}</option>
-                </select>
+                <div className="ws-tgroup ms-auto">
+                    <span className="ws-tlabel">{fn_T('mapGrpAi', 'AI')}</span>
+                    {/* same two actions as the classic panel's AI row (hidden in the workspace) */}
+                    <button type="button" className="btn btn-outline-info btn-sm py-0"
+                        data-role="map-ai-import"
+                        title={fn_T('mapAiImportTip', 'import an AI-authored operation or a .demission package')}
+                        onClick={() => setAiImport(m_aiImport !== true)}>
+                        {fn_T('mapAiImport', 'AI mission…')}</button>
+                    <button type="button" className="btn btn-outline-info btn-sm py-0"
+                        data-role="map-ai-instructions"
+                        title={fn_T('mapAiInstructionsTip', 'download the AI instructions zip (guide + schema + example + prompt)')}
+                        onClick={() => {
+                            fn_downloadAiBundle().catch((err) => {
+                                fn_do_modal_alert(fn_T('mapAiInstructions', 'AI instructions'), err.message);
+                            });
+                        }}>
+                        {fn_T('mapAiInstructions', 'AI instructions')}</button>
+                </div>
             </div>
+            {m_aiImport === true && (
+                <ClssAiImportDialog p_onClose={() => setAiImport(false)} />)}
 
             {/* P6-03B — the selected pattern step's edit surface (the same
              *  panel the flow side panel opens). */}

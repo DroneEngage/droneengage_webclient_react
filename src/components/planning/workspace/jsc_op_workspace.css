@@ -1,0 +1,76 @@
+/* Operation workspace shell. The Map tab hosts the classic role panel;
+ * its Op:Load/Save/Cloud and Op:Compile/Upload/Deploy buttons duplicate
+ * the workspace header and the Deploy tab, so they stay folded behind
+ * 'Legacy role tools' (the classic planner shows them as before). */
+.ws-hide-legacy .op-legacy-dup { display: none !important; }
+
+/* ---- findings drawer (jsc_findings_panel.jsx) ------------------------- */
+.fp { font-size: 13px; color: #ced4da; }
+.fp-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.fp-status { font-weight: 500; }
+.fp-status-err { color: #ff6b6b; }
+.fp-status-warn { color: #ffd43b; }
+.fp-status-ok { color: #63e6be; }
+
+.fp-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 8px;
+}
+.fp-card {
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 3px solid #ff6b6b;
+    border-radius: 0 8px 8px 0;
+    padding: 8px 10px;
+}
+.fp-card.fp-warn { border-left-color: #ffd43b; }
+.fp-msg { color: #e9ecef; }
+.fp-meta { display: flex; gap: 8px; margin-top: 4px; font-size: 12px; }
+.fp-where { color: #74c0fc; }
+.fp-rule { color: #868e96; font-family: monospace; font-size: 11px; }
+.fp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.fp-ack { display: flex; align-items: center; gap: 4px; color: #adb5bd; font-size: 12px; }
+
+.fp-notes { margin-top: 8px; }
+.fp-note-list { list-style: none; padding: 0; margin: 4px 0 0; }
+.fp-note-list li {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline;
+    padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.fp-skipped { color: #868e96; font-size: 12px; }
+
+/* ---- Map tab toolbars ------------------------------------------------- */
+.ws-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 6px 8px;
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    font-size: 13px;
+}
+.ws-tgroup { display: flex; align-items: center; gap: 4px; }
+.ws-tlabel { color: #868e96; font-size: 11px; margin-right: 2px; }
+.ws-toolbar .btn-sm { font-size: 12px; }
+
+/* the classic AI row moves into the map toolbar (jsc_op_map_panel.jsx) */
+.ws-map [data-role="ai-row"] { display: none; }
+
+/* places panel: same strip style; site actions pushed right; cancel quiet */
+.ws-map [data-role="places-panel"] {
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-radius: 8px !important;
+    padding: 6px 8px !important;
+    margin-top: 6px !important;
+    font-size: 13px;
+}
+.ws-map [data-role="places-panel"] > div:first-child { gap: 4px !important; }
+.ws-map [data-role="places-title"] { color: #868e96; font-size: 11px; font-weight: 400; margin-right: 4px; }
+.ws-map [data-role="places-export"] { margin-left: auto; }
+.ws-map [data-role="place-draw-cancel"] { border-color: transparent; color: #868e96; }
+.ws-map [data-role="places-panel"] .btn-sm { font-size: 12px; }
+.ws-map [data-role="legacy-tools-toggle"] { margin-top: 6px; }

@@ -217,17 +217,17 @@ describe('ClssOpWorkspace', () => {
         expect(view.querySelector('[data-role="op-save"]').disabled).toBe(true);
     });
 
-    test('Alt+4 switches to the Map tab, Alt+6 to Run', () => {
+    test('Alt+3 switches to the Map tab, Alt+7 to Run', () => {
         const { view } = renderWorkspace();
         act(() => {
-            window.dispatchEvent(new KeyboardEvent('keydown', { key: '6', altKey: true }));
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: '7', altKey: true }));
         });
         let runPane = view.querySelector('[data-role="workspace-pane"][data-tab="run"]');
         expect(runPane.className).toContain('active');
         let mapPane = view.querySelector('[data-role="workspace-pane"][data-tab="map"]');
         expect(mapPane.className).not.toContain('active');
         act(() => {
-            window.dispatchEvent(new KeyboardEvent('keydown', { key: '4', altKey: true }));
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', altKey: true }));
         });
         mapPane = view.querySelector('[data-role="workspace-pane"][data-tab="map"]');
         expect(mapPane.className).toContain('active');
