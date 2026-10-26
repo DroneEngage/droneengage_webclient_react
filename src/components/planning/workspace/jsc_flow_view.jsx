@@ -75,6 +75,8 @@ import { fn_starterPrompt } from './jsc_ai_bundle.js';
 import { ClssSensorMissionEditor } from '../mission/jsc_ctrl_sensor_mission_editor.jsx';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 import { ClssSaveTemplateDialog } from './jsc_template_save_dialog.jsx';
+import { ClssConditionDialog } from './jsc_condition_dialog.jsx';
+import { fn_whenFields } from '../../../js/core/mission/expr/exprCatalog';
 import { fn_missionEventDecls, fn_rowPayload } from '../../../js/plan/js_templates.js';
 import { fn_pinnedCls } from '../../../js/core/mission/verify/dynamic';
 
@@ -413,6 +415,7 @@ export function ClssFlowView(p_props) {
     const [m_gateOnTimeout, setGateOnTimeout] = useState('continue');
     const [m_hover, setHover] = useState(null);         // event name — path highlight
     const [m_saveTpl, setSaveTpl] = useState(null);     // {role, mission} — P6-04 save-as-template
+    const [m_whenEdit, setWhenEdit] = useState(null);   // {role, mission, event, value} — MP-0352 condition dialog
     const [m_promptCopied, setPromptCopied] = useState(false);
     const [m_payloadEdit, setPayloadEdit] = useState(null);   // event name whose payload JSON is open
     const [m_diag, setDiag] = useState([]);
@@ -967,21 +970,10 @@ export function ClssFlowView(p_props) {
                             disabled={c_readOnly}
                             // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
                             title={fn_T('flowWhenTip', 'when — a ${…} condition on the trigger event; empty clears')}
-                            onClick={() => {
-                                fn_do_modal_prompt(
-                                    fn_T('flowWhenTitle', 'Trigger condition'),
-                                    // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
-                                    fn_T('flowWhenPrompt', 'when (${…}) — a condition on the trigger event; empty clears'),
-                                    p_block.triggerWhen ?? '',
-                                    (p_in) => {
-                                        const v = (p_in ?? '').trim();
-                                        fn_dispatch({
-                                            type: 'updateMission', role: p_block.role, id: p_block.mission,
-                                            changes: { when: v === '' ? null : v },
-                                        });
-                                    }, undefined, undefined,
-                                    js_operation.fn_eventPayloadSuggestions(p_block.triggerEvent));
-                            }}>when{p_block.triggerWhen !== undefined ? ' ✓' : ''}</button>
+                            onClick={() => setWhenEdit({
+                                role: p_block.role, mission: p_block.mission,
+                                event: p_block.triggerEvent ?? '', value: p_block.triggerWhen ?? '',
+                            })}>when{p_block.triggerWhen !== undefined ? ' ✓' : ''}</button>
                         <select className={c_selectCls} data-role="trigger-once-per" style={{ fontSize: '11px' }}
                             title={fn_T('flowOncePerTip', 'once per target | event | run; empty clears')}
                             disabled={c_readOnly}
@@ -1927,6 +1919,22 @@ export function ClssFlowView(p_props) {
                         c_op.missions[m_saveTpl.role][m_saveTpl.mission], c_op.events)}
                     p_onClose={() => setSaveTpl(null)}
                     p_onSaved={() => setSaveTpl(null)} />)}
+
+            {/* MP-0352 — the trigger `when` builder */}
+            {m_whenEdit !== null && c_op !== null && (
+                <ClssConditionDialog
+                    p_event={m_whenEdit.event}
+                    p_mission={m_whenEdit.mission}
+                    p_value={m_whenEdit.value}
+                    p_fields={fn_whenFields(c_op, m_whenEdit.event)}
+                    p_onSave={(p_value) => {
+                        fn_dispatch({
+                            type: 'updateMission', role: m_whenEdit.role, id: m_whenEdit.mission,
+                            changes: { when: p_value ?? null },
+                        });
+                        setWhenEdit(null);
+                    }}
+                    p_onClose={() => setWhenEdit(null)} />)}
         </div>
     );
 }

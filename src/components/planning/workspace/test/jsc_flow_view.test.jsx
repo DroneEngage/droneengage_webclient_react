@@ -231,6 +231,20 @@ describe('ClssFlowView', () => {
         expect(js_opStore.fn_getSnapshot().op.missions.scout.report.trigger).toBe('manual');
     });
 
+    test('the when button opens the condition dialog; Save writes the mission (MP-0352)', () => {
+        const { view } = renderFlow();
+        fn_loadExpanded(view, OP_FLOW);
+        act(() => { fn_block(view, 'report').querySelector('[data-role="trigger-when"]').click(); });
+        expect(document.querySelector('[data-role="cond-header"]').textContent).toContain('relay.done');
+        act(() => { document.querySelector('[data-role="cond-add-row"]').click(); });
+        fn_select(document.querySelector('[data-role="cond-row"] [data-role="cond-field"]'), 'self.bat');
+        fn_type(document.querySelector('[data-role="cond-row"] [data-role="cond-value"]'), '30');
+        act(() => { document.querySelector('[data-role="cond-save"]').click(); });
+        expect(document.querySelector('[data-role="cond-header"]')).toBeNull();
+        // eslint-disable-next-line no-template-curly-in-string -- the saved DE-EXPR text
+        expect(js_opStore.fn_getSnapshot().op.missions.scout.report.trigger.when).toBe('${self.bat >= 30}');
+    });
+
     test('priority input updates the store on blur', () => {
         const { view } = renderFlow();
         fn_loadExpanded(view, OP_FLOW);
