@@ -626,7 +626,7 @@ export function ClssLibraryView(p_props) {
             <EventBridge eventName={js_event.EE_Mission_Loaded} onEvent={fn_onLoaded} />
 
             {/* toolbar: search / tags / fit / source */}
-            <div className="d-flex flex-wrap align-items-center gap-1" data-role="lib-toolbar">
+            <div className="d-flex flex-wrap align-items-center gap-1 px-2" data-role="lib-toolbar">
                 <input type="text" className="form-control form-control-sm" style={{ width: '200px' }}
                     data-role="lib-search" placeholder={fn_T('libSearch', 'search templates…')}
                     title={fn_T('libSearchTip', 'id, title, description, tags')}

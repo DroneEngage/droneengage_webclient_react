@@ -1314,8 +1314,14 @@ class CLeafLetAndruavMap {
         const shape = (map.pm != null && map.pm.globalDrawModeEnabled != null && map.pm.globalDrawModeEnabled())
             ? map.pm.getShape() : null;
         if (shape != null) map.pm.disableDraw(shape);
+        const c_container = map.getContainer();
+        // capture-phase container listener: a click landing on an authored
+        // layer (outline/fence/area handlers may stop Leaflet propagation
+        // before map 'click' fires) still delivers the pick
         const onClick = (event) => {
-            const latlng = event.latlng;
+            if (event.target instanceof Element
+                && event.target.closest('.leaflet-control, .leaflet-popup, .leaflet-tooltip') !== null) return;
+            const latlng = map.mouseEventToLatLng(event);
             finish();
             p_callback({ lat: latlng.lat, lng: latlng.lng });
         };
@@ -1325,12 +1331,14 @@ class CLeafLetAndruavMap {
         const finish = () => {
             if (done) return;
             done = true;
-            map.off('click', onClick);
+            c_container.removeEventListener('click', onClick, true);
+            c_container.style.cursor = '';
             document.removeEventListener('keydown', onKey);
             if (shape != null) map.pm.enableDraw(shape);
             Me.m_pickCancel = null;
         };
-        map.on('click', onClick);
+        c_container.addEventListener('click', onClick, true);
+        c_container.style.cursor = 'crosshair';
         document.addEventListener('keydown', onKey);
         this.m_pickCancel = finish;
         return finish;
