@@ -4,7 +4,7 @@
  */
 
 import {
-    fn_numLit, fn_rowProblem, fn_rowsToExpr, fn_groupProblems,
+    fn_numLit, fn_rowProblem, fn_rowsToExpr, fn_groupProblems, fn_exprToRows,
     type CondGroup, type CondRow,
 } from '../expr/exprRows';
 import { fn_parseExpr } from '../expr/expr';
@@ -123,5 +123,49 @@ describe('exprRows — fn_rowProblem / fn_groupProblems', () => {
         ));
         expect(c_problems.map((p) => p.path)).toEqual(['g0.0', '']);
         expect(c_problems[1].message).toContain('/512 bytes');
+    });
+});
+
+describe('exprRows — fn_exprToRows (MP-0350)', () => {
+    it("returns null for what the builder can't show", () => {
+        expect(fn_exprToRows('${dist(target.pos, self.pos) < 50}')).toBeNull();
+        expect(fn_exprToRows("${self.bat > 40 || (target.st == 'confirmed' && (self.bat > 20 || self.role == 'reserve'))}"))
+            .toBeNull();
+        expect(fn_exprToRows('${target.cls ==}')).toBeNull();
+        expect(fn_exprToRows('target.cls')).toBeNull();
+    });
+
+    it('reads a sub-group as one row plus one group of two rows', () => {
+        expect(fn_exprToRows("${target.st == 'confirmed' && (self.bat >= 40 || self.role == 'reserve')}")).toEqual({
+            match: 'all',
+            rows: [{ field: 'target.st', op: 'eq', value: { kind: 'str', v: 'confirmed' } }],
+            groups: [{ match: 'any', groups: [], rows: [
+                { field: 'self.bat', op: 'ge', value: { kind: 'num', v: 40 } },
+                { field: 'self.role', op: 'eq', value: { kind: 'str', v: 'reserve' } },
+            ] }],
+        });
+    });
+
+    it('mirrors a literal on the left', () => {
+        expect(fn_exprToRows('${0.6 <= target.conf}')).toEqual({
+            match: 'all', groups: [],
+            rows: [{ field: 'target.conf', op: 'ge', value: { kind: 'num', v: 0.6 } }],
+        });
+    });
+
+    it("keeps == 'x' as eq, reads in(), negatives and field values", () => {
+        expect(fn_exprToRows("${in(target.cls, ['person', 'phone']) || self.bat > -1 || target.conf >= op.params.min_conf}"))
+            .toEqual({ match: 'any', groups: [], rows: [
+                { field: 'target.cls', op: 'in', value: { kind: 'strs', v: ['person', 'phone'] } },
+                { field: 'self.bat', op: 'gt', value: { kind: 'num', v: -1 } },
+                { field: 'target.conf', op: 'ge', value: { kind: 'path', v: 'op.params.min_conf' } },
+            ] });
+        expect(fn_exprToRows("${target.cls == 'person'}")?.rows[0].op).toBe('eq');
+    });
+
+    it('never throws on junk', () => {
+        for (const s of ['', '${', '${}', 'a'.repeat(600), '${' + 'a'.repeat(600) + '}']) {
+            expect(fn_exprToRows(s)).toBeNull();
+        }
     });
 });

@@ -8,9 +8,14 @@
  * numbers in plain decimal, strings single-quoted with no escapes.
  * A one-item 'is one of' row is written as == because the verifier's
  * fn_pinnedCls only recognises `target.cls == '…'`.
+ *
+ * MP-0350 (WHEN-3) — fn_exprToRows reads a saved '${…}' back into rows,
+ * or returns null when it does not fit the builder's shape (the dialog
+ * then opens the Expression tab).
  */
 
-import { EXPR_MAX_SRC_BYTES } from './expr';
+import { EXPR_MAX_SRC_BYTES, fn_isExpr, fn_parseExpr, type ExprNode } from './expr';
+import { fn_memberPath } from '../verify/dynamic';
 
 export type RowOp = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'in';
 
@@ -132,4 +137,100 @@ export function fn_groupProblems(g: CondGroup): GroupProblem[] {
         out.push({ path: '', message: `condition is too long (${c_bytes}/${EXPR_MAX_SRC_BYTES} bytes)` });
     }
     return out;
+}
+
+const C_CMP: Record<string, Exclude<RowOp, 'in'>> = {
+    '==': 'eq', '!=': 'ne', '<': 'lt', '<=': 'le', '>': 'gt', '>=': 'ge',
+};
+/** the operator seen from the other side: 0.6 <= x is x >= 0.6. */
+const C_MIRROR: Record<Exclude<RowOp, 'in'>, Exclude<RowOp, 'in'>> = {
+    eq: 'eq', ne: 'ne', lt: 'gt', le: 'ge', gt: 'lt', ge: 'le',
+};
+const C_ROOTS: ReadonlySet<string> = new Set(['target', 'event', 'self', 'op']);
+
+/** a builder field path ('target.cls', 'op.params.min_conf') or null. */
+function fn_fieldOf(p_n: ExprNode | undefined): string | null {
+    if (p_n === undefined) return null;
+    const c_path = fn_memberPath(p_n);
+    if (c_path === null || !C_FIELD_RE.test(c_path)) return null;
+    return C_ROOTS.has(c_path.split('.')[0]) ? c_path : null;
+}
+
+/** a literal (or a field, kind 'path') as a row value, or null. */
+function fn_valueOf(p_n: ExprNode | undefined): RowValue | null {
+    if (p_n === undefined) return null;
+    if (p_n.t === 'str' && typeof p_n.v === 'string') return { kind: 'str', v: p_n.v };
+    if (p_n.t === 'num' && typeof p_n.v === 'number') return { kind: 'num', v: p_n.v };
+    if (p_n.t === 'bool' && typeof p_n.v === 'boolean') return { kind: 'bool', v: p_n.v };
+    if (p_n.t === 'un' && p_n.op === '-' && p_n.a?.[0]?.t === 'num' && typeof p_n.a[0].v === 'number') {
+        return { kind: 'num', v: -p_n.a[0].v };
+    }
+    const c_path = fn_fieldOf(p_n);
+    return c_path === null ? null : { kind: 'path', v: c_path };
+}
+
+/** one comparison or in(field, ['a', …]) as a row, or null. */
+function fn_leaf(p_n: ExprNode): CondRow | null {
+    if (p_n.t === 'bin' && p_n.op !== undefined && C_CMP[p_n.op] !== undefined && p_n.a?.length === 2) {
+        const [l, r] = p_n.a;
+        const c_op = C_CMP[p_n.op];
+        const c_left = fn_fieldOf(l);
+        if (c_left !== null) {
+            const c_val = fn_valueOf(r);
+            return c_val === null ? null : { field: c_left, op: c_op, value: c_val };
+        }
+        const c_right = fn_fieldOf(r);
+        const c_val = fn_valueOf(l);
+        if (c_right === null || c_val === null) return null;
+        return { field: c_right, op: C_MIRROR[c_op], value: c_val };
+    }
+    if (p_n.t === 'call' && p_n.n === 'in' && p_n.a?.length === 2) {
+        const c_field = fn_fieldOf(p_n.a[0]);
+        const c_arr = p_n.a[1];
+        if (c_field === null || c_arr.t !== 'arr') return null;
+        const c_items = c_arr.a ?? [];
+        if (!c_items.every((it) => it.t === 'str' && typeof it.v === 'string')) return null;
+        return { field: c_field, op: 'in', value: { kind: 'strs', v: c_items.map((it) => it.v as string) } };
+    }
+    return null;
+}
+
+/** the operands of a left-associative && / || chain. */
+function fn_flatten(p_n: ExprNode, p_op: string): ExprNode[] {
+    if (p_n.t === 'bin' && p_n.op === p_op && p_n.a?.length === 2) {
+        return [...fn_flatten(p_n.a[0], p_op), ...fn_flatten(p_n.a[1], p_op)];
+    }
+    return [p_n];
+}
+
+function fn_toRows(p_root: ExprNode): CondGroup | null {
+    const c_match: 'all' | 'any' = (p_root.t === 'bin' && p_root.op === '||') ? 'any' : 'all';
+    const c_op = c_match === 'any' ? '||' : '&&';
+    const c_other = c_match === 'any' ? '&&' : '||';
+    const out: CondGroup = { match: c_match, rows: [], groups: [] };
+    for (const part of fn_flatten(p_root, c_op)) {
+        const c_row = fn_leaf(part);
+        if (c_row !== null) { out.rows.push(c_row); continue; }
+        if (part.t !== 'bin' || part.op !== c_other) return null;
+        const c_sub: CondGroup = { match: c_match === 'any' ? 'all' : 'any', rows: [], groups: [] };
+        for (const sp of fn_flatten(part, c_other)) {
+            const c_srow = fn_leaf(sp);
+            if (c_srow === null) return null;
+            c_sub.rows.push(c_srow);
+        }
+        out.groups.push(c_sub);
+    }
+    return out;
+}
+
+/** a saved '${…}' condition as builder rows, or null when it does not fit. Never throws. */
+export function fn_exprToRows(src: string): CondGroup | null {
+    try {
+        if (!fn_isExpr(src)) return null;
+        const c_parsed = fn_parseExpr(src.slice(2, -1));
+        if (!c_parsed.ok) return null;
+        return fn_toRows(c_parsed.ast);
+    } catch {
+        return null;
+    }
 }
