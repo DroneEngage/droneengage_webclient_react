@@ -414,16 +414,15 @@ export function ClssPlanStoryView() {
 
     return (
         <div className="psv" data-role="plan-story-view">
-            <div className="psv-mode" data-role="psv-design-badge">
-                {fn_T('storyDesignBadge', 'DESIGN · predicted from the op only, no vehicles')}
-                {/* MP-0250 — declared places as '@name' badges + the
-                 *  'build with AI' link / copyable starter prompt */}
-                {fn_placeBadges(c_op)}
-                {fn_aiHelp(m_promptCopied, setPromptCopied)}
-            </div>
-
             {/* playback bar */}
             <div className="psv-bar" data-role="psv-bar">
+                <div className="psv-mode" data-role="psv-design-badge">
+                    {fn_T('storyDesignBadge', 'DESIGN · predicted from the op only, no vehicles')}
+                    {/* MP-0250 — declared places as '@name' badges + the
+                     *  'build with AI' link / copyable starter prompt */}
+                    {fn_placeBadges(c_op)}
+                    {fn_aiHelp(m_promptCopied, setPromptCopied)}
+                </div>
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="psv-restart" onClick={() => fn_seek(0)}>
                     {fn_T('storyRestart', 'Restart')}</button>
@@ -461,7 +460,7 @@ export function ClssPlanStoryView() {
                 </label>
             </div>
 
-            {/* the two panels side by side */}
+            {/* the panels; .psv grids them: diagram | list+detail, timeline below */}
             <div className="psv-panels">
                 <div className="psv-left" data-role="psv-timeline">
                     <svg className="psv-svg" viewBox={`0 0 ${C_TL_W} ${TL_H}`}

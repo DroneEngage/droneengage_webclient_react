@@ -4,7 +4,25 @@
 
 .psv {
     padding: 6px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+    grid-template-areas:
+        "bar      bar"
+        "diagram  list"
+        "diagram  detail"
+        "timeline timeline";
+    grid-template-rows: auto auto 1fr auto;
+    gap: 8px 10px;
 }
+
+/* the wrappers stay in the DOM (and tests); their children join the grid */
+.psv-panels, .psv-bottom { display: contents; }
+
+.psv-bar      { grid-area: bar; }
+.psv-right    { grid-area: diagram; min-width: 0; }
+.psv-list     { grid-area: list; }
+.psv-detail   { grid-area: detail; }
+.psv-left     { grid-area: timeline; }
 
 .psv-mode {
     display: inline-block;
@@ -14,7 +32,7 @@
     border: 1px solid rgba(255, 212, 59, 0.4);
     border-radius: 4px;
     padding: 1px 6px;
-    margin-bottom: 6px;
+    margin-right: 6px;
 }
 
 .psv-bar {
@@ -53,30 +71,20 @@
 
 /* ---- panels ---------------------------------------------------------- */
 
-.psv-panels {
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
-    flex-wrap: wrap;
-}
-
 .psv-left {
-    flex: 1 1 540px;
-    min-width: 340px;
+    min-width: 0;
     background: rgba(16, 22, 34, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 10px;
     padding: 6px;
 }
 
-.psv-right {
-    flex: 1 1 460px;
-    min-width: 340px;
-}
-
 @media (max-width: 1100px) {
-    .psv-panels { flex-direction: column; }
-    .psv-left, .psv-right { width: 100%; }
+    .psv {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "bar" "diagram" "list" "detail" "timeline";
+        grid-template-rows: auto;
+    }
 }
 
 .psv-svg {
@@ -222,17 +230,9 @@
 
 /* ---- message list + details ------------------------------------------- */
 
-.psv-bottom {
-    display: flex;
-    gap: 10px;
-    margin-top: 8px;
-    flex-wrap: wrap;
-}
-
 .psv-list {
-    flex: 1 1 540px;
-    min-width: 340px;
-    max-height: 260px;
+    min-width: 0;
+    max-height: 340px;
     overflow-y: auto;
     background: rgba(16, 22, 34, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -290,8 +290,7 @@
 .psv-flag-dead { color: #ff6b6b; border-color: rgba(255, 107, 107, 0.6); }
 
 .psv-detail {
-    flex: 1 1 280px;
-    min-width: 260px;
+    min-width: 0;
     background: rgba(16, 22, 34, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 10px;
@@ -303,3 +302,6 @@
 .psv-detail-l { color: #e9ecef; margin: 2px 0; }
 .psv-detail-node { color: #868e96; font-family: monospace; font-size: 10px; }
 .psv-flag-line { color: #ffd43b; margin-top: 4px; }
+
+/* empty-state text spans the whole grid */
+.psv > p { grid-column: 1 / -1; }

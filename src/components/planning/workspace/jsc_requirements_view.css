@@ -1,0 +1,78 @@
+/* Requirements tab — same dark card palette as the story view
+ * (jsc_plan_story_view.css / jsc_collab_diagram.css). */
+
+.req-view { font-size: 12px; color: #ced4da; }
+
+.req-k { color: #868e96; font-size: 11px; margin-right: 6px; }
+.req-muted { color: #868e96; font-size: 12px; }
+.req-warn { color: #ffd43b; font-size: 11px; margin-top: 4px; }
+.req-err { color: #ff6b6b; font-size: 11px; margin-top: 4px; }
+
+.req-summary {
+    display: flex;
+    flex-wrap: wrap;
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 4px 0;
+    margin-bottom: 10px;
+}
+
+.req-summary > div {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 14px;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.req-summary > div:last-child { border-right: none; }
+.req-summary > div > span:last-child { color: #e9ecef; font-size: 12px; }
+
+.req-roles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 10px;
+}
+
+.req-card {
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 10px 12px;
+    min-width: 0;
+}
+
+.req-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.req-card-head strong { color: #e9ecef; font-size: 13px; }
+
+.req-chip {
+    font-size: 10px;
+    border-radius: 7px;
+    padding: 0 7px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #adb5bd;
+}
+
+.req-chip-vehicle { color: #b197fc; border-color: rgba(177, 151, 252, 0.45); }
+.req-chip-static  { color: #63e6be; border-color: rgba(99, 230, 190, 0.45); }
+.req-chip-ns      { color: #74c0fc; border-color: rgba(116, 192, 252, 0.45); margin-right: 6px; }
+
+.req-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2px 10px;
+    margin-bottom: 6px;
+}
+
+.req-line { margin-bottom: 4px; }
+
+.req-cap { margin-top: 6px; }
+.req-cap-what { font-family: monospace; font-size: 11px; color: #e9ecef; }
+.req-cap-because { margin-top: 2px; color: #adb5bd; font-size: 11px; }
