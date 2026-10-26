@@ -49,6 +49,8 @@ const RE_ID = new RegExp(
     (schema.$defs as Record<string, { pattern?: string }>).stepId.pattern as string);
 const RE_EVENT = new RegExp(
     (schema.$defs as Record<string, { pattern?: string }>).eventName.pattern as string);
+const RE_RESERVED_EVENT = new RegExp(
+    (schema.$defs as Record<string, { pattern?: string }>).reservedEventName.pattern as string);
 const RESERVED_MISSION_ID =
     (schema.$defs as Record<string, { const?: string }>).reservedMissionTarget.const as string;
 
@@ -161,8 +163,9 @@ export type OpAction =
     /**
      * Edit one mission: {name, trigger ('op.start'|'manual'|'event'), event,
      * priority, end, repeat_min_s, on_exit} — the same rules the classic
-     * panel enforces (one op.start per role, event trigger declares the
-     * event, rename repoints branch then/else).
+     * panel enforces (one op.start per role, an event trigger declares the
+     * event unless it is a reserved op.x/sys.x name — those are referenced
+     * but never declared, rename repoints branch then/else).
      */
     | { type: 'updateMission'; role: string; id: string; changes: Record<string, unknown>; group?: string }
     /** reorder a mission inside its role's library (document order; dir -1/+1). */
@@ -458,7 +461,8 @@ export class ClssOpStore {
                 c_m.trigger = (typeof c_m.trigger === 'object' && c_m.trigger !== null)
                     ? { ...(c_m.trigger as TriggerRef), event: c_ev } : { event: c_ev };
                 c_events = { ...(c_events ?? {}) };
-                if (c_events[c_ev] === undefined) c_events[c_ev] = {};
+                if (c_events[c_ev] === undefined && !RE_RESERVED_EVENT.test(c_ev))
+                    c_events[c_ev] = {};
             } else {
                 return { path: `missions.${p_a.role}.${p_a.id}.trigger`,
                     message: `unknown trigger '${c_ch.trigger}'` };

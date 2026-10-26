@@ -210,6 +210,18 @@ describe('opStore — edits', () => {
         expect((branchStep as { branch?: { then?: string } }).branch?.then).toBe('scout');
     });
 
+    test('updateMission: a reserved sys.*/op.* trigger is referenced, never declared', () => {
+        const store = fn_newStore();
+        const res = store.fn_dispatch({
+            type: 'updateMission', role: 'solo', id: 'alpha',
+            changes: { trigger: 'event', event: 'sys.target_new' },
+        });
+        expect(res.ok).toBe(true);
+        const op = store.fn_getSnapshot().op;
+        expect(op?.events?.['sys.target_new']).toBeUndefined();
+        expect(op?.missions?.solo?.alpha.trigger).toEqual({ event: 'sys.target_new' });
+    });
+
     test('updateMission on a missing mission is refused', () => {
         const store = fn_newStore();
         const res = store.fn_dispatch({ type: 'updateMission', role: 'solo', id: 'nope', changes: { priority: 1 } });
