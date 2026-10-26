@@ -765,8 +765,9 @@ class ClssOperation {
     }
 
     /**
-     * '${event.<field>}' suggestions for a `when` condition — one entry per
-     * payload field of the event the mission triggers on. Declared events
+     * '${event.p.<field>}' suggestions for a `when` condition — one entry per
+     * payload field of the event the mission triggers on (the payload sits
+     * under the envelope's `p`, OPERATION_V2 §roots). Declared events
      * take their fields from events.<name>.payload, sys.* events from the
      * reserved catalog (SYS_EVENT_PAYLOADS). Empty for op.x/v1.<n> (no
      * payload). [{value, label, desc}]
@@ -777,7 +778,7 @@ class ClssOperation {
         if (c_payload === null || typeof c_payload !== 'object') return [];
         return Object.keys(c_payload).map((f) => ({
             // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
-            value: '${event.' + f + '}',
+            value: '${event.p.' + f + '}',
             label: `trigger payload · ${f}: ${c_payload[f]}`,
             desc: 'a field carried by the event that fired this mission',
         }));

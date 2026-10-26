@@ -462,3 +462,17 @@ describe('js_operation — P4F-01 event facts', () => {
         expect(js_operation.fn_updateEvent('ghost.event', { persist: 'run' }).ok).toBe(false);
     });
 });
+
+describe('js_operation — when payload suggestions', () => {
+    it('reads payload fields from event.p, not the envelope', () => {
+        const vals = js_operation.fn_eventPayloadSuggestions('sys.target_new').map((x) => x.value);
+        // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
+        expect(vals).toContain('${event.p.cls}');
+        // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
+        expect(vals).not.toContain('${event.cls}');
+    });
+
+    it('is empty for an event without a payload', () => {
+        expect(js_operation.fn_eventPayloadSuggestions('sys.op_end')).toEqual([]);
+    });
+});
