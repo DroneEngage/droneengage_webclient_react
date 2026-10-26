@@ -685,11 +685,25 @@ export function ClssFlowView(p_props) {
     }, [m_paletteName, c_op, fn_dispatch]);
 
     const fn_deleteMission = useCallback((p_role, p_mission) => {
+        // the role's last mission takes the role (its drone slot) with it —
+        // same warning the classic panel's delete gives
+        const c_dropsRole = js_operation.fn_missionList(p_role).length === 1
+            && js_operation.fn_roles().length > 1;
         fn_do_modal_confirmation(
             fn_T('flowDeleteArrowTitle', 'Remove wiring'),
             fn_T('flowDeleteMissionConfirm', "Remove mission '{{mission}}' from role '{{role}}'?",
-                { mission: p_mission, role: p_role }),
-            (p_ok) => { if (p_ok === true) js_operation.fn_deleteMission(p_role, p_mission); },
+                { mission: p_mission, role: p_role })
+                + (c_dropsRole
+                    ? fn_T('flowDeleteMissionRole', " It is role '{{role}}'s only mission — the role is removed with it.",
+                        { role: p_role })
+                    : ''),
+            (p_ok) => {
+                if (p_ok !== true) return;
+                // fn_deleteMission lands refusals in m_loadResult, not this
+                // view's diag — surface them here too
+                const c_res = js_operation.fn_deleteMission(p_role, p_mission);
+                if (c_res.ok !== true) setDiag(c_res.errors ?? []);
+            },
             'YES', 'bg-warning txt-theme-aware');
     }, []);
 
@@ -854,7 +868,8 @@ export function ClssFlowView(p_props) {
                                             type: 'updateMission', role: p_block.role, id: p_block.mission,
                                             changes: { when: v === '' ? null : v },
                                         });
-                                    });
+                                    }, undefined, undefined,
+                                    js_operation.fn_eventPayloadSuggestions(p_block.triggerEvent));
                             }}>when{p_block.triggerWhen !== undefined ? ' ✓' : ''}</button>
                         <select className={c_selectCls} data-role="trigger-once-per" style={{ fontSize: '11px' }}
                             title={fn_T('flowOncePerTip', 'once per target | event | run; empty clears')}

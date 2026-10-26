@@ -38,7 +38,7 @@ compiler accept.
 
 ### gpio.write
 
-- **what:** Drive a GPIO output on the unit (light, buzzer, relay). Flashing is a per-pin command on the same surface (gpio.<pin>.pulse/on/off/toggle).
+- **what:** Drive a GPIO output on the unit (light, buzzer, relay). A unit may also advertise one action per named pin (gpio.<pin_name> taking {on, pulse_ms?}); pin events and commands (gpio.<pin>.went_on/on/off/toggle/pulse) are the event surface — an emit step fires them, they are not `do` actions.
 - **needs:** a bound unit advertising 'gpio' (de_rpi_gpio) with the pin configured
 - **ask:**
   - Which configured pin ('pin' — a pin NAME from the unit's gpio advert/resources, or a raw GPIO number)?

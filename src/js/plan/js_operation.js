@@ -25,7 +25,8 @@
  */
 
 import schema from '../core/mission/operation.v2.schema.json';
-import { validateOperation, fn_missionIsSensor } from '../core/mission/validate';
+import { validateOperation, fn_missionIsSensor, KNOWN_RESERVED_EVENTS } from '../core/mission/validate';
+import { SYS_EVENT_PAYLOADS, OP_EVENT_NAMES, SYS_EVENT_DESCS, OP_EVENT_DESCS } from '../core/mission/types';
 import { compileOperation } from '../core/mission/compile';
 import { fn_exportPlanV1 } from '../core/mission/exportV1';
 import { fn_importPlanV1 } from '../core/mission/importV1';
@@ -731,6 +732,55 @@ class ClssOperation {
             return this.fn_editError(`events.${p_name}`, 'event not declared');
         }
         return this.fn_dispatchEdit({ type: 'setEvent', name: p_name, changes: p_changes ?? {} });
+    }
+
+    /**
+     * Autocomplete candidates for an event-name field (mission trigger,
+     * gate, branch): the op's declared events first (detections labelled
+     * by class), then the known reserved op.x/sys.x names sorted, each
+     * with its payload keys as the label and a one-line 'what fires it'
+     * as `desc`. [{value, label, desc}]
+     */
+    fn_eventNameSuggestions() {
+        const c_declared = this.fn_eventList().map((ev) => {
+            const c_sticky = ev.persist === 'run' ? '; stays true for the whole run' : '';
+            return {
+                value: ev.name,
+                label: ev.target !== undefined
+                    ? `declared · detects ${ev.target}`
+                    : (ev.fact === true ? 'declared · fact' : 'declared'),
+                desc: ev.target !== undefined
+                    ? `declared detection — true while a '${ev.target}' sighting is fresh${c_sticky}`
+                    : `declared event — raised by an emit step or the fleet${c_sticky}`,
+            };
+        });
+        const c_reserved = [...KNOWN_RESERVED_EVENTS].sort().map((name) => ({
+            value: name,
+            label: OP_EVENT_NAMES.has(name)
+                ? 'system'
+                : `system · {${Object.keys(SYS_EVENT_PAYLOADS[name] ?? {}).join(', ')}}`,
+            desc: OP_EVENT_DESCS[name] ?? SYS_EVENT_DESCS[name],
+        }));
+        return [...c_declared, ...c_reserved];
+    }
+
+    /**
+     * '${event.<field>}' suggestions for a `when` condition — one entry per
+     * payload field of the event the mission triggers on. Declared events
+     * take their fields from events.<name>.payload, sys.* events from the
+     * reserved catalog (SYS_EVENT_PAYLOADS). Empty for op.x/v1.<n> (no
+     * payload). [{value, label, desc}]
+     */
+    fn_eventPayloadSuggestions(p_event) {
+        const c_decl = this.fn_eventList().find((e) => e.name === p_event);
+        const c_payload = c_decl?.payload ?? SYS_EVENT_PAYLOADS[p_event] ?? null;
+        if (c_payload === null || typeof c_payload !== 'object') return [];
+        return Object.keys(c_payload).map((f) => ({
+            // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
+            value: '${event.' + f + '}',
+            label: `trigger payload · ${f}: ${c_payload[f]}`,
+            desc: 'a field carried by the event that fired this mission',
+        }));
     }
 
     // ------------------------------------------------------------------

@@ -866,6 +866,34 @@ export const SYS_EVENT_PAYLOADS: Record<string, Record<string, string>> = {
 /** The known op.* events (emitted by the operation/supervisor itself). */
 export const OP_EVENT_NAMES: ReadonlySet<string> = new Set(['op.start', 'op.complete']);
 
+/**
+ * UI-facing one-line descriptions for the reserved system events — the
+ * GCS event pickers (js_operation.fn_eventNameSuggestions) show them as
+ * a grey line under each suggestion and under the field once picked.
+ * Mirrors the 'emitted when' column of OPERATION_V2.md's sys.* table.
+ */
+export const SYS_EVENT_DESCS: Record<string, string> = {
+    'sys.peer_lost':      'a bound fleet unit stopped reporting (roster timeout)',
+    'sys.peer_back':      'a lost fleet unit is reporting again',
+    'sys.phase_entered':  'a phase became current — fired by its enter_on event',
+    'sys.op_end':         'an end.on event ended the operation',
+    'sys.target_new':     'the world model added a new detection',
+    'sys.target_update':  'the world model updated a tracked detection',
+    'sys.target_state':   'a tracked target changed state',
+    'sys.alloc.bid':      'allocation traffic — a vehicle bid on a task; internal, never a trigger',
+    'sys.alloc.assign':   'allocation traffic — the coordinator published a sector split',
+    'sys.alloc.claim':    'allocation traffic — a vehicle claimed its sector',
+    'sys.alloc.release':  'allocation traffic — a vehicle withdrew its sector',
+    'sys.alloc.progress': 'allocation traffic — a vehicle reported lane progress',
+    'sys.approval':       'the operator\'s approve/deny reply to a pending request',
+};
+
+/** UI-facing one-line descriptions for the op.* events. */
+export const OP_EVENT_DESCS: Record<string, string> = {
+    'op.start':    'the run starts — "start with the run" missions go live',
+    'op.complete': 'the operation completed — every role reached its end',
+};
+
 /* ------------------------------------------------------------------ *
  *  Package (TASK-02) — the compiler output the vehicle receives        *
  * ------------------------------------------------------------------ */

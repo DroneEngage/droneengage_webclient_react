@@ -72,6 +72,7 @@
     "flowOpenStepsTip": "открыть список шагов (Enter)",
     "flowDeleteMissionTip": "удалить эту миссию",
     "flowDeleteMissionConfirm": "Удалить миссию '{{mission}}' из роли '{{role}}'?",
+    "flowDeleteMissionRole": " Это единственная миссия роли '{{role}}' — роль будет удалена вместе с ней.",
     "flowEmitTip": "излучает",
     "flowDeadTip": "мёртвое — ни один производитель не может вызвать это событие",
     "flowCycleTip": "цикл взаимоблокировки",

@@ -1,4 +1,6 @@
 import React from 'react';
+import ReactDOM from 'react-dom';
+import Draggable from 'react-draggable';
 import { withTranslation } from 'react-i18next';
 
 import { fn_closeDialog as fn_closeDialogService } from '../../../js/app/dialogService.js';
@@ -8,7 +10,7 @@ import {
     fn_normalizeSurveyParams, fn_longestEdgeHeading, fn_compassName,
     CONST_SURVEY_MAX_WAYPOINTS,
 } from '../../../js/plan/js_plan_survey.js';
-import ClssModalDialogBase from '../../dialogs/jsc_modalDialog_base.jsx';
+import ClssDialogBase from '../../dialogs/jsc_dialog_base.jsx';
 
 function fn_formatDistance(p_m) {
     return p_m >= 1000 ? `${(p_m / 1000).toFixed(2)} km` : `${Math.round(p_m)} m`;
@@ -26,18 +28,22 @@ function fn_formatDuration(p_s) {
 /**
  * Survey (zigzag waypoints) parameters panel.
  *
- * Non-modal on purpose: it floats beside the map without a backdrop so the
- * live preview drawn by js_surveyManager stays visible, and the border can
- * still be reshaped with the map edit tool while the panel is open.
+ * Non-modal on purpose: a draggable card floating beside the map without a
+ * backdrop, so the live preview drawn by js_surveyManager stays visible and
+ * the border can still be reshaped with the map edit tool while the panel
+ * is open. Uses the shared dialog chrome (ClssDialogBase): drag by the
+ * header, minimize, opacity-on-hover with the transparency toggle.
  *
  * dialogProps: { p_layer } - survey border or fence polygon/rectangle/circle.
  */
-class ClssSurveyDialog extends ClssModalDialogBase {
+class ClssSurveyDialog extends ClssDialogBase {
     constructor(props) {
         super(props);
         this.m_layer = null;
+        this.m_opacityInit = false;
         this.state = {
             ...this.state,
+            m_update: 0,   // bumped by js_surveyManager to re-render the preview stats
             params: null,
             mode: 'append',
             keep_border: true,
@@ -56,17 +62,26 @@ class ClssSurveyDialog extends ClssModalDialogBase {
         this.setState({
             params: js_surveyManager.fn_getSavedParams(c_layer),
             mode: c_hasOld ? 'regenerate' : 'append',
-            is_open: true,
         });
     }
 
     componentDidUpdate() {
         this.fn_updatePreview();
+        // first render returned null (no params yet), so the base's mount-time
+        // fn_initDialog saw no node — wire the hover opacity once it exists
+        if (this.m_opacityInit !== true && this.modalRef.current) {
+            this.m_opacityInit = true;
+            this.fn_initDialog();
+        }
     }
 
     componentWillUnmount() {
-        super.componentWillUnmount();
         js_surveyManager.fn_detachDialog(this.m_layer);
+    }
+
+    /** no unit context — the goto button stays hidden */
+    fn_getCurrentPartyID() {
+        return null;
     }
 
     fn_updatePreview() {
@@ -144,9 +159,11 @@ class ClssSurveyDialog extends ClssModalDialogBase {
         const c_speed = c_params.speedRequired && c_params.speed > 0 ? c_params.speed : 5;
         const c_error = this.state.error || c_result.error;
 
-        return this.fn_renderInPortal(
-            <div className="css_survey_panel modal-content" id="survey_dialog" ref={this.modalRef} role="dialog" aria-label="Survey waypoints">
-                {this.fn_renderDialogHeader(tFunc('home:modal.survey.title', 'Survey: Zigzag Waypoints'), 'bg-success', false)}
+        return ReactDOM.createPortal(
+            <Draggable nodeRef={this.modalRef} handle=".js-draggable-handle" cancel="button, input, textarea, select, option, a">
+            <div className="css_survey_panel card" id="survey_dialog" ref={this.modalRef} role="dialog" aria-label="Survey waypoints">
+                {this.fn_renderDialogHeader(tFunc('home:modal.survey.title', 'Survey: Zigzag Waypoints'), false)}
+                {!this.state.isMinimized && (
                 <div className="modal-body text-white py-2">
                     <p className="small text-warning mb-2">
                         {c_isSurvey
@@ -251,6 +268,7 @@ class ClssSurveyDialog extends ClssModalDialogBase {
                         {c_error && <div className="text-danger">{c_error}</div>}
                     </div>
                 </div>
+                )}
                 <div className="modal-footer py-2">
                     <button type="button" className="btn btn-sm btn-secondary" onClick={() => this.fn_closeDialog()}>
                         {this.fn_isNewSurveyBorder() ? tFunc('home:modal.survey.discard', 'Discard') : tFunc('home:modal.survey.cancel', 'Cancel')}
@@ -263,6 +281,8 @@ class ClssSurveyDialog extends ClssModalDialogBase {
                     </button>
                 </div>
             </div>
+            </Draggable>,
+            document.body
         );
     }
 }

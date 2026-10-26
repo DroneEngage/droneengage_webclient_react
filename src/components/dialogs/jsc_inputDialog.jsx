@@ -16,6 +16,9 @@ class ClssInputDialog extends ClssModalDialogBase {
             ok_caption: 'OK',
             no_caption: 'Cancel',
             style: 'bg-success',
+            suggestions: [],
+            suggOpen: false,
+            suggIdx: -1,
         };
         this.p_callback = null;
         this.m_flag_mounted = false;
@@ -38,7 +41,7 @@ class ClssInputDialog extends ClssModalDialogBase {
     fn_displayDialog(p_me, p_params) {
         if (!p_me.m_flag_mounted || !p_params) return;
 
-        const { p_title, p_message, p_value, p_callback, p_okCaption, p_noCaption, p_style } = p_params;
+        const { p_title, p_message, p_value, p_callback, p_okCaption, p_noCaption, p_style, p_suggestions } = p_params;
         p_me.p_callback = p_callback || null;
         p_me.setState({
             title: p_title || '',
@@ -47,6 +50,9 @@ class ClssInputDialog extends ClssModalDialogBase {
             ok_caption: p_okCaption || 'OK',
             no_caption: p_noCaption || 'Cancel',
             style: p_style || 'bg-success',
+            suggestions: Array.isArray(p_suggestions) ? p_suggestions : [],
+            suggOpen: false,
+            suggIdx: -1,
             is_open: true,
             m_update: p_me.state.m_update + 1,
         }, () => {
@@ -55,6 +61,41 @@ class ClssInputDialog extends ClssModalDialogBase {
                 p_me.inputRef.current.select();
             }
         });
+    }
+
+    /** one suggestion entry normalized: {v, l, d} — strings or {value, label?, desc?} */
+    fn_suggParts(p_s) {
+        if (typeof p_s === 'string') return { v: p_s, l: undefined, d: undefined };
+        return { v: p_s.value, l: p_s.label, d: p_s.desc };
+    }
+
+    /**
+     * The suggestions matching the typed text — substring either way:
+     * 'sys.tar' finds 'sys.target_new', and a picked suggestion edited
+     * into a longer expression ('${event.cls == "x"}') still finds its
+     * source ('${event.cls}').
+     */
+    fn_filteredSugg() {
+        const c_q = (this.state.value ?? '').toLowerCase();
+        return (this.state.suggestions ?? []).filter((s) => {
+            const c_v = this.fn_suggParts(s).v.toLowerCase();
+            return c_v !== '' && (c_q === '' || c_v.includes(c_q) || c_q.includes(c_v));
+        });
+    }
+
+    /** the exact-match suggestion's description — shown under the input */
+    fn_currentDesc() {
+        const c_v = this.state.value;
+        if (c_v === '') return null;
+        const c_hit = (this.state.suggestions ?? []).find((s) => this.fn_suggParts(s).v === c_v);
+        if (c_hit === undefined) return null;
+        const { l, d } = this.fn_suggParts(c_hit);
+        return d ?? l ?? null;
+    }
+
+    fn_pickSuggestion(p_v) {
+        this.setState({ value: p_v, suggOpen: false, suggIdx: -1 });
+        if (this.inputRef.current) this.inputRef.current.focus();
     }
 
     fn_closeDialog() {
@@ -77,6 +118,8 @@ class ClssInputDialog extends ClssModalDialogBase {
     }
 
     render() {
+        const c_filtered = this.state.suggestions?.length > 0 ? this.fn_filteredSugg() : [];
+        const c_desc = this.fn_currentDesc();
         return this.fn_renderInPortal(
             <>
                 {this.state.is_open && <div className="modal-backdrop fade show" style={{ zIndex: 1060 }}></div>}
@@ -93,23 +136,71 @@ class ClssInputDialog extends ClssModalDialogBase {
                             <div className="modal-body text-white">
                                 {this.state.message !== '' && (
                                     <p dangerouslySetInnerHTML={{ __html: this.state.message }} />)}
-                                <input
-                                    id="inputDialogText"
-                                    type="text"
-                                    className="form-control form-control-sm"
-                                    ref={this.inputRef}
-                                    value={this.state.value}
-                                    onChange={(e) => this.setState({ value: e.target.value })}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            this.fn_onConfirm();
-                                        } else if (e.key === 'Escape') {
-                                            e.stopPropagation();
-                                            this.fn_onCancel();
-                                        }
-                                    }}
-                                />
+                                <div style={{ position: 'relative' }}>
+                                    <input
+                                        id="inputDialogText"
+                                        type="text"
+                                        className="form-control form-control-sm"
+                                        ref={this.inputRef}
+                                        autoComplete="off"
+                                        value={this.state.value}
+                                        onFocus={() => this.setState({ suggOpen: true })}
+                                        onBlur={() => this.setState({ suggOpen: false })}
+                                        onChange={(e) => this.setState({ value: e.target.value, suggOpen: true, suggIdx: -1 })}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                                                if (c_filtered.length === 0) return;
+                                                e.preventDefault();
+                                                const c_dir = e.key === 'ArrowDown' ? 1 : -1;
+                                                const c_next = this.state.suggIdx < 0
+                                                    ? (c_dir === 1 ? 0 : c_filtered.length - 1)
+                                                    : (this.state.suggIdx + c_dir + c_filtered.length) % c_filtered.length;
+                                                this.setState({ suggOpen: true, suggIdx: c_next });
+                                            } else if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                if (this.state.suggOpen && this.state.suggIdx >= 0 && c_filtered[this.state.suggIdx] !== undefined) {
+                                                    this.fn_pickSuggestion(this.fn_suggParts(c_filtered[this.state.suggIdx]).v);
+                                                } else {
+                                                    this.fn_onConfirm();
+                                                }
+                                            } else if (e.key === 'Escape') {
+                                                e.stopPropagation();
+                                                // first Escape closes a visible list; with nothing
+                                                // shown (plain prompts) it cancels as before
+                                                if (this.state.suggOpen && c_filtered.length > 0) this.setState({ suggOpen: false });
+                                                else this.fn_onCancel();
+                                            }
+                                        }}
+                                    />
+                                    {this.state.suggOpen && c_filtered.length > 0 && (
+                                        <div className="border border-secondary rounded bg-dark"
+                                            data-role="sugg-list"
+                                            style={{
+                                                position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 5,
+                                                maxHeight: '220px', overflowY: 'auto',
+                                            }}>
+                                            {c_filtered.map((s, i) => {
+                                                const { v, l, d } = this.fn_suggParts(s);
+                                                return (
+                                                    <div key={v} data-role="sugg-option" data-value={v}
+                                                        className={'px-2 py-1' + (i === this.state.suggIdx ? ' bg-secondary' : '')}
+                                                        style={{ cursor: 'pointer' }}
+                                                        onMouseEnter={() => this.setState({ suggIdx: i })}
+                                                        onMouseDown={(e) => { e.preventDefault(); this.fn_pickSuggestion(v); }}>
+                                                        <div className="text-white">{v}</div>
+                                                        {l !== undefined && (
+                                                            <div className="text-muted" style={{ fontSize: '11px' }}>{l}</div>)}
+                                                        {d !== undefined && (
+                                                            <div className="text-muted" style={{ fontSize: '11px' }}>{d}</div>)}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                                {c_desc !== null && (
+                                    <div className="text-muted mt-1" data-role="sugg-desc" style={{ fontSize: '12px' }}>{c_desc}</div>
+                                )}
                             </div>
                             <div className="modal-footer">
                                 <div className="btn-group w-100 d-flex flex-wrap">

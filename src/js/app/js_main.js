@@ -465,15 +465,17 @@ export function fn_do_modal_alert(p_title, p_message, p_callback, p_okCaption, p
  * @param {string}   p_message  label shown above the input (may be '')
  * @param {string}   p_value    initial input value
  * @param {function} p_callback fn(value) - fired on OK only (Cancel closes silently)
+ * @param {Array}    [p_suggestions] optional autocomplete entries ({value, label?, desc?} or plain strings)
  */
-export function fn_do_modal_prompt(p_title, p_message, p_value, p_callback, p_okCaption, p_style) {
+export function fn_do_modal_prompt(p_title, p_message, p_value, p_callback, p_okCaption, p_style, p_suggestions) {
 	js_dialogs.fn_showInputDialog({
 		p_title: p_title,
 		p_message: p_message,
 		p_value: p_value,
 		p_callback: p_callback,
 		p_okCaption: p_okCaption,
-		p_style: p_style
+		p_style: p_style,
+		p_suggestions: p_suggestions
 	});
 }
 

@@ -237,7 +237,7 @@ const GATE_FORMS = ['event', 'all_of', 'any_of', 'time_at', 'arrive_at'] as cons
  * validator does not know is legal to reference (forward compat) but
  * warns — it will never fire on this system version.
  */
-const KNOWN_RESERVED_EVENTS: ReadonlySet<string> = new Set([
+export const KNOWN_RESERVED_EVENTS: ReadonlySet<string> = new Set([
     ...OP_EVENT_NAMES,
     ...Object.keys(SYS_EVENT_PAYLOADS),
 ]);

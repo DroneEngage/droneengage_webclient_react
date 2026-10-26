@@ -20,8 +20,9 @@
 import React from 'react';
 import i18n from '../../../js/i18n.js';
 import { js_operation } from '../../../js/plan/js_operation.js';
-import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
+import { fn_do_modal_alert, fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { fn_capActionHidden } from '../../../js/config/js_siteConfig.js';
+import { fn_registryFromStub } from '../../../js/core/mission/capRegistry';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
 
 const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
@@ -40,6 +41,10 @@ export class ClssSensorMissionEditor extends React.Component {
         super(props);
         this.state = { m_badJson: -1 };
         this.key = Math.random().toString();
+        // the Phase-1 catalog: every known action stays pickable even
+        // when the tab's bound unit doesn't advertise it (role-first
+        // design — the status/validator flags a missing capability)
+        this.m_catalog = fn_registryFromStub();
     }
 
     fn_mission() {
@@ -47,7 +52,11 @@ export class ClssSensorMissionEditor extends React.Component {
     }
 
     fn_actions() {
-        return (this.props.p_registry?.actions?.() ?? []).filter((a) => !fn_capActionHidden(a));
+        const c_set = new Set([
+            ...this.m_catalog.actions(),
+            ...(this.props.p_registry?.actions?.() ?? []),
+        ]);
+        return [...c_set].sort().filter((a) => !fn_capActionHidden(a));
     }
 
     fn_nextStepId(p_mis) {
@@ -57,12 +66,29 @@ export class ClssSensorMissionEditor extends React.Component {
         }
     }
 
-    fn_patchStep(p_idx, p_patch) {
-        js_operation.fn_updateStep(this.props.p_role, this.props.p_missionId, p_idx, p_patch);
+    /**
+     * Every store edit is clone+validate+commit — a refused edit leaves the
+     * stored op untouched and its error only lands in the panel's diag box.
+     * Surface the refusal so a dead-looking click tells the user why.
+     * p_quiet skips the alert for per-keystroke edits (the `with` param
+     * form) — a half-typed '${…}' or a cleared required field is refused
+     * on every key, and a modal there would steal focus mid-typing.
+     */
+    fn_editResult(p_res, p_quiet) {
+        if (p_res?.ok === false && p_quiet !== true) {
+            fn_do_modal_alert('Edit refused',
+                (p_res.errors ?? []).map((e) => (e.path ? `${e.path} — ` : '') + (e.message ?? String(e))).join('\n')
+                || 'the operation refused the edit');
+        }
+        return p_res;
     }
 
-    fn_patchMission(p_changes) {
-        js_operation.fn_updateMission(this.props.p_role, this.props.p_missionId, p_changes);
+    fn_patchStep(p_idx, p_patch, p_quiet) {
+        return this.fn_editResult(js_operation.fn_updateStep(this.props.p_role, this.props.p_missionId, p_idx, p_patch), p_quiet);
+    }
+
+    fn_patchMission(p_changes, p_quiet) {
+        return this.fn_editResult(js_operation.fn_updateMission(this.props.p_role, this.props.p_missionId, p_changes), p_quiet);
     }
 
     fn_addStep(p_kind) {
@@ -102,7 +128,7 @@ export class ClssSensorMissionEditor extends React.Component {
                     {c_actions.map((a) => <option key={p_path + a} value={a}>{a}</option>)}
                 </select>
                 <ClssCapParamForm
-                    p_action={c_reg?.action(p_do) ?? {}}
+                    p_action={c_reg?.action(p_do) ?? this.m_catalog.action(p_do) ?? {}}
                     p_value={p_with}
                     p_onChange={p_onWith} />
             </div>
@@ -242,6 +268,11 @@ export class ClssSensorMissionEditor extends React.Component {
                         <option value="">payload_from…</option>
                         <option value="trigger">trigger</option>
                         {p_gateBranchIds.map((id) => <option key={c_key + 'pf' + id} value={id}>{id}</option>)}
+                        {/* stored ref that is no longer a gate/branch step before this one
+                            (deleted, renamed or moved) stays visible — validation flags it */}
+                        {p_step.payload_from !== undefined && p_step.payload_from !== 'trigger'
+                            && p_gateBranchIds.includes(p_step.payload_from) !== true && (
+                            <option value={p_step.payload_from}>{`${p_step.payload_from} (unavailable)`}</option>)}
                     </select>
                     <input type="text" className={c_inputCls} style={{ width: '160px' }}
                         key={c_key + 'ep' + JSON.stringify(p_step.payload ?? '')} data-role="emit-payload"
@@ -297,18 +328,20 @@ export class ClssSensorMissionEditor extends React.Component {
                     </span>
                     <button type="button" className="btn btn-link btn-sm text-danger p-0 px-1"
                         style={{ fontSize: '13px', lineHeight: 1, textDecoration: 'none' }}
-                        title="delete this step"
+                        title={p_count === 1 ? 'a mission must keep at least one step' : 'delete this step'}
+                        disabled={p_count === 1}
                         onClick={() => {
                             fn_do_modal_confirmation('Delete Step',
                                 `Delete step '${p_step.id}' from mission '${this.props.p_missionId}'?`,
                                 (p_approved) => {
-                                    if (p_approved === true) js_operation.fn_removeStep(this.props.p_role, this.props.p_missionId, p_idx);
+                                    if (p_approved !== true) return;
+                                    this.fn_editResult(js_operation.fn_removeStep(this.props.p_role, this.props.p_missionId, p_idx));
                                 }, 'YES', 'bg-danger txt-theme-aware');
                         }}><i className="bi bi-trash"></i></button>
                 </div>
                 {c_kind === 'do' && this.fn_renderCapDo('step' + p_idx, p_step.do, p_step.with,
                     (v) => this.fn_patchStep(p_idx, { do: v }),
-                    (w) => this.fn_patchStep(p_idx, { with: w }))}
+                    (w) => this.fn_patchStep(p_idx, { with: w }, true))}
                 {c_commits}
             </div>
         );
@@ -382,7 +415,7 @@ export class ClssSensorMissionEditor extends React.Component {
                                 },
                                 (w) => {
                                     const next = c_onExit.map((e, j) => j === i ? { ...e, with: w } : e);
-                                    this.fn_patchMission({ on_exit: next });
+                                    this.fn_patchMission({ on_exit: next }, true);
                                 })}
                             <button type="button" className="btn btn-link btn-sm text-danger p-0 px-1"
                                 style={{ fontSize: '13px', lineHeight: 1, textDecoration: 'none' }}

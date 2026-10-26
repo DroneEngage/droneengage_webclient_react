@@ -72,6 +72,7 @@
     "flowOpenStepsTip": "open the step list (Enter)",
     "flowDeleteMissionTip": "remove this mission",
     "flowDeleteMissionConfirm": "Remove mission '{{mission}}' from role '{{role}}'?",
+    "flowDeleteMissionRole": " It is role '{{role}}'s only mission — the role is removed with it.",
     "flowEmitTip": "emits",
     "flowDeadTip": "dead — no producer can ever fire this event",
     "flowCycleTip": "deadlock cycle",

@@ -72,6 +72,7 @@
     "flowOpenStepsTip": "فتح قائمة الخطوات (Enter)",
     "flowDeleteMissionTip": "إزالة هذه المهمة",
     "flowDeleteMissionConfirm": "إزالة المهمة '{{mission}}' من الدور '{{role}}'؟",
+    "flowDeleteMissionRole": " إنها المهمة الوحيدة للدور '{{role}}' — ستتم إزالة الدور معها.",
     "flowEmitTip": "يصدر",
     "flowDeadTip": "ميت — لا منتج يمكنه إطلاق هذا الحدث",
     "flowCycleTip": "دورة جمود",

@@ -67,6 +67,14 @@ const C_KIND_UNCONFIRMED_MSG =
     'current code (check that no old instance, e.g. under PM2, holds their ports), then check ' +
     'the kind with Op:CloudLoad or save again.';
 
+/**
+ * Trigger dropdown's permanent 'on event…' entry — a sentinel value, not a
+ * stored trigger. Picking it opens the event prompt (add when the trigger
+ * isn't an event, modify when it is); the select's controlled value snaps
+ * back to the mission's real trigger on the next render.
+ */
+const C_TRIGGER_EVENT_PICK = '__pick_event';
+
 export class ClssOperationPanel extends React.Component {
     constructor(props) {
         super(props);
@@ -212,7 +220,13 @@ export class ClssOperationPanel extends React.Component {
                 }
                 if (js_operation.fn_roles().includes(c_old)) {
                     const c_res = js_operation.fn_renameRole(c_old, c_name);
-                    if (c_res.ok !== true) { Me.fn_bump(); return; }
+                    if (c_res.ok !== true) {
+                        fn_do_modal_alert('Rename Role',
+                            (c_res.errors ?? []).map((e) => (e.path ? `${e.path} — ` : '') + (e.message ?? String(e))).join('\n')
+                            || 'the operation refused the rename');
+                        Me.fn_bump();
+                        return;
+                    }
                 }
                 c_plan.m_role = c_name;
                 js_operation.fn_notifyChanged();   // tab titles and headers
@@ -477,10 +491,17 @@ export class ClssOperationPanel extends React.Component {
 
     fn_onMissionEdit(p_role, p_id, p_changes) {
         const c_res = js_operation.fn_updateMission(p_role, p_id, p_changes);
-        if (c_res.ok === true && p_changes.name !== undefined && this.fn_onMap() === p_id) {
+        if (c_res.ok !== true) {
+            fn_do_modal_alert('Edit Mission',
+                (c_res.errors ?? []).map((e) => (e.path ? `${e.path} — ` : '') + (e.message ?? String(e))).join('\n')
+                || 'the operation refused the edit');
+            return c_res;
+        }
+        if (p_changes.name !== undefined && this.fn_onMap() === p_id) {
             this.fn_setOnMap(p_changes.name.trim());
         }
         this.fn_bump();
+        return c_res;
     }
 
     fn_onMissionRename(p_role, p_id) {
@@ -493,13 +514,43 @@ export class ClssOperationPanel extends React.Component {
             });
     }
 
+    /**
+     * Pick/edit the event a 'trigger: event' mission waits on. Called from
+     * the trigger dropdown's permanent 'on event…' option — re-picking the
+     * already-selected 'on <event>' option fires no onChange, so the
+     * sentinel entry is the modify path.
+     */
+    fn_onMissionTriggerEvent(p_role, p_mission) {
+        const Me = this;
+        fn_do_modal_prompt('Mission Trigger',
+            'Start this mission when event (dotted name — declared event, or a sys.x/op.x system event):', p_mission.event || '',
+            function (p_in) {
+                const ev = (p_in ?? '').trim();
+                if (ev === '') return;
+                Me.fn_onMissionEdit(p_role, p_mission.id, { trigger: 'event', event: ev });
+            }, undefined, undefined,
+            js_operation.fn_eventNameSuggestions());
+    }
+
     fn_onMissionDelete(p_role, p_id) {
         const Me = this;
-        fn_do_modal_confirmation('Delete Mission', `Remove mission '${p_id}' from the operation?`,
+        // the role's last mission takes the role (its drone slot) with it —
+        // say so in the confirm instead of surprising the operator
+        const c_dropsRole = js_operation.fn_missionList(p_role).length === 1
+            && js_operation.fn_roles().length > 1;
+        fn_do_modal_confirmation('Delete Mission',
+            `Remove mission '${p_id}' from the operation?`
+            + (c_dropsRole ? ` It is role '${p_role}'s only mission — the role is removed with it.` : ''),
             function (p_approved) {
                 if (p_approved !== true) return;
                 const c_res = js_operation.fn_deleteMission(p_role, p_id);
-                if (c_res.ok === true && Me.fn_onMap() === p_id) Me.fn_setOnMap('');
+                if (c_res.ok !== true) {
+                    fn_do_modal_alert('Delete Mission',
+                        (c_res.errors ?? []).map((e) => (e.path ? `${e.path} — ` : '') + (e.message ?? String(e))).join('\n')
+                        || 'the operation refused the delete');
+                    return;
+                }
+                if (Me.fn_onMap() === p_id) Me.fn_setOnMap('');
                 Me.fn_bump();
             }, 'YES', 'bg-danger txt-theme-aware');
     }
@@ -594,6 +645,9 @@ export class ClssOperationPanel extends React.Component {
         const c_unitMissions = this.fn_unitMissions();
         const c_unitOnly = (c_unitMissions === null) ? []
             : c_unitMissions.filter((id) => !c_list.some((m) => m.id === id));
+        // an op cannot have zero roles: the last mission of the last role is
+        // refused by fn_deleteMission (RESET drops the whole op instead)
+        const c_lastMission = c_list.length === 1 && js_operation.fn_roles().length <= 1;
         let v_mapLine;
         if (c_map.kind === 'empty') {
             v_mapLine = <span className="text-muted">Map: empty - draw waypoints, then "Add from map".</span>;
@@ -651,29 +705,29 @@ export class ClssOperationPanel extends React.Component {
                             value={m.trigger} title="When the mission runs"
                             onChange={(e) => {
                                 const t = e.target.value;
-                                if (t === 'event') {
-                                    const Me = this;
-                                    fn_do_modal_prompt('Mission Trigger',
-                                        'Start this mission when event (dotted name, e.g. person.found):', m.event || '',
-                                        function (p_in) {
-                                            const ev = (p_in ?? '').trim();
-                                            if (ev === '') return;
-                                            Me.fn_onMissionEdit(p_role, m.id, { trigger: 'event', event: ev });
-                                        });
+                                // 'on event…' is the add/modify affordance: it opens the
+                                // event prompt whether the trigger is an event yet or not
+                                if (t === 'event' || t === C_TRIGGER_EVENT_PICK) {
+                                    this.fn_onMissionTriggerEvent(p_role, m);
                                     return;
                                 }
                                 this.fn_onMissionEdit(p_role, m.id, { trigger: t });
                             }}>
                             <option value="op.start">start with the run</option>
                             <option value="manual">manual (operator)</option>
-                            <option value="event">{m.trigger === 'event' ? 'on ' + m.event : 'on event…'}</option>
+                            {m.trigger === 'event' && (
+                                <option value="event">{'on ' + m.event}</option>)}
+                            <option value={C_TRIGGER_EVENT_PICK}>{'on event…'}</option>
                         </select>
                         <input className="form-control form-control-sm txt-theme-aware bg-dark" style={{ width: '64px' }}
                             type="number" step="1" data-role="priority" defaultValue={m.priority}
                             key={'opmp' + m.id + m.priority + p_key}
                             title="Priority - a higher-priority mission can interrupt a lower one"
                             onBlur={(e) => {
-                                if (Number(e.target.value) !== m.priority) this.fn_onMissionEdit(p_role, m.id, { priority: e.target.value });
+                                if (Number(e.target.value) === m.priority) return;
+                                // uncontrolled input: a refused edit would leave the bad value showing
+                                const c_res = this.fn_onMissionEdit(p_role, m.id, { priority: e.target.value });
+                                if (c_res.ok !== true) e.target.value = m.priority;
                             }} />
                         {c_static === false && c_sensor === false && (
                             <React.Fragment>
@@ -690,8 +744,11 @@ export class ClssOperationPanel extends React.Component {
                                 onClick={() => this.setState({ m_sensorExpanded: { ...this.state.m_sensorExpanded, [m.id]: !c_stepsOpen } })}>
                                 {c_stepsOpen ? 'Steps ▾' : 'Steps ▸'}</button>
                         )}
-                        <button type="button" className="btn btn-outline-danger btn-sm"
-                            title="Remove this mission from the operation" onClick={() => this.fn_onMissionDelete(p_role, m.id)}><i className="bi bi-trash"></i></button>
+                        <button type="button" className="btn btn-outline-danger btn-sm" disabled={c_lastMission}
+                            title={c_lastMission
+                                ? "The operation's only mission — use RESET to drop the whole operation"
+                                : 'Remove this mission from the operation'}
+                            onClick={() => this.fn_onMissionDelete(p_role, m.id)}><i className="bi bi-trash"></i></button>
                         </div>
                         {c_sensor === true && c_stepsOpen === true && (
                             <ClssSensorMissionEditor
@@ -857,7 +914,13 @@ export class ClssOperationPanel extends React.Component {
                                     t('deleteFenceBody', { id: f.id }),
                                     function (p_approved) {
                                         if (p_approved !== true) return;
-                                        js_operation.fn_removeFence(f.id);
+                                        const c_res = js_operation.fn_removeFence(f.id);
+                                        if (c_res?.ok === false) {
+                                            fn_do_modal_alert('Delete Fence',
+                                                (c_res.errors ?? []).map((e) => (e.path ? `${e.path} — ` : '') + (e.message ?? String(e))).join('\n')
+                                                || 'the operation refused the delete');
+                                            return;
+                                        }
                                         Me.fn_bump();
                                     }, 'YES', 'bg-danger txt-theme-aware');
                             }}><i className="bi bi-trash"></i></button>

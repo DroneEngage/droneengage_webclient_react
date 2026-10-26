@@ -72,6 +72,7 @@
     "flowOpenStepsTip": "abrir la lista de pasos (Enter)",
     "flowDeleteMissionTip": "eliminar esta misión",
     "flowDeleteMissionConfirm": "¿Eliminar la misión '{{mission}}' del rol '{{role}}'?",
+    "flowDeleteMissionRole": " Es la única misión del rol '{{role}}': el rol se elimina con ella.",
     "flowEmitTip": "emite",
     "flowDeadTip": "muerto — ningún productor puede disparar este evento",
     "flowCycleTip": "ciclo de interbloqueo",
