@@ -454,17 +454,15 @@ export function ClssLibraryView(p_props) {
             ];
         };
         if (p_action === 'geo-pick') {
-            if (js_opMapEditor.fn_armParamPick('geo',
-                (p_pt) => fn_setParam(p_name, (prev) => c_keepAlt(prev, p_pt)))) {
-                p_props.p_onSwitchTab?.('map');
-            }
+            // the workspace map stays visible beside the Library — no tab
+            // switch; the armed pick turns the cursor crosshair
+            js_opMapEditor.fn_armParamPick('geo',
+                (p_pt) => fn_setParam(p_name, (prev) => c_keepAlt(prev, p_pt)));
             return;
         }
         if (p_action === 'poly-draw') {
-            if (js_opMapEditor.fn_armParamPick('poly',
-                (p_pts) => fn_setParam(p_name, p_pts))) {
-                p_props.p_onSwitchTab?.('map');
-            }
+            js_opMapEditor.fn_armParamPick('poly',
+                (p_pts) => fn_setParam(p_name, p_pts));
             return;
         }
         if (p_action === 'geo-area') {
