@@ -19,7 +19,7 @@
  * Pure module — no DOM/session imports.
  */
 
-import { PHASE1_ACTIONS } from './capabilities.stub';
+import { PHASE1_ACTIONS, PHASE1_EVENT_PATTERNS } from './capabilities.stub';
 import { fn_isExpr } from './expr/expr';
 import type {
     CapAction, CapAdvert, CapBridgeEntry, CapEvent, CapEventPattern, CapParam,
@@ -121,14 +121,33 @@ export function fn_registryFromStub(): CapRegistry {
         actions.set(name, action);
     }
     const namespaces = new Set(Object.keys(PHASE1_ACTIONS).map((n) => n.split('.')[0]));
+    /* MP-0320 — the stub's pattern surface (gpio pins & friends) as
+     * advert-shaped entries, so `<ns>.<key>.<verb>` names resolve the
+     * same way a bound unit's advert resolves them. No `resources`
+     * map — the stub cannot know configured pin names, so every key
+     * passes and the strict class check waits for a real advert. */
+    const patternAdverts = new Map<string, CapAdvert>();
+    for (const [ns, patterns] of Object.entries(PHASE1_EVENT_PATTERNS)) {
+        patternAdverts.set(ns, {
+            schema: 'de.cap/1', ns, module: 'phase1-stub', ver: '0',
+            event_patterns: patterns as CapAdvert['event_patterns'],
+        });
+    }
+    const findPattern = (name: string, kind: 'fact' | 'command'): CapEventPattern | undefined => {
+        const parts = name.split('.');
+        if (parts.length < 3) return undefined;
+        return fn_matchEventPattern(patternAdverts.get(parts[0]), parts[1],
+            parts.slice(2).join('.'), kind);
+    };
     return {
         source: 'stub',
         namespaces: () => namespaces,
         action: (name) => actions.get(name),
-        event: () => undefined,
-        command: () => undefined,
+        event: (name) => findPattern(name, 'fact'),
+        command: (name) => findPattern(name, 'command'),
         resources: () => undefined,
         actions: () => [...actions.keys()].sort(),
+        advertOf: (ns) => patternAdverts.get(ns),
         stateOf: () => undefined,
     };
 }

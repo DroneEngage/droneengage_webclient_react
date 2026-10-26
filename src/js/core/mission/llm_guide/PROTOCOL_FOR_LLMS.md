@@ -142,6 +142,70 @@ validator or verifier rejects most of them:
   a promise — every launch still takes the live approval path. They
   are only written after asking, and armed/safety-off behaviour (an
   `arm` action, a fence bypass) is never written.
+
+## 4a. Field shapes that bite
+
+Shapes the schema enforces but prose alone does not convey — each is a
+validation error when written differently (the full machine form is
+`schema.json`):
+
+- **Names.** `events.<name>`, mission ids and step ids are
+  `^[a-z][a-z0-9_]*$`; an event name additionally needs a dot —
+  `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$` (`person.candidate`, not
+  `PersonDetected` or `person-detected`). The reserved `v1.<int>` is
+  the only undotted event name.
+- **Mission `end`** is one of `hold|rtl|land|repeat` — `repeat`
+  (loop a sensor mission) is sensor-mission-only. A flight mission
+  without an `end` defaults to `rtl`.
+- **Operation `end`** is `{on, then}`: `on` = one event name or a
+  non-empty list (first seen ends the op), `then` maps a role name —
+  or `*` for every unlisted role — to `rtl|land|hold`. A role whose
+  missions are all sensor missions may only get `hold`.
+- **`handlers`** keys are contingencies, not roles:
+  `comm_lost|battery_low|geofence` → `continue|rtl|land`;
+  `peer_lost` additionally allows `hold_gates` (keep waiting on the
+  lost peer's gates). The geofence handler is what a ground-start
+  `launch` role runs when it leaves its envelope — it must be
+  `rtl` or `land`.
+- **`launch`** (on a `start:"ground"` + `auto_launch:true` role) needs
+  `sources` (allow-listed role names of this op, `gcs` or `self`),
+  `missions` (this role's flight missions/templates it may launch —
+  never sensor, launch approval never `auto`), `area` (`"op.area"` or
+  an inline convex polygon `[[lat,lng],…]`), and optionally
+  `max_alt_m`/`max_range_m`/`max_flight_s`/`min_bat`/`valid_for_s`/
+  `max_launches`.
+- **A `pattern` step** carries `pattern: survey|corridor|orbit|
+  expanding_square`; the kind picks its geometry key — `area`
+  (survey), `path` (corridor — the `@route` place goes there),
+  `center` (orbit/expanding_square), plus `r`/`step`/`max_r` where the
+  kind takes them. `alt` is required; `spacing`, `start`, `overshoot`,
+  `inset`, `cam_trigger`, `footprint`, `lane_actions` are the
+  lane-family (survey/corridor) options.
+- **`confirm`** per target class is
+  `{policy: operator_confirm|auto|k_sources_within, k?, d_m?,
+  min_conf?}` — `k_sources_within` counts distinct sources inside
+  `d_m` metres — or the whole entry is `{auto_with_veto: seconds}`.
+- **Detection events** (`events.<name>.target`): the payload must
+  declare `pos:"geo"` and may add `unc_m`/`conf:"number"` — a target
+  event with no `pos` cannot feed the world model and is rejected.
+- **`gen`** (a template mission body) is `{type: <generator>, params:
+  {...}}` with generator `lawnmower|expanding_square|orbit|transit|
+  deliver` (`sector_split`/`footprint_spacing` produce no route and
+  are not legal as `gen`). Param names are wire names, not English —
+  orbit is `center` + `r` + `turns` + `alt`; a `pos`/`poly` param
+  takes an `@name` or `${…}` expression, never prose.
+- **`approval`** shapes: `"auto"`, `"operator"`, or
+  `{auto_with_veto: <seconds>}`. On missions it gates *activation* and
+  is meaningful on template/gen missions and flight missions —
+  writing it on a plain sensor mission does nothing (each_point /
+  action `approval` carries the run-time gate).
+- **Gate timeouts are step keys**, not gate keys:
+  `{gate: {...}, timeout: 60, on_timeout: "rtl"}` — `timeout`/
+  `on_timeout` sit beside `gate`, never inside it; `on_timeout` is
+  `rtl|land|continue` (`end` sensor-only, `hold` flight-only) or a
+  branch `{goto: <step>}`.
+- **`fences`** entries are `{keep: "inside"|"outside", place: "@name"}`
+  — `inside` confines the role to the polygon, `outside` keeps it out.
 - **Capability ids, templates, event names.** Only what the catalog,
   the template library and the `sys.*` table list. "The drone watches
   the person" maps to the `orbit_target` **template** — not to a

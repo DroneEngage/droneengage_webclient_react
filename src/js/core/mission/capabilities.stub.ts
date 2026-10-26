@@ -65,3 +65,36 @@ export const PHASE1_EVENTS: Record<string, { payload?: string[] }> = {
 
 /** Module event names known to the stub. */
 export const PHASE1_EVENT_NAMES: ReadonlySet<string> = new Set(Object.keys(PHASE1_EVENTS));
+
+/**
+ * MP-0320 — the `<ns>.<key>.<verb>` event surfaces the stub can answer
+ * for, mirroring the modules' documented adverts (capRegistry
+ * `event_patterns` shape). Pin/resource names are unit-configured, so
+ * `resources` stays absent and every key resolves — a bound unit's
+ * advert then does the strict class check.
+ *
+ * `gpio`: de_rpi_gpio's fixed surface (gpio_events.hpp) — edge facts
+ * `went_on`/`went_off`/`changed` and pin commands
+ * `on`/`off`/`toggle`/`pulse`/`set`. These are event-surface commands
+ * fired through `emit` steps, NOT `do` actions — `do` keeps
+ * `gpio.write {pin}` (and the per-pin `gpio.<name>` actions a real
+ * unit advertises).
+ */
+export const PHASE1_EVENT_PATTERNS: Record<string, Record<string, {
+    kind?: 'fact' | 'command';
+    res?: string[];
+    payload?: Record<string, unknown>;
+}>> = {
+    gpio: {
+        '*.went_on':  { kind: 'fact', payload: { v: { type: 'int' }, src: { type: 'string' } } },
+        '*.went_off': { kind: 'fact', payload: { v: { type: 'int' }, src: { type: 'string' } } },
+        '*.changed':  { kind: 'fact', res: ['pwm'], payload: { v: { type: 'int' }, src: { type: 'string' } } },
+        '*.on':       { kind: 'command', res: ['out', 'pwm'] },
+        '*.off':      { kind: 'command', res: ['out', 'pwm'] },
+        '*.toggle':   { kind: 'command', res: ['out'] },
+        '*.pulse':    { kind: 'command', res: ['out'],
+                        payload: { ms: { type: 'int', optional: true, min: 1, max: 4000 } } },
+        '*.set':      { kind: 'command', res: ['pwm'],
+                        payload: { v: { type: 'int', min: 0, max: 1024 } } },
+    },
+};
