@@ -227,7 +227,7 @@ export function ClssConditionDialog(p_props) {
                 <span className="d-flex flex-wrap align-items-center gap-1" data-role="cond-value-chips">
                     {c_chips.map((v) => (
                         <button key={'ch' + v} type="button" aria-pressed={c_sel.includes(v)}
-                            className={'btn btn-sm py-0 ' + (c_sel.includes(v) ? 'btn-info' : 'btn-outline-secondary')}
+                            className={'btn btn-sm py-0 ' + (c_sel.includes(v) ? 'btn-info' : 'btn-outline-light')}
                             data-role="cond-chip" data-value={v} onClick={() => fn_toggle(v)}>{v}</button>))}
                     <input type="text" className="form-control form-control-sm" style={{ width: '110px' }}
                         data-role="cond-chip-add" placeholder={fn_T('condAddValue', 'add value…')}
@@ -313,11 +313,11 @@ export function ClssConditionDialog(p_props) {
                     </div>
                     <div className="btn-group btn-group-sm ms-auto" role="tablist">
                         <button type="button" role="tab" aria-selected={m_tab === 'builder'}
-                            className={'btn py-0 ' + (m_tab === 'builder' ? 'btn-info' : 'btn-outline-secondary')}
+                            className={'btn py-0 ' + (m_tab === 'builder' ? 'btn-info' : 'btn-outline-info')}
                             data-role="cond-tab-builder" onClick={() => setTab('builder')}>
                             {fn_T('condTabBuilder', 'Builder')}</button>
                         <button type="button" role="tab" aria-selected={m_tab === 'expr'}
-                            className={'btn py-0 ' + (m_tab === 'expr' ? 'btn-info' : 'btn-outline-secondary')}
+                            className={'btn py-0 ' + (m_tab === 'expr' ? 'btn-info' : 'btn-outline-info')}
                             data-role="cond-tab-expr" onClick={() => setTab('expr')}>
                             {fn_T('condTabExpr', 'Expression')}</button>
                     </div>
@@ -360,7 +360,7 @@ export function ClssConditionDialog(p_props) {
                                             {fn_T('condRemoveGroup', 'remove group')}</button>
                                     </div>
                                     {g.rows.map((r, i) => fn_renderRow(gi, r, i))}
-                                    <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                                    <button type="button" className="btn btn-outline-info btn-sm py-0"
                                         data-role="cond-add-row" onClick={() => fn_addRow(gi)}>
                                         {fn_T('condAddRow', 'Add condition')}</button>
                                 </div>))}
@@ -416,7 +416,7 @@ export function ClssConditionDialog(p_props) {
                     <button type="button" className="btn btn-outline-danger btn-sm" data-role="cond-remove"
                         onClick={() => p_props.p_onSave?.(null)}>
                         {fn_T('condRemove', 'Remove condition')}</button>
-                    <button type="button" className="btn btn-outline-secondary btn-sm ms-auto" data-role="cond-cancel"
+                    <button type="button" className="btn btn-outline-light btn-sm ms-auto" data-role="cond-cancel"
                         onClick={() => p_props.p_onClose?.()}>
                         {fn_T('condCancel', 'Cancel')}</button>
                     <button type="button" className="btn btn-info btn-sm" data-role="cond-save" onClick={fn_save}>

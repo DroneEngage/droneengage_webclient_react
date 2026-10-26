@@ -57,6 +57,19 @@ function fn_targetFields(p_op: Operation): ExprField[] {
     ];
 }
 
+/** plain labels (and units) for the payload names the reserved events use. */
+const C_PAYLOAD_LABELS: Record<string, { label: string; unit?: string }> = {
+    tid: { label: 'target id' },
+    cls: { label: 'class' },
+    st: { label: 'state' },
+    pos: { label: 'position' },
+    unc_m: { label: 'position uncertainty', unit: 'm' },
+    conf: { label: 'confidence', unit: '0–1' },
+    party: { label: 'unit id' },
+    role: { label: 'role' },
+    id: { label: 'id' },
+};
+
 /** event.src plus one entry per payload field of the trigger event. */
 function fn_eventFields(p_op: Operation, p_event: string): ExprField[] {
     const out: ExprField[] = [
@@ -66,7 +79,9 @@ function fn_eventFields(p_op: Operation, p_event: string): ExprField[] {
     const c_payload: Record<string, unknown> =
         p_op.events?.[p_event]?.payload ?? SYS_EVENT_PAYLOADS[p_event] ?? {};
     for (const [f, t] of Object.entries(c_payload)) {
-        out.push({ path: 'event.p.' + f, root: 'event', label: f, type: fn_fieldType(t),
+        const c_named = C_PAYLOAD_LABELS[f];
+        out.push({ path: 'event.p.' + f, root: 'event', label: c_named?.label ?? f, type: fn_fieldType(t),
+            ...(c_named?.unit !== undefined ? { unit: c_named.unit } : {}),
             desc: `the '${f}' field the ${p_event} event carries` });
     }
     return out;
