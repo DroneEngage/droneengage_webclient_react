@@ -93,6 +93,8 @@
     "condRemoveGroup": "remove group",
     "condAddRow": "Add condition",
     "condAddGroup": "Add group",
+    "condPresets": "Presets…",
+    "condPresetReplace": "Replace current rows?",
     "condEmpty": "No conditions yet: the mission starts on every {{event}}.",
     "condBatWarn": "On a static sensor battery reads −1, so this row is never true there.",
     "condTooComplex": "This condition is too complex for the builder.",

@@ -15,6 +15,11 @@
  * fn_exprHint, field/operator chips that insert at the caret, and a
  * Builder switch that only works when the text fits the rows shape.
  *
+ * MP-0354 (WHEN-7) — a 'Presets' select next to 'Add group' drops a
+ * whole SAR shortcut (WHEN_PRESETS) into the rows, asking first when
+ * rows already exist. Only presets whose fields the trigger actually
+ * offers are listed.
+ *
  * p_event    — trigger event name (header)
  * p_mission  — mission id (header)
  * p_value    — current `when` string or ''
@@ -35,6 +40,9 @@ import {
 } from '../../../js/core/mission/expr/expr';
 import { fn_whenRoots } from '../../../js/core/mission/expr/exprCatalog';
 import { fn_exprHint } from '../../../js/core/mission/expr/exprHints';
+import {
+    WHEN_PRESETS, fn_presetFits, fn_presetGroup,
+} from '../../../js/core/mission/expr/exprPresets';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...p_opts });
@@ -125,6 +133,8 @@ export function ClssConditionDialog(p_props) {
     // a Builder click on a non-builder expression pins this until the text changes
     const [m_switchErr, setSwitchErr] = useState(false);
     const [m_problems, setProblems] = useState([]);
+    // a preset picked while rows exist waits here for a yes/no
+    const [m_presetAsk, setPresetAsk] = useState(null);
     const m_inputRef = useRef(null);
 
     useEffect(() => {
@@ -151,6 +161,21 @@ export function ClssConditionDialog(p_props) {
     const fn_edit = (p_next) => {
         setGroup(p_next);
         setProblems([]);
+        setPresetAsk(null);
+    };
+
+    /** a preset replaces the rows — outright when empty, after a yes/no when not. */
+    const fn_pickPreset = (p_id) => {
+        const c_preset = c_presets.find((p) => p.id === p_id);
+        if (c_preset === undefined) return;
+        if (m_group.rows.length === 0 && m_group.groups.length === 0) {
+            fn_edit(fn_presetGroup(c_preset));
+            return;
+        }
+        setPresetAsk(c_preset.id);
+    };
+    const fn_applyPreset = () => {
+        if (c_presetAsked !== undefined) fn_edit(fn_presetGroup(c_presetAsked));
     };
 
     /** Builder → Expression: the input takes the rows' inner text. */
@@ -200,6 +225,9 @@ export function ClssConditionDialog(p_props) {
     const c_exprErr = m_tab === 'expr' ? fn_exprProblem(m_exprInner) : null;
     const c_tooComplex = c_exprTrim !== '' && c_exprErr === null
         && fn_exprToRows('${' + c_exprTrim + '}') === null;
+    // a preset is offered only when the trigger offers every field it reads
+    const c_presets = WHEN_PRESETS.filter((p) => fn_presetFits(p, c_fields));
+    const c_presetAsked = c_presets.find((p) => p.id === m_presetAsk);
 
     /** insert chip text at the input caret, padded with spaces. */
     const fn_insertChip = (p_text) => {
@@ -460,7 +488,26 @@ export function ClssConditionDialog(p_props) {
                                 <button type="button" className="btn btn-outline-info btn-sm py-0"
                                     data-role="cond-add-group" onClick={fn_addGroup}>
                                     {fn_T('condAddGroup', 'Add group')}</button>
+                                {c_presets.length > 0 && (
+                                    <select className="form-select form-select-sm ms-auto"
+                                        style={{ width: '170px' }} data-role="cond-presets" value=""
+                                        onChange={(e) => fn_pickPreset(e.target.value)}>
+                                        <option value="">{fn_T('condPresets', 'Presets…')}</option>
+                                        {c_presets.map((p) => (
+                                            <option key={'ps' + p.id} value={p.id}>{p.label}</option>))}
+                                    </select>)}
                             </div>
+                            {c_presetAsked !== undefined && (
+                                <div className="d-flex align-items-center gap-2 mt-1"
+                                    style={{ color: C_COLORS.warn }} data-role="cond-preset-confirm">
+                                    <span>{fn_T('condPresetReplace', 'Replace current rows?')}</span>
+                                    <button type="button" className="btn btn-outline-warning btn-sm py-0"
+                                        data-role="cond-preset-yes" onClick={fn_applyPreset}>
+                                        {fn_T('condYes', 'yes')}</button>
+                                    <button type="button" className="btn btn-outline-light btn-sm py-0"
+                                        data-role="cond-preset-no" onClick={() => setPresetAsk(null)}>
+                                        {fn_T('condNo', 'no')}</button>
+                                </div>)}
 
                             <div className="mt-2" style={{ color: C_COLORS.text }} data-role="cond-sentence">
                                 {fn_rowsToSentence(m_group, c_fields)}</div>

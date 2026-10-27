@@ -1,6 +1,7 @@
 /**
  * MP-0352 (WHEN-5) — ClssConditionDialog: the trigger `when` builder.
  * MP-0353 (WHEN-6) — the editable Expression tab.
+ * MP-0354 (WHEN-7) — the SAR presets menu.
  */
 
 /* eslint-disable testing-library/no-unnecessary-act */
@@ -28,7 +29,7 @@ const GOLDEN = "${target.cls == 'person' && target.st == 'confirmed'}";
 const m_roots = [];
 const INPUT_SETTER = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
 
-function renderDialog(p_value) {
+function renderDialog(p_value, p_fields = FIELDS, p_event = 'sys.target_state') {
     const view = document.createElement('div');
     document.body.appendChild(view);
     const root = createRoot(view);
@@ -36,8 +37,8 @@ function renderDialog(p_value) {
     const onSave = jest.fn();
     const onClose = jest.fn();
     act(() => {
-        root.render(<ClssConditionDialog p_event="sys.target_state" p_mission="assist_survivor"
-            p_value={p_value} p_fields={FIELDS} p_onSave={onSave} p_onClose={onClose} />);
+        root.render(<ClssConditionDialog p_event={p_event} p_mission="assist_survivor"
+            p_value={p_value} p_fields={p_fields} p_onSave={onSave} p_onClose={onClose} />);
     });
     return { view, onSave, onClose };
 }
@@ -166,6 +167,37 @@ describe('ClssConditionDialog', () => {
         expect(q(view, 'cond-expr-complex')).not.toBeNull();
         expect(q(view, 'cond-expr-input')).not.toBeNull();
         expect(q(view, 'cond-row')).toBeNull();
+    });
+
+    test("(l) the 'A confirmed person' preset fills two rows and previews the exact text", () => {
+        const { view } = renderDialog('', fn_whenFields(OP, 'sys.target_new'), 'sys.target_new');
+        expect(q(view, 'cond-row')).toBeNull();
+        fn_select(q(view, 'cond-presets'), 'confirmed_person');
+        expect(qa(view, 'cond-row')).toHaveLength(2);
+        expect(q(view, 'cond-preview-text').textContent)
+            .toBe("${target.cls == 'person' && target.st == 'confirmed'}");
+    });
+
+    test('(m) a preset on existing rows asks to replace first', () => {
+        const { view } = renderDialog(GOLDEN);
+        expect(qa(view, 'cond-row')).toHaveLength(2);
+        fn_select(q(view, 'cond-presets'), 'min_bat');
+        expect(q(view, 'cond-preset-confirm')).not.toBeNull();
+        expect(qa(view, 'cond-row')).toHaveLength(2);
+        fn_click(q(view, 'cond-preset-no'));
+        expect(q(view, 'cond-preset-confirm')).toBeNull();
+        expect(qa(view, 'cond-row')).toHaveLength(2);
+        fn_select(q(view, 'cond-presets'), 'min_bat');
+        fn_click(q(view, 'cond-preset-yes'));
+        expect(qa(view, 'cond-row')).toHaveLength(1);
+        expect(q(view, 'cond-preview-text').textContent).toBe('${self.bat >= 40}');
+    });
+
+    test('(n) presets that need target fields hide on a non-target trigger', () => {
+        const { view } = renderDialog('', fn_whenFields(OP, 'doorbell'), 'doorbell');
+        const c_opts = [...q(view, 'cond-presets').querySelectorAll('option')]
+            .map((o) => o.getAttribute('value'));
+        expect(c_opts).toEqual(['', 'min_bat']);
     });
 
     test('a sub-group, the battery warning and is-one-of chips', () => {

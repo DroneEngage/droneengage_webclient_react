@@ -93,6 +93,8 @@
     "condRemoveGroup": "quitar grupo",
     "condAddRow": "Añadir condición",
     "condAddGroup": "Añadir grupo",
+    "condPresets": "Preajustes…",
+    "condPresetReplace": "¿Reemplazar las filas actuales?",
     "condEmpty": "Aún no hay condiciones: la misión empieza con cada {{event}}.",
     "condBatWarn": "En un sensor fijo la batería marca −1, así que esta fila nunca se cumple allí.",
     "condTooComplex": "Esta condición es demasiado compleja para el constructor.",

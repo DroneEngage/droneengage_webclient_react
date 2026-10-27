@@ -93,6 +93,8 @@
     "condRemoveGroup": "retirer le groupe",
     "condAddRow": "Ajouter une condition",
     "condAddGroup": "Ajouter un groupe",
+    "condPresets": "Préréglages…",
+    "condPresetReplace": "Remplacer les lignes actuelles ?",
     "condEmpty": "Aucune condition : la mission démarre à chaque {{event}}.",
     "condBatWarn": "Sur un capteur fixe la batterie vaut −1 : cette ligne n’y est jamais vraie.",
     "condTooComplex": "Cette condition est trop complexe pour le constructeur.",
