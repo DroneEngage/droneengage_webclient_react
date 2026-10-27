@@ -7,7 +7,13 @@
  * from fn_whenFields (what the trigger event exposes). The rows are
  * saved as ordinary DE-EXPR text through fn_rowsToExpr — the language
  * itself never changes. A saved condition the builder can't show
- * (fn_exprToRows → null) opens on the Expression tab, read-only here.
+ * (fn_exprToRows → null) opens on the Expression tab.
+ *
+ * MP-0353 (WHEN-6) — the Expression tab is editable: a monospace input
+ * holds the inner text between fixed '${' / '}' labels, checked live
+ * (parse → roots → known functions) with friendly hints from
+ * fn_exprHint, field/operator chips that insert at the caret, and a
+ * Builder switch that only works when the text fits the rows shape.
  *
  * p_event    — trigger event name (header)
  * p_mission  — mission id (header)
@@ -16,20 +22,27 @@
  * p_onSave   — fn(valueOrNull): null removes the condition
  * p_onClose  — fn() closes without saving
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import i18n from '../../../js/i18n.js';
 import {
     fn_exprToRows, fn_rowsToExpr, fn_rowProblem, fn_groupProblems, fn_numLit,
 } from '../../../js/core/mission/expr/exprRows';
 import { fn_rowsToSentence } from '../../../js/core/mission/expr/exprSentence';
-import { EXPR_MAX_SRC_BYTES } from '../../../js/core/mission/expr/expr';
+import {
+    EXPR_MAX_SRC_BYTES, fn_isExpr, fn_parseExpr, fn_exprRoots, fn_exprCalls,
+    fn_exprBuiltinArity,
+} from '../../../js/core/mission/expr/expr';
+import { fn_whenRoots } from '../../../js/core/mission/expr/exprCatalog';
+import { fn_exprHint } from '../../../js/core/mission/expr/exprHints';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...p_opts });
 }
 
 const C_ROOTS = ['target', 'event', 'self', 'op'];
+const C_OP_CHIPS = ['==', '!=', '<', '<=', '>', '>=', '&&', '||', '!',
+    'in(x, [ ])', 'dist(a, b)', 'contains(poly, p)'];
 const C_BUILDER_TYPES = new Set(['string', 'number', 'boolean']);
 const C_OPS_BY_TYPE = {
     string: ['eq', 'ne', 'in'],
@@ -107,9 +120,12 @@ export function ClssConditionDialog(p_props) {
 
     const [m_group, setGroup] = useState(() => c_opened ?? { match: 'all', rows: [], groups: [] });
     const [m_tab, setTab] = useState(c_complexAtOpen ? 'expr' : 'builder');
-    // the saved text stays as-is until the builder is touched
-    const [m_keepRaw, setKeepRaw] = useState(c_complexAtOpen);
+    // the Expression tab's inner text (without the '${…}' wrapper)
+    const [m_exprInner, setExprInner] = useState(() => (fn_isExpr(c_value) ? c_value.slice(2, -1) : ''));
+    // a Builder click on a non-builder expression pins this until the text changes
+    const [m_switchErr, setSwitchErr] = useState(false);
     const [m_problems, setProblems] = useState([]);
+    const m_inputRef = useRef(null);
 
     useEffect(() => {
         const fn_onKey = (e) => {
@@ -124,15 +140,84 @@ export function ClssConditionDialog(p_props) {
 
     const c_builderFields = c_fields.filter((f) => C_BUILDER_TYPES.has(f.type));
     const c_paramNums = c_fields.filter((f) => f.root === 'op' && f.type === 'number');
-    const c_expr = m_keepRaw ? c_value : fn_rowsToExpr(m_group);
+    const c_exprTrim = m_exprInner.trim();
+    const c_expr = m_tab === 'expr'
+        ? (c_exprTrim === '' ? '' : '${' + c_exprTrim + '}')
+        : fn_rowsToExpr(m_group);
     const c_inner = c_expr === '' ? '' : c_expr.slice(2, -1);
     const c_usesBat = m_group.rows.concat(...m_group.groups.map((g) => g.rows))
         .some((r) => r.field === 'self.bat');
 
     const fn_edit = (p_next) => {
         setGroup(p_next);
-        setKeepRaw(false);
         setProblems([]);
+    };
+
+    /** Builder → Expression: the input takes the rows' inner text. */
+    const fn_showExpr = () => {
+        const c_src = fn_rowsToExpr(m_group);
+        setExprInner(c_src === '' ? '' : c_src.slice(2, -1));
+        setSwitchErr(false);
+        setTab('expr');
+    };
+
+    /** Expression → Builder: only when the text fits the builder's shape. */
+    const fn_showBuilder = () => {
+        const c_rows = c_exprTrim === '' ? { match: 'all', rows: [], groups: [] }
+            : fn_exprToRows('${' + c_exprTrim + '}');
+        if (c_rows === null) { setSwitchErr(true); return; }
+        setGroup(c_rows);
+        setProblems([]);
+        setSwitchErr(false);
+        setTab('builder');
+    };
+
+    /** the first problem with the typed expression — parse, then roots,
+     *  then unknown calls — or null when it checks out. */
+    const fn_exprProblem = (p_inner) => {
+        if (p_inner.trim() === '') return null;
+        const c_parsed = fn_parseExpr(p_inner);
+        if (!c_parsed.ok) {
+            const c_n = Number(c_parsed.path.slice(4));
+            return {
+                msg: `${fn_exprHint(p_inner, c_parsed)} — ${c_parsed.error} · ${c_parsed.path}`,
+                pos: Number.isFinite(c_n) ? c_n : 0,
+            };
+        }
+        const c_allowed = fn_whenRoots(c_fields);
+        const c_bad = fn_exprRoots(c_parsed.ast).find((r) => !c_allowed.includes(r));
+        if (c_bad !== undefined) {
+            return { msg: fn_T('condExprRootErr',
+                "'{{root}}' isn't available for this trigger — use {{list}}",
+                { root: c_bad, list: c_allowed.join(', ') }) };
+        }
+        const c_badFn = fn_exprCalls(c_parsed.ast).find((n) => fn_exprBuiltinArity(n) === undefined);
+        if (c_badFn !== undefined) {
+            return { msg: fn_T('condExprFnErr', 'unknown function {{name}}', { name: c_badFn }) };
+        }
+        return null;
+    };
+    const c_exprErr = m_tab === 'expr' ? fn_exprProblem(m_exprInner) : null;
+    const c_tooComplex = c_exprTrim !== '' && c_exprErr === null
+        && fn_exprToRows('${' + c_exprTrim + '}') === null;
+
+    /** insert chip text at the input caret, padded with spaces. */
+    const fn_insertChip = (p_text) => {
+        const c_el = m_inputRef.current;
+        const c_start = c_el?.selectionStart ?? m_exprInner.length;
+        const c_end = c_el?.selectionEnd ?? c_start;
+        const c_pre = m_exprInner.slice(0, c_start);
+        const c_post = m_exprInner.slice(c_end);
+        const c_left = (c_pre === '' || c_pre.endsWith(' ')) ? c_pre : c_pre + ' ';
+        const c_right = (c_post === '' || c_post.startsWith(' ')) ? c_post : ' ' + c_post;
+        setExprInner(c_left + p_text + c_right);
+        setSwitchErr(false);
+        const c_caret = (c_left + p_text).length;
+        setTimeout(() => {
+            if (c_el === null || c_el === undefined) return;
+            c_el.focus();
+            c_el.setSelectionRange(c_caret, c_caret);
+        }, 0);
     };
 
     /** p_gi = -1 for the top group, else the sub-group index. */
@@ -164,7 +249,10 @@ export function ClssConditionDialog(p_props) {
         groups: m_group.groups.map((g) => ({ ...g, match: fn_subMatch(p_match) })) });
 
     const fn_save = () => {
-        if (m_keepRaw) { p_props.p_onSave?.(c_value === '' ? null : c_value); return; }
+        if (m_tab === 'expr') {
+            p_props.p_onSave?.(c_exprTrim === '' ? null : '${' + c_exprTrim + '}');
+            return;
+        }
         const c_problems = fn_groupProblems(m_group);
         if (c_problems.length > 0) { setProblems(c_problems); return; }
         p_props.p_onSave?.(c_expr === '' ? null : c_expr);
@@ -314,17 +402,17 @@ export function ClssConditionDialog(p_props) {
                     <div className="btn-group btn-group-sm ms-auto" role="tablist">
                         <button type="button" role="tab" aria-selected={m_tab === 'builder'}
                             className={'btn py-0 ' + (m_tab === 'builder' ? 'btn-info' : 'btn-outline-info')}
-                            data-role="cond-tab-builder" onClick={() => setTab('builder')}>
+                            data-role="cond-tab-builder" onClick={fn_showBuilder}>
                             {fn_T('condTabBuilder', 'Builder')}</button>
                         <button type="button" role="tab" aria-selected={m_tab === 'expr'}
                             className={'btn py-0 ' + (m_tab === 'expr' ? 'btn-info' : 'btn-outline-info')}
-                            data-role="cond-tab-expr" onClick={() => setTab('expr')}>
+                            data-role="cond-tab-expr" onClick={fn_showExpr}>
                             {fn_T('condTabExpr', 'Expression')}</button>
                     </div>
                 </div>
 
                 <div className="card-body">
-                    {c_complexAtOpen && m_keepRaw && (
+                    {m_tab === 'expr' && c_tooComplex && (
                         <div className="mb-2" style={{ color: C_COLORS.warn }} data-role="cond-too-complex">
                             {fn_T('condTooComplex', 'This condition is too complex for the builder.')}</div>)}
 
@@ -374,9 +462,8 @@ export function ClssConditionDialog(p_props) {
                                     {fn_T('condAddGroup', 'Add group')}</button>
                             </div>
 
-                            {!m_keepRaw && (
-                                <div className="mt-2" style={{ color: C_COLORS.text }} data-role="cond-sentence">
-                                    {fn_rowsToSentence(m_group, c_fields)}</div>)}
+                            <div className="mt-2" style={{ color: C_COLORS.text }} data-role="cond-sentence">
+                                {fn_rowsToSentence(m_group, c_fields)}</div>
                             {c_usesBat && (
                                 <div className="mt-1" style={{ color: C_COLORS.warn, fontSize: '12px' }} data-role="cond-bat-warn">
                                     {fn_T('condBatWarn', 'On a static sensor battery reads −1, so this row is never true there.')}
@@ -385,10 +472,44 @@ export function ClssConditionDialog(p_props) {
 
                     {m_tab === 'expr' && (
                         <div data-role="cond-expr">
-                            <textarea className="form-control form-control-sm" readOnly rows={3}
-                                data-role="cond-expr-text" style={{ fontFamily: 'monospace' }} value={c_expr} />
-                            <div className="mt-1" style={{ color: C_COLORS.muted, fontSize: '12px' }}>
-                                {fn_T('condExprReadOnly', 'Read-only for now: use the Builder to change it.')}</div>
+                            <div className="d-flex align-items-center gap-1">
+                                <span style={{ color: C_COLORS.muted, fontFamily: 'monospace' }}>{'${'}</span>
+                                <input ref={m_inputRef} type="text" className="form-control form-control-sm"
+                                    data-role="cond-expr-input" style={{ fontFamily: 'monospace' }}
+                                    aria-label={fn_T('condExprInput', 'condition expression')}
+                                    value={m_exprInner}
+                                    onChange={(e) => { setExprInner(e.target.value); setSwitchErr(false); }} />
+                                <span style={{ color: C_COLORS.muted, fontFamily: 'monospace' }}>{'}'}</span>
+                            </div>
+                            {c_exprErr !== null && (
+                                <div className="mt-1" style={{ color: C_COLORS.err, fontSize: '12px' }}
+                                    data-role="cond-expr-error">{c_exprErr.msg}</div>)}
+                            {c_exprErr?.pos !== undefined && (
+                                <div style={{ color: C_COLORS.err, fontFamily: 'monospace', fontSize: '12px',
+                                    whiteSpace: 'pre', paddingLeft: '9px' }}
+                                    data-role="cond-expr-caret" aria-hidden="true">
+                                    {' '.repeat(c_exprErr.pos) + '^'}</div>)}
+                            {m_switchErr && (
+                                <div className="mt-1" style={{ color: C_COLORS.warn, fontSize: '12px' }}
+                                    data-role="cond-expr-complex">
+                                    {fn_T('condExprComplex',
+                                        'This condition is too complex for the builder — keep editing here.')}</div>)}
+                            <div className="d-flex flex-wrap align-items-center gap-1 mt-2">
+                                {c_fields.map((f) => (
+                                    <button key={'ef' + f.path} type="button"
+                                        className="btn btn-outline-info btn-sm py-0"
+                                        style={{ fontFamily: 'monospace' }}
+                                        data-role="cond-chip-field" data-value={f.path} title={f.desc}
+                                        onClick={() => fn_insertChip(f.path)}>{f.path}</button>))}
+                            </div>
+                            <div className="d-flex flex-wrap align-items-center gap-1 mt-1">
+                                {C_OP_CHIPS.map((t) => (
+                                    <button key={'eo' + t} type="button"
+                                        className="btn btn-outline-light btn-sm py-0"
+                                        style={{ fontFamily: 'monospace' }}
+                                        data-role="cond-chip-op" data-value={t}
+                                        onClick={() => fn_insertChip(t)}>{t}</button>))}
+                            </div>
                         </div>)}
 
                     <div className="mt-2 p-2 rounded" style={{ background: 'rgba(0,0,0,0.3)' }} data-role="cond-preview">

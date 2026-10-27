@@ -1,5 +1,6 @@
 /**
  * MP-0352 (WHEN-5) — ClssConditionDialog: the trigger `when` builder.
+ * MP-0353 (WHEN-6) — the editable Expression tab.
  */
 
 /* eslint-disable testing-library/no-unnecessary-act */
@@ -112,11 +113,59 @@ describe('ClssConditionDialog', () => {
     test('(f) a condition the builder cannot show opens on the Expression tab', () => {
         const c_src = '${dist(target.pos, self.pos) < 50}';
         const { view, onSave } = renderDialog(c_src);
-        expect(q(view, 'cond-expr-text').value).toBe(c_src);
+        expect(q(view, 'cond-expr-input').value).toBe('dist(target.pos, self.pos) < 50');
         expect(q(view, 'cond-too-complex')).not.toBeNull();
         expect(q(view, 'cond-row')).toBeNull();
         fn_click(q(view, 'cond-save'));
         expect(onSave).toHaveBeenCalledWith(c_src);
+    });
+
+    test("(g) a lone '=' in the expression shows the == hint and a caret", () => {
+        const { view } = renderDialog('${dist(target.pos, self.pos) < 50}');
+        fn_type(q(view, 'cond-expr-input'), "target.cls = 'person'");
+        expect(q(view, 'cond-expr-error').textContent)
+            .toContain('use == to compare, not =');
+        expect(q(view, 'cond-expr-caret').textContent).toBe('           ^');
+    });
+
+    test("(h) a root the trigger doesn't offer shows the root error", () => {
+        const { view } = renderDialog('${dist(target.pos, self.pos) < 50}');
+        fn_type(q(view, 'cond-expr-input'), 'alloc.sector == 1');
+        expect(q(view, 'cond-expr-error').textContent).toContain("'alloc' isn't available");
+    });
+
+    test('(i) a chip click inserts its text at the caret with spaces', () => {
+        const { view } = renderDialog('${dist(target.pos, self.pos) < 50}');
+        const input = q(view, 'cond-expr-input');
+        fn_type(input, 'self.bat');
+        input.selectionStart = input.selectionEnd = 0;
+        fn_click(qa(view, 'cond-chip-op').find((c) => c.getAttribute('data-value') === '=='));
+        expect(input.value).toBe('== self.bat');
+        input.selectionStart = input.selectionEnd = input.value.length;
+        fn_click(qa(view, 'cond-chip-field').find((c) => c.getAttribute('data-value') === 'target.cls'));
+        expect(input.value).toBe('== self.bat target.cls');
+    });
+
+    test('(j) Builder ↔ Expression keeps the text', () => {
+        const { view, onSave } = renderDialog(GOLDEN);
+        fn_click(q(view, 'cond-tab-expr'));
+        expect(q(view, 'cond-expr-input').value)
+            .toBe("target.cls == 'person' && target.st == 'confirmed'");
+        fn_click(q(view, 'cond-tab-builder'));
+        expect(qa(view, 'cond-row')).toHaveLength(2);
+        fn_click(q(view, 'cond-tab-expr'));
+        expect(q(view, 'cond-expr-input').value)
+            .toBe("target.cls == 'person' && target.st == 'confirmed'");
+        fn_click(q(view, 'cond-save'));
+        expect(onSave).toHaveBeenCalledWith(GOLDEN);
+    });
+
+    test('(k) a non-builder expression refuses the Builder tab', () => {
+        const { view } = renderDialog('${dist(target.pos, self.pos) < 50}');
+        fn_click(q(view, 'cond-tab-builder'));
+        expect(q(view, 'cond-expr-complex')).not.toBeNull();
+        expect(q(view, 'cond-expr-input')).not.toBeNull();
+        expect(q(view, 'cond-row')).toBeNull();
     });
 
     test('a sub-group, the battery warning and is-one-of chips', () => {
