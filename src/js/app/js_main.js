@@ -3197,6 +3197,12 @@ function EVT_msgFromUnit_IMG(me, data) { //,p_andruavUnit, bin, description, lat
 		js_dialogs.fn_showFpv({ image_src: imageSrc, party_id: partyId });
 	}
 
+	if (data.lcl === 1) {
+		// Shot stored on the unit (send-back off): mark the capture so the
+		// operator sees it happened even though no image bytes followed.
+		js_common.fn_console_log('image captured and stored on unit');
+	}
+
 	const latlng = js_leafletmap.fn_getLocationObjectBy_latlng(data.lat, data.lng);
 	fn_showCameraIcon(latlng);
 	js_map3d.fn_addCameraMarker(data.lat, data.lng, data.v_unit);

@@ -705,7 +705,7 @@ class CAndruavClientParser {
                 const ber = v_andruavMessage.des != null ? v_andruavMessage.ber : 0;
                 const acc = v_andruavMessage.des != null ? v_andruavMessage.acc : -1;
                 js_eventEmitter.fn_dispatch(js_event.EE_msgFromUnit_IMG,
-                    { v_unit: v_unit, img: v_andruavMessage.img, des: des, lat: v_andruavMessage.lat, lng: v_andruavMessage.lng, prv: prv, tim: v_andruavMessage.tim, alt: v_andruavMessage.alt, spd: spd, ber: ber, acc: acc });
+                    { v_unit: v_unit, img: v_andruavMessage.img, lcl: v_andruavMessage.lcl, des: des, lat: v_andruavMessage.lat, lng: v_andruavMessage.lng, prv: prv, tim: v_andruavMessage.tim, alt: v_andruavMessage.alt, spd: spd, ber: ber, acc: acc });
 
             }
                 break;
