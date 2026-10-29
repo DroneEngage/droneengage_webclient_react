@@ -24,9 +24,23 @@ class ClssCameraDevice extends React.Component {
         };
     }
 
+    /**
+     * The track this row shows, or null when the unit's camera list changed
+     * under an open dialog (unit restarted, list replaced) - every handler
+     * re-reads it at click time.
+     */
+    fn_getTrack()
+    {
+        if (this.props.prop_session == null) return null;
+        const v_tracks = this.props.prop_session.m_unit.m_Video.m_videoTracks;
+        if (!v_tracks) return null;
+        return v_tracks[this.props.prop_track_number] || null;
+    }
+
     fn_videoStream()
     {
-        const v_track = this.props.prop_session.m_unit.m_Video.m_videoTracks[this.props.prop_track_number];
+        const v_track = this.fn_getTrack();
+        if (v_track === null) return;
 
         // Tell the unit which camera to actually capture from (built-in front/back, or e.g. an
         // attached USB webcam reported in CAMERA_LIST_MESSAGE) before joining its WebRTC track -
@@ -40,22 +54,27 @@ class ClssCameraDevice extends React.Component {
 
     fn_videoRecord(p_startRecord)
     {
-        const v_track = this.props.prop_session.m_unit.m_Video.m_videoTracks[this.props.prop_track_number];
-        
+        const v_track = this.fn_getTrack();
+        if (v_track === null) return;
+
         fn_VIDEO_Record (this.props.prop_session, v_track.id, p_startRecord);
+    }
+
+    /** DE units take the track id, classic Andruav units the mobile camera source. */
+    fn_getCameraSource()
+    {
+        const v_track = this.fn_getTrack();
+        if (v_track === null) return null;
+        if (this.props.prop_session.m_unit.fn_getIsDE() === true) {
+            return v_track.id;
+        }
+        return js_andruavMessages.CONST_CAMERA_SOURCE_MOBILE;
     }
 
     fn_oneShot ()
     {
-        if (this.props.prop_session == null) return ;
-        let camera_index;
-        if (this.props.prop_session.m_unit.fn_getIsDE() === true) {
-            camera_index = this.props.prop_session.m_unit.m_Video.m_videoTracks[this.props.prop_track_number].id;
-        }
-        else {
-            camera_index = js_andruavMessages.CONST_CAMERA_SOURCE_MOBILE;
-        }
-
+        const camera_index = this.fn_getCameraSource();
+        if (camera_index === null) return;
 
         js_session.fn_getAndruavFacade().API_CONST_RemoteCommand_takeImage2(this.props.prop_session.m_unit.getPartyID(),
             camera_index,
@@ -67,17 +86,11 @@ class ClssCameraDevice extends React.Component {
 
     fn_shot()
     {
-        if (this.props.prop_session == null) return ;
-        let camera_index;
-        if (this.props.prop_session.m_unit.fn_getIsDE() === true) {
-            camera_index = this.props.prop_session.m_unit.m_Video.m_videoTracks[this.props.prop_track_number].id;
-        }
-        else {
-            camera_index = js_andruavMessages.CONST_CAMERA_SOURCE_MOBILE;
-        }
+        const camera_index = this.fn_getCameraSource();
+        if (camera_index === null) return;
 
         js_session.fn_getAndruavFacade().API_CONST_RemoteCommand_takeImage2(this.props.prop_session.m_unit.getPartyID(),
-            this.props.prop_session.m_unit.m_Video.m_videoTracks[this.props.prop_track_number].id,
+            camera_index,
             this.props.prop_parent.fn_getNumOfShots(),
             this.props.prop_parent.fn_getInterval(),
             0,

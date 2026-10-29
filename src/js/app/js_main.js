@@ -3174,7 +3174,8 @@ function EVT_msgFromUnit_GPS(me, p_andruavUnit) {
 */
 function EVT_msgFromUnit_IMG(me, data) { //,p_andruavUnit, bin, description, latitude, logitude, gpsProvider, time, altitude, speed, bearing, accuracy) {
 
-	if (data.img.length > 0) {
+	// lcl === 1: the shot stayed on the unit - any bytes after the header are not an image
+	if ((data.lcl !== 1) && (data.img.length > 0)) {
 		var blob = new Blob([data.img], { type: 'image/jpeg' });
 
 		// Store the image in the IndexedDB still image store so the
@@ -3198,14 +3199,38 @@ function EVT_msgFromUnit_IMG(me, data) { //,p_andruavUnit, bin, description, lat
 	}
 
 	if (data.lcl === 1) {
-		// Shot stored on the unit (send-back off): mark the capture so the
-		// operator sees it happened even though no image bytes followed.
-		js_common.fn_console_log('image captured and stored on unit');
+		// Shot stored on the unit (send-back off): put a placeholder in the
+		// album so the operator sees the capture happened and is not misled
+		// into thinking it failed.
+		const partyId = data.v_unit ? data.v_unit.getPartyID() : null;
+		if (partyId) {
+			js_stillImageStore.fn_addImage(partyId, fn_storedOnUnitPlaceholder(), {
+				lat: data.lat,
+				lng: data.lng,
+				alt: data.alt,
+				description: 'Stored on unit (not sent to GCS)',
+			}).catch((e) => {
+				js_common.fn_console_log('Still image store error: ' + e);
+			});
+		}
 	}
 
 	const latlng = js_leafletmap.fn_getLocationObjectBy_latlng(data.lat, data.lng);
 	fn_showCameraIcon(latlng);
 	js_map3d.fn_addCameraMarker(data.lat, data.lng, data.v_unit);
+}
+
+/** Album card for a shot the unit kept: 640x360 SVG, same aspect as a stream frame. */
+function fn_storedOnUnitPlaceholder() {
+	const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">'
+		+ '<rect width="640" height="360" fill="#2b2b2b"/>'
+		+ '<rect x="8" y="8" width="624" height="344" fill="none" stroke="#f0a020" stroke-width="4" stroke-dasharray="16 10"/>'
+		+ '<g fill="none" stroke="#f0a020" stroke-width="8" transform="translate(270 110)">'
+		+ '<rect x="0" y="20" width="100" height="70" rx="10"/><circle cx="50" cy="55" r="20"/><path d="M30 20 l10 -16 h20 l10 16"/></g>'
+		+ '<text x="320" y="250" text-anchor="middle" font-family="sans-serif" font-size="30" fill="#f0f0f0">Image stored on unit</text>'
+		+ '<text x="320" y="290" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#b0b0b0">not sent to GCS (send-back is off)</text>'
+		+ '</svg>';
+	return new Blob([svg], { type: 'image/svg+xml' });
 }
 
 function fn_showCameraIcon(latlng) {

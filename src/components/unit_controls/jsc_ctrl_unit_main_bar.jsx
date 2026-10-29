@@ -122,7 +122,10 @@ class ClssCtrlUnitMainBar extends React.Component {
   }
 
   fn_toggleCamera(p_andruavUnit) {
-    if (this.state.m_storedImageCount > 0) {
+    // Gallery-only (no camera list, shot buttons disabled) is for a unit
+    // that cannot shoot; one that can gets the full dialog, which shows the
+    // stored-image gallery too.
+    if ((this.state.m_storedImageCount > 0) && (p_andruavUnit.fn_canCamera() !== true)) {
       js_dialogs.fn_showCamera({ status: 'connected', m_unit: p_andruavUnit }, true);
       return;
     }
@@ -332,14 +335,18 @@ class ClssCtrlUnitMainBar extends React.Component {
       } else {
         if (v_andruavUnit.fn_canVideo() === true) {
           video_class = 'bi bi-camera-video-fill css_large_icon cursor_hand text-primary';
-          if (v_andruavUnit.m_Video.VideoRecording === js_andruavUnit.CONST_VIDEORECORDING_ON) {
-            recvideo_class = 'bi bi-record-circle-fill css_large_icon cursor_hand text-danger';
-          } else {
-            recvideo_class = 'bi bi-record-circle-fill css_large_icon cursor_hand text-primary';
-          }
         } else {
           video_class = 'bi bi-camera-video css_large_icon txt-theme-aware';
         }
+      }
+      // recording is independent of streaming; a DE unit reports it per
+      // track ("r" in its camera list)
+      if (v_andruavUnit.fn_canVideo() === true) {
+        const v_tracks = v_andruavUnit.m_Video.m_videoTracks || [];
+        const v_recording = (v_andruavUnit.m_Video.VideoRecording === js_andruavUnit.CONST_VIDEORECORDING_ON)
+          || v_tracks.some((p_track) => p_track && p_track.r === true);
+        recvideo_class = 'bi bi-record-circle-fill css_large_icon cursor_hand '
+          + (v_recording ? 'text-danger' : 'text-primary');
       }
 
       if (!v_andruavUnit.m_IsDisconnectedFromGCS && !v_andruavUnit.m_IsShutdown) {
