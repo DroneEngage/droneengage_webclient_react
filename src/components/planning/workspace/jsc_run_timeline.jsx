@@ -54,7 +54,7 @@ import {
     ClssRunStory, fn_storyBarInk, fn_storyEdges, fn_storyLaneLabels,
 } from './jsc_run_story.jsx';
 import { ClssRunCollab } from './jsc_run_collab.jsx';
-import './jsc_run_story.css';
+import '../../../css/planning/jsc_run_story.css';
 
 const C_ROW_H = 30;         // nav lane height (badge+name line + role line)
 const C_SUBROW_H = 14;      // sensor lane height

@@ -29,7 +29,7 @@ import { fn_collabGraph } from '../../../js/core/mission/graph/collab';
 import { fn_predictTimeline } from '../../../js/core/mission/graph/predict';
 import { fn_mapMissionColor } from '../../../js/core/mission/workspace/mapProjection';
 import { ClssCollabDiagram } from './jsc_collab_diagram.jsx';
-import './jsc_plan_story_view.css';
+import '../../../css/planning/jsc_plan_story_view.css';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });

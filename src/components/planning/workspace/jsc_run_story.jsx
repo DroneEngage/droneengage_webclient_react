@@ -29,7 +29,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import i18n from '../../../js/i18n.js';
 import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
 import { fn_runResponses } from '../../../js/core/mission/graph/runGraph';
-import './jsc_run_story.css';
+import '../../../css/planning/jsc_run_story.css';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });

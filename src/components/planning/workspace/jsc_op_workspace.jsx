@@ -17,7 +17,7 @@
  * validation or verification (js_opChecks fills state.checks).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import './jsc_op_workspace.css';
+import '../../../css/planning/jsc_op_workspace.css';
 
 import * as js_helpers from '../../../js/helpers/js_helpers.js'
 import * as js_session from '../../../js/state/session.js'

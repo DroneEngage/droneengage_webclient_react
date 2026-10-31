@@ -56,7 +56,7 @@ import {
     COLLAB_ACTOR_UNKNOWN,
 } from '../../../js/core/mission/graph/collab';
 import { fn_collabMermaid } from '../../../js/core/mission/graph/mermaid';
-import './jsc_collab_diagram.css';
+import '../../../css/planning/jsc_collab_diagram.css';
 
 const C_W = 760;
 const C_H = 470;

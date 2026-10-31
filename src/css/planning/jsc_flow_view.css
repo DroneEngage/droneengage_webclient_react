@@ -1,0 +1,13 @@
+.css_flow_main {
+    min-width: 0;
+}
+
+.css_flow_xscroll {
+    overflow-x: auto;
+}
+
+.css_flow_grid {
+    display: grid;
+    column-gap: 8px;
+    row-gap: 4px;
+}

@@ -79,6 +79,7 @@ import { ClssConditionDialog } from './jsc_condition_dialog.jsx';
 import { fn_whenFields } from '../../../js/core/mission/expr/exprCatalog';
 import { fn_missionEventDecls, fn_rowPayload } from '../../../js/plan/js_templates.js';
 import { fn_pinnedCls } from '../../../js/core/mission/verify/dynamic';
+import '../../../css/planning/jsc_flow_view.css';
 
 const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
 const c_selectCls = 'form-select form-select-sm w-auto txt-theme-aware bg-dark';
@@ -190,6 +191,15 @@ function fn_causeChains(p_op, p_layout) {
             if (a.event === p_ev) c_out.add(`${a.fromRole} · ${a.fromMission}`);
         }
         if (c_out.size === 0) {
+            for (const l of p_layout.lanes) {
+                for (const b of l.allBlocks ?? []) {
+                    if ((b.outPorts ?? []).some((p) => p.event === p_ev)) {
+                        c_out.add(`${b.role} · ${b.mission}`);
+                    }
+                }
+            }
+        }
+        if (c_out.size === 0) {
             const c_ns = p_ev.split('.')[0];
             for (const l of p_layout.lanes) {
                 if ((l.requires ?? []).includes(c_ns)) c_out.add(`${l.role} · ${c_ns}`);
@@ -200,27 +210,25 @@ function fn_causeChains(p_op, p_layout) {
     };
     const c_out = [];
     for (const l of p_layout.lanes) {
-        for (const c of l.cells) {
-            for (const b of c.blocks) {
-                if (b.triggerType !== 'event' || typeof b.triggerEvent !== 'string') continue;
-                const E = b.triggerEvent;
-                const c_nodes = [];
-                if (E.startsWith('sys.target_')) {
-                    const c_dets = Object.entries(c_events).filter(([, d]) => d?.target !== undefined);
-                    if (c_dets.length > 0) {
-                        c_nodes.push({ label: c_dets.map(([n]) => fn_producers(n)).join(' / '), kind: 'src' });
-                        c_nodes.push({
-                            label: c_dets.map(([n, d]) => `${n} (${d.target})`).join(' / '), kind: 'event',
-                        });
-                    }
-                    c_nodes.push({ label: fn_T('flowChainWm', 'world model'), kind: 'src' });
-                } else {
-                    c_nodes.push({ label: fn_producers(E), kind: 'src' });
+        for (const b of l.allBlocks ?? l.cells.flatMap((c) => c.blocks)) {
+            if (b.triggerType !== 'event' || typeof b.triggerEvent !== 'string') continue;
+            const E = b.triggerEvent;
+            const c_nodes = [];
+            if (E.startsWith('sys.target_')) {
+                const c_dets = Object.entries(c_events).filter(([, d]) => d?.target !== undefined);
+                if (c_dets.length > 0) {
+                    c_nodes.push({ label: c_dets.map(([n]) => fn_producers(n)).join(' / '), kind: 'src' });
+                    c_nodes.push({
+                        label: c_dets.map(([n, d]) => `${n} (${d.target})`).join(' / '), kind: 'event',
+                    });
                 }
-                c_nodes.push({ label: E, kind: 'event' });
-                c_nodes.push({ label: `${b.role} · ${b.mission}`, kind: 'mission' });
-                c_out.push({ key: b.path, role: b.role, mission: b.mission, nodes: c_nodes });
+                c_nodes.push({ label: fn_T('flowChainWm', 'world model'), kind: 'src' });
+            } else {
+                c_nodes.push({ label: fn_producers(E), kind: 'src' });
             }
+            c_nodes.push({ label: E, kind: 'event' });
+            c_nodes.push({ label: `${b.role} · ${b.mission}`, kind: 'mission' });
+            c_out.push({ key: b.path, role: b.role, mission: b.mission, nodes: c_nodes });
         }
     }
     return c_out;
@@ -535,6 +543,7 @@ export function ClssFlowView(p_props) {
     }, [c_op, c_state.deploy.binding, c_state.checks.findings, m_collRoles, m_collPhases, m_search]);
 
     // measure every rendered port into overlay coordinates (jsdom: all 0)
+    const m_measureRef = useRef(null);
     useLayoutEffect(() => {
         const c_el = m_gridRef.current;
         if (c_el === null || c_el === undefined) return;
@@ -550,9 +559,13 @@ export function ClssFlowView(p_props) {
             });
             setGeom(c_geom);
         };
+        m_measureRef.current = fn_measure;
         fn_measure();
         window.addEventListener('resize', fn_measure);
-        return () => window.removeEventListener('resize', fn_measure);
+        return () => {
+            window.removeEventListener('resize', fn_measure);
+            m_measureRef.current = null;
+        };
     }, [c_layout, m_open, m_opOpen]);
 
     /* ---------------- TASK-SG-08 — the run overlay ---------------- */
@@ -1562,7 +1575,8 @@ export function ClssFlowView(p_props) {
 
     const c_lanes = c_layout.lanes;
     const c_chains = fn_causeChains(c_op, c_layout);
-    const c_gridCols = c_lanes.map((l) => (l.collapsed ? '9rem' : '17rem')).join(' ');
+    const c_gridCols = c_lanes.map(() => 'minmax(17rem, 1fr)').join(' ');
+    const c_lanesMinW = `calc(${c_lanes.length} * 17rem + ${Math.max(0, c_lanes.length - 1)} * 8px)`;
 
     return (
         <div className="css_margin_top_small" data-role="flow-view">
@@ -1633,9 +1647,10 @@ export function ClssFlowView(p_props) {
                 </div>)}
 
             <div className="d-flex" data-role="flow-body">
+                <div className="flex-grow-1 css_flow_main" data-role="flow-main">
                 {/* op panel + lanes share the overlay's coordinate space so
                     arrows can dock on the end rule's ports */}
-                <div ref={m_gridRef} className="position-relative flex-grow-1" data-role="flow-lanes">
+                <div ref={m_gridRef} className="position-relative" data-role="flow-lanes">
                     {fn_renderOpPanel()}
                     {c_chains.length > 0 && (
                         <div className="mb-2" data-role="flow-chains" style={{ fontSize: '13px' }}>
@@ -1658,11 +1673,10 @@ export function ClssFlowView(p_props) {
                                         </React.Fragment>))}
                                 </div>))}
                         </div>)}
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: c_gridCols,
-                        columnGap: '8px', rowGap: '4px',
-                    }}>
+                    <div className="css_flow_xscroll" data-role="flow-xscroll"
+                        onScroll={() => m_measureRef.current?.()}>
+                    <div className="css_flow_grid" data-role="flow-grid"
+                        style={{ gridTemplateColumns: c_gridCols, minWidth: c_lanesMinW }}>
                         {c_lanes.map((lane) => (
                             <div key={'lc' + lane.role} data-role="lane-col">{fn_renderLaneHeader(lane)}</div>))}
                         {c_layout.rows.map((row, ri) => (
@@ -1741,6 +1755,7 @@ export function ClssFlowView(p_props) {
                                             </div>)}
                                     </div>))}
                             </React.Fragment>))}
+                    </div>
                     </div>
 
                     {/* one SVG overlay for every arrow (README O3) */}
@@ -1850,6 +1865,7 @@ export function ClssFlowView(p_props) {
                                 data-role="wire-cancel"
                                 onClick={() => setWire(null)}>{fn_T('flowCancel', 'cancel')}</button>
                         </div>)}
+                </div>
                 </div>
 
                 {/* step-list side panel */}

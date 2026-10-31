@@ -122,6 +122,8 @@ export interface FlowLane {
     hiddenBySearch: number;
     /** one cell per layout row, same order. */
     cells: FlowCell[];
+    /** every block of the lane regardless of collapse/search visibility. */
+    allBlocks: FlowBlock[];
 }
 
 export interface FlowRow {
@@ -310,6 +312,7 @@ export function fn_flowLayout(p_op: Operation, p_opts?: FlowLayoutOpts): FlowLay
             collapsed: c_collapsed,
             hiddenBySearch: 0,
             cells: rows.map((r) => ({ phase: r.phase, blocks: [] })),
+            allBlocks: [],
         };
 
         const c_mnodes = c_missionsByRole.get(role) ?? [];
@@ -392,6 +395,7 @@ export function fn_flowLayout(p_op: Operation, p_opts?: FlowLayoutOpts): FlowLay
             const c_row = c_rowIndex.get(mn.phase ?? null) ?? 0;
             const c_match = fn_blockMatches(block, c_search);
             const c_shown = !c_collapsed && rows[c_row].collapsed !== true && c_match;
+            lane.allBlocks.push(block);
             if (!c_match) lane.hiddenBySearch += 1;
             if (c_shown === true) {
                 lane.cells[c_row].blocks.push(block);

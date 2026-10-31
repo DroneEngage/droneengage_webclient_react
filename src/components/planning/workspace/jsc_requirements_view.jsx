@@ -15,7 +15,7 @@ import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { fn_deriveRequirements } from '../../../js/core/mission/requirements/requirements';
 import { fn_writeDemission } from '../../../js/core/mission/package_file/demission';
 import i18n from '../../../js/i18n.js';
-import './jsc_requirements_view.css';
+import '../../../css/planning/jsc_requirements_view.css';
 
 function fn_T(p_key, p_default, p_params) {
     return i18n.t(p_key, {

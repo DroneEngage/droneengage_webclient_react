@@ -31,7 +31,7 @@ import React from 'react';
 import i18n from '../../../js/i18n.js';
 import { ClssCollabDiagram } from './jsc_collab_diagram.jsx';
 import { fn_runElapsedText } from './jsc_run_banner.jsx';
-import './jsc_run_collab.css';
+import '../../../css/planning/jsc_run_collab.css';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
