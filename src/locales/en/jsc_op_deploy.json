@@ -139,6 +139,10 @@
     "reqPlaces": "places to draw",
     "reqDuties": "operator duties",
     "abortTip": "abort the run on every bound vehicle",
-    "abortBlockedTip": "cannot stop a manually-flown mission - the FC keeps its mission; change mode (RTL/LAND/LOITER or pause-hold) to stop the flight"
-
+    "abortBlockedTip": "cannot stop a manually-flown mission - the FC keeps its mission; change mode (RTL/LAND/LOITER or pause-hold) to stop the flight",
+    "cancelDeploy": "Cancel deploy",
+    "cancelDeployTip": "reset the deploy wizard - a prepared package is unloaded from the bound units; the FC keeps its mission, so a flying aircraft keeps flying until you change mode",
+    "confirmCancelTitle": "Cancel fleet deploy",
+    "confirmCancelBody": "Reset the deploy and unload any prepared package from the bound vehicles? The flight controllers keep their missions.",
+    "confirmCancelBtn": "Cancel deploy"
 }

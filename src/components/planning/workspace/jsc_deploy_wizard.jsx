@@ -349,6 +349,17 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
             fn_T('confirmAbortBtn', 'Abort'));
     }, []);
 
+    /* ABORT is blocked outside RUNNING/PAUSED, but the wizard still needs
+     * its way out (cancel a prepared fleet, leave a finished run, clear a
+     * binding) - the same reset, labelled as what it does */
+    const fn_onCancel = useCallback(() => {
+        fn_do_modal_confirmation(
+            fn_T('confirmCancelTitle', 'Cancel fleet deploy'),
+            fn_T('confirmCancelBody', 'Reset the deploy and unload any prepared package from the bound vehicles? The flight controllers keep their missions.'),
+            () => { js_opDeploy.fn_abortWizard('operator'); },
+            fn_T('confirmCancelBtn', 'Cancel deploy'));
+    }, []);
+
     /* ------------------------------- sections ------------------------------- */
 
     /**
@@ -1159,6 +1170,13 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                     onClick={fn_onAbort}>
                     {fn_T('abort', 'ABORT')}
                 </button>
+                {c_abortBlocked && (
+                    <button type="button" className="btn btn-outline-warning btn-sm"
+                        data-role="deploy-cancel"
+                        title={fn_T('cancelDeployTip', 'reset the deploy wizard - a prepared package is unloaded from the bound units; the FC keeps its mission, so a flying aircraft keeps flying until you change mode')}
+                        onClick={fn_onCancel}>
+                        {fn_T('cancelDeploy', 'Cancel deploy')}
+                    </button>)}
             </div>
         </div>
     );
