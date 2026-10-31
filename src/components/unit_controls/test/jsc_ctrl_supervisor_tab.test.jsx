@@ -177,6 +177,21 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(clear.disabled).toBe(true);
     });
 
+    // MP-0358 — abort stops the engine only; with no run to stop the FC
+    // keeps flying its mission, so the button says so instead of no-op'ing
+    test('Abort enabled only while RUNNING/PAUSED; otherwise it explains the FC keeps its mission', () => {
+        const byAbort = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Abort');
+        for (const st of ['RUNNING', 'PAUSED']) {
+            renderWith({ ...V2, st });
+            expect(byAbort().disabled).toBe(false);
+        }
+        for (const st of ['READY', 'COMPLETED', 'FAULT']) {
+            renderWith({ ...V2, st });
+            expect(byAbort().disabled).toBe(true);
+            expect(byAbort().title).toMatch(/FC keeps its mission/);
+        }
+    });
+
     test('missions list on 1087: Activate field is a dropdown; absent -> text input', () => {
         renderWith({ ...V2, st: 'READY', missions: ['wide_search', 'orbit_here'] });
         const select = container.querySelector('select[data-role="activate"]');
