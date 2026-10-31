@@ -29,6 +29,7 @@ class CMissionPlanLayer {
         this.m_pending = new Map();    // srcParty -> [{drawParty, mission, fallbackUnit}] in ask order
         this.m_drawn = new Map();      // drawParty -> {mission, trigger, active, unit}
         this.m_listeners = new Set();  // host components re-render on change
+        this.m_pkgHash = new Map();    // party -> last 1087 pkg_hash seen
         this.m_subscribed = false;
     }
 
@@ -38,6 +39,45 @@ class CMissionPlanLayer {
         this.m_subscribed = true;
         js_eventEmitter.fn_subscribe(js_event.EE_unitSupervisorPlan, this,
             (_me, p_data) => this.fn_onPlanReply(p_data));
+        js_eventEmitter.fn_subscribe(js_event.EE_unitSupervisorUpdated, this,
+            (_me, p_unit) => this.fn_onSupervisorStatus(p_unit));
+    }
+
+    /**
+     * A new package's nav load replaced the unit's whole FC store, so a
+     * plan drawn from the old package is stale. Seen as a 1087 pkg_hash
+     * change: re-ask every plan drawn under that unit (same mission when
+     * the new package still has it, else its active one); an unloaded
+     * package (hash gone) drops the drawing. The FC read-back broadcast
+     * can't cover this - the planner's map editor drops it.
+     */
+    fn_onSupervisorStatus(p_unit) {
+        if (p_unit === null || p_unit === undefined ||
+            typeof p_unit.getPartyID !== 'function') return;
+        const c_party = p_unit.getPartyID();
+        const c_hash = p_unit.m_Supervisor?.pkg_hash ?? null;
+        const c_known = this.m_pkgHash.has(c_party);
+        const c_prev = this.m_pkgHash.get(c_party);
+        this.m_pkgHash.set(c_party, c_hash);
+        if (c_known === false || c_prev === c_hash) return;
+
+        const c_redraw = [];
+        for (const [c_drawParty, c_drawn] of this.m_drawn) {
+            if (c_drawn.unit === p_unit) c_redraw.push(c_drawParty);
+        }
+        if (c_redraw.length === 0) return;
+
+        if (c_hash === null) {
+            this.fn_hideUnitMissions(p_unit);
+            return;
+        }
+        const c_missions = p_unit.m_Supervisor?.missions;
+        for (const c_drawParty of c_redraw) {
+            const c_mission = this.m_drawn.get(c_drawParty).mission;
+            const c_ask = (Array.isArray(c_missions) && c_missions.includes(c_mission))
+                ? c_mission : '';
+            this.fn_requestPlan(p_unit, c_ask, c_drawParty, p_unit);
+        }
     }
 
     /** the unit a party's mission is drawn under — p_fallbackUnit when
@@ -218,6 +258,7 @@ class CMissionPlanLayer {
         this.m_pending.clear();
         this.m_drawn.clear();
         this.m_listeners.clear();
+        this.m_pkgHash.clear();
     }
 }
 

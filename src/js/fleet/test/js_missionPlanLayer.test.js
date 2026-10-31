@@ -90,3 +90,61 @@ test('hide drops the in-flight request for that party (late reply ignored)', () 
     expect(drawn[1].wps).toEqual([]);
     expect(js_missionPlanLayer.fn_shownMission('uav-1')).toBeUndefined();
 });
+
+// MP-0357 — a new package's nav load replaces the FC store; the drawn
+// plan of the old package must not stay on the map
+describe('package change (1087 pkg_hash)', () => {
+    function status(unit, sv) {
+        unit.m_Supervisor = sv;
+        js_eventEmitter.fn_dispatch(js_event.EE_unitSupervisorUpdated, unit);
+    }
+
+    afterEach(() => { delete UNIT.m_Supervisor; });
+
+    function drawM1() {
+        status(UNIT, { pkg_hash: 'h1', missions: ['m1'] });
+        js_missionPlanLayer.fn_toggleMission('uav-1', 'm1');
+        reply(UNIT, { mission: 'm1', trigger: 't', items: [] });
+        sent.length = 0;
+        drawn.length = 0;
+    }
+
+    test('a new hash re-asks the drawn mission and redraws it', () => {
+        drawM1();
+        status(UNIT, { pkg_hash: 'h2', missions: ['m1', 'm2'] });
+        expect(sent.filter((c) => c.a === 'plan').map((c) => c.x.mission)).toEqual(['m1']);
+        reply(UNIT, { mission: 'm1', trigger: 't2', items: [] });
+        expect(drawn).toHaveLength(1);
+        expect(js_missionPlanLayer.fn_shownInfo('uav-1').trigger).toBe('t2');
+    });
+
+    test('a drawn mission the new package lacks re-asks the active one', () => {
+        drawM1();
+        status(UNIT, { pkg_hash: 'h2', missions: ['other'] });
+        const c_asks = sent.filter((c) => c.a === 'plan');
+        expect(c_asks).toHaveLength(1);
+        expect(c_asks[0].x).toBeUndefined();
+        reply(UNIT, { mission: 'other', trigger: 't', items: [] });
+        expect(js_missionPlanLayer.fn_shownMission('uav-1')).toBe('other');
+    });
+
+    test('an unloaded package (hash gone) drops the drawing', () => {
+        drawM1();
+        status(UNIT, { pkg_hash: null, missions: [] });
+        expect(sent).toHaveLength(0);
+        expect(drawn).toHaveLength(1);
+        expect(drawn[0].wps).toEqual([]);
+        expect(js_missionPlanLayer.fn_shownMission('uav-1')).toBeUndefined();
+    });
+
+    test('an unchanged hash or nothing drawn asks nothing', () => {
+        drawM1();
+        status(UNIT, { pkg_hash: 'h1', missions: ['m1'] });
+        expect(sent).toHaveLength(0);
+        js_missionPlanLayer.fn_hideMission('uav-1');
+        drawn.length = 0;
+        status(UNIT, { pkg_hash: 'h3', missions: ['m1'] });
+        expect(sent).toHaveLength(0);
+        expect(drawn).toHaveLength(0);
+    });
+});
