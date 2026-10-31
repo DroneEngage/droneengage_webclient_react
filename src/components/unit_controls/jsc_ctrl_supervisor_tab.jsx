@@ -612,8 +612,10 @@ class ClssCtrlSupervisor extends React.Component {
                             {t('stop')}
                         </button>
                         <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-outline-warning"
-                            disabled={typeof sv.run !== 'string' || sv.run === ''}
-                            title={t('abortTitle')}
+                            disabled={!(running || paused)}
+                            title={(running || paused)
+                                ? t('abortTitle')
+                                : t('abortBlockedTitle')}
                             onClick={() => this.fn_abortUnitConfirmed()}>
                             {t('abort')}
                         </button>

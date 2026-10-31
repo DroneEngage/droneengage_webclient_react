@@ -137,5 +137,8 @@
     "reqNoUnits": "لا وحدات متصلة",
     "reqNoRoles": "العملية لا تعلن أي أدوار",
     "reqPlaces": "أماكن للرسم",
-    "reqDuties": "مهام المشغل"
+    "reqDuties": "مهام المشغل",
+    "abortTip": "abort the run on every bound vehicle",
+    "abortBlockedTip": "cannot stop a manually-flown mission - the FC keeps its mission; change mode (RTL/LAND/LOITER or pause-hold) to stop the flight"
+
 }

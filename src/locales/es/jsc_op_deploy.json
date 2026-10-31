@@ -137,5 +137,8 @@
     "reqNoUnits": "sin unidades en línea",
     "reqNoRoles": "la operación no declara roles",
     "reqPlaces": "lugares por dibujar",
-    "reqDuties": "tareas del operador"
+    "reqDuties": "tareas del operador",
+    "abortTip": "abort the run on every bound vehicle",
+    "abortBlockedTip": "cannot stop a manually-flown mission - the FC keeps its mission; change mode (RTL/LAND/LOITER or pause-hold) to stop the flight"
+
 }

@@ -86,5 +86,7 @@
   "covOrphan": "orphelin - {{owner}} {{reason}}",
   "covLost": "perdu",
   "covReleased": "libéré",
-  "covTakeover": "repris par {{by}} depuis {{from}}"
+  "covTakeover": "repris par {{by}} depuis {{from}}",
+  "abortBlockedTitle": "cannot stop a manually-flown mission - the FC keeps its mission; change mode (RTL/LAND/LOITER or pause-hold) to stop the flight"
+
 }

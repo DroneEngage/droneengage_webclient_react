@@ -43,6 +43,7 @@ import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_fleetClock } from '../../../js/fleet/js_fleetClock.js';
+import * as js_session from '../../../js/state/session.js';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { fn_roleCountRange } from '../../../js/core/mission/deploy/binding';
 import {
@@ -64,7 +65,7 @@ import { fn_capNsIcon } from '../../../js/shared/js_cap_icons.js';
 import { fn_findingText } from '../../../js/shared/js_finding_text.js';
 import '../../../js/plan/js_launchEnvelopeView.js';   // P4F-06 — the envelope map overlay
 import i18n from '../../../js/i18n.js';
-import './jsc_deploy_wizard.css';
+import '../../../css/planning/jsc_deploy_wizard.css';
 
 const PHASE_BADGE = {
     pending: 'bg-secondary',
@@ -148,6 +149,19 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
     const c_op = c_state.op;
     const c_deploy = c_state.deploy;
     const [, fn_repaint] = useReducer((x) => x + 1, 0);
+    /* the supervisor's stop is an engine transition, never an FC
+     * command - outside RUNNING/PAUSED the aircraft keeps flying its
+     * mission, so ABORT becomes a disabled button carrying the reason
+     * instead of a silent no-op (P2-10; repaints on
+     * EE_unitSupervisorUpdated) */
+    const c_abortBlocked = (() => {
+        const bound = Object.values(c_deploy.binding ?? {}).flat();
+        const list = js_session.fn_getAndruavUnitList();
+        return !bound.some((p) => {
+            const st = list?.fn_getUnit(p)?.m_Supervisor?.st;
+            return st === 'RUNNING' || st === 'PAUSED';
+        });
+    })();
     const [m_startMissions, setStartMissions] = useState({});
     const [m_stepErrors, setStepErrors] = useState([]);
     /** hovered bind-matrix cell {party, role} — drives the detail line. */
@@ -1138,6 +1152,10 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
                 </button>
                 <button type="button" className="btn btn-danger btn-sm"
                     data-role="deploy-abort"
+                    disabled={c_abortBlocked}
+                    title={c_abortBlocked
+                        ? fn_T('abortBlockedTip', 'cannot stop a manually-flown mission — the FC keeps its mission; change mode (RTL/LAND/LOITER or pause-hold) to stop the flight')
+                        : fn_T('abortTip', 'abort the run on every bound vehicle')}
                     onClick={fn_onAbort}>
                     {fn_T('abort', 'ABORT')}
                 </button>
