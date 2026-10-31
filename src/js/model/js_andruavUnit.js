@@ -1485,6 +1485,10 @@ export class CAndruavUnitObject {
     const fencestatus = this.m_fencestatus;
     const VehicleType_TXT = this.m_VehicleType_TXT;
     const wayPoint = this.m_wayPoint;
+    // Active WebRTC talks and the camera catalog live outside the FCB
+    // connection (js_webrtcstream.conversations + camera-info messages) and
+    // must survive the reset or mounted video screens lose their talk.
+    const video = this.m_Video;
     
     // Module flags
     const has_viewlink = this.has_viewlink;
@@ -1505,6 +1509,7 @@ export class CAndruavUnitObject {
     this.m_fencestatus = fencestatus;
     this.m_VehicleType_TXT = VehicleType_TXT;
     this.m_wayPoint = wayPoint;
+    this.m_Video = video;
     
     // Restore module flags
     this.has_viewlink = has_viewlink;

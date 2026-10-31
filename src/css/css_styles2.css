@@ -1432,3 +1432,15 @@ altcha-widget.css_altcha_dark {
 	--altcha-switch-background-color: #444444;
 	--altcha-switch-toggle-color: #dee2e6;
 }
+
+/* hide the native number-input spinners where an explicit stepper
+   (e.g. ClssMicroNudge) replaces them */
+.css_num_nospin::-webkit-inner-spin-button,
+.css_num_nospin::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.css_num_nospin {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}

@@ -76,7 +76,9 @@ export class ClssCVideoControl extends React.Component {
     
     
     fn_videoStarted(p_obj) {
-        p_obj.andruavUnit.m_Video.m_videoactiveTracks[p_obj.talk.targetVideoTrack].VideoStreaming = js_andruavUnit.CONST_VIDEOSTREAMING_ON;
+        const v_activeTrack = p_obj.andruavUnit.m_Video.m_videoactiveTracks[p_obj.talk.targetVideoTrack];
+        if (v_activeTrack === null || v_activeTrack === undefined) return;
+        v_activeTrack.VideoStreaming = js_andruavUnit.CONST_VIDEOSTREAMING_ON;
 
         let vid = p_obj.andruavUnit.getPartyID() + p_obj.talk.targetVideoTrack;
         if (this.state.m_videoScreens.hasOwnProperty(vid) === false) {
@@ -148,7 +150,10 @@ export class ClssCVideoControl extends React.Component {
 
     fn_videoStopped(obj) {
 
-        obj.andruavUnit.m_Video.m_videoactiveTracks[obj.talk.targetVideoTrack].VideoStreaming = js_andruavUnit.CONST_VIDEOSTREAMING_OFF;
+        const v_activeTrack = obj.andruavUnit.m_Video.m_videoactiveTracks[obj.talk.targetVideoTrack];
+        if (v_activeTrack !== null && v_activeTrack !== undefined) {
+            v_activeTrack.VideoStreaming = js_andruavUnit.CONST_VIDEOSTREAMING_OFF;
+        }
         const vid = obj.andruavUnit.getPartyID() + obj.talk.targetVideoTrack;
         if (this.state.m_videoScreens.hasOwnProperty(vid)) {
             delete this.state.m_videoScreens[vid];

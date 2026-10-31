@@ -38,9 +38,12 @@ import {
 } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_isPlaceRef, fn_placeGeometry } from '../../../js/core/mission/places/places';
 import { js_operation } from '../../../js/plan/js_operation.js';
+import { ClssMicroNudge } from '../../micro_gadgets/jsc_mctrl_nudge.jsx';
 
 /** field/patch debounce — spec: regenerate ~150 ms after the last input. */
 const CONST_PATCH_DEBOUNCE_MS = 150;
+/** metres per degree of latitude (longitude divides by cos(lat)). */
+const CONST_M_PER_DEG = 111320;
 
 const c_inputCls = 'form-control form-control-sm';
 const c_selectCls = 'form-select form-select-sm';
@@ -87,7 +90,7 @@ function FnNumField(p_props) {
         }, CONST_PATCH_DEBOUNCE_MS);
     };
     return (
-        <input type="number" className={c_inputCls}
+        <input type="number" className={c_inputCls + (p_props.noSpin === true ? ' css_num_nospin' : '')}
             style={{ width: p_props.width ?? '80px' }}
             data-role={p_props.role} title={p_props.title}
             min={p_props.min} max={p_props.max} step={p_props.step ?? 1}
@@ -391,14 +394,21 @@ export function ClssPatternPanel() {
                 while the geometry rides a @place link) */}
             {c_anchor !== null && (
                 <FnRow role="pat-center-row" label={fn_T('patCenter', 'center')}>
-                    <FnNumField role="pat-center-lat" step="any" width="110px"
+                    <FnNumField role="pat-center-lat" step="any" width="110px" noSpin
                         title={fn_T('patCenterLatTip', 'latitude (deg) — moves the whole pattern')}
                         value={c_anchor[0]}
                         onCommit={(v) => fn_centerCommit(0, v)} />
-                    <FnNumField role="pat-center-lng" step="any" width="110px"
+                    <ClssMicroNudge vertical
+                        title={fn_T('patNudgeTip', 'nudge 1 m')}
+                        onNudge={(d) => fn_centerCommit(0, c_anchor[0] + d / CONST_M_PER_DEG)} />
+                    <FnNumField role="pat-center-lng" step="any" width="110px" noSpin
                         title={fn_T('patCenterLngTip', 'longitude (deg) — moves the whole pattern')}
                         value={c_anchor[1]}
                         onCommit={(v) => fn_centerCommit(1, v)} />
+                    <ClssMicroNudge
+                        title={fn_T('patNudgeTip', 'nudge 1 m')}
+                        onNudge={(d) => fn_centerCommit(1, c_anchor[1]
+                            + d / (CONST_M_PER_DEG * Math.cos(c_anchor[0] * Math.PI / 180)))} />
                 </FnRow>)}
 
             <div className="row g-1">

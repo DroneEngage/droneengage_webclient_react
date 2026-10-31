@@ -1,12 +1,12 @@
 # home_guard — SITL demo runbook (MP-0312, prepared 2026-10-23 — NOT yet executed)
 
 End-to-end rehearsal of this scenario in DroneEngageStudio sim
-(`droneengage_simulation_land`): an injected `detect.detected` leads to the
+(`droneengage_studio`): an injected `detect.detected` leads to the
 drone's approval request, then the follow (`orbit_target`) plus the
 `gpio`/`sound` actions — all recorded in the run journal.
 
 **Status: scaffold only.** The scenario + world YAMLs below are drafted and
-ready to copy into `droneengage_simulation_land`; the live run is deferred
+ready to copy into `droneengage_studio`; the live run is deferred
 (owner decision 2026-10-23 — prep only, no SITL run). The executing session
 should tighten the journal regexes against real journal output — the
 patterns below follow the p6 acceptance-test conventions
@@ -34,7 +34,7 @@ patterns below follow the p6 acceptance-test conventions
   delay. The approval REQUEST is the evidence — it and the decision both
   land in the journal (`APPROVAL_REQ` / `APPROVAL_OK`).
 
-## Files to create in droneengage_simulation_land (outside this task's Touches)
+## Files to create in droneengage_studio (outside this task's Touches)
 
 `worlds/home_guard.yaml`:
 
@@ -103,7 +103,7 @@ teardown: land
 ## Run
 
 ```bash
-cd droneengage_simulation_land
+cd droneengage_studio
 # compile this fixture's operation.json + site.json into the scenario's
 # operation: slot (tools/compile_op.js), drop it at scenarios/demos/ops/
 ./sim run scenarios/demos/home_guard.yaml --keep

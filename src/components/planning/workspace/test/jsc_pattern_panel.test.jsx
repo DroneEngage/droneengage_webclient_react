@@ -240,6 +240,10 @@ describe('ClssPatternPanel — control → step mapping', () => {
         s = fn_step('survey_1');
         expect(s.lane_actions.end).toHaveLength(1);
         fn_click(view.querySelector('[data-role="pat-lane-start-del-0"]'));
+        // the delete asks first — confirm it
+        act(() => {
+            fn_do_modal_confirmation.mock.calls.at(-1)[2](true);
+        });
         s = fn_step('survey_1');
         // the validator refuses empty lists — the emptied end is omitted
         expect(s.lane_actions.start).toBeUndefined();

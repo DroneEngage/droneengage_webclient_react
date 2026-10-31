@@ -31,7 +31,7 @@ way for ad-hoc checks.
 
 Known issue (B8): ops using module actions outside the Phase-1 stub
 registry (`gpio.*`, `precision_landing.*`, …) fail validation with
-VER-000 — e.g. `../droneengage_simulation_land/scenarios/gpio`. That is
+VER-000 — e.g. `../droneengage_studio/scenarios/gpio`. That is
 a false block, not a gate bypass; it waits on the registry-aware
 validation work.
 

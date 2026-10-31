@@ -183,6 +183,9 @@ export default class ClssCVideoScreen extends React.Component {
 
         let v_me = this;
         let v_activeTrack = v_andruavUnit.m_Video.m_videoactiveTracks[this.props.obj.v_track];
+        if (v_activeTrack === null || v_activeTrack === undefined) {
+            return;
+        }
         //if ((v_activeTrack.mmRTC !== null && v_activeTrack.mmRTC !== undefined) && (v_activeTrack.mmRTC.isStoppedRecording === false))
         if ((v_activeTrack.videoRecording === true) && (v_activeTrack.recorderObject !== null && v_activeTrack.recorderObject !== undefined)) {
             const recorder = v_activeTrack.recorderObject;
@@ -205,6 +208,7 @@ export default class ClssCVideoScreen extends React.Component {
         let v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.obj.v_unit);
         if (v_andruavUnit === null || v_andruavUnit === undefined) return;
         const v_talk = v_andruavUnit.m_Video.m_videoactiveTracks[this.props.obj.v_track];
+        if (v_talk === null || v_talk === undefined) return;
         v_talk.hangup(true);
         js_session.fn_getAndruavFacade().API_CONST_RemoteCommand_streamVideo(v_andruavUnit, false, v_talk.number, this.props.obj.v_track);
         v_andruavUnit.m_Video.VideoStreaming = js_andruavUnit.CONST_VIDEOSTREAMING_OFF;
@@ -305,7 +309,9 @@ export default class ClssCVideoScreen extends React.Component {
 
     fn_lnkVideo() {
         const c_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.obj.v_unit);
+        if (c_andruavUnit === null || c_andruavUnit === undefined) return;
         const c_talk = c_andruavUnit.m_Video.m_videoactiveTracks[this.props.obj.v_track];
+        if (c_talk === null || c_talk === undefined) return;
         const v_video = window.document.getElementById("videoObject" + c_talk.targetVideoTrack);
         if (v_video === null || v_video === undefined) return;
 
@@ -331,6 +337,9 @@ export default class ClssCVideoScreen extends React.Component {
 
     fnl_requestPictureInPicture(p_andruavUnit, videoTrackID) {
         const c_talk = p_andruavUnit.m_Video.m_videoactiveTracks[videoTrackID];
+        if (c_talk === null || c_talk === undefined) {
+            return;
+        }
         // The legacy jQuery wrapped an id selector and took [0]; that is
         // equivalent to document.getElementById for an id selector — use the
         // DOM API directly.
@@ -350,6 +359,10 @@ export default class ClssCVideoScreen extends React.Component {
             return;
         }
 
+
+        if (v_andruavUnit.m_Video.m_videoactiveTracks[this.props.obj.v_track] == null) {
+            return;
+        }
 
         if ((v_andruavUnit.m_Video.m_videoactiveTracks[this.props.obj.v_track].mmRTC != null)) {
             this.fnl_requestPictureInPicture(v_andruavUnit, this.props.obj.v_track);
