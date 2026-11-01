@@ -164,8 +164,9 @@ export function ClssOpWorkspace() {
     }, []);
 
     /**
-     * Load a .deop file: merged into the loaded op (the classic Op:Load
-     * semantics — RESET starts fresh), the file name becomes the source.
+     * Load a .deop file: merged into the loaded op (RESET starts fresh),
+     * the file name becomes the source. MP-0363: .de files import as ops
+     * through the same fn_mergeFromText (fn_importPlanV1 inside).
      */
     const fn_onLoadFile = useCallback((e) => {
         const file = e.target.files && e.target.files[0];
@@ -190,12 +191,17 @@ export function ClssOpWorkspace() {
         reader.readAsArrayBuffer(file);
     }, []);
 
-    /** P1F-02 — the shared cloud picker filtered to de_operation. */
+    /** P1F-02 — the shared cloud picker. MP-0363: 'all' so v1 de_plan rows
+     *  show too — fn_mergeFromText imports them through fn_importPlanV1. */
     const fn_onCloudLoad = useCallback(() => {
-        fn_do_modal_cloud_missions('de_operation', 'Load Operation from Cloud', function (p_result) {
+        fn_do_modal_cloud_missions('all', 'Load Operation from Cloud', function (p_result) {
             if (p_result == null || p_result.data == null) return;
-            const c_isOp = p_result.kind === 'de_operation' || p_result.data.fileType === 'de_operation';
-            if (c_isOp !== true) return;
+            const c_kind = p_result.data.fileType ?? p_result.kind;
+            if (c_kind !== 'de_operation' && c_kind !== 'de_plan') {
+                fn_do_modal_alert('Load Operation',
+                    `This cloud entry is not a mission or operation (kind '${c_kind ?? 'unknown'}').`);
+                return;
+            }
             const c_res = js_operation.fn_mergeFromText(
                 JSON.stringify(p_result.data), 'cloud:' + (p_result.name || ''), p_result.missionId);
             if (c_res.ok !== true) {
@@ -322,7 +328,7 @@ export function ClssOpWorkspace() {
                             onClick={fn_onCloudLoad}>{fn_T('cloudLoad', 'Cloud')}</button>
                     </div>
                 </span>
-                <input type="file" accept=".deop,.json" className="hidden" ref={m_loadFileRef}
+                <input type="file" accept=".deop,.json,.de" className="hidden" ref={m_loadFileRef}
                     data-role="op-load-input" onChange={fn_onLoadFile} />
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="op-undo" disabled={!c_canUndo}

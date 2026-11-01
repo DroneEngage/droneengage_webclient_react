@@ -42,6 +42,13 @@ import { js_eventEmitter } from '../events/js_eventEmitter.js'
 const RE_ID = new RegExp(schema.$defs.stepId.pattern);
 const RESERVED_MISSION_ID = schema.$defs.reservedMissionTarget.const;
 
+/** op name for a v1 import: the source minus a 'cloud:' prefix/extension —
+ *  fn_opName inside the importer sanitizes the rest. */
+function fn_opImportName(p_source) {
+    const c_base = String(p_source ?? '').replace(/^cloud:/, '').replace(/\.[^.]*$/, '');
+    return c_base === '' ? 'imported' : c_base;
+}
+
 class ClssOperation {
     m_compileResult = null;  // last CompileResult | null
     m_loadResult = null;     // last load/import result {ok, errors, warnings}
@@ -273,6 +280,24 @@ class ClssOperation {
                 warnings: [],
             });
         }
+        // MP-0363 (TASK-145): a v1 de_plan doc imports through the TASK-07
+        // importer — the workspace load path is the only v1 file import
+        // left now that the classic panel's mission-file loader is gone.
+        if (parsed !== null && typeof parsed === 'object' && parsed.fileType === 'de_plan') {
+            const c_imp = fn_importPlanV1(parsed, fn_opImportName(p_source));
+            js_opStore.fn_dispatch({ type: 'load', op: c_imp.operation ?? null, file: c_file });
+            const c_impNotes = c_imp.warnings.map((w) => ({ path: 'import', message: w }));
+            if (c_imp.operation === undefined) {
+                return this.fn_setLoadResult({
+                    ok: false,
+                    errors: c_impNotes.length > 0
+                        ? c_impNotes
+                        : [{ path: '', message: 'v1 plan could not be imported' }],
+                    warnings: [],
+                });
+            }
+            return this.fn_setLoadResult({ ok: true, errors: [], warnings: c_impNotes });
+        }
         if (parsed === null || typeof parsed !== 'object' || parsed.fileType !== 'de_operation') {
             js_opStore.fn_dispatch({ type: 'load', op: null, file: c_file });
             return this.fn_setLoadResult({
@@ -317,14 +342,31 @@ class ClssOperation {
                 warnings: [],
             });
         }
-        if (parsed === null || typeof parsed !== 'object' || parsed.fileType !== 'de_operation') {
-            return this.fn_setLoadResult({
-                ok: false,
-                errors: [{ path: 'fileType', message: 'not a de_operation file' }],
-                warnings: [],
-            });
+        let v;
+        // MP-0363 (TASK-145): a v1 de_plan doc is converted by the TASK-07
+        // importer, then merged exactly like an incoming de_operation.
+        if (parsed !== null && typeof parsed === 'object' && parsed.fileType === 'de_plan') {
+            const c_imp = fn_importPlanV1(parsed, fn_opImportName(p_source));
+            const c_impNotes = c_imp.warnings.map((w) => ({ path: 'import', message: w }));
+            v = (c_imp.operation === undefined)
+                ? {
+                    ok: false,
+                    errors: c_impNotes.length > 0
+                        ? c_impNotes
+                        : [{ path: '', message: 'v1 plan could not be imported' }],
+                    warnings: [],
+                }
+                : { ok: true, operation: c_imp.operation, warnings: c_impNotes };
+        } else {
+            if (parsed === null || typeof parsed !== 'object' || parsed.fileType !== 'de_operation') {
+                return this.fn_setLoadResult({
+                    ok: false,
+                    errors: [{ path: 'fileType', message: 'not a de_operation file' }],
+                    warnings: [],
+                });
+            }
+            v = validateOperation(parsed);
         }
-        const v = validateOperation(parsed);
         if (v.ok !== true || v.operation === undefined) {
             return this.fn_setLoadResult({ ok: v.ok, errors: v.errors, warnings: v.warnings });
         }

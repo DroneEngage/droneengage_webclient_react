@@ -29,8 +29,19 @@ describe('js_operation — load', () => {
         expect(js_operation.m_operation).toBeNull();
     });
 
-    it('rejects a v1 de_plan file (wrong fileType)', () => {
-        const res = js_operation.fn_loadFromText(JSON.stringify(fixtureA));
+    it('imports a v1 de_plan file as an op mission (MP-0363)', () => {
+        const res = js_operation.fn_loadFromText(JSON.stringify(fixtureA), 'legacy_a.de');
+        expect(res.ok).toBe(true);
+        const c_op = js_operation.m_operation;
+        expect(c_op).not.toBeNull();
+        expect(c_op.op).toBe('legacy_a');
+        // the importer lands the plan as missions.solo.main (TASK-07)
+        expect(c_op.missions.solo.main).not.toBeUndefined();
+        expect(c_op.missions.solo.main.steps.length).toBeGreaterThan(0);
+    });
+
+    it('still rejects docs that are neither de_operation nor de_plan', () => {
+        const res = js_operation.fn_loadFromText(JSON.stringify({ fileType: 'de_journal' }));
         expect(res.ok).toBe(false);
         expect(res.errors[0].path).toBe('fileType');
     });
@@ -185,6 +196,24 @@ describe('js_operation — merge (load another plan)', () => {
         expect(res.ok).toBe(true);
         expect(res.warnings.some((w) => w.message.includes('already exists'))).toBe(true);
         expect(Object.keys(js_operation.m_operation.missions.solo)).toEqual(['main']);
+    });
+
+    it('merges a v1 de_plan doc as missions.solo.main (MP-0363)', () => {
+        js_operation.fn_loadFromText(JSON.stringify(opReference));
+        const res = js_operation.fn_mergeFromText(JSON.stringify(fixtureA), 'legacy_a.de');
+        expect(res.ok).toBe(true);
+        const m = js_operation.m_operation.missions;
+        expect(m.solo).not.toBeUndefined();
+        expect(m.solo.main).not.toBeUndefined();
+        expect(m.solo.main.steps.length).toBeGreaterThan(0);
+        // the original role's missions are untouched
+        expect(Object.keys(m.cam_scout)).toEqual(['wide_search', 'orbit_track']);
+    });
+
+    it('surfaces import warnings when a de_plan doc cannot be imported', () => {
+        const res = js_operation.fn_mergeFromText(JSON.stringify({ fileType: 'de_plan' }), 'empty.de');
+        expect(res.ok).toBe(false);
+        expect(res.errors.length).toBeGreaterThan(0);
     });
 });
 
