@@ -24,7 +24,6 @@ import { useNavigate } from 'react-router-dom';
 import ClssHeaderControl from '../components/jsc_header'
 import ClssFooterControl from '../components/jsc_footer'
 import ClssAndruavUnitList from '../components/unit_controls/jsc_unitControlMainList.jsx'
-import ClssMain_Control_Buttons from '../components/planning/jsc_ctrl_main_control_buttons.jsx'
 import ClssOpWorkspace from '../components/planning/workspace/jsc_op_workspace.jsx'
 import { ClssApprovalQueue } from '../components/approvals/jsc_approval_queue.jsx'
 import DialogHost from '../components/DialogHost.jsx'
@@ -39,26 +38,6 @@ import { useEventSubscription } from '../js/hooks/useEventSubscription.js'
 import { js_leafletmap } from '../js/maps/js_leafletmap.js'
 
 fn_ensureVendorCSS(VENDOR_CSS.leaflet.id, VENDOR_CSS.leaflet.href);
-
-// TASK-P6-01 (O1) — the planning page offers the operation workspace or
-// the classic planner; the choice is remembered per browser. Storage
-// may be unavailable (private mode, jsdom) — every access is wrapped.
-const C_PLANNER_MODE_KEY = 'de.planning.plannerMode';
-
-function fn_readPlannerMode() {
-	try {
-		const v = window.localStorage.getItem(C_PLANNER_MODE_KEY);
-		return (v === 'classic' || v === 'workspace') ? v : 'workspace';
-	} catch (e) {
-		return 'workspace';
-	}
-}
-
-function fn_writePlannerMode(p_mode) {
-	try {
-		window.localStorage.setItem(C_PLANNER_MODE_KEY, p_mode);
-	} catch (e) { /* storage unavailable — the pick simply isn't kept */ }
-}
 
 // the map/panel split — dragged by #row_split, remembered per browser.
 // Only meaningful at >=992px where css_mainbody is a side-by-side flex
@@ -88,14 +67,8 @@ function fn_writePanelPercent(p_percent) {
 const Planning = () => {
 	const { t } = useTranslation(['home', 'opWorkspace']);
 	const navigate = useNavigate();
-	const [plannerMode, setPlannerMode] = useState(fn_readPlannerMode);
 	const [panelPercent, setPanelPercent] = useState(fn_readPanelPercent);
 	const mainBodyRef = useRef(null);
-
-	const fn_setPlannerMode = (p_mode) => {
-		setPlannerMode(p_mode);
-		fn_writePlannerMode(p_mode);
-	};
 
 	// inline widths only while the rows sit side-by-side (>=992px);
 	// the stacked layout keeps its media-query sizing
@@ -157,7 +130,7 @@ const Planning = () => {
 	}, [navigate]);
 
 	// EE_onSocketStatus only fires on a status CHANGE, so seed from the
-	// socket's live status — same check the classic planner's inner
+	// socket's live status — the same check the embedded panel's inner
 	// controls (jsc_fence_shape_control, jsc_ctrl_mission_items_control)
 	// use. The workspace's buttons send unit commands and error out when
 	// pressed before login, so the workspace is gated on it below.
@@ -203,26 +176,9 @@ const Planning = () => {
 						<ClssAndruavUnitList show_card={false} tab_planning={true} tab_main={false} tab_log={false} tab_details={false} tab_module={false} />
 					</div>
 					<div className="col-12 padding_zero">
-						<div className="btn-group btn-group-sm css_margin_top_small" role="group"
-							data-role="planner-mode-switch">
-							<button type="button"
-								className={'btn ' + (plannerMode === 'workspace' ? 'btn-primary' : 'btn-outline-secondary')}
-								data-role="mode-workspace"
-								onClick={() => fn_setPlannerMode('workspace')}>
-								{t('switchWorkspace', { ns: 'opWorkspace', defaultValue: 'Operation workspace' })}
-							</button>
-							<button type="button"
-								className={'btn ' + (plannerMode === 'classic' ? 'btn-primary' : 'btn-outline-secondary')}
-								data-role="mode-classic"
-								onClick={() => fn_setPlannerMode('classic')}>
-								{t('switchClassic', { ns: 'opWorkspace', defaultValue: 'Classic planner' })}
-							</button>
-						</div>
-						{plannerMode === 'workspace'
-							? (isSocketRegistered
-								? <ClssOpWorkspace />
-								: <h4 className='css_margin_top_small'>{t('loginFirst', { ns: 'opWorkspace', defaultValue: 'Please login first.' })}</h4>)
-							: <ClssMain_Control_Buttons />}
+						{isSocketRegistered
+							? <ClssOpWorkspace />
+							: <h4 className='css_margin_top_small'>{t('loginFirst', { ns: 'opWorkspace', defaultValue: 'Please login first.' })}</h4>}
 					</div>
 					<ClssApprovalQueue />
 
