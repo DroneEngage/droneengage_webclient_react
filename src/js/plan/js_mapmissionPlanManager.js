@@ -16,7 +16,18 @@ class ClssAndruavMissionPlanManager {
         // panel - the workspace/classic switch remounts it, so the panel
         // seeds its fence tab from here like it seeds p_plans above.
         this.m_fenceShapes = [];
+        // op roles with no tab on purpose: the operator closed or detached
+        // them — they stay in the operation document, fn_onOperationUpdated
+        // just skips auto-creating a tab (restore clears the mark)
+        this.m_closedRoles = new Set();
     }
+
+    /** mark an op role as tab-less on purpose (closed/detached) */
+    fn_closeRole(p_role) { this.m_closedRoles.add(p_role); }
+    /** clear the mark — the role may hold a tab again */
+    fn_openRole(p_role) { this.m_closedRoles.delete(p_role); }
+    /** op roles currently marked tab-less */
+    fn_closedRoles() { return this.m_closedRoles; }
 
     /**
      * Singleton instance retrieval method.
@@ -67,8 +78,10 @@ class ClssAndruavMissionPlanManager {
         let v_missionPlan = this.m_missionPlans[v_id2];
         // Call the delete method on the mission plan to clean up resources
         v_missionPlan.fn_deleteAll();
-        // Remove the mission plan from the manager
-        //delete this.m_missionPlans[v_id2];
+        // Remove the mission plan from the manager — and the current
+        // pointer when it was the deleted tab
+        delete this.m_missionPlans[v_id2];
+        if (this.m_activePlan === v_missionPlan) this.m_activePlan = null;
     }
 
     /** plans in creation order */

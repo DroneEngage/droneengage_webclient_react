@@ -26,11 +26,14 @@ import { EventBridge } from '../../../js/hooks/EventBridge.jsx'
 import { useOpStore } from '../../../js/hooks/useOpStore.js'
 import { js_opStore } from '../../../js/core/mission/workspace/opStore'
 import { js_operation } from '../../../js/plan/js_operation.js'
+import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js'
+import { js_allocCoord } from '../../../js/fleet/js_allocCoord.js'
 import '../../../js/plan/js_opChecks.js'   // U3 — live checks into state.checks
 import { fn_opHash } from '../../../js/core/mission/packageHash'
 import {
     fn_do_modal_alert,
     fn_do_modal_cloud_missions,
+    fn_do_modal_confirmation,
     fn_do_modal_prompt,
 } from '../../../js/app/js_main.js'
 import i18n from '../../../js/i18n.js'
@@ -217,6 +220,27 @@ export function ClssOpWorkspace() {
         js_opStore.fn_dispatch({ type: 'redo' });
     }, []);
 
+    /**
+     * RESET — wipe every plan's drawn shapes off the map and drop the
+     * loaded operation, so the next draw/load starts a fresh operation.
+     * System-wide, so it lives in the toolbar (moved off the classic
+     * panel's button row).
+     */
+    const fn_onReset = useCallback(() => {
+        fn_do_modal_confirmation('Reset Plans',
+            'Remove all plans from the map editor and clear the loaded operation? Nothing is sent to or removed from the unit.',
+            function (p_approved) {
+                if (p_approved !== true) return;
+                for (const c_plan of js_mapmission_planmanager.fn_getPlans()) {
+                    c_plan.fn_deleteAll();
+                    c_plan.m_opMission = '';
+                    c_plan.m_opMissionSig = null;
+                    c_plan.m_opMissionDocSig = null;
+                }
+                js_operation.fn_clear();
+            }, 'YES', 'bg-danger txt-theme-aware');
+    }, []);
+
     /** a finding click lands in the shared selection every view reads. */
     const fn_onFinding = useCallback((p_finding) => {
         js_opStore.fn_dispatch({
@@ -337,6 +361,17 @@ export function ClssOpWorkspace() {
                     data-role="op-redo" disabled={!c_canRedo}
                     title={fn_T('redoTip', 'redo (Ctrl+Shift+Z)')}
                     onClick={fn_redo}>{fn_T('redo', 'Redo')}</button>
+                <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                    data-role="op-reset" disabled={c_op === null}
+                    title={fn_T('resetTip', 'remove all plans from the map and clear the loaded operation')}
+                    onClick={fn_onReset}>{fn_T('reset', 'Reset')}</button>
+                <label className="form-check-label d-flex align-items-center gap-1 text-muted ms-1"
+                    title={fn_T('allocCoordTip', 'this GCS collects sys.alloc.bid traffic and publishes the sector assignment (prec 2); off = vehicles coordinate among themselves (prec 1)')}>
+                    <input type="checkbox" className="form-check-input mt-0" data-role="alloc-coordinate"
+                        checked={js_allocCoord.m_coordinate}
+                        onChange={(e) => js_allocCoord.fn_setCoordinate(e.target.checked)} />
+                    <small>{fn_T('allocCoord', 'Coordinate allocations')}</small>
+                </label>
                 <span className="ms-auto" />
                 <button type="button" className="btn btn-info btn-sm py-0"
                     data-role="op-check-deploy" disabled={c_op === null}
@@ -380,7 +415,7 @@ export function ClssOpWorkspace() {
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}
                         {c_t.id === 'library' && (
-                            <ClssLibraryView p_onSwitchTab={setTab} />)}
+                            <ClssLibraryView />)}
                         {c_t.id === 'deploy' && (
                             <ClssDeployWizard p_onSwitchTab={setTab} />)}
                         {c_t.id === 'requirements' && (

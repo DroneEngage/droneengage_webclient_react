@@ -335,7 +335,7 @@ function fn_seedParams(p_tpl) {
     return c_defs;
 }
 
-export function ClssLibraryView(p_props) {
+export function ClssLibraryView() {
     const c_state = useOpStore();
     const c_op = c_state.op;
 
@@ -506,7 +506,9 @@ export function ClssLibraryView(p_props) {
     /**
      * "Preview on map": instantiate the template against the current op
      * (verifier skipped — the real insert re-runs it) and ghost the
-     * result on the Map tab. Nothing is committed; inserting clears it.
+     * result on the map — the map sits beside the workspace on every
+     * tab, so the Library stays put. Nothing is committed; inserting
+     * clears it.
      */
     const fn_preview = () => {
         if (m_sel === null) return;
@@ -531,7 +533,6 @@ export function ClssLibraryView(p_props) {
         }
         setError(null);
         setBadParams(new Set());
-        p_props.p_onSwitchTab?.('map');
     };
 
     const fn_refresh = useCallback(() => {
@@ -542,6 +543,19 @@ export function ClssLibraryView(p_props) {
     }, []);
 
     useEffect(() => { fn_refresh(); }, [fn_refresh]);
+
+    /**
+     * A geo/poly param's working value is ghosted on the map — the map
+     * sits beside the workspace on every tab, so a drawn or seeded
+     * polygon stays visible without leaving the Library. The editor
+     * drops the ghosts on select/preview/insert (fn_clearTemplatePreview).
+     */
+    useEffect(() => {
+        for (const [c_name, c_decl] of Object.entries(m_sel?.tpl?.params ?? {})) {
+            if (c_decl.type !== 'geo' && c_decl.type !== 'poly') continue;
+            js_opMapEditor.fn_syncParamGhost(c_name, m_params[c_name], c_decl.type);
+        }
+    }, [m_params, m_sel]);
 
     const fn_onLoaded = useCallback((p_payload) => {
         const c_list = fn_listPayload(p_payload, m_rqList.current);

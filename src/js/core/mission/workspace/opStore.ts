@@ -158,6 +158,14 @@ export type OpAction =
     | { type: 'commit'; op: Operation; file?: OpFilePatch; group?: string }
     /** set one field of a role (undefined deletes); a missing role is created {count:1}. */
     | { type: 'setRoleField'; role: string; field: string; value: unknown; group?: string }
+    /**
+     * Remove a role: its mission library goes with it, and the role is
+     * stripped from every fence's `roles` scope (a scope left empty
+     * returns to "all flying roles"). Other role references a reducer
+     * cannot honour — a trigger `from`, an input `bind` — refuse the
+     * action through validation, so the caller surfaces the ref.
+     */
+    | { type: 'deleteRole'; role: string }
     /** insert a mission into a role's library (the role is created {count:1} when missing). */
     | { type: 'addMission'; role: string; id: string; mission: Mission }
     /**
@@ -275,7 +283,7 @@ function fn_initialState(): OpStoreState {
  * setChecks, setDeploy, setFile) pass through.
  */
 const C_RUN_VIEW_BLOCKED = new Set<OpAction['type']>([
-    'newFromTemplate', 'commit', 'setRoleField', 'addMission',
+    'newFromTemplate', 'commit', 'setRoleField', 'deleteRole', 'addMission',
     'updateMission', 'moveMission', 'setMissionPhase', 'setEnd',
     'setHandler', 'moveStep', 'addStep', 'deleteStep', 'updateStep',
     'setEvent', 'setPhase', 'setArea', 'setFence',
@@ -408,6 +416,35 @@ export class ClssOpStore {
             c_roles[p_a.role] = c_next as unknown as typeof c_cur;
         }
         return { op: { ...c_op, roles: c_roles } };
+    }
+
+    private fn_reduceDeleteRole(p_a: Extract<OpAction, { type: 'deleteRole' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        if (c_op.roles?.[p_a.role] === undefined
+            && c_op.missions?.[p_a.role] === undefined) {
+            return { path: 'roles', message: `no role '${p_a.role}'` };
+        }
+        const c_roles = { ...(c_op.roles ?? {}) };
+        delete c_roles[p_a.role];
+        const c_missions = { ...(c_op.missions ?? {}) };
+        delete c_missions[p_a.role];
+        const c_out: Operation = { ...c_op, roles: c_roles, missions: c_missions };
+        if (Object.keys(c_roles).length === 0) delete c_out.roles;
+        if (Object.keys(c_missions).length === 0) delete c_out.missions;
+        if (Array.isArray(c_op.fences)) {
+            let c_touched = false;
+            const c_fences = c_op.fences.map((f) => {
+                if (f === null || !Array.isArray(f.roles)
+                    || f.roles.includes(p_a.role) !== true) return f;
+                c_touched = true;
+                const c_next: OpFence = { ...f, roles: f.roles.filter((r) => r !== p_a.role) };
+                if (c_next.roles !== undefined && c_next.roles.length === 0) delete c_next.roles;
+                return c_next;
+            });
+            if (c_touched) c_out.fences = c_fences;
+        }
+        return { op: c_out };
     }
 
     private fn_reduceAddMission(p_a: Extract<OpAction, { type: 'addMission' }>): ReduceOut {
@@ -970,6 +1007,23 @@ export class ClssOpStore {
                     { group: p_action.group, file: p_action.file });
             case 'setRoleField':
                 return this.fn_applyEdit(this.fn_reduceSetRoleField(p_action), { group: p_action.group });
+            case 'deleteRole': {
+                const c_res = this.fn_applyEdit(this.fn_reduceDeleteRole(p_action), {});
+                if (c_res.ok === true && c_res.changed === true) {
+                    // the deploy binding and the shared selection are
+                    // non-document slices keyed by role — drop both refs
+                    const c_binding = { ...this.m_state.deploy.binding };
+                    delete c_binding[p_action.role];
+                    this.m_state = {
+                        ...this.m_state,
+                        deploy: { ...this.m_state.deploy, binding: c_binding },
+                        selection: (this.m_state.selection.role === p_action.role)
+                            ? {} : this.m_state.selection,
+                    };
+                    this.fn_emit();
+                }
+                return c_res;
+            }
             case 'addMission':
                 return this.fn_applyEdit(this.fn_reduceAddMission(p_action), {});
             case 'updateMission':

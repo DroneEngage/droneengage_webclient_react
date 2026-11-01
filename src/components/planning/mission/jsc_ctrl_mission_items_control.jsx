@@ -4,17 +4,13 @@ import * as js_common from '../../../js/helpers/js_common.js';
 import * as js_session from '../../../js/state/session.js';
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js';
 import {EVENTS as js_event} from '../../../js/events/js_eventList.js'
-import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import { ClssSinglePlanContainer } from './jsc_ctrl_single_plan_container.jsx';
-import ClssFence_Shape_Control from '../fence/jsc_fence_shape_control.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
 import { fn_opFenceFromShape, fn_opFencePathStyle } from '../../../js/plan/js_op_fence.js';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../../../js/core/mission/vehicleClass';
-
-const CONST_FENCE_TAB_ID = 'fences';
 
 export default class ClssMission_Container extends React.Component {
     constructor() {
@@ -33,18 +29,20 @@ export default class ClssMission_Container extends React.Component {
         this.state = {
             m_update: 0,
             p_plans: c_seededPlans,
-            // fences live on the plan manager like the plans do - a remount
-            // must not drop shapes that are still drawn on the map
-            p_fences: js_mapmission_planmanager.fn_getFences().slice(),
             // EE_onSocketStatus only fires on a status CHANGE, so a remounted
             // panel cannot wait for it: seed from the socket's live status
             is_connected: js_session.fn_getAndruavWS()?.getSocketStatus() === js_andruavMessages.CONST_SOCKET_STATUS_REGISTERED
         };
 
-        // active tab is either a mission plan id, or CONST_FENCE_TAB_ID for the shared fence editor
+        // active tab is a mission plan id (the V1 Fences tab is retired —
+        // drawn shapes auto-adopt into op.fences, edited via the map menu)
         this.m_active_id = c_seededPlans.includes(c_seededActive)
             ? c_seededActive.m_id
             : 0;
+
+        // op roles whose tab the operator closed live on the plan manager
+        // (fn_closedRoles) — shared with the op panel's detach path and
+        // surviving panel remounts
         
         this.m_flag_mounted = false;
 
@@ -125,13 +123,12 @@ export default class ClssMission_Container extends React.Component {
         js_common.fn_console_log("fn_onShapeCreated: " + p_shape);
 
         if (p_shape.pm.m_shape_type !== 'Marker') {
-            // A fence shape was drawn: add it to the combined list and select it.
+            // A fence shape was drawn: register it (the shape backs the
+            // op fence's suppression check) and adopt it into op.fences
+            // at once — the V1 Fences tab is gone, the shape stays as the
+            // fence's editable map surface.
             js_mapmission_planmanager.fn_addFence(p_shape);
-            // the workspace treats the drawn shape as the operation
-            // fence's editable geometry from the start — no staging step
             if (js_opMapEditor.fn_isActive() === true) this.fn_autoAdoptOpFence(p_shape);
-            this.setState({ p_fences: js_mapmission_planmanager.fn_getFences().slice() });
-            this.m_active_id = CONST_FENCE_TAB_ID;
             return;
         }
 
@@ -154,6 +151,40 @@ export default class ClssMission_Container extends React.Component {
             }
         }
         v_mission.fn_addMarker(p_shape);
+    }
+
+    /**
+     * The tab's × : closes the plan tab only. When the tab's role is part
+     * of the operation it is remembered as "closed" — the role and its
+     * mission library stay in the document untouched (compiled and
+     * deployed as before); the restore chip on the + row re-opens it.
+     */
+    fn_removePlanTab(p_plan) {
+        const c_role = p_plan.m_role;
+        if (js_operation.fn_roles().includes(c_role)) {
+            js_mapmission_planmanager.fn_closeRole(c_role);
+        }
+        js_mapmission_planmanager.fn_deleteMission(p_plan.m_id);
+        const c_left = this.state.p_plans.filter((p) => p.m_id !== p_plan.m_id);
+        if (this.m_active_id === p_plan.m_id) {
+            this.m_active_id = c_left.length > 0 ? c_left[0].m_id : 0;
+            if (c_left.length > 0) {
+                js_mapmission_planmanager.fn_setCurrentMission(c_left[0].m_id);
+            }
+        }
+        this.fn_applyDrawTools();
+        this.setState({ p_plans: c_left, m_update: this.state.m_update + 1 });
+    }
+
+    /**
+     * Re-open a closed role's tab: clear the closed mark and let the
+     * op-update path rebuild the tab for the role still in the document
+     * (it takes over an empty unattached tab when one exists).
+     */
+    fn_restoreRoleTab(p_role) {
+        js_mapmission_planmanager.fn_openRole(p_role);
+        this.fn_onOperationUpdated();
+        this.setState({ m_update: this.state.m_update + 1 });
     }
 
     /**
@@ -186,33 +217,24 @@ export default class ClssMission_Container extends React.Component {
         }
     }
 
-    fn_onFenceTabClick(p_shape) {
-        this.m_active_id = CONST_FENCE_TAB_ID;
-        js_eventEmitter.fn_dispatch(js_event.EE_onShapeSelected, p_shape);
-        if (this.m_flag_mounted === false) return;
-        this.setState({ m_update: this.state.m_update + 1 });
-    }
-
-
     /**
-     * 
-     * @param {*} me 
-     * @param {*} p_event 
+     *
+     * @param {*} me
+     * @param {*} p_event
      *      p_event
-            { 
+            {
                 latlng: { lat, lng}
                 target: shape
             }
     */
     fn_onShapeSelected(p_event) {
-        // A fence shape was selected directly on the map (not via the sidebar
-        // tab list): switch the active tab to Fences so its editor becomes visible.
+        // A fence shape was selected on the map: open its V2 actions menu
+        // (the V1 Fences tab is gone — only op-fence editing remains).
         if (p_event == null || p_event.pm == null) return;
         if (p_event.pm.m_shape_type === 'Marker') return;
-
-        this.m_active_id = CONST_FENCE_TAB_ID;
-        if (this.m_flag_mounted === false) return;
-        this.setState({ m_update: this.state.m_update + 1 });
+        if (typeof p_event.m_opFenceId === 'string' && p_event.m_opFenceId !== '') {
+            js_opMapEditor.fn_openFenceMenu(p_event.m_opFenceId);
+        }
     }
 
     fn_onShapeEdited(p_shape) {
@@ -223,9 +245,8 @@ export default class ClssMission_Container extends React.Component {
     fn_onShapeDeleted(p_shape) {
         if (p_shape === null || p_shape === undefined ) return ;
         if (p_shape.m_main_de_mission == null) {
-            // a fence shape was removed: drop it from the combined list.
+            // a fence shape was removed: drop it from the backing list.
             js_mapmission_planmanager.fn_removeFence(p_shape);
-            this.setState({ p_fences: js_mapmission_planmanager.fn_getFences().slice() });
             return;
         }
         p_shape.m_main_de_mission.fn_deleteMe(p_shape.id);
@@ -236,7 +257,7 @@ export default class ClssMission_Container extends React.Component {
      * another drone, flown in parallel. It gets a role name no other tab
      * or operation role uses.
      */
-    fn_addNewPathPlan(e) {
+    fn_addNewPathPlan() {
         let v_missionPlan = js_mapmission_planmanager.fn_createNewMission(js_operation.fn_roles());
         js_mapmission_planmanager.fn_setCurrentMission(v_missionPlan.m_id);
         this.m_active_id = v_missionPlan.m_id;
@@ -263,6 +284,8 @@ export default class ClssMission_Container extends React.Component {
         const c_roles = js_operation.fn_roles();
         const c_new = [];
         for (const c_role of c_roles) {
+            // a closed tab stays closed — the role is still in the op
+            if (js_mapmission_planmanager.fn_closedRoles().has(c_role)) continue;
             if (js_mapmission_planmanager.fn_getPlanByRole(c_role) !== null) continue;
             let v_plan = js_mapmission_planmanager.fn_getPlans().find((p) =>
                 !c_roles.includes(p.m_role) && p.m_all_mission_items_shaps.length === 0);
@@ -328,6 +351,16 @@ export default class ClssMission_Container extends React.Component {
                             <span className={c_active ? 'animate_iteration_3s blink_warning' : 'txt-theme-aware'}>
                                 {`${v_plan.m_role} (${(v_plan.fn_getMissionDistance() / 1000.0).toFixed(1)} km)`}
                             </span>
+                            <span
+                                className="ms-1 text-danger cursor_hand"
+                                data-role="tab-remove"
+                                title={`close tab '${v_plan.m_role}' — the role and its missions stay in the operation (restore from the + row)`}
+                                onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    this.fn_removePlanTab(v_plan);
+                                }}
+                            >×</span>
                         </a>
                     </li>
                 );
@@ -341,7 +374,7 @@ export default class ClssMission_Container extends React.Component {
                         <ClssSinglePlanContainer
                             key={'umc' + v_plan.m_id}
                             p_missionPlan={v_plan}
-                            p_isCurrent={v_plan.m_id === v_mission1.m_id}
+                            p_isCurrent={v_plan.m_id === v_mission1?.m_id}
                             onSelectUnit={(partyID) => this.fn_onPlanUnitSelected(v_plan, partyID)}
                         />
                     </div>
@@ -349,56 +382,9 @@ export default class ClssMission_Container extends React.Component {
             });
         }
 
-        // Single shared tab for all fence shapes (fences don't need their own
-        // container per-shape; the fence editor already reacts to selection).
-        {
-            const c_fenceActive = this.m_active_id === CONST_FENCE_TAB_ID;
-            const c_fenceCount = this.state.p_fences.length;
-
-            item_header.push(
-                <li key="mstpt_fences" className="nav-item">
-                    <a
-                        className={`nav-link ${c_fenceActive ? 'active' : ''}`}
-                        data-bs-toggle="tab"
-                        data-bs-target="#mstpd_fences"
-                        href="#mstpd_fences"
-                        onClick={() => this.fn_onFenceTabClick(this.state.p_fences[0])}
-                    >
-                        <i className="bi bi-hexagon location-icon"></i>
-                        <span className={c_fenceActive ? 'animate_iteration_3s blink_warning' : 'txt-theme-aware'}>
-                            {`Fences (${c_fenceCount})`}
-                        </span>
-                    </a>
-                </li>
-            );
-
-            item_details.push(
-                <div
-                    key="mstpd_fences"
-                    id="mstpd_fences"
-                    className={`tab-pane fade ${c_fenceActive ? 'show active' : ''}`}
-                >
-                    {c_fenceCount === 0 ? (
-                        <p className="txt-theme-aware">Draw a shape on the map to add a fence.</p>
-                    ) : (
-                        <ul className="nav nav-pills css_margin_top_small">
-                            {this.state.p_fences.map((v_fence, idx) => (
-                                <li key={'fence' + idx} className="nav-item">
-                                    <a
-                                        className="nav-link"
-                                        href="#"
-                                        onClick={(e) => { e.preventDefault(); this.fn_onFenceTabClick(v_fence); }}
-                                    >
-                                        {(v_fence.m_geofenceInfo && v_fence.m_geofenceInfo.m_geoFenceName) || `${v_fence.pm.m_shape_type} ${idx + 1}`}
-                                    </a>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    <ClssFence_Shape_Control />
-                </div>
-            );
-        }
+        // The V1 "Fences" tab is retired — drawn fence shapes auto-adopt
+        // into op.fences (V2): edited via the map fence menu and the Map
+        // panel's fence strip, listed in the Op panel's op-fences rows.
 
         item.push(
             <ul key="unit_header_div" className="nav nav-tabs">
@@ -412,10 +398,6 @@ export default class ClssMission_Container extends React.Component {
             </div>
         );
 
-        // Fences are edited locally on the map and don't require a connected
-        // unit, so their tab/content must render regardless of is_connected.
-        // Only mission-specific controls (file upload, add-mission button)
-        // stay gated behind a live connection.
         let v_ctrl = [];
 
         v_ctrl.push(
@@ -424,13 +406,25 @@ export default class ClssMission_Container extends React.Component {
                     <React.Fragment>
                         <div className="row margin_zero">
                             <div className="col-11 text-warning">
-                                <p>Add a role - another drone flying in parallel (draw a shape on the map to add a Fence)</p>
+                                <p>Add a role - another drone flying in parallel</p>
                             </div>
                             <div className="col-1">
                                 <button className="btn-primary btn-sm float-left" title="Add a role: a new tab for another drone's missions in the same operation" onClick={(e) => this.fn_addNewPathPlan(e)}>
                                     +
                                 </button>
                             </div>
+                            {/* closed role tabs — the roles stayed in the
+                             *  operation, a click re-opens the tab */}
+                            {[...js_mapmission_planmanager.fn_closedRoles()]
+                                .filter((r) => js_operation.fn_roles().includes(r))
+                                .map((r) => (
+                                    <button key={'rt' + r} type="button"
+                                        className="btn btn-outline-info btn-sm py-0 ms-1"
+                                        data-role="tab-restore" data-tab={r}
+                                        title={`restore tab '${r}' — the role and its missions stayed in the operation`}
+                                        onClick={() => this.fn_restoreRoleTab(r)}>
+                                        + {r}
+                                    </button>))}
                         </div>
                     </React.Fragment>
                 )}

@@ -133,6 +133,7 @@ export class ClssOpMapEditor {
         this.m_tplPv = [];              // Library template-preview ghost layers
         this.m_tplPvDoc = null;         // {op, role?, mission?} — re-drawn on re-activation
         this.m_paramPick = null;        // armed Library param capture {cb}
+        this.m_paramGhosts = new Map(); // Library param name -> {sig, layer}
 
         // preview inputs are editor UI state, NOT op data.
         this.m_pv = {
@@ -778,17 +779,26 @@ export class ClssOpMapEditor {
     /**
      * One fence's contextmenu actions, looked up live at click time so a
      * rename or flag change between refreshes cannot act on stale data:
-     * rename (prompt), keep inside/outside (the classic card's
-     * "Restricted Area"), the hard flag, and delete. Every edit is one
+     * rename (prompt), the keep-in (flyable — units stay inside) /
+     * keep-out (restricted) kind with the active side marked, the hard
+     * flag, the roles the fence is scoped to (absent 'roles' = every
+     * flying role's package carries it), and delete. Every edit is one
      * setFence dispatch — a rename rides previousId like a pm:edit does.
      */
     fn_fenceActions(p_fenceId) {
-        const c_f = js_operation.m_operation?.fences?.find((f) => f.id === p_fenceId);
+        const c_op = js_operation.m_operation;
+        const c_f = c_op?.fences?.find((f) => f.id === p_fenceId);
         if (c_f === undefined || c_f === null) return [];
-        const c_patch = (p_changes) => this.fn_dispatchOp({
-            type: 'setFence', fence: { ...c_f, ...p_changes }, previousId: c_f.id,
-        });
-        return [
+        const c_patch = (p_changes) => {
+            const c_fence = { ...c_f, ...p_changes };
+            if (c_fence.roles === undefined) delete c_fence.roles;
+            this.fn_dispatchOp({ type: 'setFence', fence: c_fence, previousId: c_f.id });
+        };
+        // static roles carry no fence manager — scoping offers flying ones
+        const c_flyRoles = Object.keys(c_op?.roles ?? {})
+            .filter((r) => c_op.roles[r]?.vehicle !== 'static');
+        const c_scoped = Array.isArray(c_f.roles) ? c_f.roles : null;
+        const c_actions = [
             {
                 label: fn_t('mapFenceRename', "rename fence '{{id}}'", { id: c_f.id }),
                 fn: () => {
@@ -808,31 +818,100 @@ export class ClssOpMapEditor {
             },
             {
                 label: (c_f.keep === 'outside')
-                    ? fn_t('mapFenceKeepIn', "fence '{{id}}': restricted (keep outside) — click for flyable",
-                        { id: c_f.id })
-                    : fn_t('mapFenceKeepOut', "fence '{{id}}': flyable (keep inside) — click for restricted",
-                        { id: c_f.id }),
-                fn: () => c_patch({ keep: c_f.keep === 'outside' ? 'inside' : 'outside' }),
+                    ? fn_t('mapFenceKindIn', "make '{{id}}' flyable — units stay inside", { id: c_f.id })
+                    : fn_t('mapFenceKindInOn', "✓ '{{id}}' flyable — units stay inside", { id: c_f.id }),
+                hint: (c_f.keep === 'outside')
+                    ? fn_t('mapFenceKindInTip', 'currently restricted (keep-out)')
+                    : '',
+                fn: () => { if (c_f.keep === 'outside') c_patch({ keep: 'inside' }); },
+            },
+            {
+                label: (c_f.keep === 'outside')
+                    ? fn_t('mapFenceKindOutOn', "✓ '{{id}}' restricted — units keep out", { id: c_f.id })
+                    : fn_t('mapFenceKindOut', "make '{{id}}' restricted — units keep out", { id: c_f.id }),
+                hint: (c_f.keep === 'outside')
+                    ? ''
+                    : fn_t('mapFenceKindOutTip', 'currently flyable (stay inside)'),
+                fn: () => { if (c_f.keep !== 'outside') c_patch({ keep: 'outside' }); },
             },
             {
                 label: (c_f.hard === true)
-                    ? fn_t('mapFenceHardOff', "fence '{{id}}': hard ON — click for soft", { id: c_f.id })
-                    : fn_t('mapFenceHardOn', "fence '{{id}}': hard OFF — click for hard", { id: c_f.id }),
+                    ? fn_t('mapFenceHardOff', "fence '{{id}}': hard ON — breach triggers the handler (click for soft)", { id: c_f.id })
+                    : fn_t('mapFenceHardOn', "fence '{{id}}': hard OFF — breach is only reported (click for hard)", { id: c_f.id }),
                 fn: () => c_patch({ hard: !(c_f.hard === true) }),
             },
-            {
-                label: fn_t('mapDeleteFence', "delete fence '{{id}}'", { id: c_f.id }),
-                fn: () => js_dialogs.fn_showConfirmationDialog({
-                    p_title: fn_t('mapDeleteFenceTitle', 'Delete Fence'),
-                    p_message: fn_t('mapDeleteFenceBody', "Delete fence '{{id}}'?", { id: c_f.id }),
-                    p_yesCaption: 'YES',
-                    p_style: 'bg-danger txt-theme-aware',
-                    p_callback: (p_ok) => {
-                        if (p_ok === true) this.fn_dispatchOp({ type: 'setFence', fence: null, previousId: c_f.id });
-                    },
-                }),
-            },
         ];
+        if (c_flyRoles.length > 0) {
+            c_actions.push({
+                label: (c_scoped === null)
+                    ? fn_t('mapFenceRolesAllOn', "✓ applies to all flying roles")
+                    : fn_t('mapFenceRolesAll', "apply to all flying roles (now: {{roles}})",
+                        { roles: c_scoped.join(', ') }),
+                hint: fn_t('mapFenceRolesTip',
+                    'the fence is compiled into the packages of the roles it applies to'),
+                fn: () => { if (c_scoped !== null) c_patch({ roles: undefined }); },
+            });
+            for (const c_r of c_flyRoles) {
+                const c_member = c_scoped !== null && c_scoped.includes(c_r);
+                c_actions.push({
+                    label: c_member === true
+                        ? fn_t('mapFenceRoleOn', "✓ role '{{role}}'", { role: c_r })
+                        : (c_scoped === null
+                            ? fn_t('mapFenceRoleScope', "scope to role '{{role}}' only", { role: c_r })
+                            : fn_t('mapFenceRoleAdd', "also apply to role '{{role}}'", { role: c_r })),
+                    fn: () => {
+                        if (c_scoped === null) { c_patch({ roles: [c_r] }); return; }
+                        if (c_member === true) {
+                            // dropping the last scoped role returns to "all"
+                            const c_next = c_scoped.filter((r) => r !== c_r);
+                            c_patch({ roles: c_next.length > 0 ? c_next : undefined });
+                            return;
+                        }
+                        c_patch({ roles: [...c_scoped, c_r] });
+                    },
+                });
+            }
+        }
+        c_actions.push({
+            label: fn_t('mapDeleteFence', "delete fence '{{id}}'", { id: c_f.id }),
+            fn: () => js_dialogs.fn_showConfirmationDialog({
+                p_title: fn_t('mapDeleteFenceTitle', 'Delete Fence'),
+                p_message: fn_t('mapDeleteFenceBody', "Delete fence '{{id}}'?", { id: c_f.id }),
+                p_yesCaption: 'YES',
+                p_style: 'bg-danger txt-theme-aware',
+                p_callback: (p_ok) => {
+                    if (p_ok === true) this.fn_dispatchOp({ type: 'setFence', fence: null, previousId: c_f.id });
+                },
+            }),
+        });
+        return c_actions;
+    }
+
+    /**
+     * Open a fence's actions menu anchored at its geometry — the same
+     * menu the map contextmenu builds, for list/panel callers (the Map
+     * tab's fence list). A place-linked fence anchors on the resolved
+     * place geometry; geometry-less fences fall back to the map centre.
+     */
+    fn_openFenceMenu(p_fenceId) {
+        const c_f = fn_mapFences(js_operation.m_operation)
+            .find((f) => f.id === p_fenceId);
+        if (c_f === undefined || c_f === null) return;
+        let c_center = null;
+        if (Array.isArray(c_f.center)) {
+            c_center = c_f.center;
+        } else if (Array.isArray(c_f.points) && c_f.points.length > 0) {
+            let c_lat = 0, c_lng = 0;
+            for (const c_p of c_f.points) { c_lat += c_p[0]; c_lng += c_p[1]; }
+            c_center = [c_lat / c_f.points.length, c_lng / c_f.points.length];
+        }
+        if (c_center === null) {
+            const c_mc = js_leafletmap.m_Map?.getCenter?.();
+            if (c_mc === null || c_mc === undefined) return;
+            c_center = [c_mc.lat, c_mc.lng];
+        }
+        this.fn_openMenu({ lat: c_center[0], lng: c_center[1] },
+            this.fn_fenceActions(p_fenceId));
     }
 
     /**
@@ -912,6 +991,7 @@ export class ClssOpMapEditor {
             c_layer.bindTooltip(
                 fn_t('mapFenceTip', "fence '{{id}}' — keep {{keep}}{{hard}}",
                     { id: c_f.id, keep: c_f.keep, hard: c_f.hard ? ' · hard' : '' })
+                + (Array.isArray(c_f.roles) ? ` · ${c_f.roles.join(',')}` : '')
                 + (c_linked ? ` · ${c_f.place}` : ''),
                 { sticky: true });
         }
@@ -1060,6 +1140,58 @@ export class ClssOpMapEditor {
     }
 
     /**
+     * Mirror a Library geo/poly param's working value on the map. Every
+     * value source lands here (a finished draw, the pick/seed buttons,
+     * typed text); an unusable value only drops the ghost. These layers
+     * answer to the Library session, not the op projection — they stay
+     * up across workspace tab switches (the map is always visible) and
+     * leave through fn_clearTemplatePreview / fn_previewTemplateDoc,
+     * never through fn_clearAll.
+     */
+    fn_syncParamGhost(p_name, p_value, p_type) {
+        const c_map = js_leafletmap.m_Map;
+        const c_sig = JSON.stringify(p_value ?? null);
+        const c_old = this.m_paramGhosts.get(p_name);
+        if (c_old !== undefined && c_old.sig === c_sig
+            && c_map !== null && c_map !== undefined
+            && c_map.hasLayer?.(c_old.layer) === true) return;
+        if (c_old !== undefined) {
+            js_leafletmap.fn_hideItem(c_old.layer);
+            this.m_paramGhosts.delete(p_name);
+        }
+        if (c_map === null || c_map === undefined) return;
+        if (p_type === 'geo') {
+            const c_pt = Array.isArray(p_value) ? p_value : [];
+            if (typeof c_pt[0] !== 'number' || typeof c_pt[1] !== 'number') return;
+            const c_dot = L.circleMarker(fn_ll(c_pt), {
+                color: '#00e5ff', weight: 2, radius: 6, dashArray: '4 4',
+                fillOpacity: 0.4, pmIgnore: true, interactive: false,
+            });
+            c_dot.addTo(c_map);
+            this.m_paramGhosts.set(p_name, { sig: c_sig, layer: c_dot });
+            return;
+        }
+        const c_ring = (Array.isArray(p_value) ? p_value : [])
+            .filter((p) => Array.isArray(p)
+                && typeof p[0] === 'number' && typeof p[1] === 'number');
+        if (c_ring.length < 3) return;
+        const c_poly = L.polygon(c_ring.map(fn_ll), {
+            color: '#00e5ff', weight: 2, dashArray: '4 4',
+            fillOpacity: 0.08, pmIgnore: true, interactive: false,
+        });
+        c_poly.addTo(c_map);
+        this.m_paramGhosts.set(p_name, { sig: c_sig, layer: c_poly });
+    }
+
+    /** drop every Library param ghost (select / preview / insert paths). */
+    fn_clearParamGhosts() {
+        for (const c_g of this.m_paramGhosts.values()) {
+            js_leafletmap.fn_hideItem(c_g.layer);
+        }
+        this.m_paramGhosts.clear();
+    }
+
+    /**
      * The Library's "preview on map": a candidate document projected as
      * dashed-cyan ghost layers — nothing is committed, the real
      * projection stays untouched. p_role/p_mid focus a mission insert;
@@ -1068,6 +1200,8 @@ export class ClssOpMapEditor {
      */
     fn_previewTemplateDoc(p_op, p_role, p_mid) {
         this.fn_clearTemplatePreviewLayers();
+        // the instantiated doc ghost supersedes the raw param ghosts
+        this.fn_clearParamGhosts();
         this.m_tplPvDoc = null;
         if (p_op === null || p_op === undefined
             || js_leafletmap.m_Map === null || js_leafletmap.m_Map === undefined) {
@@ -1082,6 +1216,7 @@ export class ClssOpMapEditor {
     fn_clearTemplatePreview() {
         this.m_tplPvDoc = null;
         this.fn_clearTemplatePreviewLayers();
+        this.fn_clearParamGhosts();
     }
 
     fn_clearTemplatePreviewLayers() {

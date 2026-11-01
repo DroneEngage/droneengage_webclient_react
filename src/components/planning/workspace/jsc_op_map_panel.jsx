@@ -51,6 +51,16 @@ export function ClssOpMapPanel({ p_active }) {
     const c_pv = js_opMapEditor.fn_previewState();
     const c_diag = js_opMapEditor.fn_diag();
     const c_legend = fn_mapLayerLegend(c_state.op);
+    // the operation's fences (op.fences): the stripe's draws land here —
+    // classic-toolbar shapes live in the combined panel's Fences tab.
+    // raw doc entries (not fn_mapFences) so a patch never bakes a
+    // place-linked fence's resolved geometry into the document
+    const c_fences = (c_state.op?.fences ?? [])
+        .filter((f) => f !== null && typeof f === 'object');
+    /** one setFence store action per toggle — refusals land in m_diag. */
+    const fn_fencePatch = (p_f, p_changes) => js_opMapEditor.fn_dispatchOp({
+        type: 'setFence', fence: { ...p_f, ...p_changes }, previousId: p_f.id,
+    });
     // the pattern select still needs an existing document (a pattern is
     // a mission step); the draw tools auto-create a bare op on the
     // finished shape (js_opMapEditor.fn_onShapeCreated)
@@ -173,6 +183,50 @@ export function ClssOpMapPanel({ p_active }) {
             </div>
             {m_aiImport === true && (
                 <ClssAiImportDialog p_onClose={() => setAiImport(false)} />)}
+
+            {/* the op's fences — keep/hard are direct toggles; the id
+             *  button opens the same actions menu the map contextmenu
+             *  offers (rename, role scope, delete) anchored at the fence */}
+            {c_fences.length > 0 && (
+                <div className="d-flex flex-wrap align-items-center gap-1 mt-1" data-role="map-fence-list">
+                    <span className="ws-tlabel"
+                        title={fn_T('mapFenceListTip', 'operation fences — saved in the operation, compiled into the roles they apply to')}>
+                        {fn_T('mapFenceList', 'fences')}</span>
+                    {c_fences.map((f) => (
+                        <span key={'fl' + f.id} data-role="map-fence" data-fence={f.id}
+                            className="d-inline-flex align-items-center gap-1 border border-secondary rounded px-1">
+                            <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware text-decoration-none"
+                                data-role="fence-menu"
+                                title={fn_T('mapFenceMenuTip', 'fence menu — rename, role scope, delete')}
+                                onClick={() => js_opMapEditor.fn_openFenceMenu(f.id)}>
+                                {f.id}
+                                <span className="badge bg-secondary ms-1">{f.shape ?? 'place'}</span>
+                            </button>
+                            <button type="button" data-role="fence-keep-toggle"
+                                className={'btn btn-sm py-0 '
+                                    + (f.keep === 'outside' ? 'btn-outline-danger' : 'btn-outline-success')}
+                                title={fn_T('mapFenceKeepTip',
+                                    'stay in = units stay inside · keep out = units keep out — click to switch')}
+                                onClick={() => fn_fencePatch(f,
+                                    { keep: f.keep === 'outside' ? 'inside' : 'outside' })}>
+                                {f.keep === 'outside'
+                                    ? fn_T('mapFenceKeepOut', 'keep out')
+                                    : fn_T('mapFenceKeepIn', 'stay in')}
+                            </button>
+                            <button type="button" data-role="fence-hard-toggle"
+                                className={'btn btn-sm py-0 '
+                                    + (f.hard === true ? 'btn-warning text-dark' : 'btn-outline-secondary')}
+                                title={fn_T('mapFenceHardTip',
+                                    'hard = a breach triggers the geofence handler — click to switch')}
+                                onClick={() => fn_fencePatch(f, { hard: !(f.hard === true) })}>
+                                {fn_T('mapFenceHard', 'hard')}
+                            </button>
+                            {Array.isArray(f.roles) && f.roles.length > 0 && (
+                                <span className="text-muted" data-role="fence-roles"
+                                    title={fn_T('mapFenceRolesTip2', 'applies to these roles only')}>
+                                    {f.roles.join(',')}</span>)}
+                        </span>))}
+                </div>)}
 
             {/* P6-03B — the selected pattern step's edit surface (the same
              *  panel the flow side panel opens). */}

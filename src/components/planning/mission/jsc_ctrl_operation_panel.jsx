@@ -8,7 +8,8 @@ import { EventBridge } from '../../../js/hooks/EventBridge.jsx'
 import {
     fn_do_modal_alert,
     fn_do_modal_confirmation,
-    fn_do_modal_apply_all,
+    // fn_do_modal_apply_all was dropped with the Apply All button —
+    // waypoint bulk-settings are a V1 sketch concern
     fn_do_modal_class_pick,
     fn_do_modal_prompt,
 } from '../../../js/app/js_main.js'
@@ -626,6 +627,41 @@ export class ClssOperationPanel extends React.Component {
         // an op cannot have zero roles: the last mission of the last role is
         // refused by fn_deleteMission (RESET drops the whole op instead)
         const c_lastMission = c_list.length === 1 && js_operation.fn_roles().length <= 1;
+        // attach this tab to a declared op role: the select offers the
+        // roles no other plan tab owns (the drawn plan buffer re-binds
+        // with the tab); empty when no op role is free
+        const c_plan = this.props.p_mission;
+        const c_opRoles = js_operation.fn_roles();
+        const c_takenRoles = new Set(js_mapmission_planmanager.fn_getPlans()
+            .filter((p) => p !== c_plan).map((p) => p.m_role));
+        const c_attachChoices = c_opRoles.filter((r) => c_takenRoles.has(r) !== true);
+        const c_roleBound = c_opRoles.includes(p_role);
+        const c_attachable = (c_plan !== null && c_plan !== undefined)
+            && (c_roleBound === true || c_attachChoices.length > 0);
+        const fn_onAttachRole = (p_newRole) => {
+            if (p_newRole === '' || p_newRole === p_role) return;
+            c_plan.m_role = p_newRole;
+            c_plan.m_opMission = '';
+            c_plan.m_opMissionSig = null;
+            c_plan.m_opMissionDocSig = null;
+            js_mapmission_planmanager.fn_openRole(p_newRole);   // a tab owns it again
+            js_operation.fn_notifyChanged();   // tab titles and headers
+            this.fn_bump();
+        };
+        // detach: the tab keeps its drawn buffer under a fresh scratch
+        // name; the released op role stays tab-less on purpose so the
+        // op-update pass does not resurrect a tab for it — another tab's
+        // combo can take it (or the + row restores one)
+        const fn_onDetachRole = () => {
+            const c_oldRole = p_role;
+            c_plan.m_role = js_mapmission_planmanager.fn_freeRoleName(c_plan.m_id, c_opRoles);
+            c_plan.m_opMission = '';
+            c_plan.m_opMissionSig = null;
+            c_plan.m_opMissionDocSig = null;
+            js_mapmission_planmanager.fn_closeRole(c_oldRole);
+            js_operation.fn_notifyChanged();
+            this.fn_bump();
+        };
         let v_mapLine;
         if (c_map.kind === 'empty') {
             v_mapLine = <span className="text-muted">Map: empty - draw waypoints, then "Add from map".</span>;
@@ -642,9 +678,38 @@ export class ClssOperationPanel extends React.Component {
                     <strong className="txt-theme-aware">Missions</strong>
                     <span className="text-muted">
                         {'of role '}
-                        <button type="button" className="btn btn-link btn-sm p-0 align-baseline" data-role="role-name"
-                            title="This tab is one role of the operation - the missions one drone flies. Click to rename it."
-                            onClick={() => this.fn_onRenameRole()}>{p_role}</button>
+                        {c_attachable === true ? (
+                            <React.Fragment>
+                                <select className="form-select form-select-sm d-inline-block"
+                                    style={{ width: 'auto' }} data-role="role-attach"
+                                    title="Attach this tab to a declared operation role - its missions show here and the unit binding applies"
+                                    value={c_roleBound ? p_role : ''}
+                                    onChange={(e) => {
+                                        if (e.target.value === '__detach__') {
+                                            fn_onDetachRole();
+                                            return;
+                                        }
+                                        fn_onAttachRole(e.target.value);
+                                    }}>
+                                    {c_roleBound === true && (
+                                        <option value="__detach__">(no role — detach)</option>)}
+                                    {c_roleBound !== true && (
+                                        <option value="">(attach to role…)</option>)}
+                                    {c_attachChoices.map((r) => (
+                                        <option key={'ra' + r} value={r}>{r}</option>))}
+                                </select>
+                                <button type="button" className="btn btn-link btn-sm p-0 ms-1 align-baseline text-muted"
+                                    data-role="role-rename"
+                                    title="Rename this role (updates the operation when the role is declared)"
+                                    onClick={() => this.fn_onRenameRole()}>
+                                    <i className="bi bi-pencil"></i>
+                                </button>
+                            </React.Fragment>
+                        ) : (
+                            <button type="button" className="btn btn-link btn-sm p-0 align-baseline" data-role="role-name"
+                                title="This tab is one role of the operation - the missions one drone flies. Click to rename it."
+                                onClick={() => this.fn_onRenameRole()}>{p_role}</button>
+                        )}
                         {c_op !== null && (
                             <React.Fragment>
                                 {' · operation '}
@@ -1036,24 +1101,9 @@ export class ClssOperationPanel extends React.Component {
         );
     }
 
-    /**
-     * RESET — wipe every plan's shapes off the map and drop the loaded
-     * operation, so the next draw/load starts a fresh operation.
-     */
-    fn_onReset() {
-        const Me = this;
-        fn_do_modal_confirmation('Reset Plans',
-            'Remove all plans from the map editor and clear the loaded operation? Nothing is sent to or removed from the unit.',
-            function (p_approved) {
-                if (p_approved !== true) return;
-                for (const c_plan of js_mapmission_planmanager.fn_getPlans()) {
-                    c_plan.fn_deleteAll();
-                    Me.fn_setOnMap('', c_plan);
-                }
-                js_operation.fn_clear();
-                Me.fn_bump();
-            }, 'YES', 'bg-danger txt-theme-aware');
-    }
+    // RESET moved to the op toolbar (jsc_op_workspace.fn_onReset) — it
+    // wipes every plan and clears the op; tab-local clearing stays here
+    // as Clear map.
 
     /**
      * TASK-P3-04 — capability registry for this tab's selected drone: the
@@ -1151,9 +1201,8 @@ export class ClssOperationPanel extends React.Component {
                 <EventBridge eventName={js_event.EE_allocUpdated} onEvent={() => this.fn_bump()} />
                 <div className="d-flex flex-wrap align-items-center column-gap-3 row-gap-2">
                     <div className="d-flex gap-1">
-                        <button id='op_btn_reset' key={'op1b' + c_key} className="btn btn-danger btn-sm ctrlbtn"
-                            title="Remove all plans from the map and clear the loaded operation"
-                            type="button" onClick={() => this.fn_onReset()} >RESET</button>
+                        {/* RESET moved to the op toolbar — it is
+                         *  system-wide (wipes every plan + the op doc) */}
                         {c_static === false && (
                             <button id='op_btn_clear_map' key={'op1c' + c_key} className="btn btn-warning btn-sm ctrlbtn" data-role="clear-map"
                                 title="Remove the drawn plan from the map only (the operation and the unit are not touched) so the next waypoints start a new plan"
@@ -1167,22 +1216,6 @@ export class ClssOperationPanel extends React.Component {
                                 type="button" onClick={() => this.fn_onReadFC()} >{c_wpview.busy === true && <span className='spinner-border spinner-border-sm me-1'></span>}Read FC{c_wpview.label}</button>
                         )}
                     </div>
-                    <div className="vr"></div>
-                    <div className="d-flex gap-1">
-                        {c_static === false && (
-                            <button id='op_btn_apply_all' key={'op5b' + c_key} className="btn btn-success btn-sm ctrlbtn"
-                                title="Apply settings (altitude, speed, ...) to all waypoints on the map"
-                                disabled={(this.props.p_mission?.m_all_mission_items_shaps?.length ?? 0) === 0}
-                                type="button" onClick={() => fn_do_modal_apply_all(this.props.p_mission)} >Apply All</button>
-                        )}
-                    </div>
-                    <label className="form-check-label d-flex align-items-center gap-1 text-muted ms-1"
-                        title="P4B-05: this GCS collects sys.alloc.bid traffic and publishes the sector assignment (prec 2). Off = vehicles coordinate among themselves (prec 1)">
-                        <input type="checkbox" className="form-check-input mt-0" data-role="alloc-coordinate"
-                            checked={js_allocCoord.m_coordinate}
-                            onChange={(e) => js_allocCoord.fn_setCoordinate(e.target.checked)} />
-                        <small>Coordinate allocations</small>
-                    </label>
                 </div>
                 {this.fn_renderAllocs(c_key)}
                 {this.fn_renderMissions(c_role, c_key)}
