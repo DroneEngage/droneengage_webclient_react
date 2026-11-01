@@ -1,7 +1,5 @@
 import React from 'react';
 import * as js_session from '../../../js/state/session.js';
-import { CONST_EXPERIMENTAL_FEATURES_ENABLED } from '../../../js/config/constants.js';
-
 import * as js_andruavMessages from '../../../js/protocol/messages/js_andruavMessages'
 import * as js_common from '../../../js/helpers/js_common.js'
 
@@ -9,7 +7,6 @@ import * as js_common from '../../../js/helpers/js_common.js'
 import {EVENTS as js_event} from '../../../js/events/js_eventList.js'
 import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 
-import { ClssSingleMissionControlBar } from './jsc_ctrl_single_mission_control_bar.jsx'
 import { ClssOperationPanel } from './jsc_ctrl_operation_panel.jsx'
 import { ClssAndruavUnitDropDownList } from '../../gadgets/jsc_ctrl_unit_drop_down_list.jsx'
 import { fn_wpReadButtonView } from '../../../js/services/waypoint/waypointReadStatus.js'
@@ -136,12 +133,6 @@ export class ClssSingle_Plan_Header extends React.Component {
     }
 
 
-    fn_requestWayPoints(fromFCB) {
-        const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.state.m_partyID);
-        if (v_andruavUnit === null || v_andruavUnit === undefined) return;
-        js_session.fn_getAndruavFacade().API_requestWayPoints(v_andruavUnit, fromFCB);
-    }
-
     componentWillUnmount() {
         // Unsubscription is handled automatically by the EventBridge
         // siblings (useEventSubscription) on unmount.
@@ -168,39 +159,19 @@ export class ClssSingle_Plan_Header extends React.Component {
 
 
         if (this.props.p_isCurrent === true && this.props.p_isCollapsed === false) {
-
-            // the v1 control bar is only for the public build; the
-            // operation panel replaces it when experimental features are on
-            if (CONST_EXPERIMENTAL_FEATURES_ENABLED === false) {
-                v_item.push(
-                    <div id="geofence1" key={'mp1' + this.props.p_mission.m_id + this.key} className="d-flex flex-wrap css_margin_top_small" >
-                        <ClssSingleMissionControlBar p_mission={this.props.p_mission} m_selected_unit={this.state.m_partyID} />
+            v_item.push(
+                <div id="geofence3" key={'mp3' + this.props.p_mission.m_id + this.key} className="d-flex flex-wrap css_margin_top_small" >
+                    <ClssOperationPanel p_mission={this.props.p_mission} m_selected_unit={this.state.m_partyID} />
+                </div>
+            );
+            v_partyIDCtrl.push(
+                <div id="geofence2" key={'mp2' + this.props.p_mission.m_id} className="row margin_zero css_margin_top_small">
+                    <div className="col-12">
+                        <ClssAndruavUnitDropDownList p_label={"Drone"} p_partyID={this.state.m_partyID} onSelectUnit={(partyID) => this.fn_onSelectUnit(partyID)} />
                     </div>
-                );
-            }
-            if (CONST_EXPERIMENTAL_FEATURES_ENABLED === true) {
-                v_item.push(
-                    <div id="geofence3" key={'mp3' + this.props.p_mission.m_id + this.key} className="d-flex flex-wrap css_margin_top_small" >
-                        <ClssOperationPanel p_mission={this.props.p_mission} m_selected_unit={this.state.m_partyID} p_hideVerify={this.props.p_hideVerify} />
-                    </div>
-                );
-            }
 
-            if (CONST_EXPERIMENTAL_FEATURES_ENABLED === true) {
-                v_partyIDCtrl.push(
-                    <div id="geofence2" key={'mp2' + this.props.p_mission.m_id} className="row margin_zero css_margin_top_small">
-                        <div className="col-12">
-                            <ClssAndruavUnitDropDownList p_label={"Drone"} p_partyID={this.state.m_partyID} onSelectUnit={(partyID) => this.fn_onSelectUnit(partyID)} />
-                        </div>
-
-                    </div>
-                );
-            }
-
-            if (CONST_EXPERIMENTAL_FEATURES_ENABLED === false) {
-                // overwrite with this if public version 
-                v_partyIDCtrl = [];
-            }
+                </div>
+            );
         }
 
 

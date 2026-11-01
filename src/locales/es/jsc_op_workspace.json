@@ -711,8 +711,6 @@
     "checkDeployTip": "abrir la pestaña Desplegar: vincular unidades, ejecutar comprobaciones, desplegar",
     "checkDeploy": "Comprobar y desplegar",
     "countsTip": "mostrar los hallazgos",
-    "legacyToolsTip": "Op:Load/Save/Cloud, Op:Compile/Upload/Deploy — la cabecera y la pestaña Desplegar hacen lo mismo",
-    "legacyTools": "Herramientas de rol antiguas",
     "tab_story": "Historia",
     "flowSumGen": "genera un patrón {{type}} al empezar",
     "flowLaneMissions": "{{n}} misiones",

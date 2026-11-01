@@ -711,8 +711,6 @@
     "checkDeployTip": "open the Deploy tab: bind units, run the checks, deploy",
     "checkDeploy": "Check and deploy",
     "countsTip": "show the findings",
-    "legacyToolsTip": "Op:Load/Save/Cloud, Op:Compile/Upload/Deploy — the header and the Deploy tab do the same",
-    "legacyTools": "Legacy role tools",
     "tab_story": "Story",
     "flowSumGen": "generates a {{type}} pattern when it starts",
     "flowLaneMissions": "{{n}} missions",

@@ -1,8 +1,6 @@
 /**
- * Op:CloudSave reply handling — a save is only reported as done when the
- * storage server confirms it stored kind 'de_operation'. An older storage
- * server (pre P1F-01) ignores kind and files the op as a v1 plan: that must
- * surface as an error, not a silent "saved".
+ * ClssOperationPanel — mission library rows, action inspector, Read FC,
+ * vehicle-class binding and sensor-mission UI.
  */
 /* eslint-disable testing-library/no-unnecessary-act */
 import React, { act } from 'react';
@@ -36,55 +34,6 @@ jest.mock('../../../../js/state/session.js', () => ({
 jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
     js_leafletmap: { m_Map: null, fn_pickMapPoint: jest.fn() },
 }));
-
-function makePanel() {
-    const panel = new ClssOperationPanel({ p_mission: null, m_selected_unit: null });
-    panel.setState = function (s) { this.state = { ...this.state, ...s }; };
-    panel.m_cloudSaveRq = 'rq1';
-    return panel;
-}
-
-describe('Op:CloudSave reply', () => {
-    beforeEach(() => { fn_do_modal_alert.mockClear(); js_operation.m_cloudId = null; });
-
-    test('kind de_operation confirmed -> saved, cloud id kept', () => {
-        const p = makePanel();
-        p.fn_onMissionSaved({ s: 'OK:save', missionId: 'm-1', version: 2, kind: 'de_operation', rq: 'rq1' });
-        expect(fn_do_modal_alert).not.toHaveBeenCalled();
-        expect(js_operation.m_cloudId).toBe('m-1');
-        expect(p.state.m_cloudNote).toBe("saved 'm-1' v2");
-    });
-
-    test('outdated comm server bare "Done" -> kind not confirmed warning', () => {
-        const p = makePanel();
-        p.fn_onMissionSaved('Done');
-        expect(fn_do_modal_alert).toHaveBeenCalledTimes(1);
-        expect(fn_do_modal_alert.mock.calls[0][1]).toMatch(/did not confirm/);
-        expect(p.state.m_cloudNote).toMatch(/kind NOT confirmed/);
-    });
-
-    test('reply without kind (outdated storage) -> saved, id kept, kind not confirmed', () => {
-        const p = makePanel();
-        p.fn_onMissionSaved({ s: 'OK:save', missionId: 'm-2', rq: 'rq1' });
-        expect(fn_do_modal_alert).toHaveBeenCalledTimes(1);
-        expect(js_operation.m_cloudId).toBe('m-2');
-        expect(p.state.m_cloudNote).toMatch(/kind NOT confirmed/);
-    });
-
-    test('reply with another kind -> error, row not adopted', () => {
-        const p = makePanel();
-        p.fn_onMissionSaved({ s: 'OK:save', missionId: 'm-3', kind: 'de_plan', rq: 'rq1' });
-        expect(fn_do_modal_alert.mock.calls[0][1]).toMatch(/stored this as kind 'de_plan'/);
-        expect(js_operation.m_cloudId).toBeNull();
-        expect(p.state.m_cloudNote).toMatch(/NOT saved as an operation/);
-    });
-
-    test('server error text is shown', () => {
-        const p = makePanel();
-        p.fn_onMissionSaved({ s: 'ERROR:unknown mission kind', rq: 'rq1' });
-        expect(fn_do_modal_alert.mock.calls[0][1]).toBe('unknown mission kind');
-    });
-});
 
 describe('Missions list (several named missions in one operation)', () => {
     let container; let root;

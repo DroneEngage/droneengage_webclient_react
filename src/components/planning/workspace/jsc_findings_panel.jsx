@@ -1,8 +1,8 @@
 /**
  * The workspace's findings drawer: a to-do list, not a log.
  *
- * Same store and click-to-navigate as the classic ClssVerifyFindings
- * (mission/jsc_ctrl_verify_findings.jsx, which the classic planner keeps
+ * Same store and click-to-navigate as the old ClssVerifyFindings
+ * (removed with the classic planner — this drawer is its replacement
  * using): errors and warnings come first as cards, each with what to do
  * about it; info notes and skipped checks fold away under "N notes".
  */

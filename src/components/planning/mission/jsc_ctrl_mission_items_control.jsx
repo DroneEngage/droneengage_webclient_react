@@ -8,7 +8,6 @@ import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import { ClssSinglePlanContainer } from './jsc_ctrl_single_plan_container.jsx';
-import { setSelectedMissionFilePathToRead } from '../../../js/app/js_main.js';
 import ClssFence_Shape_Control from '../fence/jsc_fence_shape_control.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
@@ -47,7 +46,7 @@ export default class ClssMission_Container extends React.Component {
             ? c_seededActive.m_id
             : 0;
         
-        this.mission_file_ref = React.createRef();
+        this.m_flag_mounted = false;
 
         // Event subscriptions are owned by EventBridge siblings rendered
         // below (see render()), which auto-unsubscribe on unmount via
@@ -92,10 +91,6 @@ export default class ClssMission_Container extends React.Component {
         const c_auto = (c_unit !== null && c_unit !== undefined)
             ? fn_classFromAndruav(c_unit.m_VehicleType).vehicle : undefined;
         return (c_plan.m_vehicleClass ?? c_auto) === 'static';
-    }
-
-    fn_handleFileChange(e) {
-        setSelectedMissionFilePathToRead(this.mission_file_ref.current.files);
     }
 
     fn_onSocketStatus(p_params) {
@@ -347,7 +342,6 @@ export default class ClssMission_Container extends React.Component {
                             key={'umc' + v_plan.m_id}
                             p_missionPlan={v_plan}
                             p_isCurrent={v_plan.m_id === v_mission1.m_id}
-                            p_hideVerify={this.props.p_hideVerify}
                             onSelectUnit={(partyID) => this.fn_onPlanUnitSelected(v_plan, partyID)}
                         />
                     </div>
@@ -428,31 +422,6 @@ export default class ClssMission_Container extends React.Component {
             <div key="fsc" className="width_100">
                 {this.state.is_connected && (
                     <React.Fragment>
-                        {/* the v1 "Global Mission File" loader is classic-planner
-                         *  only — the workspace loads .deop through its own
-                         *  Save/Load toolbar */}
-                        {this.props.p_workspace !== true && (
-                        <div className="row width_100 margin_zero css_margin_top_small">
-                            <div className="col-12">
-                                <div className="form-inline">
-                                    <div className="form-group">
-                                        <label htmlFor="btn_filesWP" className="user-select-none txt-theme-aware mt-2">
-                                            <small>Global Mission File</small>
-                                        </label>
-                                        <input
-                                            type="file"
-                                            id="btn_filesWP"
-                                            name="file"
-                                            accept=".de,.deop"
-                                            className="form-control input-xs input-sm css_margin_left_5 line-height-normal"
-                                            ref={this.mission_file_ref}
-                                            onChange={(e) => this.fn_handleFileChange(e)}
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        )}
                         <div className="row margin_zero">
                             <div className="col-11 text-warning">
                                 <p>Add a role - another drone flying in parallel (draw a shape on the map to add a Fence)</p>

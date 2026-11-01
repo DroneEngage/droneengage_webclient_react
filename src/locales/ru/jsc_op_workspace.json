@@ -711,8 +711,6 @@
     "checkDeployTip": "открыть вкладку «Развёртывание»: привязать юниты, выполнить проверки, развернуть",
     "checkDeploy": "Проверить и развернуть",
     "countsTip": "показать замечания",
-    "legacyToolsTip": "Op:Load/Save/Cloud, Op:Compile/Upload/Deploy — заголовок и вкладка «Развёртывание» делают то же самое",
-    "legacyTools": "Устаревшие инструменты роли",
     "tab_story": "Сценарий",
     "flowSumGen": "создаёт шаблон {{type}} при запуске",
     "flowLaneMissions": "миссий: {{n}}",

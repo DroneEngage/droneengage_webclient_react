@@ -4,7 +4,7 @@
  * Runs the pure core (core/mission/verify/index) against the loaded
  * operation on every EE_operationUpdated — debounced 300 ms (V5) — and
  * keeps two things the pure core must not own:
- *   - the latest findings (rendered by jsc_ctrl_verify_findings)
+ *   - the latest findings (rendered by the workspace findings panel)
  *   - the operator's warning acknowledgements (V3): the ack keys that
  *     ride the 1085 upload as `ack:[...]` and the P4A-09 archive as
  *     meta.ack. An ack survives only while its finding still exists —

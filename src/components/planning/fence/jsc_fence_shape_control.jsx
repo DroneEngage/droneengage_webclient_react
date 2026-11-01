@@ -10,7 +10,6 @@ import { js_surveyManager } from '../../../js/plan/js_survey_manager.js'
 import { js_operation } from '../../../js/plan/js_operation.js'
 import { fn_opFenceFromShape, fn_opFencePathStyle } from '../../../js/plan/js_op_fence.js'
 import { fn_do_modal_alert } from '../../../js/app/js_main.js'
-import { CONST_EXPERIMENTAL_FEATURES_ENABLED } from '../../../js/config/constants.js'
 import i18n from '../../../js/i18n.js'
 
 
@@ -200,7 +199,6 @@ class ClssShapeControl extends React.Component {
       */
      fn_renderOpFenceButton ()
      {
-        if (CONST_EXPERIMENTAL_FEATURES_ENABLED !== true) return null;
         const c_linked = this.props.shape.m_opFenceId !== null && this.props.shape.m_opFenceId !== undefined;
         return (
             <button className="button btn-info ms-2" id='btn_fence_op'

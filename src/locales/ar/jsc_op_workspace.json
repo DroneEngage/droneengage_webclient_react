@@ -711,8 +711,6 @@
     "checkDeployTip": "افتح تبويب النشر: ربط الوحدات، تشغيل الفحوص، النشر",
     "checkDeploy": "فحص ونشر",
     "countsTip": "عرض النتائج",
-    "legacyToolsTip": "Op:Load/Save/Cloud و Op:Compile/Upload/Deploy — الترويسة وتبويب النشر يقومان بنفس العمل",
-    "legacyTools": "أدوات الدور القديمة",
     "tab_story": "القصة",
     "flowSumGen": "ينشئ نمط {{type}} عند البدء",
     "flowLaneMissions": "{{n}} مهام",

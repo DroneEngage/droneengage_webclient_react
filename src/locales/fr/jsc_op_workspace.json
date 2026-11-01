@@ -711,8 +711,6 @@
     "checkDeployTip": "ouvrir l'onglet Déployer : lier les unités, lancer les vérifications, déployer",
     "checkDeploy": "Vérifier et déployer",
     "countsTip": "afficher les constats",
-    "legacyToolsTip": "Op:Load/Save/Cloud, Op:Compile/Upload/Deploy — l'en-tête et l'onglet Déployer font la même chose",
-    "legacyTools": "Outils de rôle hérités",
     "tab_story": "Récit",
     "flowSumGen": "génère un motif {{type}} au démarrage",
     "flowLaneMissions": "{{n}} missions",

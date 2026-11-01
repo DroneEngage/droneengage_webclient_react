@@ -71,7 +71,6 @@ export function ClssOpWorkspace() {
     const [m_tab, setTab] = useState('map');
     const [m_drawer, setDrawer] = useState(true);
     const [m_fileMenu, setFileMenu] = useState(false);
-    const [m_legacy, setLegacy] = useState(false);   // show the classic panel's duplicate Op:* buttons
     const m_drawerRef = useRef(null);
     const [m_cloudNote, setCloudNote] = useState(null);
     const m_loadFileRef = useRef(null);
@@ -369,20 +368,14 @@ export function ClssOpWorkspace() {
                         className={'tab-pane' + (m_tab === c_t.id ? ' show active' : '')}
                         data-role="workspace-pane" data-tab={c_t.id}
                         style={m_tab === c_t.id ? undefined : { display: 'none' }}>
-                        {c_t.id === 'map' && (<div className={'ws-map' + (m_legacy ? '' : ' ws-hide-legacy')}>
+                        {c_t.id === 'map' && (<div className={'ws-map'}>
                             {/* TASK-P6-03 — the interactive Leaflet editor beside
-                             *  the classic role/editors panel (kept 1:1). The
-                             *  panel's own Verify list is suppressed here: the
+                             *  the role/editors panel (kept 1:1). The panel's
+                             *  own Verify list is suppressed here: the
                              *  workspace's findings drawer shows it on every tab. */}
                             <ClssOpMapPanel p_active={m_tab === 'map'} />
                             <ClssPlacesPanel p_active={m_tab === 'map'} />
-                            <button type="button" className="btn btn-link btn-sm p-0 text-muted"
-                                data-role="legacy-tools-toggle" style={{ fontSize: '11px' }}
-                                title={fn_T('legacyToolsTip', 'Op:Load/Save/Cloud, Op:Compile/Upload/Deploy — the header and the Deploy tab do the same')}
-                                onClick={() => setLegacy(m_legacy !== true)}>
-                                {(m_legacy ? '▾ ' : '▸ ') + fn_T('legacyTools', 'Legacy role tools')}
-                            </button>
-                            <ClssMain_Control_Buttons p_hideVerify={true} p_workspace={true} />
+                            <ClssMain_Control_Buttons />
                         </div>)}
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}

@@ -2,7 +2,6 @@
  * its Op:Load/Save/Cloud and Op:Compile/Upload/Deploy buttons duplicate
  * the workspace header and the Deploy tab, so they stay folded behind
  * 'Legacy role tools' (the classic planner shows them as before). */
-.ws-hide-legacy .op-legacy-dup { display: none !important; }
 
 /* ---- findings drawer (jsc_findings_panel.jsx) ------------------------- */
 .fp { font-size: 13px; color: #ced4da; }
@@ -57,7 +56,6 @@
 .ws-toolbar .btn-sm { font-size: 12px; }
 
 /* the classic AI row moves into the map toolbar (jsc_op_map_panel.jsx) */
-.ws-map [data-role="ai-row"] { display: none; }
 
 /* places panel: same strip style; site actions pushed right; cancel quiet */
 .ws-map [data-role="places-panel"] {
@@ -73,4 +71,3 @@
 .ws-map [data-role="places-export"] { margin-left: auto; }
 .ws-map [data-role="place-draw-cancel"] { border-color: transparent; color: #868e96; }
 .ws-map [data-role="places-panel"] .btn-sm { font-size: 12px; }
-.ws-map [data-role="legacy-tools-toggle"] { margin-top: 6px; }
