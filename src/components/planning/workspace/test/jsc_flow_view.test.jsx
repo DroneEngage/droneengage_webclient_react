@@ -36,7 +36,6 @@ jest.mock('../../../../js/app/js_main.js', () => ({
     fn_do_modal_apply_all: jest.fn(),
     fn_do_modal_class_pick: jest.fn(),
     fn_on_ready: jest.fn(),
-    setSelectedMissionFilePathToRead: jest.fn(),
 }));
 jest.mock('../../../../js/state/session.js', () => ({
     // plain fns — CRA's resetMocks:true strips jest.fn factory impls

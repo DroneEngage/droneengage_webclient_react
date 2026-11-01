@@ -95,7 +95,6 @@ js_targetLayer.fn_init();
 
 // eslint-disable-next-line no-unused-vars
 var v_lastHighlightedUnit = null;
-let selectedMissionFilesToRead = "";
 let selectedMissionFilesToWrite = "";
 
 /**
@@ -226,9 +225,6 @@ function fn_refreshWindArrowPosition() {
 	fn_updateAllWindArrows();
 }
 
-export const setSelectedMissionFilePathToRead = function (p_file_name) {
-	selectedMissionFilesToRead = p_file_name;
-}
 
 export const setSelectedMissionFilePathToWrite = function (p_file_name) {
 	selectedMissionFilesToWrite = p_file_name;
@@ -489,12 +485,6 @@ export function fn_do_modal_apply_all(p_mission) {
 }
 
 
-export function fn_do_modal_mission_load(p_missions, p_callback) {
-	js_dialogs.fn_showMissionLoadDialog({
-		p_missions: p_missions,
-		p_callback: p_callback
-	});
-}
 
 /**
  * SU-05 — the vehicle-class pick ("class modal"). Offered when a unit's
@@ -2344,61 +2334,6 @@ export function fn_clearWayPoints(p_andruavUnit) {
 }
 
 
-export function fn_readMissionFile(p_mission, p_andruavUnit) {
-	if (p_mission === null || p_mission === undefined) return;
-
-	if (!selectedMissionFilesToRead.length) {
-		fn_do_modal_alert(null, 'Please select a file!');
-		return;
-	}
-
-	const file = selectedMissionFilesToRead[0];
-
-
-	const v_file_name = file.name.toLowerCase();
-	const is_de_file = v_file_name.endsWith(v_mission_file_extension);
-	const is_deop_file = v_file_name.endsWith('.deop');
-	const reader = new FileReader();
-
-	// If we use onloadend, we need to check the readyState.
-	reader.onloadend = function (evt) {
-		if (evt.target.readyState === FileReader.DONE) { // DONE == 2
-			try {
-				const plan_text = new TextDecoder("utf-8").decode(evt.target.result); // Convert to string
-				if (is_de_file === true) {
-					p_mission.fn_importAsDE_V1(p_andruavUnit, JSON.parse(plan_text));
-				}
-				else if (is_deop_file === true) {
-					// .deop is a de.operation/2 doc — it belongs to js_operation
-					// (the Op: controls), not the v1 mission editor (TASK-09).
-					fn_do_modal_confirmation('Load Operation',
-						'This is a v2 operation file — load it into the operation instead of the mission editor?', function (p_approved) {
-							if (p_approved !== true) return;
-							const res = js_operation.fn_loadFromText(plan_text, file.name);
-							if (res.ok === true) {
-								fn_do_modal_alert('Load Operation', 'Operation loaded — use the Op: controls to compile or upload it.');
-							}
-							else {
-								fn_do_modal_alert('Load Operation', res.errors.map((d) => (d.path !== '' ? d.path + ' — ' : '') + d.message).join('\n'));
-							}
-						}, 'YES', 'bg-info txt-theme-aware');
-				}
-				else {
-					fn_do_modal_alert(null, 'Please select a valid file!');
-				}
-
-			}
-			catch (e) {
-				fn_do_modal_alert(null, 'Please select a valid file!');
-			}
-
-		}
-	};
-
-	if (js_session.fn_getAndruavClient() === null || js_session.fn_getAndruavClient() === undefined) return;
-
-	reader.readAsArrayBuffer(file);
-}
 
 /**
  * 
