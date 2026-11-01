@@ -334,7 +334,8 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
             fn_T('confirmStartBody', 'Start the fleet run now? (t_start = now_fleet + 5 s)')
                 + c_lines
                 + (c_unsynced ? `\n${fn_T('tq0Warn', 'WARNING: no fleet time — units start on their own clocks')}` : ''),
-            () => {
+            (p_ok) => {
+                if (p_ok !== true) return;
                 const c_res = js_opDeploy.fn_sendStart(m_startMissions);
                 if (c_res.ok !== true) setStepErrors([{ path: '', message: c_res.error ?? 'start failed' }]);
             },
@@ -345,7 +346,7 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
         fn_do_modal_confirmation(
             fn_T('confirmAbortTitle', 'Abort fleet deploy'),
             fn_T('confirmAbortBody', 'Abort the deploy on every bound vehicle?'),
-            () => { js_opDeploy.fn_abortWizard('operator'); },
+            (p_ok) => { if (p_ok === true) js_opDeploy.fn_abortWizard('operator'); },
             fn_T('confirmAbortBtn', 'Abort'));
     }, []);
 
@@ -356,7 +357,7 @@ export function ClssDeployWizard({ p_onSwitchTab }) {
         fn_do_modal_confirmation(
             fn_T('confirmCancelTitle', 'Cancel fleet deploy'),
             fn_T('confirmCancelBody', 'Reset the deploy and unload any prepared package from the bound vehicles? The flight controllers keep their missions.'),
-            () => { js_opDeploy.fn_abortWizard('operator'); },
+            (p_ok) => { if (p_ok === true) js_opDeploy.fn_abortWizard('operator'); },
             fn_T('confirmCancelBtn', 'Cancel deploy'));
     }, []);
 
