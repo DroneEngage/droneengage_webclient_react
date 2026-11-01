@@ -130,4 +130,16 @@ describe('MP-0358 — ABORT only while a run can be stopped', () => {
         expect(fn_abortBtn(view).disabled).toBe(true);
         expect(fn_cancelBtn(view)).not.toBeNull();
     });
+
+    test('declining the Cancel deploy confirm resets nothing', () => {
+        UNITS.u1.m_Supervisor = { st: 'READY' };
+        fn_loadBound('run');
+        const js_main = require('../../../../js/app/js_main.js');
+        jest.spyOn(js_main, 'fn_do_modal_confirmation')
+            .mockImplementation((t, m, cb) => { if (typeof cb === 'function') cb(false); });
+        const fn_abort = jest.spyOn(js_opDeploy, 'fn_abortWizard');
+        const view = fn_render();
+        fn_click(fn_cancelBtn(view));
+        expect(fn_abort).not.toHaveBeenCalled();
+    });
 });
