@@ -2,7 +2,8 @@
  * Survey areas: turn a border shape into zigzag mission waypoints.
  *
  * Two entry points share one dialog (jsc_survey_dialog.jsx):
- *  - the "Survey" map button draws a dedicated survey border. It is NOT a
+ *  - fn_startDraw draws a dedicated survey border (its map button is
+ *    retired, MP-0371; the Map panel's pattern picker replaces it). It is NOT a
  *    fence: it is kept out of the fence list/export, stays on the map dashed
  *    so it can be clicked to re-open its parameters, and re-generates its
  *    waypoints when its vertices are edited.
@@ -36,32 +37,6 @@ export const CONST_SURVEY_BORDER_STYLE = Object.freeze({
 
 const CONST_PREVIEW_STYLE = Object.freeze({ color: '#ffc107', weight: 3, opacity: 0.9, dashArray: '4 6' });
 
-/**
- * Map button (topleft, under the geoman toolbar) that starts drawing a
- * survey border.
- */
-const CSurveyDrawControl = L.Control.extend({
-    options: { position: 'topleft' },
-
-    onAdd() {
-        const container = L.DomUtil.create('div', 'leaflet-bar leaflet-survey-control');
-        L.DomEvent.disableClickPropagation(container);
-        L.DomEvent.disableScrollPropagation(container);
-
-        const link = L.DomUtil.create('a', 'leaflet-survey-btn', container);
-        link.href = '#';
-        link.title = 'Survey area: draw a border and fill it with zigzag waypoints';
-        link.setAttribute('role', 'button');
-        L.DomUtil.create('i', 'bi bi-grid-3x3-gap', link);
-
-        L.DomEvent.on(link, 'click', (ev) => {
-            L.DomEvent.stop(ev);
-            js_surveyManager.fn_startDraw();
-        });
-        return container;
-    },
-});
-
 class CSurveyManager {
     constructor() {
         this.m_map = null;
@@ -75,7 +50,8 @@ class CSurveyManager {
     fn_install(p_map) {
         if (this.m_map === p_map) return;
         this.m_map = p_map;
-        new CSurveyDrawControl().addTo(p_map);
+        // MP-0371: the Survey map button is retired — the Map panel's
+        // 'add pattern → survey' is the V2 replacement (one undoable step)
 
         p_map.on('pm:create', (e) => {
             if (e.layer && e.layer.options && e.layer.options.de_survey === true) {
