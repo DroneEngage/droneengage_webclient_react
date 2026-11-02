@@ -13,7 +13,6 @@ import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opVerify } from '../../../js/plan/js_opVerify.js';
-import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js';
 import i18n from '../../../js/i18n.js';
 
 function fn_T(p_key, p_default, p_opts) {
@@ -28,14 +27,9 @@ function fn_whereOf(p_finding) {
     return (typeof c_mission === 'string' && c_mission !== '') ? `${c_role} › ${c_mission}` : c_role;
 }
 
-/** same navigation as the classic list: tell the workspace, open the role tab, scroll the row. */
+/** the workspace selects it in the store (Flow and Map follow); scroll the row. */
 function fn_goto(p_finding, p_onFinding) {
     if (typeof p_onFinding === 'function') p_onFinding(p_finding);
-    const c_role = p_finding.where?.role;
-    if (typeof c_role === 'string' && c_role !== '') {
-        const c_plan = js_mapmission_planmanager.fn_getPlanByRole(c_role);
-        if (c_plan !== null) js_eventEmitter.fn_dispatch(js_event.EE_onPlanToggle, { p_mission: c_plan });
-    }
     const c_mission = p_finding.where?.mission;
     if (typeof c_mission === 'string' && c_mission !== '') {
         setTimeout(() => {
