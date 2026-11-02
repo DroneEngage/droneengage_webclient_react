@@ -125,3 +125,44 @@ export function fn_fcWayPointsToPlanItems(p_wps) {
 
     return { items: c_items, skipped: c_skipped };
 }
+
+// same frame mapping as the v1 importer (importV1 fn_markerFrame)
+function fn_itemFrame(p_frameType) {
+    switch (p_frameType) {
+        case 0: case 5: return 'abs';
+        case 10: case 11: return 'terrain';
+        default: return 'rel';
+    }
+}
+
+/**
+ * Planner items -> a de.operation/2 flight mission body.
+ * @param {Array} p_items fn_fcWayPointsToPlanItems(...).items
+ * @param {boolean} p_first the role's first mission (starts at op.start)
+ * @returns {{trigger:string, steps:Array, end:string}}
+ */
+export function fn_fcItemsToMission(p_items, p_first) {
+    const c_steps = p_items.map((it, i) => {
+        const c_id = `s${i + 1}`;
+        const c_frame = fn_itemFrame(it.frameType);
+        const c_pos = [it.lat, it.lng, it.alt];
+        switch (it.missionType) {
+            case C_MSG.CONST_WayPoint_TYPE_TAKEOFF:
+                return { id: c_id, nav: 'takeoff', frame: c_frame, alt: it.alt > 0 ? it.alt : 10 };
+            case C_MSG.CONST_WayPoint_TYPE_LANDING:
+                return { id: c_id, nav: 'land', frame: c_frame, pos: [it.lat, it.lng] };
+            case C_MSG.CONST_WayPoint_TYPE_RTL:
+                return { id: c_id, nav: 'rtl' };
+            case C_MSG.CONST_WayPoint_TYPE_CIRCLE:
+                return { id: c_id, nav: 'loiter', frame: c_frame, pos: c_pos, turns: 1 };
+            default:
+                return { id: c_id, nav: 'wp', frame: c_frame, pos: c_pos };
+        }
+    });
+    const c_last = c_steps[c_steps.length - 1]?.nav;
+    return {
+        trigger: p_first === true ? 'op.start' : 'manual',
+        steps: c_steps,
+        end: c_last === 'rtl' ? 'rtl' : (c_last === 'land' ? 'land' : 'hold'),
+    };
+}

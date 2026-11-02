@@ -9,9 +9,10 @@
  * Every edit goes through js_opMapEditor -> one typed store action — the
  * panel never holds an op copy (useOpStore supplies read-only state).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
+import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
@@ -22,7 +23,13 @@ import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { ClssAiImportDialog } from './jsc_ai_import_dialog.jsx';
 import { fn_downloadAiBundle } from './jsc_ai_bundle.js';
-import { fn_do_modal_alert } from '../../../js/app/js_main.js';
+import { fn_do_modal_alert, fn_do_modal_prompt } from '../../../js/app/js_main.js';
+import * as js_session from '../../../js/state/session.js';
+import { useEventSubscription } from '../../../js/hooks/useEventSubscription.js';
+import { AndruavClientFacade } from '../../../js/protocol/server_comm/js_andruav_facade.js';
+import { fn_wpReadButtonView } from '../../../js/services/waypoint/waypointReadStatus.js';
+import { fn_fcWayPointsToPlanItems, fn_fcItemsToMission } from '../../../js/plan/js_plan_fc_import.js';
+import { fn_isStaticUnit } from '../../../js/core/mission/vehicleClass';
 import i18n from '../../../js/i18n.js';
 
 function fn_T(p_key, p_default, p_params) {
@@ -36,6 +43,135 @@ const CONST_GATE_KEY = {
     noop: 'patGateNoop', nomission: 'patGateNoMission', static: 'patGateStatic',
     template: 'patGateTemplate', sensor: 'patGateSensor',
 };
+
+/** show a message in the Map panel's diag line (js_opMapEditor.fn_diag). */
+function fn_mapDiagLine(p_messages) {
+    js_opMapEditor.m_diag = { errors: p_messages, warnings: [] };
+    js_eventEmitter.fn_dispatch(js_event.EE_opMapEditorChanged, { diag: js_opMapEditor.m_diag });
+}
+
+/** the role a Read FC mission lands in: the selected role, else the first. */
+function fn_readFcRole(p_state) {
+    const c_roles = Object.keys(p_state.op?.roles ?? {});
+    const c_sel = p_state.selection?.role;
+    return (typeof c_sel === 'string' && c_roles.includes(c_sel)) ? c_sel : (c_roles[0] ?? null);
+}
+
+/** a free mission id for the role, from the operator's name. */
+function fn_readFcMissionFree(p_op, p_role, p_name) {
+    return p_op?.missions?.[p_role]?.[p_name] === undefined;
+}
+
+/**
+ * MP-0370 — Read FC: read a unit's flight-controller mission and commit it
+ * as one addMission into the selected role. A late reply is still accepted
+ * while the read stays armed, like the classic panel.
+ */
+export function ClssMapReadFc({ p_state }) {
+    const [m_party, setParty] = useState('');
+    const [m_note, setNote] = useState(null);
+    const m_armed = useRef(null);
+    const c_list = js_session.fn_getAndruavUnitList();
+    const c_units = (c_list?.fn_getUnitValues?.() ?? []).filter((u) => fn_isStaticUnit(u) !== true);
+    const c_party = (m_party !== '' && c_units.some((u) => u.getPartyID() === m_party))
+        ? m_party : (c_units[0]?.getPartyID() ?? '');
+    const c_unit = c_units.find((u) => u.getPartyID() === c_party);
+    const c_view = fn_wpReadButtonView(c_unit);
+    const c_role = fn_readFcRole(p_state);
+
+    useEventSubscription(js_event.EE_wpReadStatus, (p_data) => {
+        if (m_armed.current === null || p_data?.partyID !== m_armed.current) return;
+        const c_st = p_data.state;
+        if (c_st === null || c_st === undefined) return;   // completed — the reply owns the result
+        const c_name = c_list?.fn_getUnit?.(p_data.partyID)?.m_unitName ?? p_data.partyID;
+        if (c_st.phase === 'timeout') {
+            setNote({ cls: 'text-danger', text: fn_T('mapReadFcTimeout',
+                'Read FC: no reply from {{name}} — the FC mission may be empty or the unit runs an older de_mavlink.',
+                { name: c_name }) });
+        } else if (c_st.phase === 'failed') {
+            setNote({ cls: 'text-danger', text: fn_T('mapReadFcFailed',
+                'Read FC: the mission read from {{name}} failed.', { name: c_name }) });
+        } else {
+            const c_line = fn_wpReadButtonView(c_list?.fn_getUnit?.(p_data.partyID)).line;
+            if (c_line !== '') setNote({ cls: 'text-info', text: `Read FC: ${c_line}` });
+        }
+    });
+
+    useEventSubscription(js_event.EE_msgFromUnit_WayPoints, (p_event) => {
+        if (m_armed.current === null || p_event === null || p_event === undefined) return;
+        if (p_event.preview === true || p_event.partyID !== m_armed.current) return;
+        m_armed.current = null;
+        const { items, skipped } = fn_fcWayPointsToPlanItems(p_event.wps);
+        if (items.length === 0) {
+            setNote({ cls: 'text-warning', text: fn_T('mapReadFcEmpty',
+                'Read FC: the FC mission has no waypoints that can be imported.') });
+            return;
+        }
+        setNote(null);
+        fn_do_modal_prompt(
+            fn_T('mapReadFc', 'Read FC'),
+            fn_T('mapReadFcName', 'mission name ({{n}} items):', { n: items.length }), 'fc_mission',
+            (p_in) => {
+                const c_name = (p_in ?? '').trim();
+                if (c_name === '') return;
+                const c_snap = js_opStore.fn_getSnapshot();
+                const c_target = fn_readFcRole(c_snap);
+                if (c_target === null) return;
+                if (!fn_readFcMissionFree(c_snap.op, c_target, c_name)) {
+                    fn_mapDiagLine([fn_T('mapReadFcTaken',
+                        "Read FC: role '{{role}}' already has a mission '{{name}}'",
+                        { role: c_target, name: c_name })]);
+                    return;
+                }
+                const c_first = Object.keys(c_snap.op?.missions?.[c_target] ?? {}).length === 0;
+                const c_res = js_opMapEditor.fn_dispatchOp({
+                    type: 'addMission', role: c_target, id: c_name,
+                    mission: fn_fcItemsToMission(items, c_first),
+                });
+                if (c_res?.ok === true && skipped.length > 0) {
+                    fn_mapDiagLine([fn_T('mapReadFcSkipped',
+                        'Read FC: skipped {{n}} item(s): {{list}}', {
+                            n: skipped.length,
+                            list: skipped.map((k) => `#${k.seq} ${k.reason}`).join('; '),
+                        })]);
+                }
+            });
+    });
+
+    const fn_read = () => {
+        if (c_unit === undefined) return;
+        m_armed.current = c_unit.getPartyID();
+        setNote({ cls: 'text-info', text: fn_T('mapReadFcReading',
+            'Read FC: reading the mission from {{name}} ...', { name: c_unit.m_unitName }) });
+        AndruavClientFacade.API_requestWayPoints(c_unit, true);
+    };
+
+    return (
+        <div className="d-flex flex-wrap align-items-center gap-1 mt-1" data-role="map-read-fc">
+            <span className="ws-tlabel">{fn_T('mapReadFc', 'Read FC')}</span>
+            <select className="form-select form-select-sm d-inline-block" style={{ width: 'auto' }}
+                data-role="map-read-fc-unit" value={c_party}
+                title={fn_T('mapReadFcUnitTip', 'the unit whose flight-controller mission to read')}
+                onChange={(e) => setParty(e.target.value)}>
+                {c_units.length === 0 && <option value="">{fn_T('mapReadFcNoUnit', '(no unit)')}</option>}
+                {c_units.map((u) => (
+                    <option key={'fc' + u.getPartyID()} value={u.getPartyID()}>{u.m_unitName}</option>))}
+            </select>
+            <button type="button" className={'btn btn-outline-info btn-sm py-0' + c_view.cls}
+                data-role="map-read-fc-btn"
+                disabled={c_unit === undefined || c_role === null || c_view.busy === true}
+                title={c_role === null
+                    ? fn_T('mapReadFcNoRoleTip', 'add a role first — the mission lands in the selected role')
+                    : fn_T('mapReadFcTip', "import the unit's FC mission as a new mission of role '{{role}}'", { role: c_role })}
+                onClick={fn_read}>
+                {c_view.busy === true && <span className="spinner-border spinner-border-sm me-1" />}
+                {fn_T('mapReadFcBtn', 'Read')}{c_view.label}
+            </button>
+            {m_note !== null && (
+                <small className={m_note.cls} data-role="map-read-fc-note">{m_note.text}</small>)}
+        </div>
+    );
+}
 
 export function ClssOpMapPanel({ p_active }) {
     const c_state = useOpStore();
@@ -243,6 +379,8 @@ export function ClssOpMapPanel({ p_active }) {
                                     {f.roles.join(',')}</span>)}
                         </span>))}
                 </div>)}
+
+            <ClssMapReadFc p_state={c_state} />
 
             {/* P6-03B — the selected pattern step's edit surface (the same
              *  panel the flow side panel opens). */}
