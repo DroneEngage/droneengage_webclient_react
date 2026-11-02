@@ -452,6 +452,7 @@ export class ClssOpMapEditor {
                     c_mark.setZIndexOffset(c_selStep ? 1000 : 0);
                 }
                 if (!this.m_dragging.has(c_key)) c_mark.setLatLng(fn_ll(c_it.pos));
+                this.fn_decorateStepMark(c_mark, c_selStep === true);
             }
 
             /* ---- authored pattern outlines (read-only; P6-03B owns
@@ -509,6 +510,20 @@ export class ClssOpMapEditor {
         this.fn_pruneGroup(this.m_steps, c_seenStp);
         this.fn_pruneGroup(this.m_holds, c_seenHld);
         this.fn_pruneGroup(this.m_patterns, c_seenPat);
+    }
+
+    /**
+     * MP-0388 — the marks on top of a step marker's icon. setIcon rewrites the
+     * icon's html, so every refresh applies them again. The scale grows from
+     * the bottom centre, the tip the marker is anchored on.
+     */
+    fn_decorateStepMark(p_mark, p_selected) {
+        const c_img = p_mark.getElement()?.querySelector('img');
+        if (!c_img) return;
+        c_img.style.transformOrigin = 'bottom center';
+        c_img.style.transform = p_selected ? 'scale(1.6)' : '';
+        c_img.style.filter = p_selected
+            ? 'drop-shadow(0 0 2px #ffeb3b) drop-shadow(0 0 4px #ffeb3b)' : '';
     }
 
     /** click → shared selection; drag → one updateStep; menu → edit actions. */

@@ -355,3 +355,74 @@ describe('op map editor — a drag from a finding moves the waypoint (MP-0384)',
         expect(m_dragEnds).toBe(0);
     });
 });
+
+describe('op map editor — marks on step markers', () => {
+    let m_map;
+    const C_MARK_OP = {
+        fileType: 'de_operation', schema: 'de.operation/2', op: 't',
+        roles: { solo: { count: 1, vehicle: 'copter' } },
+        missions: { solo: { m1: { trigger: 'op.start', end: 'hold', steps: [
+            { id: 'w1', nav: 'wp', pos: [30, 31, 40] },
+            { id: 'w2', nav: 'wp', pos: [30.001, 31, 40] },
+        ] } } },
+    };
+    const fn_mark = (p_index) => js_opMapEditor.m_steps.get(`stp:solo.m1.${p_index}`);
+    const fn_img = (p_index) => fn_mark(p_index).getElement().querySelector('img');
+    const fn_sync = (p_sel) => js_opMapEditor.fn_syncMissions(
+        js_opStore.fn_getSnapshot().op, p_sel);
+
+    beforeEach(() => {
+        const c_el = document.createElement('div');
+        document.body.appendChild(c_el);
+        m_map = L.map(c_el, { zoomAnimation: false, fadeAnimation: false }).setView([30, 31], 15);
+        js_leafletmap.m_Map = m_map;
+        js_leafletmap.fn_createIcon = () => L.divIcon({ html: '<img alt="icon"/>', iconSize: [16, 16] });
+        js_leafletmap.fn_CreateMarker = (p_i, p_t, p_a, p_drag) => L.marker([0, 0], {
+            icon: js_leafletmap.fn_createIcon(), draggable: p_drag === true,
+        }).addTo(m_map);
+        // jsdom has no SVG or canvas renderer for the mission tracks
+        const c_track = new Proxy({}, { get: (t, p_key) => ((p_key === 'then') ? undefined : () => c_track) });
+        jest.spyOn(L, 'polyline').mockImplementation(() => c_track);
+        js_opStore.fn_dispatch({ type: 'load', op: C_MARK_OP });
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+        for (const c_group of [js_opMapEditor.m_steps, js_opMapEditor.m_tracks]) c_group.clear();
+        m_map.remove();
+        js_leafletmap.m_Map = null;
+    });
+
+    describe('selected waypoint (MP-0388)', () => {
+        const C_W1 = { role: 'solo', mission: 'm1', step: 'w1' };
+        const C_W2 = { role: 'solo', mission: 'm1', step: 'w2' };
+
+        test('only the selected waypoint is highlighted, and it follows the selection', () => {
+            fn_sync(C_W1);
+            expect(fn_img(0).style.filter).toMatch(/drop-shadow/);
+            expect(fn_img(1).style.filter).toBe('');
+            fn_sync(C_W2);
+            expect(fn_img(0).style.filter).toBe('');
+            expect(fn_img(0).style.transform).toBe('');
+            expect(fn_img(1).style.filter).toMatch(/drop-shadow/);
+            fn_sync({ role: 'solo', mission: 'm1' });
+            expect(fn_img(1).style.filter).toBe('');
+        });
+
+        test('a refresh rewrites the icon html and the highlight comes back', () => {
+            fn_sync(C_W1);
+            const c_before = fn_img(0);
+            fn_sync(C_W1);
+            expect(fn_img(0)).not.toBe(c_before);
+            expect(fn_img(0).style.filter).toMatch(/drop-shadow/);
+        });
+
+        test('the highlight leaves the marker position alone', () => {
+            fn_sync(C_W2);
+            const c_before = fn_mark(0).getLatLng();
+            fn_sync(C_W1);
+            expect(fn_mark(0).getLatLng()).toEqual(c_before);
+            expect(fn_img(0).style.transformOrigin).toBe('bottom center');
+        });
+    });
+});
