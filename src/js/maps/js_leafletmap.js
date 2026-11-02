@@ -596,11 +596,17 @@ class CLeafLetAndruavMap {
             this.m_Map.pm.addControls({
                 position: 'topleft',
                 drawMarker: false,
-                drawPolygon: true,
+                // fences come from the Map panel's Fence tools; the eraser and
+                // drag act on layers without changing the operation (MP-0381)
+                drawPolygon: false,
+                drawPolyline: false,
+                drawCircle: false,
+                drawRectangle: false,
+                drawText: false,
                 editMode: true,
-                drawPolyline: true,
-                dragMode: true,
-                removalMode: true,  // as event is not fired om:remove
+                dragMode: false,
+                rotateMode: false,
+                removalMode: false,
                 cutPolygon: false,
                 drawCircleMarker: false
             });
@@ -737,38 +743,6 @@ class CLeafLetAndruavMap {
             return;
         }
         this.m_Map.pm.addControls({drawMarker: p_enable});
-    }
-
-    fn_enableDrawLine(p_enable) {
-        if (this.m_Map == null || this.m_Map.pm == null) {
-            console.warn('Map or Geoman plugin not initialized');
-            return;
-        }
-        this.m_Map.pm.addControls({"drawPolyline": p_enable});
-    }
-
-    fn_enableDrawCircle(p_enable) {
-        if (this.m_Map == null || this.m_Map.pm == null) {
-            console.warn('Map or Geoman plugin not initialized');
-            return;
-        }
-        this.m_Map.pm.addControls({"drawCircle": p_enable});
-    }
-
-    fn_enableDrawPolygon(p_enable) {
-        if (this.m_Map == null || this.m_Map.pm == null) {
-            console.warn('Map or Geoman plugin not initialized');
-            return;
-        }
-        this.m_Map.pm.addControls({"drawPolygon": p_enable});
-    }
-
-    fn_enableDrawRectangle(p_enable) {
-        if (this.m_Map == null || this.m_Map.pm == null) {
-            console.warn('Map or Geoman plugin not initialized');
-            return;
-        }
-        this.m_Map.pm.addControls({"drawRectangle": p_enable});
     }
 
     fn_removeControls()

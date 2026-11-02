@@ -46,8 +46,8 @@ anchor preview, and ghost layers.
   routes them through `EE_opMapShapeCreated` to `fn_onShapeCreated`,
   which **hides the drawn layer** and re-paints the authoritative
   geometry from the store (or hands the ring to a waiting param
-  callback). Geoman toolbar draws (no flag) reach `fn_onToolbarDraw` through
-  `EE_onShapeCreated`, which also hides the layer and commits to the store.
+  callback). The toolbar's waypoint marker (no flag) reaches `fn_onToolbarDraw`
+  through `EE_onShapeCreated`, which also hides the layer and commits to the store.
 - **Context menus**: `fn_openMenu(latlng, actions)` renders an action
   list through `mapPopupService` → `jsc_op_map_menu.jsx`. Right-click on
   map/track/step/fence all funnel into per-kind action builders.
@@ -81,12 +81,13 @@ confirm dialog fires only when dirty).
 
 ## Fences — one pipeline
 
-Every fence is an `op.fences` entry made by one `setFence`: the geoman
-toolbar (`fn_onToolbarDraw`) and the workspace "Fence" stripe / right-click
-menu (`deOpMapEdit:'fence'`) both land in `fn_commitDrawnFence`. The drawn
-layer is scaffolding and is hidden; the projection is the only layer. Fences
-are listed in the **Map panel's fence strip** (`jsc_op_map_panel.jsx`,
-`data-role="map-fence-list"`).
+Every fence is an `op.fences` entry made by one `setFence`, drawn with the Map
+panel's Fence tools or the right-click menu (`deOpMapEdit:'fence'` →
+`fn_commitDrawnFence`). The map toolbar has no fence, eraser or drag button
+(MP-0381), since those acted on layers without changing the operation. The drawn
+layer is scaffolding and is hidden; the projection is the only layer. Fences are
+listed in the **Map panel's fence strip** (`jsc_op_map_panel.jsx`,
+`data-role="map-fence-list"`) and deleted from the fence menu.
 
 `OpFence` (`types.ts:743`): `{id, shape|place, keep, hard, points|center+radius_m, max_dist_m?, roles?}`.
 
@@ -135,7 +136,7 @@ legend, and the anchor-preview metrics.
 
 ## The classic panel is gone (MP-0367)
 
-`ClssOpWorkspace` hosts the map editor panels. Map toolbar draws reach the store
+`ClssOpWorkspace` hosts the map editor panels. Map toolbar waypoints reach the store
 through `js_opMapEditor.fn_onToolbarDraw`, Read FC is on the Map panel
 (`ClssMapReadFc`), role management and the action inspector are in Flow
 (`fn_renderLaneHeader`, `ClssFlowActions`). Surveys use the Map panel's pattern

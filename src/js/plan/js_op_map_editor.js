@@ -241,13 +241,9 @@ export class ClssOpMapEditor {
             return;
         }
         c_map.on('contextmenu', this.f_onContextMenu);
-        // the workspace owns the geoman toolbar; a static role refuses at
-        // draw time (fn_onToolbarMarker), so the marker tool stays on
+        // a static role refuses at draw time (fn_onToolbarMarker), so the
+        // marker tool stays on
         js_leafletmap.fn_enableDrawMarker(true);
-        js_leafletmap.fn_enableDrawLine(true);
-        js_leafletmap.fn_enableDrawCircle(true);
-        js_leafletmap.fn_enableDrawPolygon(true);
-        js_leafletmap.fn_enableDrawRectangle(true);
         this.m_attached = true;
     }
 
@@ -1028,7 +1024,7 @@ export class ClssOpMapEditor {
     }
 
     /**
-     * MP-0368 — a draw from the map's own geoman toolbar. The layer is
+     * MP-0368 — a waypoint from the map's own geoman toolbar. The layer is
      * scaffolding like any armed draw: it is hidden, m_opClaimed keeps it
      * out of the classic shape list, and the store paints the result.
      */
@@ -1037,16 +1033,9 @@ export class ClssOpMapEditor {
         const c_shape = p_layer.pm?.m_shape_type;
         p_layer.m_opClaimed = true;
         js_leafletmap.fn_hideItem(p_layer);
-        if (c_shape === 'Marker') {
-            const c_ll = p_layer.getLatLng();
-            this.fn_onToolbarMarker([c_ll.lat, c_ll.lng]);
-            return;
-        }
-        if (!['Polygon', 'Rectangle', 'Circle', 'Line'].includes(c_shape)) return;
-        if (js_operation.m_operation === null) {
-            this.fn_dispatchOp({ type: 'newFromTemplate' });
-        }
-        this.fn_commitDrawnFence(p_layer);
+        if (c_shape !== 'Marker') return;   // fences: the Map panel's Fence tools
+        const c_ll = p_layer.getLatLng();
+        this.fn_onToolbarMarker([c_ll.lat, c_ll.lng]);
     }
 
     /**

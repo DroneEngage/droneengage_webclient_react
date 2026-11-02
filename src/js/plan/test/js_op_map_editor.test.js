@@ -19,10 +19,6 @@ jest.mock('../../maps/js_leafletmap.js', () => ({
         fn_hideItem: jest.fn(), fn_showItem: jest.fn(),
         fn_pickMapPoint: jest.fn(() => () => {}),
         fn_enableDrawMarker: jest.fn(),
-        fn_enableDrawLine: jest.fn(),
-        fn_enableDrawCircle: jest.fn(),
-        fn_enableDrawPolygon: jest.fn(),
-        fn_enableDrawRectangle: jest.fn(),
     },
 }));
 jest.mock('../js_opVerify.js', () => ({ js_opVerify: { fn_findings: () => [] } }));
@@ -100,11 +96,17 @@ describe('op map editor — geoman toolbar draws (MP-0368)', () => {
         expect(fn_snap().op.missions.solo.m1.steps).toHaveLength(2);
     });
 
-    test('a polygon commits one fence and opens its menu', () => {
+    test('a toolbar polygon is hidden and changes nothing; the panel tool commits one fence', () => {
         fn_load({ ...c_base, roles: { solo: { count: 1, vehicle: 'copter' } } });
-        js_opMapEditor.fn_onToolbarDraw({ ...fn_poly(), getBounds: () => ({ getCenter: () => ({ lat: 30, lng: 31 }) }) });
+        const c_before = fn_snap().op;
+        js_opMapEditor.fn_onToolbarDraw(fn_poly());
+        expect(fn_snap().op).toBe(c_before);
+
+        js_opMapEditor.fn_onShapeCreated({
+            ...fn_poly(), options: { deOpMapEdit: 'fence' },
+            getBounds: () => ({ getCenter: () => ({ lat: 30, lng: 31 }) }),
+        });
         expect(fn_snap().op.fences).toHaveLength(1);
-        expect(fn_snap().op.fences[0].shape).toBe('polygon');
         expect(js_opMapEditor.fn_openMenu).toHaveBeenCalledTimes(1);
     });
 
