@@ -8,6 +8,8 @@
  * store-side edits). No Leaflet needed — the predicate reads the plan
  * manager and the op doc only.
  */
+import L from 'leaflet';
+
 import { js_leafletmap } from '../../maps/js_leafletmap.js';
 import { js_opMapEditor } from '../js_op_map_editor.js';
 import { js_opStore } from '../../core/mission/workspace/opStore';
@@ -236,5 +238,120 @@ describe('op map editor — Library template-param capture + ghost preview', () 
         js_leafletmap.m_Map = null;
         expect(js_opMapEditor.fn_armParamPick('poly', jest.fn())).toBe(false);
         expect(js_opMapEditor.fn_previewTemplateDoc(OP)).toBe(false);
+    });
+});
+
+describe('op map editor — a drag from a finding moves the waypoint (MP-0384)', () => {
+    const C_WP = [30, 31];
+    let m_map, m_wp, m_near, m_finding, m_dragEnds;
+
+    const fn_mouse = (p_target, p_type, p_pt) => {
+        const c_event = new MouseEvent(p_type, {
+            bubbles: true, cancelable: true, button: 0, clientX: p_pt.x, clientY: p_pt.y,
+        });
+        Object.defineProperty(c_event, 'which', { value: 1 });
+        p_target.dispatchEvent(c_event);
+    };
+    const fn_pointOf = (p_mark) => m_map.latLngToContainerPoint(p_mark.getLatLng());
+
+    beforeEach(() => {
+        // jsdom leaves `which` at 0; Leaflet's Draggable reads it on every press
+        const c_proto = window.MouseEvent.prototype;
+        Object.defineProperty(c_proto, 'which', { configurable: true, get() { return this.button + 1; } });
+        const c_el = document.createElement('div');
+        document.body.appendChild(c_el);
+        m_map = L.map(c_el, { zoomAnimation: false, fadeAnimation: false }).setView(C_WP, 15);
+        js_leafletmap.m_Map = m_map;
+        js_leafletmap.fn_CreateMarker = (p_i, p_t, p_a, p_drag) => L.marker([0, 0], {
+            icon: L.divIcon({ iconSize: [16, 16] }), draggable: p_drag === true,
+        }).addTo(m_map);
+        m_wp = js_leafletmap.fn_CreateMarker(null, '', null, true).setLatLng(C_WP);
+        m_wp.m_opRef = { role: 'solo', mid: 'm1', index: 0, step: 'w', hold: false };
+        m_dragEnds = 0;
+        js_opMapEditor.fn_bindStepMarker(m_wp, 'solo.m1', 0, true);
+        m_wp.on('dragend', () => { m_dragEnds += 1; });
+        js_opMapEditor.m_steps.set('stp:solo.m1.0', m_wp);
+        // a second waypoint well outside the reach of the press
+        m_near = js_leafletmap.fn_CreateMarker(null, '', null, true).setLatLng([30.05, 31.05]);
+        js_opMapEditor.m_steps.set('stp:solo.m1.1', m_near);
+        js_opStore.fn_dispatch({
+            type: 'load',
+            op: {
+                fileType: 'de_operation', schema: 'de.operation/2', op: 't',
+                roles: { solo: { count: 1, vehicle: 'copter' } },
+                missions: { solo: { m1: { trigger: 'op.start', end: 'hold', steps: [
+                    { id: 'w', nav: 'wp', pos: [C_WP[0], C_WP[1], 40] },
+                ] } } },
+            },
+        });
+        js_opMapEditor.fn_syncFindings([{
+            rule: 'GEO-002', sev: 'error', msg: 'leg leaves op.area', path: 'p',
+            where: { role: 'solo', mission: 'm1', step: 'w' },
+        }], js_opStore.fn_getSnapshot().op);
+        m_finding = [...js_opMapEditor.m_findings.values()][0];
+    });
+
+    afterEach(() => {
+        for (const c_group of [js_opMapEditor.m_steps, js_opMapEditor.m_findings]) c_group.clear();
+        js_opMapEditor.m_dragging.clear();
+        m_map.remove();
+        js_leafletmap.m_Map = null;
+        delete window.MouseEvent.prototype.which;
+    });
+
+    test('a drag on the finding moves the waypoint, hides findings, then brings them back', async () => {
+        const c_start = fn_pointOf(m_finding);
+        const c_mapPos = m_map.getCenter();
+        fn_mouse(m_finding.getElement(), 'mousedown', c_start);
+        fn_mouse(document.body, 'mousemove', c_start.add([40, 25]));
+        expect(js_opMapEditor.m_dragging.has('stp:solo.m1.0')).toBe(true);
+        expect(m_finding.getElement().style.pointerEvents).toBe('none');
+        expect(m_finding.options.opacity).toBe(0);
+        await new Promise((r) => { setTimeout(r, 50); });
+        fn_mouse(document.body, 'mouseup', c_start.add([40, 25]));
+
+        expect(m_dragEnds).toBe(1);
+        expect(m_wp.getLatLng().lat).not.toBeCloseTo(C_WP[0], 5);
+        expect(m_map.getCenter()).toEqual(c_mapPos);
+        expect(m_finding.options.opacity).toBe(1);
+        expect(m_finding.getElement().style.pointerEvents).toBe('');
+        const c_pos = js_opStore.fn_getSnapshot().op.missions.solo.m1.steps[0].pos;
+        expect(c_pos[0]).not.toBeCloseTo(C_WP[0], 5);
+        await new Promise((r) => { setTimeout(r, 5); });
+    });
+
+    test('a click on the finding with no drag leaves the waypoint alone and still selects', () => {
+        const c_start = fn_pointOf(m_finding);
+        fn_mouse(m_finding.getElement(), 'mousedown', c_start);
+        fn_mouse(document.body, 'mouseup', c_start);
+        fn_mouse(m_finding.getElement(), 'click', c_start);
+        expect(m_dragEnds).toBe(0);
+        expect(m_wp.getLatLng().lat).toBe(C_WP[0]);
+        expect(js_opStore.fn_getSnapshot().selection).toMatchObject({ role: 'solo', mission: 'm1', step: 'w' });
+    });
+
+    test('the click that ends a finding drag does not reach the map', async () => {
+        const c_clicks = jest.fn();
+        document.addEventListener('click', c_clicks);
+        const c_start = fn_pointOf(m_finding);
+        fn_mouse(m_finding.getElement(), 'mousedown', c_start);
+        fn_mouse(document.body, 'mousemove', c_start.add([40, 25]));
+        fn_mouse(document.body, 'mouseup', c_start.add([40, 25]));
+        fn_mouse(m_map.getContainer(), 'click', c_start.add([40, 25]));
+        expect(c_clicks).not.toHaveBeenCalled();
+        await new Promise((r) => { setTimeout(r, 5); });
+        fn_mouse(m_map.getContainer(), 'click', c_start);
+        expect(c_clicks).toHaveBeenCalledTimes(1);
+        document.removeEventListener('click', c_clicks);
+    });
+
+    test('with no draggable waypoint nearby the press is left alone', () => {
+        m_wp.dragging.disable();
+        const c_start = fn_pointOf(m_finding);
+        expect(js_opMapEditor.fn_findingDragTarget(c_start)).toBe(null);
+        fn_mouse(m_finding.getElement(), 'mousedown', c_start);
+        fn_mouse(document.body, 'mousemove', c_start.add([40, 25]));
+        fn_mouse(document.body, 'mouseup', c_start.add([40, 25]));
+        expect(m_dragEnds).toBe(0);
     });
 });

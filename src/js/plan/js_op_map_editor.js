@@ -66,6 +66,8 @@ const CONST_STATIC_ICON = '/images/antenna.png';
 const CONST_ANCHOR_ICON = '/images/destination_g_32x32.png';
 const CONST_HOME_ICON = '/images/home_b_24x24.png';
 const CONST_FINDING_ERR_ICON = '/images/circle-bolt_r.png';
+// MP-0384 — a drag pressed on a finding takes the waypoint within this distance
+const CONST_FINDING_DRAG_PX = 30;
 const CONST_FINDING_WARN_ICON = '/images/circle-bolt_g.png';
 
 /** the fence types the draw tools can create (panel toolbar + menu). */
@@ -524,7 +526,10 @@ export class ClssOpMapEditor {
             const r = p_mark.m_opRef;
             this.fn_stepContextMenu(r, e.latlng, p_editable);
         });
-        p_mark.on('dragstart', () => this.m_dragging.add(c_key));
+        p_mark.on('dragstart', () => {
+            this.m_dragging.add(c_key);
+            this.fn_setFindingsHidden(true);
+        });
         p_mark.on('drag', () => {
             const r = p_mark.m_opRef;
             const c_ll = p_mark.getLatLng();
@@ -532,6 +537,7 @@ export class ClssOpMapEditor {
         });
         p_mark.on('dragend', () => {
             this.m_dragging.delete(c_key);
+            this.fn_setFindingsHidden(false);
             const r = p_mark.m_opRef;
             const c_latlng = p_mark.getLatLng();
             const c_step = this.fn_stepAt(r.role, r.mid, r.index);
@@ -1465,6 +1471,7 @@ export class ClssOpMapEditor {
                     });
                 });
                 c_mark.bindTooltip(fn_esc(c_label));
+                L.DomEvent.on(c_mark.getElement(), 'mousedown', (e) => this.fn_onFindingMouseDown(e));
                 this.m_findings.set(c_key, c_mark);
             } else {
                 c_mark.m_opFinding = c_f;
@@ -1473,6 +1480,64 @@ export class ClssOpMapEditor {
             c_mark.setLatLng(fn_ll(c_f.pos));
         }
         this.fn_pruneGroup(this.m_findings, c_seen);
+    }
+
+    /** a waypoint drag clears the findings off the map until it ends. */
+    fn_setFindingsHidden(p_hidden) {
+        for (const c_mark of this.m_findings.values()) {
+            c_mark.setOpacity(p_hidden ? 0 : 1);
+            const c_el = c_mark.getElement();
+            if (c_el) c_el.style.pointerEvents = p_hidden ? 'none' : '';
+            if (p_hidden) c_mark.closeTooltip();
+        }
+    }
+
+    /** the nearest draggable waypoint or hold pin to a map container point. */
+    fn_findingDragTarget(p_point) {
+        const c_map = js_leafletmap.m_Map;
+        let c_best = null;
+        let c_bestDist = CONST_FINDING_DRAG_PX;
+        for (const c_group of [this.m_steps, this.m_holds]) {
+            for (const c_mark of c_group.values()) {
+                if (c_mark.dragging?.enabled() !== true) continue;
+                const c_dist = c_map.latLngToContainerPoint(c_mark.getLatLng()).distanceTo(p_point);
+                if (c_dist <= c_bestDist) {
+                    c_best = c_mark;
+                    c_bestDist = c_dist;
+                }
+            }
+        }
+        return c_best;
+    }
+
+    /**
+     * MP-0384 — findings sit on top of the smaller waypoint markers, so a
+     * press on one hands the drag to the waypoint under it. A press with
+     * no movement stays a click on the finding.
+     */
+    fn_onFindingMouseDown(p_event) {
+        if (p_event.button !== 0 || p_event.shiftKey) return;
+        const c_target = this.fn_findingDragTarget(
+            js_leafletmap.m_Map.mouseEventToContainerPoint(p_event));
+        if (c_target === null) return;
+        L.DomEvent.stopPropagation(p_event);
+        c_target.getElement().dispatchEvent(new MouseEvent('mousedown', {
+            bubbles: true, cancelable: true, button: 0,
+            clientX: p_event.clientX, clientY: p_event.clientY,
+        }));
+        // the release lands off the waypoint, so its click reaches the map,
+        // where an active marker tool would drop a stray waypoint
+        const fn_swallowClick = () => {
+            const fn_stop = (e) => L.DomEvent.stop(e);
+            document.addEventListener('click', fn_stop, true);
+            setTimeout(() => document.removeEventListener('click', fn_stop, true), 0);
+        };
+        c_target.once('dragend', fn_swallowClick);
+        const fn_onUp = () => {
+            document.removeEventListener('mouseup', fn_onUp);
+            c_target.off('dragend', fn_swallowClick);
+        };
+        document.addEventListener('mouseup', fn_onUp);
     }
 
     /* -------------------------------------------------------------- *
