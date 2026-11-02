@@ -28,6 +28,8 @@ import { js_opStore } from '../../../js/core/mission/workspace/opStore'
 import { js_operation } from '../../../js/plan/js_operation.js'
 import { js_allocCoord } from '../../../js/fleet/js_allocCoord.js'
 import '../../../js/plan/js_opChecks.js'   // U3 — live checks into state.checks
+import '../../../js/plan/js_op_fence_view.js'   // draws op.fences while the Map editor is not active
+import '../../../js/plan/js_op_alloc_view.js'   // draws assigned allocation sectors on the map
 import { fn_opHash } from '../../../js/core/mission/packageHash'
 import {
     fn_do_modal_alert,

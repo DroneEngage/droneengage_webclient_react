@@ -736,3 +736,34 @@ describe('ClssFlowView — role management on lane headers (MP-0369)', () => {
         expect(c_src).not.toMatch(/js_mapmission_planmanager/);
     });
 });
+
+
+describe('ClssFlowActions — action inspector on flight missions (MP-0375)', () => {
+    test('lists a nav step action; selecting it opens the form; an edit is one undo', () => {
+        const c_doc = {
+            fileType: 'de_operation', schema: 'de.operation/2', op: 'acts',
+            roles: { solo: { count: 1, vehicle: 'copter' } },
+            missions: { solo: { m1: {
+                trigger: 'op.start', end: 'hold',
+                steps: [{
+                    id: 'w', nav: 'wp', pos: [30, 31, 40],
+                    actions: [{ on: 'reached', do: 'camera.capture', with: { count: 1 } }],
+                }],
+            } } },
+        };
+        const { view } = renderFlow();
+        fn_loadExpanded(view, c_doc);
+        fn_dblclick(fn_block(view, 'm1'));
+        const c_row = view.querySelector('[data-role="action-row"]');
+        expect(c_row).not.toBeNull();
+        expect(c_row.getAttribute('data-action')).toBe('camera.capture');
+        act(() => { c_row.querySelector('[data-role="action-select"]').click(); });
+        expect(view.querySelector('[data-role="action-form"]')).not.toBeNull();
+
+        act(() => { js_operation.fn_updateActionWith('solo', 'm1', 0, 0, { count: 2 }); });
+        const fn_with = () => js_opStore.fn_getSnapshot().op.missions.solo.m1.steps[0].actions[0].with;
+        expect(fn_with()).toEqual({ count: 2 });
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(fn_with()).toEqual({ count: 1 });
+    });
+});

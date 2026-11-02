@@ -66,7 +66,8 @@ import {
     fn_flowLayout, fn_flowRemoveConsumer, fn_flowGateInsert, fn_flowNewMission,
     fn_flowPortPhase, fn_flowPortEnd,
 } from '../../../js/core/mission/workspace/flowLayout';
-import { fn_registryFromStub, fn_registryFromUnitCaps } from '../../../js/core/mission/capRegistry';
+import { fn_checkParams, fn_registryFromStub, fn_registryFromUnitCaps } from '../../../js/core/mission/capRegistry';
+import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
 import { fn_missionIsSensor } from '../../../js/core/mission/validate';
 import { fn_isPlaceRef, fn_placeGeometry } from '../../../js/core/mission/places/places';
 import opSchema from '../../../js/core/mission/operation.v2.schema.json';
@@ -2267,13 +2268,7 @@ function ClssFlowSteps(p_props) {
     const c_sensor = fn_missionIsSensor(c_mis);
     if (c_sensor === true) {
         const c_targets = Object.keys(p_props.op.missions?.[p_props.role] ?? {});
-        let c_registry;
-        const c_bound = (js_opDeploy.fn_binding() ?? {})[p_props.role] ?? [];
-        const c_unit = c_bound.length > 0
-            ? js_session.fn_getAndruavUnitList()?.fn_getUnit?.(c_bound[0]) : null;
-        const c_caps = c_unit?.m_Capabilities;
-        c_registry = (c_caps === null || c_caps === undefined)
-            ? fn_registryFromStub() : fn_registryFromUnitCaps(c_caps, c_unit.m_unitName);
+        const c_registry = fn_roleRegistry(p_props.role);
         return (
             <ClssSensorMissionEditor
                 p_role={p_props.role}
@@ -2332,6 +2327,71 @@ function ClssFlowSteps(p_props) {
             <div className="text-muted" data-role="flow-steps-note">
                 {fn_T('flowJumpMapTip', 'edit nav positions on the Map tab')}
             </div>
+            <ClssFlowActions role={p_props.role} mission={p_props.mission} p_ro={p_props.p_ro} />
+        </div>
+    );
+}
+
+/** the capability registry of the role's first bound unit, else the stub. */
+function fn_roleRegistry(p_role) {
+    const c_bound = (js_opDeploy.fn_binding() ?? {})[p_role] ?? [];
+    const c_unit = c_bound.length > 0
+        ? js_session.fn_getAndruavUnitList()?.fn_getUnit?.(c_bound[0]) : null;
+    const c_caps = c_unit?.m_Capabilities;
+    return (c_caps === null || c_caps === undefined)
+        ? fn_registryFromStub() : fn_registryFromUnitCaps(c_caps, c_unit.m_unitName);
+}
+
+/**
+ * MP-0375 — the mission's actions[] rows on nav steps: a status against the
+ * role's registry, and the selected row's parameters. Moved from the classic
+ * panel's action inspector.
+ */
+function ClssFlowActions(p_props) {
+    const [m_sel, setSel] = useState(null);   // 'stepIdx/actionIdx'
+    const c_t = (k, o) => i18n.t(k, { ns: 'capForm', ...o });
+    const c_rows = js_operation.fn_actionList(p_props.role)
+        .filter((r) => r.mission === p_props.mission);
+    if (c_rows.length === 0) return null;
+    const c_reg = fn_roleRegistry(p_props.role);
+    const c_selRow = c_rows.find((r) => `${r.stepIdx}/${r.actionIdx}` === m_sel) ?? null;
+    return (
+        <div className="mt-1" data-role="action-inspector">
+            <strong className="txt-theme-aware">{c_t('actions')}</strong>
+            <span className="text-muted ms-1" data-role="registry-source">
+                {c_t('validatedAgainst', {
+                    what: c_reg.source === 'unit' ? (c_reg.unit ?? 'unit') : c_t('stubLabel'),
+                })}</span>
+            {c_rows.map((row) => {
+                const c_key = `${row.stepIdx}/${row.actionIdx}`;
+                const c_act = c_reg.action(row.do);
+                let v_status = <span className="badge bg-success" data-role="status" title={c_t('actionOk')}>✓</span>;
+                if (c_act === undefined) {
+                    v_status = <span className="badge bg-secondary" data-role="status" title={c_t('notOnUnit')}>⊘</span>;
+                } else if (c_reg.source === 'unit' && c_act.src !== 'bridge'
+                    && fn_checkParams(c_act, row.with).errors.length > 0) {
+                    v_status = <span className="badge bg-danger" data-role="status" title={c_t('actionError')}>✕</span>;
+                }
+                return (
+                    <div key={'fa' + c_key} data-role="action-row" data-action={row.do}
+                        className="d-flex flex-wrap align-items-center gap-1 mt-1">
+                        {v_status}
+                        <button type="button" className="btn btn-link btn-sm p-0 align-baseline txt-theme-aware"
+                            data-role="action-select" title={c_t('selectToEdit')}
+                            onClick={() => setSel(m_sel === c_key ? null : c_key)}>
+                            {`${row.step} › ${row.do}`}</button>
+                        <span className="text-muted">{`on:${row.on}`}</span>
+                    </div>
+                );
+            })}
+            {c_selRow !== null && p_props.p_ro !== true && (
+                <div className="border-start border-info ps-2 mt-1" data-role="action-form">
+                    <ClssCapParamForm
+                        p_action={c_reg.action(c_selRow.do) ?? {}}
+                        p_value={c_selRow.with}
+                        p_onChange={(w) => js_operation.fn_updateActionWith(p_props.role,
+                            c_selRow.mission, c_selRow.stepIdx, c_selRow.actionIdx, w)} />
+                </div>)}
         </div>
     );
 }
