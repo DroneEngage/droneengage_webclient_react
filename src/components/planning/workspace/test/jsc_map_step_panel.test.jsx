@@ -131,7 +131,7 @@ describe('ClssMapStepPanel', () => {
             const c_manifest = c_res.package.manifest;
             const c_row = c_manifest.find((r) => r.event === 'wp1.reached');
             const c_wp = c_manifest.find((r) => r.step === 'w1');
-            expect(c_row.at_seq).toBe(c_wp.at_seq);
+            expect(c_row.at_seq).toBe(c_wp.seq);
             expect(c_row.on).toBe('reached');
         });
 
