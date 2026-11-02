@@ -73,13 +73,13 @@ export function ClssFindingsPanel({ p_onFinding }) {
             {fn_T('fpReady', 'Nothing blocks deploy')}</span>);
     }
 
-    const fn_card = (f, i) => {
+    const fn_line = (f, i) => {
         const c_warn = f.sev === 'warning';
         const c_where = fn_whereOf(f);
         // VER-002 = template checks never ran: the fix is right here
         const c_runChecks = f.rule === 'VER-002';
         return (
-            <div key={'fpc' + i} className={'fp-card ' + (c_warn ? 'fp-warn' : 'fp-err')}
+            <div key={'fpc' + i} className={'fp-line ' + (c_warn ? 'fp-warn' : 'fp-err')}
                 data-role="finding-row" data-rule={f.rule} data-sev={f.sev}>
                 <div className="fp-msg">{f.msg}</div>
                 <div className="fp-meta">
@@ -127,7 +127,7 @@ export function ClssFindingsPanel({ p_onFinding }) {
                 </button>
             </div>
 
-            {c_todo.length > 0 && <div className="fp-cards">{c_todo.map(fn_card)}</div>}
+            {c_todo.length > 0 && <div className="fp-lines">{c_todo.map(fn_line)}</div>}
 
             {(c_notes.length > 0 || c_skipped.length > 0) && (
                 <div className="fp-notes">

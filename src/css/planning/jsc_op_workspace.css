@@ -11,24 +11,18 @@
 .fp-status-warn { color: #ffd43b; }
 .fp-status-ok { color: #63e6be; }
 
-.fp-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 8px;
-}
-.fp-card {
-    background: rgba(16, 22, 34, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+.fp-line {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
+    padding: 4px 8px;
     border-left: 3px solid #ff6b6b;
-    border-radius: 0 8px 8px 0;
-    padding: 8px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
-.fp-card.fp-warn { border-left-color: #ffd43b; }
+.fp-line.fp-warn { border-left-color: #ffd43b; }
 .fp-msg { color: #e9ecef; }
-.fp-meta { display: flex; gap: 8px; margin-top: 4px; font-size: 14px; }
+.fp-meta { display: flex; gap: 8px; font-size: 14px; }
 .fp-where { color: #74c0fc; }
 .fp-rule { color: #868e96; font-family: monospace; font-size: 14px; }
-.fp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.fp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 .fp-ack { display: flex; align-items: center; gap: 4px; color: #adb5bd; font-size: 14px; }
 
 .fp-notes { margin-top: 8px; }
