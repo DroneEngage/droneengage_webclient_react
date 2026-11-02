@@ -728,6 +728,8 @@
     "fpSkipped": "{{count}} vérification(s) ignorée(s) : {{reasons}}",
     "mapGrpOperation": "Opération",
     "mapAreaShort": "zone",
+    "mapSurveyShort": "relevé",
+    "mapDrawSurveyTip": "dessiner une limite et la remplir de points en zigzag",
     "mapMissionColorTip": "couleur de la mission : la ligne prend cette couleur, ses points la couleur opposée",
     "mapMissionSection": "Missions ({{n}})",
     "mapMissionSteps": "{{n}} étapes",

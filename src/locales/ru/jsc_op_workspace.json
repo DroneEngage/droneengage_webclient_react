@@ -728,6 +728,8 @@
     "fpSkipped": "пропущено проверок: {{count}}: {{reasons}}",
     "mapGrpOperation": "Операция",
     "mapAreaShort": "зона",
+    "mapSurveyShort": "съёмка",
+    "mapDrawSurveyTip": "нарисовать границу и заполнить её точками зигзагом",
     "mapMissionColorTip": "цвет миссии: линия получает этот цвет, её точки — противоположный",
     "mapMissionSection": "Миссии ({{n}})",
     "mapMissionSteps": "шагов: {{n}}",

@@ -728,6 +728,8 @@
     "fpSkipped": "{{count}} comprobación(es) omitida(s): {{reasons}}",
     "mapGrpOperation": "Operación",
     "mapAreaShort": "área",
+    "mapSurveyShort": "topografía",
+    "mapDrawSurveyTip": "dibuja un borde y llénalo con puntos en zigzag",
     "mapMissionColorTip": "color de la misión: la línea toma este color y sus puntos el opuesto",
     "mapMissionSection": "Misiones ({{n}})",
     "mapMissionSteps": "{{n}} pasos",

@@ -18,6 +18,7 @@ import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
 import { js_patternLayer } from '../../../js/plan/js_pattern_layer.js';
+import { js_surveyManager } from '../../../js/plan/js_survey_manager.js';
 import { fn_mapArea, fn_mapLayerLegend } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_patternGate } from '../../../js/core/mission/workspace/patternProjection';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
@@ -269,6 +270,12 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                     onClick={() => fn_arm(fn_T('mapGrpOperation', 'Operation'), fn_T('mapAreaShort', 'area'),
                         () => js_opMapEditor.fn_drawArea())}>
                     <i className="bi bi-bounding-box me-1"></i>{fn_T('mapAreaShort', 'area')}</button>
+                <button type="button" className="btn btn-outline-info"
+                    data-role="map-draw-survey"
+                    title={fn_T('mapDrawSurveyTip', 'draw a border and fill it with zigzag waypoints')}
+                    onClick={() => fn_arm(fn_T('mapGrpOperation', 'Operation'), fn_T('mapSurveyShort', 'survey'),
+                        () => js_surveyManager.fn_startDraw())}>
+                    <i className="bi bi-grid-3x3-gap me-1"></i>{fn_T('mapSurveyShort', 'survey')}</button>
                 <ClssToolMenu p_role="map-menu-fence" p_icon="bi-pentagon" p_label={c_grpFence}>
                     <button type="button" className="dropdown-item"
                         data-role="map-draw-fence-poly"

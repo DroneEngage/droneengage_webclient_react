@@ -102,6 +102,7 @@ export function subscribeDialog(onChange) {
 export const js_dialogs = {
     // --- Simple modal dialogs (props passed straight through) ---
     fn_showAlertDialog(props) { fn_openDialog('alertDialog', props); },
+    fn_showSurveyDialog(props) { fn_openDialog('surveyDialog', props); },
     fn_showConfirmationDialog(props) { fn_openDialog('confirmationDialog', props); },
     fn_showInputDialog(props) { fn_openDialog('inputDialog', props); },
     fn_showApplyAllDialog(props) { fn_openDialog('applyAllDialog', props); },
