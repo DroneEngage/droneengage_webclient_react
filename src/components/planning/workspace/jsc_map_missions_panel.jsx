@@ -63,9 +63,17 @@ function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_viewOp, p_roles, 
         <div data-role="map-mission" data-mission={`${p_role}.${p_mission}`}>
             <div className={'ws-row ws-mission-row' + (c_selected ? ' ws-mission-selected' : '')}
                 style={{ borderLeftColor: c_color }}
+                role="button" tabIndex={0}
                 onClick={() => js_opStore.fn_dispatch({
                     type: 'select', selection: { role: p_role, mission: p_mission },
-                })}>
+                })}
+                onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    js_opStore.fn_dispatch({
+                        type: 'select', selection: { role: p_role, mission: p_mission },
+                    });
+                }}>
                 <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
                     data-role="mission-toggle" disabled={c_cur === null}
                     aria-expanded={c_showEditor}
