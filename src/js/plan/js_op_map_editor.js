@@ -22,6 +22,8 @@
  * they are not op data.
  */
 import L from 'leaflet';
+
+import { js_surveyManager } from './js_survey_manager.js';
 import i18n from '../i18n.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
@@ -1081,6 +1083,11 @@ export class ClssOpMapEditor {
 
     /** a drawn shape (area or fence) finished — one store action. */
     fn_onShapeCreated(p_layer) {
+        // MP-0400 — a survey border stays on the map: it is not a store shape
+        if (js_surveyManager.fn_isSurveyBorder(p_layer)) {
+            js_surveyManager.fn_onBorderDrawn(p_layer);
+            return;
+        }
         // the drawn artefact is scaffolding — the store paints the real
         // one; hide it even when inactive so an armed draw finished after
         // a tab switch cannot leave a stray shape behind.
@@ -1995,6 +2002,7 @@ export class ClssOpMapEditor {
 
     fn_clearAll() {
         this.m_dragging.clear();
+        js_surveyManager.fn_removeBorders();
         for (const c_group of [this.m_tracks, this.m_steps, this.m_holds,
             this.m_patterns, this.m_fences, this.m_statics, this.m_footprints,
             this.m_findings, this.m_preview]) {
