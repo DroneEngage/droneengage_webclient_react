@@ -4,7 +4,7 @@
  * 'Legacy role tools' (the classic planner shows them as before). */
 
 /* ---- findings drawer (jsc_findings_panel.jsx) ------------------------- */
-.fp { font-size: 13px; color: #ced4da; }
+.fp { font-size: 15px; color: #ced4da; }
 .fp-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
 .fp-status { font-weight: 500; }
 .fp-status-err { color: #ff6b6b; }
@@ -25,11 +25,11 @@
 }
 .fp-card.fp-warn { border-left-color: #ffd43b; }
 .fp-msg { color: #e9ecef; }
-.fp-meta { display: flex; gap: 8px; margin-top: 4px; font-size: 12px; }
+.fp-meta { display: flex; gap: 8px; margin-top: 4px; font-size: 14px; }
 .fp-where { color: #74c0fc; }
-.fp-rule { color: #868e96; font-family: monospace; font-size: 11px; }
+.fp-rule { color: #868e96; font-family: monospace; font-size: 14px; }
 .fp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.fp-ack { display: flex; align-items: center; gap: 4px; color: #adb5bd; font-size: 12px; }
+.fp-ack { display: flex; align-items: center; gap: 4px; color: #adb5bd; font-size: 14px; }
 
 .fp-notes { margin-top: 8px; }
 .fp-note-list { list-style: none; padding: 0; margin: 4px 0 0; }
@@ -37,7 +37,7 @@
     display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline;
     padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
-.fp-skipped { color: #868e96; font-size: 12px; }
+.fp-skipped { color: #868e96; font-size: 14px; }
 
 /* ---- Map tab toolbars ------------------------------------------------- */
 .ws-toolbar {
@@ -49,23 +49,23 @@
     background: rgba(16, 22, 34, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 8px;
-    font-size: 13px;
+    font-size: 15px;
 }
 .ws-tgroup { display: flex; align-items: center; gap: 4px; }
-.ws-tlabel { color: #868e96; font-size: 11px; margin-right: 2px; }
+.ws-tlabel { color: #868e96; font-size: 14px; margin-right: 2px; }
 .ws-toolbar > .btn, .ws-toolbar .ws-menu > .btn, .ws-toolbar [data-role="map-goto-area"] {
-    min-height: 34px;
-    padding: 4px 12px;
-    font-size: 13px;
+    min-height: 38px;
+    padding: 4px 14px;
+    font-size: 15px;
 }
 .ws-toolbar { gap: 8px; }
 .ws-menu { position: relative; display: inline-block; }
 .ws-menu-slot:empty { display: none; }
 .ws-menu-list { min-width: 240px; padding: 6px 0; z-index: 1000; }
 .ws-menu-end { right: 0; left: auto; }
-.ws-menu-list .dropdown-item { font-size: 13px; padding: 6px 12px; }
+.ws-menu-list .dropdown-item { font-size: 15px; padding: 7px 14px; }
 .ws-menu-form { display: flex; flex-direction: column; gap: 6px; padding: 6px 12px; }
-.ws-menu-note { padding: 6px 12px; font-size: 12px; color: #868e96; white-space: normal; }
+.ws-menu-note { padding: 6px 14px; font-size: 14px; color: #868e96; white-space: normal; }
 
 .ws-draw-strip {
     display: flex;
@@ -78,7 +78,7 @@
     border: 1px solid rgba(255, 212, 59, 0.4);
     border-radius: 8px;
     color: #ffd43b;
-    font-size: 13px;
+    font-size: 15px;
 }
 
 .ws-section {
@@ -87,7 +87,7 @@
     background: rgba(16, 22, 34, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 8px;
-    font-size: 13px;
+    font-size: 15px;
 }
 .ws-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
 .ws-row {
@@ -98,12 +98,12 @@
     padding: 6px 0;
     border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
-.ws-row-field { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: #adb5bd; font-size: 12px; }
+.ws-row-field { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: #adb5bd; font-size: 14px; }
 
 .ws-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
 .ws-field { min-width: 0; }
 .ws-field-row { display: flex; align-items: center; gap: 4px; }
-.ws-flabel { display: block; margin-bottom: 3px; color: #adb5bd; font-size: 12px; }
+.ws-flabel { display: block; margin-bottom: 3px; color: #adb5bd; font-size: 14px; }
 
 .ws-findings-line {
     display: flex;
@@ -111,7 +111,7 @@
     width: 100%;
     padding: 8px 12px;
     text-align: start;
-    font-size: 13px;
+    font-size: 15px;
     color: #ced4da;
     background: rgba(16, 22, 34, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -120,3 +120,11 @@
 
 
 /* the classic AI row moves into the map toolbar (jsc_op_map_panel.jsx) */
+
+/* readable text across the workspace; the global .smaller2 stays as it is */
+.ws-map .btn-sm, .ws-map .form-control-sm, .ws-map .form-select-sm { font-size: 15px; }
+.ws-map .smaller2, .ws-map small, .ws-map .badge { font-size: 14px; }
+[data-role="workspace-header"] .btn-sm,
+[data-role="workspace-header"] small,
+[data-role="workspace-header"] .badge { font-size: 14px; }
+[data-role="findings-drawer"] .btn-sm { font-size: 14px; }
