@@ -183,11 +183,11 @@ describe('Map panel — fence rows line up (MP-0396)', () => {
         const [c_circle, c_poly] = c_rows;
         expect(c_circle.children[1].textContent).toBe('');
         expect(c_poly.children[1].querySelector('[data-role="fence-roles"]').textContent).toBe('solo');
-        expect(c_circle.children[4].querySelector('[data-role="fence-max-dist"]')).toBeNull();
-        expect(c_poly.children[4].querySelector('[data-role="fence-max-dist"]')).not.toBeNull();
+        expect(c_circle.children[2].querySelector('[data-role="fence-max-dist"]')).toBeNull();
+        expect(c_poly.children[2].querySelector('[data-role="fence-max-dist"]')).not.toBeNull();
         for (const c_row of c_rows) {
-            expect(c_row.children[2].querySelector('[data-role="fence-keep-toggle"]')).not.toBeNull();
-            expect(c_row.children[3].querySelector('[data-role="fence-hard-toggle"]')).not.toBeNull();
+            expect(c_row.children[3].querySelector('[data-role="fence-keep-toggle"]')).not.toBeNull();
+            expect(c_row.children[4].querySelector('[data-role="fence-hard-toggle"]')).not.toBeNull();
         }
     });
 

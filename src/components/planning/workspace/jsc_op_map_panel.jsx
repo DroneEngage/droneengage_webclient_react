@@ -416,6 +416,21 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                                     {f.roles.join(',')}</span>)}
                             </div>
                             <div className="ws-fence-cell">
+                            {f.shape !== 'circle' && f.shape !== undefined && (
+                                <label className="ws-row-field">{fn_T('mapFenceDistLabel', 'max m')}
+                                <input type="number" min="0" step="1"
+                                    key={'fd' + f.id + ':' + (f.max_dist_m ?? 0)}
+                                    className="form-control form-control-sm" style={{ width: '72px' }}
+                                    data-role="fence-max-dist"
+                                    title={fn_T('mapFenceDistTip', 'allowed distance from the fence, in metres (0 = none)')}
+                                    defaultValue={f.max_dist_m ?? 0}
+                                    onBlur={(e) => {
+                                        const c_dist = parseFloat(e.target.value);
+                                        const c_next = (Number.isFinite(c_dist) && c_dist > 0) ? c_dist : undefined;
+                                        if (c_next !== f.max_dist_m) fn_fencePatch(f, { max_dist_m: c_next });
+                                    }} /></label>)}
+                            </div>
+                            <div className="ws-fence-cell">
                             <button type="button" data-role="fence-keep-toggle"
                                 className={'btn btn-sm w-100 '
                                     + (f.keep === 'outside' ? 'btn-outline-danger'
@@ -440,21 +455,6 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                                 onClick={() => fn_fencePatch(f, { hard: !(f.hard === true) })}>
                                 {fn_T('mapFenceHard', 'hard')}
                             </button>
-                            </div>
-                            <div className="ws-fence-cell">
-                            {f.shape !== 'circle' && f.shape !== undefined && (
-                                <label className="ws-row-field">{fn_T('mapFenceDistLabel', 'max m')}
-                                <input type="number" min="0" step="1"
-                                    key={'fd' + f.id + ':' + (f.max_dist_m ?? 0)}
-                                    className="form-control form-control-sm" style={{ width: '72px' }}
-                                    data-role="fence-max-dist"
-                                    title={fn_T('mapFenceDistTip', 'allowed distance from the fence, in metres (0 = none)')}
-                                    defaultValue={f.max_dist_m ?? 0}
-                                    onBlur={(e) => {
-                                        const c_dist = parseFloat(e.target.value);
-                                        const c_next = (Number.isFinite(c_dist) && c_dist > 0) ? c_dist : undefined;
-                                        if (c_next !== f.max_dist_m) fn_fencePatch(f, { max_dist_m: c_next });
-                                    }} /></label>)}
                             </div>
                         </div>))}
                     </div>
