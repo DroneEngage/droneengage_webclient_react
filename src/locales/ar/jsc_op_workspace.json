@@ -802,5 +802,11 @@
     "mapStepAltTip": "الارتفاع بالأمتار",
     "mapStepFrameTip": "مرجع الارتفاع: نسبة إلى نقطة الانطلاق أو مطلق أو فوق التضاريس",
     "mapStepDelete": "حذف",
-    "mapStepDeleteTip": "حذف هذه الخطوة — يعيدها Ctrl+Z"
+    "mapStepDeleteTip": "حذف هذه الخطوة — يعيدها Ctrl+Z",
+    "mapStepEmit": "عند الوصول، أطلق",
+    "mapStepEmitTip": "أحداث تُطلق عند وصول الطائرة إلى نقطة المسار هذه",
+    "mapStepEmitRemoveTip": "إيقاف إطلاق هذا الحدث هنا",
+    "mapStepEmitName": "area.event",
+    "mapStepEmitNameTip": "حدث معلن أو اسم جديد بنقطة مثل wp2.reached",
+    "mapStepEmitAdd": "إضافة"
 }

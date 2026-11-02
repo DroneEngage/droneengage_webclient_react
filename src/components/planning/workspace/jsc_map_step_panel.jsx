@@ -4,10 +4,11 @@
  * js_opMapEditor.fn_dispatchOp, so a refusal lands in the diag line and
  * Ctrl+Z undoes it.
  */
-import React from 'react';
+import React, { useState } from 'react';
 
 import i18n from '../../../js/i18n.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
+import { fn_mapNewStepId } from '../../../js/core/mission/workspace/mapProjection';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
@@ -31,6 +32,75 @@ function ClssStepNumber({ p_role, p_value, p_title, p_step, p_onCommit, p_width 
             className="form-control form-control-sm py-0" style={{ width: p_width }}
             onBlur={(e) => fn_commit(e.target)}
             onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }} />
+    );
+}
+
+/**
+ * The emit steps directly after the waypoint fire when it is reached. Adding
+ * one is a single commit, so declaring a new event and inserting its step
+ * undo together.
+ */
+function ClssStepEmits({ p_op, p_role, p_mission, p_index, p_steps }) {
+    const [m_name, setName] = useState('');
+    const c_emits = [];
+    for (let i = p_index + 1; i < p_steps.length && typeof p_steps[i]?.emit === 'string'; ++i) {
+        c_emits.push({ index: i, event: p_steps[i].emit });
+    }
+    const c_listId = `map-step-events-${p_role}-${p_mission}`;
+    const fn_add = () => {
+        const c_event = m_name.trim();
+        if (c_event === '') return;
+        const c_mission = p_op.missions[p_role][p_mission];
+        const c_stepsNext = [...p_steps];
+        c_stepsNext.splice(p_index + 1 + c_emits.length, 0,
+            { id: fn_mapNewStepId(c_mission, 'emit'), emit: c_event });
+        const c_declare = p_op.events?.[c_event] === undefined && !/^v1\.\d+$/.test(c_event);
+        const c_res = js_opMapEditor.fn_dispatchOp({
+            type: 'commit',
+            op: {
+                ...p_op,
+                ...(c_declare ? { events: { ...(p_op.events ?? {}), [c_event]: {} } } : {}),
+                missions: {
+                    ...p_op.missions,
+                    [p_role]: {
+                        ...p_op.missions[p_role],
+                        [p_mission]: { ...c_mission, steps: c_stepsNext },
+                    },
+                },
+            },
+        });
+        if (c_res?.ok === true) setName('');
+    };
+    return (
+        <div className="d-flex flex-wrap align-items-center gap-1 w-100" data-role="map-step-emits">
+            <span className="ws-tlabel"
+                title={fn_T('mapStepEmitTip', 'events fired when the drone reaches this waypoint')}>
+                {fn_T('mapStepEmit', 'on reached, emit')}</span>
+            {c_emits.map((e) => (
+                <span key={'em' + e.index} data-role="map-step-emit" data-event={e.event}
+                    className="badge bg-dark border border-secondary d-inline-flex align-items-center gap-1">
+                    {e.event}
+                    <button type="button" className="btn btn-link btn-sm p-0 text-danger"
+                        data-role="map-step-emit-remove"
+                        title={fn_T('mapStepEmitRemoveTip', 'stop emitting this event here')}
+                        onClick={() => js_opMapEditor.fn_dispatchOp({
+                            type: 'deleteStep', role: p_role, mission: p_mission, index: e.index,
+                        })}>×</button>
+                </span>))}
+            <input type="text" className="form-control form-control-sm py-0" style={{ width: '150px' }}
+                data-role="map-step-emit-name" list={c_listId}
+                placeholder={fn_T('mapStepEmitName', 'area.event')}
+                title={fn_T('mapStepEmitNameTip', 'a declared event, or a new dotted name such as wp2.reached')}
+                value={m_name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') fn_add(); }} />
+            <datalist id={c_listId}>
+                {Object.keys(p_op.events ?? {}).map((n) => <option key={'ev' + n} value={n} />)}
+            </datalist>
+            <button type="button" className="btn btn-outline-info btn-sm py-0"
+                data-role="map-step-emit-add" disabled={m_name.trim() === ''} onClick={fn_add}>
+                {fn_T('mapStepEmitAdd', 'Add')}</button>
+        </div>
     );
 }
 
@@ -103,6 +173,9 @@ export function ClssMapStepPanel({ p_state }) {
                 title={fn_T('mapStepDeleteTip', 'delete this step — Ctrl+Z restores it')}
                 onClick={fn_delete}>
                 {fn_T('mapStepDelete', 'Delete')}</button>
+            <ClssStepEmits key={`${c_sel.role}.${c_sel.mission}.${c_step.id}`}
+                p_op={p_state.op} p_role={c_sel.role} p_mission={c_sel.mission}
+                p_index={c_index} p_steps={c_steps} />
         </div>
     );
 }

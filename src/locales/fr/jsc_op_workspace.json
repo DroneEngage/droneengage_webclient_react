@@ -802,5 +802,11 @@
     "mapStepAltTip": "altitude en mètres",
     "mapStepFrameTip": "référence d'altitude : relative au départ, absolue ou au-dessus du terrain",
     "mapStepDelete": "Supprimer",
-    "mapStepDeleteTip": "supprimer cette étape ; Ctrl+Z la rétablit"
+    "mapStepDeleteTip": "supprimer cette étape ; Ctrl+Z la rétablit",
+    "mapStepEmit": "à l'arrivée, émettre",
+    "mapStepEmitTip": "événements émis quand le drone atteint ce waypoint",
+    "mapStepEmitRemoveTip": "ne plus émettre cet événement ici",
+    "mapStepEmitName": "area.event",
+    "mapStepEmitNameTip": "un événement déclaré ou un nouveau nom avec point, comme wp2.reached",
+    "mapStepEmitAdd": "Ajouter"
 }

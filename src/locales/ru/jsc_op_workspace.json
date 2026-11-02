@@ -802,5 +802,11 @@
     "mapStepAltTip": "высота в метрах",
     "mapStepFrameTip": "система высоты: от дома, абсолютная или над рельефом",
     "mapStepDelete": "Удалить",
-    "mapStepDeleteTip": "удалить шаг; Ctrl+Z вернёт его"
+    "mapStepDeleteTip": "удалить шаг; Ctrl+Z вернёт его",
+    "mapStepEmit": "при достижении, отправить",
+    "mapStepEmitTip": "события при достижении дроном этой точки",
+    "mapStepEmitRemoveTip": "больше не отправлять здесь это событие",
+    "mapStepEmitName": "area.event",
+    "mapStepEmitNameTip": "объявленное событие или новое имя с точкой, например wp2.reached",
+    "mapStepEmitAdd": "Добавить"
 }

@@ -8,6 +8,7 @@ import '../../../../js/i18n.js';
 import { ClssMapStepPanel } from '../jsc_map_step_panel.jsx';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { useOpStore } from '../../../../js/hooks/useOpStore.js';
+import { compileOperation } from '../../../../js/core/mission/compile';
 
 window.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -95,5 +96,59 @@ describe('ClssMapStepPanel', () => {
         expect(m_view.querySelector('[data-role="map-step-panel"]')).toBeNull();
         act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
         expect(fn_steps().map((s) => s.id)).toEqual(['to', 'w1', 'w2']);
+    });
+
+    describe('emit on reached', () => {
+        const fn_typeEmit = (p_name) => act(() => {
+            const c_el = m_view.querySelector('[data-role="map-step-emit-name"]');
+            INPUT_SETTER.call(c_el, p_name);
+            c_el.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        const fn_add = () => act(() => {
+            m_view.querySelector('[data-role="map-step-emit-add"]').click();
+        });
+        const fn_op = () => js_opStore.fn_getSnapshot().op;
+
+        test('declares the event and inserts the step after the waypoint in one undo', () => {
+            fn_select('w1');
+            fn_typeEmit('wp1.reached');
+            fn_add();
+            expect(fn_steps().map((s) => s.emit ?? s.id)).toEqual(['to', 'w1', 'wp1.reached', 'w2']);
+            expect(fn_op().events['wp1.reached']).toBeDefined();
+            expect(m_view.querySelector('[data-role="map-step-emit"]').getAttribute('data-event'))
+                .toBe('wp1.reached');
+            act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+            expect(fn_steps()).toHaveLength(3);
+            expect(fn_op().events?.['wp1.reached']).toBeUndefined();
+        });
+
+        test('compiles with the emit anchored to that waypoint, reached', () => {
+            fn_select('w1');
+            fn_typeEmit('wp1.reached');
+            fn_add();
+            const c_res = compileOperation(fn_op(), { role: 'solo', vehicle: 'copter' });
+            expect(c_res.ok).toBe(true);
+            const c_manifest = c_res.package.manifest;
+            const c_row = c_manifest.find((r) => r.event === 'wp1.reached');
+            const c_wp = c_manifest.find((r) => r.step === 'w1');
+            expect(c_row.at_seq).toBe(c_wp.at_seq);
+            expect(c_row.on).toBe('reached');
+        });
+
+        test('remove deletes only the emit step', () => {
+            fn_select('w1');
+            fn_typeEmit('wp1.reached');
+            fn_add();
+            act(() => { m_view.querySelector('[data-role="map-step-emit-remove"]').click(); });
+            expect(fn_steps().map((s) => s.id)).toEqual(['to', 'w1', 'w2']);
+        });
+
+        test('a reserved name is refused and changes nothing', () => {
+            fn_select('w1');
+            const c_before = fn_op();
+            fn_typeEmit('op.start');
+            fn_add();
+            expect(fn_op()).toBe(c_before);
+        });
     });
 });
