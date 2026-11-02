@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client';
 import '../../../../js/i18n.js';
 import * as js_session from '../../../../js/state/session.js';
 import fixtureA from '../../../../js/plan/test/__fixtures__/de_v1_A_legacy.json';
-import { fn_do_modal_alert, fn_do_modal_confirmation, fn_do_modal_apply_all, fn_do_modal_class_pick } from '../../../../js/app/js_main.js';
+import { fn_do_modal_alert, fn_do_modal_confirmation, fn_do_modal_class_pick } from '../../../../js/app/js_main.js';
 import { ClssOperationPanel } from '../jsc_ctrl_operation_panel.jsx';
 import { js_operation } from '../../../../js/plan/js_operation.js';
 import { AndruavClientFacade } from '../../../../js/protocol/server_comm/js_andruav_facade.js';
@@ -20,7 +20,6 @@ jest.mock('../../../../js/app/js_main.js', () => ({
     fn_do_modal_alert: jest.fn(),
     fn_do_modal_confirmation: jest.fn(),
     fn_do_modal_cloud_missions: jest.fn(),
-    fn_do_modal_apply_all: jest.fn(),
     fn_do_modal_class_pick: jest.fn(),
 }));
 
@@ -140,13 +139,11 @@ describe('Missions list (several named missions in one operation)', () => {
         expect(container.querySelector('[data-role="unit-only"]').textContent).toMatch(/xzzxx/);
     });
 
-    test('Clear map sits next to RESET and Apply All is in the toolbar', () => {
+    test('the panel keeps Clear map; RESET moved to the workspace toolbar and Apply All is gone', () => {
         render();
-        const c_bar = container.querySelector('#op_btn_reset').parentElement;
-        const c_labels = [...c_bar.querySelectorAll('button')].map((b) => b.textContent);
-        expect(c_labels.indexOf('Clear map')).toBe(c_labels.indexOf('RESET') + 1);
-        act(() => { btn('Apply All').click(); });
-        expect(fn_do_modal_apply_all).toHaveBeenCalledWith(fakeMap);
+        expect(container.querySelector('#op_btn_clear_map')).not.toBeNull();
+        expect(container.querySelector('#op_btn_reset')).toBeNull();
+        expect(container.querySelector('#op_btn_apply_all')).toBeNull();
     });
 
     test('each tab is one role: a new tab does not show the other tab\'s missions', () => {
@@ -156,7 +153,8 @@ describe('Missions list (several named missions in one operation)', () => {
         js_operation.fn_importMissionIntoOperation(c_tab1, null, 'scout', 'orbit');
         act(() => { root.render(<ClssOperationPanel p_mission={c_tab2} m_selected_unit={null} />); });
         expect(container.querySelectorAll('[data-mission]').length).toBe(0);
-        expect(container.querySelector('[data-role="role-name"]').textContent).toBe('striker');
+        // the tab's role is not in the op yet - its header offers attaching to one
+        expect(container.querySelector('[data-role="role-attach"]').value).toBe('');
 
         // adding from this tab puts the mission under this tab's role, starting with the run
         typeName('attack');

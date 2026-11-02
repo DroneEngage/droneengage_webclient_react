@@ -34,6 +34,12 @@ jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
     },
 }));
 
+// plain fn (CRA's resetMocks strips jest.fn impls): a delete confirm says yes
+jest.mock('../../../../js/app/js_main.js', () => ({
+    fn_do_modal_alert: () => {},
+    fn_do_modal_confirmation: (_title, _body, cb) => cb(true),
+}));
+
 const C_OP = {
     fileType: 'de_operation',
     schema: 'de.operation/2',

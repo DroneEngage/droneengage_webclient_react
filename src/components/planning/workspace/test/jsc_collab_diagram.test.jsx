@@ -139,7 +139,7 @@ describe('ClssCollabDiagram', () => {
         got = 'unset';
         act(() => {
             view.querySelector('.cb-svg')
-                .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                .dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
         });
         expect(got).toBeNull();
     });

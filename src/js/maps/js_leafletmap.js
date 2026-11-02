@@ -950,11 +950,15 @@ class CLeafLetAndruavMap {
         
         const v_color = (p_color === '')?'#75A4D3':p_color;
 
-        return L.polyline(p_lnglatFromTo, {
+        const c_line = L.polyline(p_lnglatFromTo, {
             color: v_color,
             opacity: 0.9,
             weight: 2
         }).addTo(this.m_Map);
+        // a plan flown over an op's survey lanes follows the same path -
+        // keep it underneath whichever was drawn first (MP-0359)
+        c_line.bringToBack();
+        return c_line;
     }
 
     fn_drawMissionCircle(p_center, p_radius, p_color) {
