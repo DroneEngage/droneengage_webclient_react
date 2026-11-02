@@ -728,6 +728,8 @@
     "fpSkipped": "{{count}} check(s) skipped: {{reasons}}",
     "mapGrpOperation": "Operation",
     "mapAreaShort": "area",
+    "flowMoveToRole": "move to role…",
+    "flowMoveToRoleTip": "move this mission to another role",
     "mapGotoArea": "go to area",
     "mapGotoAreaTip": "move the map to the operation area",
     "mapGotoAreaNone": "draw an operation area first",

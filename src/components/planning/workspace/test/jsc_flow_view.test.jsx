@@ -15,13 +15,13 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../../js/i18n.js';
 import { ClssFlowView } from '../jsc_flow_view.jsx';
+import { fn_mapMissionColor, fn_mapMissions } from '../../../../js/core/mission/workspace/mapProjection';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_operation } from '../../../../js/plan/js_operation.js';
 import { js_runStore } from '../../../../js/fleet/js_runStore.js';
 import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../../js/events/js_eventList.js';
 import { fn_opHash } from '../../../../js/core/mission/packageHash';
-import { fn_mapMissions } from '../../../../js/core/mission/workspace/mapProjection';
 import { fn_do_modal_confirmation, fn_do_modal_prompt } from '../../../../js/app/js_main.js';
 import sensor_sdr_mast from '../../../../js/core/mission/test/__golden__/sensor_sdr_mast.op.json';
 
@@ -181,6 +181,60 @@ function fn_seedRun(p_hash, p_op) {
 }
 
 describe('ClssFlowView', () => {
+    describe('move to role (MP-0392)', () => {
+        const fn_move = (p_view, p_mission, p_to) => fn_select(
+            fn_block(p_view, p_mission).querySelector('[data-role="block-move-role"]'), p_to);
+
+        test('the list offers the other roles, and a move follows the mission', () => {
+            const { view } = renderFlow();
+            fn_loadExpanded(view, OP_FLOW);
+            const c_options = [...fn_block(view, 'listen')
+                .querySelectorAll('[data-role="block-move-role"] option')].map((o) => o.value);
+            expect(c_options).toEqual(['', 'scout']);
+
+            fn_move(view, 'listen', 'scout');
+
+            const c_state = js_opStore.fn_getSnapshot();
+            expect(c_state.op.missions.scout.listen.trigger).toEqual({ event: 'mark.hit' });
+            expect(c_state.op.missions.mast).toBeUndefined();
+            expect(c_state.op.roles.mast).toBeDefined();
+            expect(c_state.selection).toMatchObject({ role: 'scout', mission: 'listen' });
+            const c_group = fn_mapMissions(c_state.op).find((g) => g.mission === 'listen');
+            expect(c_group.role).toBe('scout');
+            expect(c_group.color).toBe(fn_mapMissionColor('scout', 'listen'));
+        });
+
+        test('an open step list follows the moved mission', () => {
+            const { view } = renderFlow();
+            fn_loadExpanded(view, OP_FLOW);
+            fn_dblclick(fn_block(view, 'listen'));
+            expect(view.textContent).toContain('mast.listen');
+            fn_move(view, 'listen', 'scout');
+            expect(view.textContent).toContain('scout.listen');
+            expect(view.textContent).not.toContain('mast.listen');
+        });
+
+        test('a refused move shows the reason and changes nothing', () => {
+            const { view } = renderFlow();
+            fn_loadExpanded(view, OP_FLOW);
+            const c_before = js_opStore.fn_getSnapshot().op;
+            fn_move(view, 'scan', 'mast');
+            expect(js_opStore.fn_getSnapshot().op).toBe(c_before);
+            expect(view.textContent).toContain("role 'mast' is static");
+        });
+
+        test('one role offers no list', () => {
+            const { view } = renderFlow();
+            fn_loadExpanded(view, {
+                fileType: 'de_operation', schema: 'de.operation/2', op: 'solo',
+                roles: { scout: { count: 1, vehicle: 'copter' } },
+                events: OP_FLOW.events,
+                missions: { scout: OP_FLOW.missions.scout },
+            });
+            expect(fn_block(view, 'scan').querySelector('[data-role="block-move-role"]')).toBeNull();
+        });
+    });
+
     test('no op -> the empty-state hint', () => {
         const { view } = renderFlow();
         expect(view.querySelector('[data-role="flow-view"]').textContent)

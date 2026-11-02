@@ -728,6 +728,8 @@
     "fpSkipped": "{{count}} vérification(s) ignorée(s) : {{reasons}}",
     "mapGrpOperation": "Opération",
     "mapAreaShort": "zone",
+    "flowMoveToRole": "déplacer vers le rôle…",
+    "flowMoveToRoleTip": "déplacer cette mission vers un autre rôle",
     "mapGotoArea": "aller à la zone",
     "mapGotoAreaTip": "déplacer la carte vers la zone d'opération",
     "mapGotoAreaNone": "dessinez d'abord une zone d'opération",

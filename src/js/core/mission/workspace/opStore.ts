@@ -26,7 +26,7 @@
  */
 
 import schema from '../operation.v2.schema.json';
-import { validateOperation, type ValidationError } from '../validate';
+import { fn_missionIsSensor, validateOperation, type ValidationError } from '../validate';
 import type {
     Operation, OperationEnd, Mission, Step, EventDecl, Phase, OpFence, TriggerRef, HandlerKey,
 } from '../types';
@@ -179,6 +179,12 @@ export type OpAction =
     /** reorder a mission inside its role's library (document order; dir -1/+1). */
     | { type: 'moveMission'; role: string; id: string; dir: number }
     /**
+     * MP-0392 — move a mission to another role's library. A role left with
+     * no missions stays, as a declared drone slot. A branch that would be left
+     * pointing across roles is refused by the re-validation.
+     */
+    | { type: 'moveMissionToRole'; role: string; id: string; to: string }
+    /**
      * Move a mission into a phase (phases list mission ids): the id is
      * removed from every phase's missions list and appended to `phase`
      * (null = unphased).
@@ -284,7 +290,7 @@ function fn_initialState(): OpStoreState {
  */
 const C_RUN_VIEW_BLOCKED = new Set<OpAction['type']>([
     'newFromTemplate', 'commit', 'setRoleField', 'deleteRole', 'addMission',
-    'updateMission', 'moveMission', 'setMissionPhase', 'setEnd',
+    'updateMission', 'moveMission', 'moveMissionToRole', 'setMissionPhase', 'setEnd',
     'setHandler', 'moveStep', 'addStep', 'deleteStep', 'updateStep',
     'setEvent', 'setPhase', 'setArea', 'setFence',
     'undo', 'redo', 'markSaved',
@@ -627,6 +633,42 @@ export class ClssOpStore {
         const c_lib: Record<string, Mission> = {};
         for (const k of c_keys) c_lib[k] = c_lib0[k];
         return { op: { ...c_op, missions: { ...c_op.missions, [p_a.role]: c_lib } } };
+    }
+
+    private fn_reduceMoveMissionToRole(p_a: Extract<OpAction, { type: 'moveMissionToRole' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_mission = c_op.missions?.[p_a.role]?.[p_a.id];
+        if (c_mission === undefined) {
+            return { path: `missions.${p_a.role}`, message: `no mission '${p_a.id}' in role '${p_a.role}'` };
+        }
+        const c_path = `missions.${p_a.role}.${p_a.id}`;
+        const c_role = c_op.roles?.[p_a.to];
+        if (c_role === undefined) return { path: c_path, message: `no role '${p_a.to}'` };
+        if (p_a.to === p_a.role) return { path: c_path, message: `mission '${p_a.id}' is already in role '${p_a.to}'` };
+        const c_libTo = c_op.missions?.[p_a.to] ?? {};
+        if (c_libTo[p_a.id] !== undefined) {
+            return { path: c_path, message: `role '${p_a.to}' already has a mission named '${p_a.id}'` };
+        }
+        if (c_role.vehicle === 'static' && !fn_missionIsSensor(c_mission)) {
+            return { path: c_path, message: `role '${p_a.to}' is static — it cannot fly mission '${p_a.id}'` };
+        }
+        if (fn_triggerType(c_mission.trigger) === 'op.start') {
+            for (const c_other of Object.keys(c_libTo)) {
+                if (fn_triggerType(c_libTo[c_other].trigger) === 'op.start') {
+                    return {
+                        path: c_path,
+                        message: `role '${p_a.to}' already starts with '${c_other}' on op.start — change one trigger first`,
+                    };
+                }
+            }
+        }
+        const c_libFrom = { ...c_op.missions?.[p_a.role] };
+        delete c_libFrom[p_a.id];
+        const c_missions = { ...c_op.missions, [p_a.to]: { ...c_libTo, [p_a.id]: c_mission } };
+        if (Object.keys(c_libFrom).length > 0) c_missions[p_a.role] = c_libFrom;
+        else delete c_missions[p_a.role];
+        return { op: { ...c_op, missions: c_missions } };
     }
 
     private fn_reduceSetMissionPhase(p_a: Extract<OpAction, { type: 'setMissionPhase' }>): ReduceOut {
@@ -1034,6 +1076,8 @@ export class ClssOpStore {
                 return this.fn_applyEdit(this.fn_reduceUpdateMission(p_action), { group: p_action.group });
             case 'moveMission':
                 return this.fn_applyEdit(this.fn_reduceMoveMission(p_action), {});
+            case 'moveMissionToRole':
+                return this.fn_applyEdit(this.fn_reduceMoveMissionToRole(p_action), {});
             case 'setMissionPhase':
                 return this.fn_applyEdit(this.fn_reduceSetMissionPhase(p_action), {});
             case 'setEnd':

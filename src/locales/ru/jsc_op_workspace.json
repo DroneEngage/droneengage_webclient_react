@@ -728,6 +728,8 @@
     "fpSkipped": "пропущено проверок: {{count}}: {{reasons}}",
     "mapGrpOperation": "Операция",
     "mapAreaShort": "зона",
+    "flowMoveToRole": "в другую роль…",
+    "flowMoveToRoleTip": "переместить эту миссию в другую роль",
     "mapGotoArea": "к зоне",
     "mapGotoAreaTip": "переместить карту к зоне операции",
     "mapGotoAreaNone": "сначала нарисуйте зону операции",
