@@ -96,6 +96,17 @@
     padding: 6px 0;
     border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
+/* one grid across all fence rows, so every column lines up whatever a row holds */
+.ws-fence-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; }
+.ws-fence-row { display: contents; }
+.ws-fence-cell {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 6px 8px 6px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.ws-fence-cell:last-child { padding-right: 0; }
 .ws-row-field { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: #adb5bd; font-size: 14px; }
 
 .ws-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }

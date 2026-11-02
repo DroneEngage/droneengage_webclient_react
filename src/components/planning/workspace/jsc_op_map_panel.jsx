@@ -396,9 +396,11 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                             title={fn_T('mapFenceListTip', 'operation fences — saved in the operation, compiled into the roles they apply to')}>
                             {fn_T('mapFenceSection', 'Fences ({{n}})', { n: c_fences.length })}</strong>
                     </div>
+                    <div className="ws-fence-grid">
                     {c_fences.map((f) => (
-                        <span key={'fl' + f.id} data-role="map-fence" data-fence={f.id}
-                            className="ws-row">
+                        <div key={'fl' + f.id} data-role="map-fence" data-fence={f.id}
+                            className="ws-fence-row">
+                            <div className="ws-fence-cell">
                             <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware text-decoration-none"
                                 data-role="fence-menu"
                                 title={fn_T('mapFenceMenuTip', 'fence menu — rename, role scope, delete')}
@@ -406,8 +408,16 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                                 {f.id}
                                 <span className="badge bg-secondary ms-1">{f.shape ?? fn_T('mapFencePlace', 'place')}</span>
                             </button>
+                            </div>
+                            <div className="ws-fence-cell">
+                            {Array.isArray(f.roles) && f.roles.length > 0 && (
+                                <span className="text-muted" data-role="fence-roles"
+                                    title={fn_T('mapFenceRolesTip2', 'applies to these roles only')}>
+                                    {f.roles.join(',')}</span>)}
+                            </div>
+                            <div className="ws-fence-cell">
                             <button type="button" data-role="fence-keep-toggle"
-                                className={'btn btn-sm ms-auto '
+                                className={'btn btn-sm w-100 '
                                     + (f.keep === 'outside' ? 'btn-outline-danger'
                                         : (f.keep === 'inside' ? 'btn-outline-success' : 'btn-outline-warning'))}
                                 title={fn_T('mapFenceKeepTip',
@@ -420,6 +430,8 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                                         ? fn_T('mapFenceKeepIn', 'stay in')
                                         : fn_T('mapFenceKeepUnset', 'keep unset'))}
                             </button>
+                            </div>
+                            <div className="ws-fence-cell">
                             <button type="button" data-role="fence-hard-toggle"
                                 className={'btn btn-sm '
                                     + (f.hard === true ? 'btn-warning text-dark' : 'btn-outline-secondary')}
@@ -428,6 +440,8 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                                 onClick={() => fn_fencePatch(f, { hard: !(f.hard === true) })}>
                                 {fn_T('mapFenceHard', 'hard')}
                             </button>
+                            </div>
+                            <div className="ws-fence-cell">
                             {f.shape !== 'circle' && f.shape !== undefined && (
                                 <label className="ws-row-field">{fn_T('mapFenceDistLabel', 'max m')}
                                 <input type="number" min="0" step="1"
@@ -441,11 +455,9 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                                         const c_next = (Number.isFinite(c_dist) && c_dist > 0) ? c_dist : undefined;
                                         if (c_next !== f.max_dist_m) fn_fencePatch(f, { max_dist_m: c_next });
                                     }} /></label>)}
-                            {Array.isArray(f.roles) && f.roles.length > 0 && (
-                                <span className="text-muted" data-role="fence-roles"
-                                    title={fn_T('mapFenceRolesTip2', 'applies to these roles only')}>
-                                    {f.roles.join(',')}</span>)}
-                        </span>))}
+                            </div>
+                        </div>))}
+                    </div>
                 </div>)}
 
             <ClssPlacesPanel p_active={p_active === true}

@@ -151,3 +151,56 @@ describe('Map panel — go to area (MP-0386)', () => {
         expect(c_after.history.past.length).toBe(c_before.history.past.length);
     });
 });
+
+describe('Map panel — fence rows line up (MP-0396)', () => {
+    let m_root, m_el;
+    const C_FENCES = [
+        { id: 'round', shape: 'circle', center: [30, 31], radius_m: 100, keep: 'outside', hard: true },
+        { id: 'ring', shape: 'polygon', points: C_RING, keep: 'inside', hard: false, max_dist_m: 5, roles: ['solo'] },
+    ];
+
+    beforeEach(() => {
+        m_el = document.createElement('div');
+        document.body.appendChild(m_el);
+        m_root = createRoot(m_el);
+    });
+    afterEach(() => {
+        act(() => { m_root.unmount(); });
+        m_el.remove();
+    });
+
+    test('every row fills the same five cells, even with nothing to show in one', () => {
+        act(() => {
+            expect(js_opStore.fn_dispatch({
+                type: 'load',
+                op: { ...C_BASE, roles: { solo: { count: 1, vehicle: 'copter' } }, fences: C_FENCES },
+            }).ok).toBe(true);
+        });
+        act(() => { m_root.render(<ClssOpMapPanel p_active={false} />); });
+        const c_rows = [...m_el.querySelectorAll('[data-role="map-fence"]')];
+        expect(c_rows).toHaveLength(2);
+        for (const c_row of c_rows) expect(c_row.children).toHaveLength(5);
+        const [c_circle, c_poly] = c_rows;
+        expect(c_circle.children[1].textContent).toBe('');
+        expect(c_poly.children[1].querySelector('[data-role="fence-roles"]').textContent).toBe('solo');
+        expect(c_circle.children[4].querySelector('[data-role="fence-max-dist"]')).toBeNull();
+        expect(c_poly.children[4].querySelector('[data-role="fence-max-dist"]')).not.toBeNull();
+        for (const c_row of c_rows) {
+            expect(c_row.children[2].querySelector('[data-role="fence-keep-toggle"]')).not.toBeNull();
+            expect(c_row.children[3].querySelector('[data-role="fence-hard-toggle"]')).not.toBeNull();
+        }
+    });
+
+    test('the keep toggle still switches', () => {
+        act(() => {
+            js_opStore.fn_dispatch({
+                type: 'load',
+                op: { ...C_BASE, roles: { solo: { count: 1, vehicle: 'copter' } }, fences: C_FENCES },
+            });
+        });
+        act(() => { m_root.render(<ClssOpMapPanel p_active={false} />); });
+        act(() => { m_el.querySelector('[data-fence="round"] [data-role="fence-keep-toggle"]').click(); });
+        expect(js_opStore.fn_getSnapshot().op.fences.find((f) => f.id === 'round').keep).toBe('inside');
+    });
+});
+
