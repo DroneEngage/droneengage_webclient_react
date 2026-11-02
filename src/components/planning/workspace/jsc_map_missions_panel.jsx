@@ -9,7 +9,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import i18n from '../../../js/i18n.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
-import { fn_mapMissionColor } from '../../../js/core/mission/workspace/mapProjection';
+import { fn_opMissionColor } from '../../../js/core/mission/workspace/mapProjection';
 import { ClssMapStepPanel } from './jsc_map_step_panel.jsx';
 
 function fn_T(p_key, p_default, p_opts) {
@@ -37,10 +37,11 @@ function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_open, p_onToggle,
     const c_prev = c_at >= 0 ? c_nav[c_at - 1] : c_nav[c_nav.length - 1];
     const c_next = c_at >= 0 ? c_nav[c_at + 1] : c_nav[0];
     const c_showEditor = p_open && c_cur !== null;
+    const c_color = fn_opMissionColor(p_state.op, p_role, p_mission);
     return (
         <div data-role="map-mission" data-mission={`${p_role}.${p_mission}`}>
             <div className={'ws-row ws-mission-row' + (c_selected ? ' ws-mission-selected' : '')}
-                style={{ borderLeftColor: fn_mapMissionColor(p_role, p_mission) }}>
+                style={{ borderLeftColor: c_color }}>
                 <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
                     data-role="mission-toggle" disabled={c_cur === null}
                     aria-expanded={c_showEditor}
@@ -73,6 +74,17 @@ function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_open, p_onToggle,
                         type: 'select', selection: { role: p_role, mission: p_mission },
                     })}>
                     {`${p_role} › ${p_mission}`}</button>
+                <label className="ws-mission-color ms-auto" style={{ backgroundColor: c_color }}
+                    title={fn_T('mapMissionColorTip', 'mission colour: the line takes this colour, its waypoints the opposite one')}>
+                    <i className="bi bi-palette-fill"></i>
+                    {/* the picker fires while dragging: one group, so one Ctrl+Z */}
+                    <input type="color" className="d-none" data-role="mission-color" value={c_color}
+                        onChange={(e) => js_opStore.fn_dispatch({
+                            type: 'updateMission', role: p_role, id: p_mission,
+                            changes: { color: e.target.value },
+                            group: `color:${p_role}.${p_mission}`,
+                        })} />
+                </label>
             </div>
             {c_showEditor && <ClssMapStepPanel p_state={p_state} p_embedded={true} />}
         </div>

@@ -728,6 +728,7 @@
     "fpSkipped": "{{count}} comprobación(es) omitida(s): {{reasons}}",
     "mapGrpOperation": "Operación",
     "mapAreaShort": "área",
+    "mapMissionColorTip": "color de la misión: la línea toma este color y sus puntos el opuesto",
     "mapMissionSection": "Misiones ({{n}})",
     "mapMissionSteps": "{{n}} pasos",
     "mapMissionPrevTip": "punto anterior",

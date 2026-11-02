@@ -54,6 +54,21 @@ export function fn_mapMissionColor(p_role: string, p_mission: string): string {
     return MAP_MISSION_COLORS[h % MAP_MISSION_COLORS.length];
 }
 
+export const RE_MISSION_COLOR = /^#[0-9a-f]{6}$/;
+
+/** MP-0399 — the mission's chosen colour, else its automatic one. */
+export function fn_opMissionColor(p_op: Operation | null | undefined, p_role: string, p_mission: string): string {
+    const c_color = (p_op?.missions?.[p_role]?.[p_mission] as { color?: unknown } | undefined)?.color;
+    return (typeof c_color === 'string' && RE_MISSION_COLOR.test(c_color))
+        ? c_color : fn_mapMissionColor(p_role, p_mission);
+}
+
+/** the RGB complement of '#rrggbb': each channel 255 minus its own, so yellow gives blue. */
+export function fn_mapColorComplement(p_color: string): string {
+    const c_rgb = parseInt(p_color.slice(1), 16);
+    return `#${(0xffffff - c_rgb).toString(16).padStart(6, '0')}`;
+}
+
 /* ------------------------------------------------------------------ *
  *  Named places — read-side geometry lookup (MP-0307 / D-0017)        *
  *                                                                     *
@@ -342,7 +357,7 @@ export function fn_mapMissionDraw(p_op: Operation, p_role: string, p_mid: string
         && (c_m as Mission).gen !== undefined;
     return {
         role: p_role, mission: p_mid,
-        color: fn_mapMissionColor(p_role, p_mid),
+        color: fn_opMissionColor(p_op, p_role, p_mid),
         kind: c_isTemplate ? 'template' : (fn_missionIsSensor(c_m as Mission) ? 'sensor' : 'flight'),
         selected: p_role === p_selectedRole && p_mid === p_selectedMission,
         editable: p_role === p_selectedRole,

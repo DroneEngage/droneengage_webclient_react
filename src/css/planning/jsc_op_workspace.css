@@ -100,6 +100,11 @@
 .ws-mission-row { padding-left: 8px; border-left: 3px solid transparent; }
 .ws-mission-selected { background: rgba(255, 255, 255, 0.05); }
 .ws-mission-step { min-width: 90px; text-align: center; font-weight: 500; color: #e9ecef; }
+.ws-mission-color {
+    margin-bottom: 0; padding: 2px 8px; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 4px; color: #fff;
+    text-shadow: 0 0 2px #000;
+}
 .ws-mission-editor { padding: 6px 0 10px 11px; }
 
 /* one grid across all fence rows, so every column lines up whatever a row holds */

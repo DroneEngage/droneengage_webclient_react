@@ -809,3 +809,39 @@ describe('moveMissionToRole (MP-0392)', () => {
     });
 });
 
+describe('mission colour (MP-0399)', () => {
+    const fn_loaded = () => {
+        const c_s = new ClssOpStore();
+        c_s.fn_dispatch({ type: 'load', op: {
+            fileType: 'de_operation', schema: 'de.operation/2', op: 'c',
+            roles: { solo: { count: 1, vehicle: 'copter' } },
+            missions: { solo: { m: { trigger: 'op.start', end: 'hold',
+                steps: [{ id: 'w', nav: 'wp', pos: [30, 31, 40] }] } } },
+        } as unknown as Operation });
+        return c_s;
+    };
+    const fn_color = (p_s: ClssOpStore) => (p_s.fn_getSnapshot().op?.missions as any).solo.m.color;
+
+    test('a colour is saved, and a run of picker changes is one undo', () => {
+        const c_s = fn_loaded();
+        for (const c_c of ['#111111', '#222222', '#ffff00']) {
+            expect(c_s.fn_dispatch({
+                type: 'updateMission', role: 'solo', id: 'm', changes: { color: c_c }, group: 'color:solo.m',
+            }).ok).toBe(true);
+        }
+        expect(fn_color(c_s)).toBe('#ffff00');
+        c_s.fn_dispatch({ type: 'undo' });
+        expect(fn_color(c_s)).toBe(undefined);
+    });
+
+    test('a bad colour is refused and changes nothing', () => {
+        const c_s = fn_loaded();
+        for (const c_c of ['red', '#FFFF00', '#fff', 7]) {
+            expect(c_s.fn_dispatch({
+                type: 'updateMission', role: 'solo', id: 'm', changes: { color: c_c },
+            }).ok).toBe(false);
+        }
+        expect(fn_color(c_s)).toBe(undefined);
+    });
+});
+

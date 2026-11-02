@@ -267,6 +267,7 @@ Where an event name is expected, the accepted sets differ:
 |---|---|---|---|
 | `trigger` | string \| `{"event": name, "when"?, "once_per"?}` | yes | activation: `manual`, `op.start`, declared/reserved/v1 event. **P4B-01** adds `when` (a `"${…}"` boolean predicate over the event) and `once_per` (`target` \| `event` \| `run` dedup; `target` needs a `sys.target_*`/target-bearing event) — event triggers only |
 | `priority` | int | — | default 0; used by the supervisor for preemption |
+| `color` | `#rrggbb` (lowercase) | — | map line colour, display only; waypoint icons take its RGB complement |
 | `params` | object | — | per-mission literal constants |
 | `steps` | array | yes\* | ≥ 1 step; \*forbidden together with `gen` (P4B-01) |
 | `gen` | `{type, params?}` | templates | **P4B-01** — a P4B-03 generator (`lawnmower`, `expanding_square`, `orbit`, `transit`, `deliver`); makes this mission a **template** (below) |

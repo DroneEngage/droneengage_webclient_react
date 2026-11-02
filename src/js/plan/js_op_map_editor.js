@@ -40,7 +40,7 @@ import {
     fn_anchorPreview, ANCHOR_PREVIEW_DEFAULT_SPEED_MPS,
 } from '../core/mission/workspace/anchorPreview';
 import {
-    fn_mapMissions, fn_mapMissionDraw, fn_mapArea, fn_mapFences, fn_mapStepEmits,
+    fn_mapMissions, fn_mapMissionDraw, fn_mapArea, fn_mapFences, fn_mapStepEmits, fn_mapColorComplement,
     fn_mapStaticRoles, fn_mapFindings, fn_mapDragPatch, fn_mapInsertIndex,
     fn_mapNewWpStep, fn_mapAnchorDefault, fn_mastFootprint,
     fn_mapNewFenceId, fn_homePlacePos,
@@ -60,8 +60,15 @@ const CONST_PREVIEW_COLORS = [
     '#f032e6', '#469990', '#9a6324', '#800000', '#000075', '#a9a9a9',
 ];
 
-const CONST_NAV_ICON = '/images/waypoint_bg_32x32.png';
 const CONST_HOLD_ICON = '/images/location_gy_32x32.png';
+/** MP-0399 — the waypoint pin in the RGB complement of its mission's line colour. */
+function fn_navIconUrl(p_lineColor) {
+    const c_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+        + `<path fill="${fn_mapColorComplement(p_lineColor)}" stroke="#000" stroke-opacity=".4"`
+        + ' d="M16 1C9.4 1 4 6.4 4 13c0 8.6 12 18 12 18s12-9.4 12-18C28 6.4 22.6 1 16 1z"/>'
+        + `<circle cx="16" cy="13" r="6" fill="#fff"/><circle cx="16" cy="13" r="3.5" fill="${p_lineColor}"/></svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(c_svg)}`;
+}
 const CONST_STATIC_ICON = '/images/antenna.png';
 const CONST_ANCHOR_ICON = '/images/destination_g_32x32.png';
 const CONST_HOME_ICON = '/images/home_b_24x24.png';
@@ -480,7 +487,7 @@ export class ClssOpMapEditor {
                     + (c_it.alt !== undefined ? ` @${c_it.alt}m` : '')
                     + (c_it.place !== undefined ? ` · ${c_it.place}` : '');
                 let c_mark = (c_isHold ? this.m_holds : this.m_steps).get(c_key);
-                const c_icon = c_isHold ? CONST_HOLD_ICON : CONST_NAV_ICON;
+                const c_icon = c_isHold ? CONST_HOLD_ICON : fn_navIconUrl(c_grp.color);
                 // anchors: hold pin and nav pin both land on their tip
                 // (bottom-center of the icon)
                 const c_anchor = c_isHold ? [12, 24] : [8, 16];

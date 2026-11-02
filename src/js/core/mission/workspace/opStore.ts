@@ -27,6 +27,7 @@
 
 import schema from '../operation.v2.schema.json';
 import { fn_missionIsSensor, validateOperation, type ValidationError } from '../validate';
+import { RE_MISSION_COLOR } from './mapProjection';
 import type {
     Operation, OperationEnd, Mission, Step, EventDecl, Phase, OpFence, TriggerRef, HandlerKey,
 } from '../types';
@@ -170,10 +171,11 @@ export type OpAction =
     | { type: 'addMission'; role: string; id: string; mission: Mission }
     /**
      * Edit one mission: {name, trigger ('op.start'|'manual'|'event'), event,
-     * priority, end, repeat_min_s, on_exit} — the same rules the classic
+     * priority, end, repeat_min_s, on_exit, color} — the same rules the classic
      * panel enforces (one op.start per role, an event trigger declares the
      * event unless it is a reserved op.x/sys.x name — those are referenced
-     * but never declared, rename repoints branch then/else).
+     * but never declared, rename repoints branch then/else). color is the
+     * mission's map colour (MP-0399).
      */
     | { type: 'updateMission'; role: string; id: string; changes: Record<string, unknown>; group?: string }
     /** reorder a mission inside its role's library (document order; dir -1/+1). */
@@ -482,6 +484,12 @@ export class ClssOpStore {
         }
         const c_ch = p_a.changes ?? {};
         let c_m: Mission = { ...c_lib0[p_a.id] };
+        if (c_ch.color !== undefined) {
+            if (typeof c_ch.color !== 'string' || !RE_MISSION_COLOR.test(c_ch.color)) {
+                return { path: `missions.${p_a.role}.${p_a.id}.color`, message: 'color must be #rrggbb' };
+            }
+            (c_m as { color?: unknown }).color = c_ch.color;
+        }
         const c_lib: Record<string, Mission> = { ...c_lib0 };
         let c_events = c_op.events;
 

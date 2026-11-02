@@ -10,6 +10,10 @@ import { ClssMapMissionsPanel } from '../jsc_map_missions_panel.jsx';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_opMapEditor } from '../../../../js/plan/js_op_map_editor.js';
 import { useOpStore } from '../../../../js/hooks/useOpStore.js';
+import { compileOperation } from '../../../../js/core/mission/compile';
+import {
+    fn_mapColorComplement, fn_mapMissionColor, fn_mapMissions, fn_opMissionColor,
+} from '../../../../js/core/mission/workspace/mapProjection';
 
 window.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -140,3 +144,47 @@ test('the mission name selects the mission, so new waypoints land in it', () => 
     fn_click(fn_in('solo.m2', 'mission-select'));
     expect(fn_sel()).toEqual({ role: 'solo', mission: 'm2' });
 });
+
+describe('mission colour (MP-0399)', () => {
+    const fn_setColor = (p_key, p_color) => act(() => {
+        const c_el = fn_in(p_key, 'mission-color');
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(c_el, p_color);
+        c_el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const fn_group = (p_mission) => fn_mapMissions(js_opStore.fn_getSnapshot().op)
+        .find((g) => g.mission === p_mission);
+
+    test('the complement is exact, and is its own inverse', () => {
+        expect(fn_mapColorComplement('#ffff00')).toBe('#0000ff');
+        expect(fn_mapColorComplement('#0000ff')).toBe('#ffff00');
+        expect(fn_mapColorComplement('#000000')).toBe('#ffffff');
+        expect(fn_mapColorComplement('#123456')).toBe('#edcba9');
+    });
+
+    test('with no colour chosen, the row and the map use the automatic one', () => {
+        const c_auto = fn_mapMissionColor('solo', 'm1');
+        expect(fn_in('solo.m1', 'mission-color').value).toBe(c_auto);
+        expect(fn_group('m1').color).toBe(c_auto);
+    });
+
+    test('picking sets this mission only, on the row and the map', () => {
+        fn_setColor('solo.m1', '#ffff00');
+        expect(fn_in('solo.m1', 'mission-color').value).toBe('#ffff00');
+        expect(fn_group('m1').color).toBe('#ffff00');
+        expect(fn_group('m2').color).toBe(fn_mapMissionColor('solo', 'm2'));
+    });
+
+    test('the operation still compiles, with the same result as without a colour', () => {
+        const c_plain = compileOperation(js_opStore.fn_getSnapshot().op, { role: 'solo', vehicle: 'copter' });
+        fn_setColor('solo.m1', '#ffff00');
+        const c_res = compileOperation(js_opStore.fn_getSnapshot().op, { role: 'solo', vehicle: 'copter' });
+        expect(c_res.ok).toBe(true);
+        expect(c_res.package.manifest).toEqual(c_plain.package.manifest);
+    });
+
+    test('a bad colour in a loaded file falls back to the automatic one', () => {
+        const c_op = { missions: { solo: { m1: { color: 'red' } } } };
+        expect(fn_opMissionColor(c_op, 'solo', 'm1')).toBe(fn_mapMissionColor('solo', 'm1'));
+    });
+});
+

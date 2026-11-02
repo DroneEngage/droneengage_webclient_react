@@ -728,6 +728,7 @@
     "fpSkipped": "{{count}} vérification(s) ignorée(s) : {{reasons}}",
     "mapGrpOperation": "Opération",
     "mapAreaShort": "zone",
+    "mapMissionColorTip": "couleur de la mission : la ligne prend cette couleur, ses points la couleur opposée",
     "mapMissionSection": "Missions ({{n}})",
     "mapMissionSteps": "{{n}} étapes",
     "mapMissionPrevTip": "point précédent",

@@ -728,6 +728,7 @@
     "fpSkipped": "تم تخطي {{count}} فحص(فحوص): {{reasons}}",
     "mapGrpOperation": "العملية",
     "mapAreaShort": "المنطقة",
+    "mapMissionColorTip": "لون المهمة: يأخذ الخط هذا اللون وتأخذ نقاطه اللون المقابل",
     "mapMissionSection": "المهام ({{n}})",
     "mapMissionSteps": "{{n}} خطوات",
     "mapMissionPrevTip": "النقطة السابقة",

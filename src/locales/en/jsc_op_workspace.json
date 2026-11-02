@@ -728,6 +728,7 @@
     "fpSkipped": "{{count}} check(s) skipped: {{reasons}}",
     "mapGrpOperation": "Operation",
     "mapAreaShort": "area",
+    "mapMissionColorTip": "mission colour: the line takes this colour, its waypoints the opposite one",
     "mapMissionSection": "Missions ({{n}})",
     "mapMissionSteps": "{{n}} steps",
     "mapMissionPrevTip": "previous waypoint",

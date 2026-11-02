@@ -439,6 +439,20 @@ describe('op map editor — marks on step markers', () => {
         });
     });
 
+    describe('waypoint icon colour (MP-0399)', () => {
+        test('a waypoint pin is the complement of its line colour', () => {
+            const c_spy = jest.spyOn(js_leafletmap, 'fn_CreateMarker');
+            js_opStore.fn_dispatch({
+                type: 'updateMission', role: 'solo', id: 'm1', changes: { color: '#ffff00' },
+            });
+            fn_sync({});
+            const c_url = decodeURIComponent(c_spy.mock.calls[0][0]);
+            expect(c_url).toMatch(/^data:image\/svg\+xml,/);
+            expect(c_url).toContain('<path fill="#0000ff"');
+            expect(c_url).toContain('fill="#ffff00"');
+        });
+    });
+
     describe('selected waypoint (MP-0388)', () => {
         const C_W1 = { role: 'solo', mission: 'm1', step: 'w1' };
         const C_W2 = { role: 'solo', mission: 'm1', step: 'w2' };

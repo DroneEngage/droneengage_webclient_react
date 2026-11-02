@@ -721,6 +721,8 @@
             "properties": {
                 "trigger":  { "$ref": "#/$defs/triggerRef" },
                 "priority": { "type": "integer", "default": 0 },
+                "color":    { "type": "string", "pattern": "^#[0-9a-f]{6}$",
+                              "description": "MP-0399 — the mission's map line colour, lowercase #rrggbb; display only, never compiled. Its waypoint icons take the RGB complement." },
                 "params":   { "$ref": "#/$defs/params" },
                 "steps":    { "type": "array", "items": { "$ref": "#/$defs/step" }, "minItems": 1 },
                 "gen":         { "$ref": "#/$defs/genSpec" },

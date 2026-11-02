@@ -728,6 +728,7 @@
     "fpSkipped": "пропущено проверок: {{count}}: {{reasons}}",
     "mapGrpOperation": "Операция",
     "mapAreaShort": "зона",
+    "mapMissionColorTip": "цвет миссии: линия получает этот цвет, её точки — противоположный",
     "mapMissionSection": "Миссии ({{n}})",
     "mapMissionSteps": "шагов: {{n}}",
     "mapMissionPrevTip": "предыдущая точка",
