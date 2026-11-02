@@ -133,11 +133,10 @@ legend, and the anchor-preview metrics.
   `js_leafletmap` (`m_Map: null`), so new methods must null-guard the
   map.
 
-## The classic panel is dormant (MP-0373)
+## The classic panel is gone (MP-0367)
 
-`ClssOpWorkspace` no longer renders `ClssMain_Control_Buttons`.
-`jsc_ctrl_main_control_buttons.jsx`, the classic `mission/` panel files and
-`jsc_fence_shape_control.jsx` stay in the tree uncalled, along with
-`js_mapmissionPlanManager`'s buffer and lifecycle, until MP-0367 deletes them.
-Map toolbar draws reach the store through `js_opMapEditor.fn_onToolbarDraw`,
-Read FC is on the Map panel and role management is on the Flow lane headers.
+`ClssOpWorkspace` hosts the map editor panels. Map toolbar draws reach the store
+through `js_opMapEditor.fn_onToolbarDraw`, Read FC is on the Map panel
+(`ClssMapReadFc`), role management and the action inspector are in Flow
+(`fn_renderLaneHeader`, `ClssFlowActions`). `js_mapmissionPlanManager` is a stub
+for the survey manager and dialog, which no map button reaches any more.
