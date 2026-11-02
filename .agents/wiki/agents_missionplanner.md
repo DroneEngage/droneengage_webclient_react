@@ -46,8 +46,8 @@ anchor preview, and ghost layers.
   routes them through `EE_opMapShapeCreated` to `fn_onShapeCreated`,
   which **hides the drawn layer** and re-paints the authoritative
   geometry from the store (or hands the ring to a waiting param
-  callback). Classic geoman draws (no flag) go to the v1 pipeline —
-  `EE_onShapeCreated` → `js_mapmission_planmanager.fn_addFence`.
+  callback). Geoman toolbar draws (no flag) reach `fn_onToolbarDraw` through
+  `EE_onShapeCreated`, which also hides the layer and commits to the store.
 - **Context menus**: `fn_openMenu(latlng, actions)` renders an action
   list through `mapPopupService` → `jsc_op_map_menu.jsx`. Right-click on
   map/track/step/fence all funnel into per-kind action builders.
@@ -138,5 +138,5 @@ legend, and the anchor-preview metrics.
 `ClssOpWorkspace` hosts the map editor panels. Map toolbar draws reach the store
 through `js_opMapEditor.fn_onToolbarDraw`, Read FC is on the Map panel
 (`ClssMapReadFc`), role management and the action inspector are in Flow
-(`fn_renderLaneHeader`, `ClssFlowActions`). `js_mapmissionPlanManager` is a stub
-for the survey manager and dialog, which no map button reaches any more.
+(`fn_renderLaneHeader`, `ClssFlowActions`). Surveys use the Map panel's pattern
+picker.

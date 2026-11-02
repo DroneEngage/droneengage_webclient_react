@@ -12,8 +12,7 @@
  * shared conformance vectors
  *   src/js/core/mission/test/__fixtures__/geo_vectors.json
  * pin exact values (synced to de_comm src/test/fixtures/ by the P4A-08
- * sync script). The v1 survey tool (js_plan_survey.js) uses a different
- * radius and is deliberately not reused.
+ * sync script).
  *
  * Coordinates are [lat, lng] degrees; ENU points are [x, y] metres east /
  * north; UV points are [u, v] metres along / across a lane direction.
@@ -23,7 +22,7 @@ export type LatLng = [number, number];
 /** [x, y] metres east/north; reused for [u, v] metres along/across lanes. */
 export type Xy = [number, number];
 
-/** IUGG mean Earth radius (NOT the 6378137 of js_plan_survey.js). */
+/** IUGG mean Earth radius. */
 export const GEO_EARTH_RADIUS_M = 6371008.8;
 
 const DEG = Math.PI / 180;

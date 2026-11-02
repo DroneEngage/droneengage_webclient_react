@@ -14,8 +14,6 @@
  *
  * Flows:
  *   fn_loadFromText           .deop file text -> validate -> store
- *   fn_importCurrentMission   editor markers -> v1 de_plan -> TASK-07
- *                             importer -> store
  *   fn_compile                role + vehicle class -> CompileResult
  *   fn_exportText             stored doc, pretty-printed
  *
@@ -117,7 +115,7 @@ class ClssOperation {
 
     /**
      * Stores a load/import result and notifies listeners — the single exit
-     * point for fn_loadFromText / fn_importCurrentMission.
+     * point for fn_loadFromText.
      * @returns {object} p_result (also stored on m_loadResult)
      */
     fn_setLoadResult(p_result) {
@@ -442,41 +440,6 @@ class ClssOperation {
     }
 
     /**
-     * Convert the on-screen v1 mission into a v2 op: the mission's own
-     * de_plan export feeds the TASK-07 importer — no second decode of the
-     * map state.
-     * @param {*} p_mission  ClssAndruavMissionPlan (owns fn_exportToDE_V1)
-     * @param {*} p_andruavUnit  selected unit or null
-     * @param {string} [p_name]  op name (stepId-shaped; defaults to 'current_mission')
-     */
-    fn_importCurrentMission(p_mission, p_andruavUnit, p_name) {
-        this.m_compileResult = null;
-        if (p_mission === null || p_mission === undefined) {
-            js_opStore.fn_dispatch({ type: 'load', op: null, file: { cloud_id: null } });
-            return this.fn_setLoadResult({
-                ok: false,
-                errors: [{ path: '', message: 'no mission on the map to import' }],
-                warnings: [],
-            });
-        }
-        const c_plan_text = p_mission.fn_exportToDE_V1(p_andruavUnit);
-        const res = fn_importPlanV1(JSON.parse(c_plan_text), p_name ?? 'current_mission');
-        const importWarnings = res.warnings.map((w) => ({ path: 'import', message: w }));
-        if (res.operation === undefined) {
-            js_opStore.fn_dispatch({ type: 'load', op: null, file: { cloud_id: null } });
-            return this.fn_setLoadResult({
-                ok: false,
-                errors: [{ path: '', message: 'mission cannot be expressed as de.operation/2' }],
-                warnings: importWarnings,
-            });
-        }
-        const c_edit = this.fn_commitEdit(res.operation,
-            { name: 'editor mission', cloud_id: null });
-        if (c_edit.ok !== true) return c_edit;
-        return this.fn_setLoadResult({ ok: true, errors: [], warnings: importWarnings });
-    }
-
-    /**
      * Merge the on-map v1 mission into the loaded op as a named mission —
      * the "draw several maps into one operation" flow the editor cannot
      * express otherwise. When no op is loaded the imported op is adopted
@@ -486,7 +449,7 @@ class ClssOperation {
      * already has missions — and roles/events/params are merged. The merge
      * happens on a clone re-validated by validateOperation, so a failed
      * merge leaves m_operation untouched.
-     * @param {*} p_mission  ClssAndruavMissionPlan (owns fn_exportToDE_V1)
+     * @param {*} p_mission  object with fn_exportToDE_V1
      * @param {*} p_andruavUnit  selected unit or null
      * @param {string} p_role  target role library ('solo' when the op has none)
      * @param {string} p_missionName  mission id — ^[a-z][a-z0-9_]*$, not 'standby'

@@ -707,46 +707,6 @@ class CLeafLetAndruavMap {
         this.fn_enableMapUrlSync();
     };
 
-    /*
-     * Function to add a physical marker on the map and attached events to it.
-     * This is used when creating the marker programatically not using Map Editor.
-     * @param {*} loc 
-     * @param {*} me 
-     */
-    fn_addMarkerManually(loc, me) {
-        const marker = L.marker(loc).addTo(me.m_Map);
-        marker.pm.enable();
-        marker.pm.m_shape_type = 'Marker';
-        // add to shapes list.
-        js_session.fn_getMapShapes().push(marker);
-        let already_deleted = false;
-        marker.on('click', function (p_event) {
-            if (p_event.originalEvent.ctrlKey===false)
-            {
-                js_eventEmitter.fn_dispatch(js_event.EE_onShapeSelected, p_event.target);
-            }
-            else
-            {
-                already_deleted = true;
-                js_eventEmitter.fn_dispatch(js_event.EE_onShapeDeleted, marker);
-            }
-        });
-
-        marker.on('remove', (x) => {
-            if (already_deleted === true) return;
-
-            if (x.target.m_programmatic_hide === true) {
-                x.target.m_programmatic_hide = false;
-                return;
-            }
-
-            js_eventEmitter.fn_dispatch(js_event.EE_onShapeDeleted, x.target);
-            already_deleted = false;
-        });
-
-        return marker;
-    }
-
     setMap(p_map) {
         this.m_Map = p_map;
     };

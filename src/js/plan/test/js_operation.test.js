@@ -79,24 +79,6 @@ describe('js_operation — compile', () => {
     });
 });
 
-describe('js_operation — import current mission', () => {
-    it('converts a v1 de_plan export into a compilable op', () => {
-        const fakeMission = { fn_exportToDE_V1: () => JSON.stringify(fixtureA) };
-        const res = js_operation.fn_importCurrentMission(fakeMission, null);
-        expect(res.ok).toBe(true);
-        expect(js_operation.m_source).toBe('editor mission');
-        const c = js_operation.fn_compile('solo', 'copter');
-        expect(c.ok).toBe(true);
-        expect(js_operation.fn_roles()).toEqual(['solo']);
-    });
-
-    it('fails politely with no mission', () => {
-        const res = js_operation.fn_importCurrentMission(null, null);
-        expect(res.ok).toBe(false);
-        expect(res.errors[0].message).toContain('no mission');
-    });
-});
-
 describe('js_operation — add mission to op', () => {
     const fakeMission = { fn_exportToDE_V1: () => JSON.stringify(fixtureA) };
 
@@ -231,8 +213,7 @@ describe('js_operation — cloud id (P1F-02)', () => {
         expect(js_operation.m_cloudId).toBeNull();
 
         js_operation.fn_loadFromText(JSON.stringify(minimalOp), 'cloud:X', 'mid-42');
-        const fakeMission = { fn_exportToDE_V1: () => JSON.stringify(fixtureA) };
-        js_operation.fn_importCurrentMission(fakeMission, null);
+        js_operation.fn_loadFromText(JSON.stringify(fixtureA), 'plan.de');
         expect(js_operation.m_cloudId).toBeNull();
     });
 
