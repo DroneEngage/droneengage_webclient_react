@@ -19,6 +19,7 @@ jest.mock('../../../../js/helpers/js_helpers.js', () => ({
     fn_saveAs: jest.fn(),
 }));
 jest.mock('../../../../js/app/js_main.js', () => ({
+    getVehicleIcon: () => '', fn_gotoUnit: jest.fn(),
     fn_do_modal_alert: jest.fn(),
     fn_do_modal_confirmation: jest.fn(),
     fn_do_modal_cloud_missions: jest.fn(),

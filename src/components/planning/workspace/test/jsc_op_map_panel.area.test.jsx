@@ -14,6 +14,7 @@ import { js_opMapEditor } from '../../../../js/plan/js_op_map_editor.js';
 window.IS_REACT_ACT_ENVIRONMENT = true;
 
 jest.mock('../../../../js/app/js_main.js', () => ({
+    getVehicleIcon: () => '', fn_gotoUnit: jest.fn(),
     fn_do_modal_alert: jest.fn(), fn_do_modal_prompt: jest.fn(),
     fn_do_modal_confirmation: jest.fn(), fn_on_ready: jest.fn(),
 }));

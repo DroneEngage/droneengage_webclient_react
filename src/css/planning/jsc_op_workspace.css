@@ -65,6 +65,10 @@
 .ws-menu-end { right: 0; left: auto; }
 .ws-menu-list .dropdown-item { font-size: 15px; padding: 7px 14px; }
 .ws-menu-form { display: flex; flex-direction: column; gap: 6px; padding: 6px 12px; }
+.ws-menu-end { min-width: 300px; }
+.ws-menu-form .form-group { display: flex; align-items: center; gap: 6px; margin: 0; }
+.ws-menu-form .form-group label { display: none; }
+.ws-menu-form .form-group select { flex: 1; width: auto; min-width: 0; height: 34px; font-size: 15px; border-radius: 4px; }
 .ws-menu-note { padding: 6px 14px; font-size: 14px; color: #868e96; white-space: normal; }
 
 .ws-draw-strip {

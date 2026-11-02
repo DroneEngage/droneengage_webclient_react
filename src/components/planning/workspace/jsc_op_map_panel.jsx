@@ -23,6 +23,7 @@ import { fn_patternGate } from '../../../js/core/mission/workspace/patternProjec
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 import { ClssMapStepPanel } from './jsc_map_step_panel.jsx';
 import { ClssPlacesPanel, ClssToolMenu } from './jsc_places_panel.jsx';
+import { ClssAndruavUnitDropDownList } from '../../gadgets/jsc_ctrl_unit_drop_down_list.jsx';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { ClssAiImportDialog } from './jsc_ai_import_dialog.jsx';
 import { fn_downloadAiBundle } from './jsc_ai_bundle.js';
@@ -60,6 +61,11 @@ function fn_readFcRole(p_state) {
     return (typeof c_sel === 'string' && c_roles.includes(c_sel)) ? c_sel : (c_roles[0] ?? null);
 }
 
+/** Read FC reads a flight controller: drones only, no ground stations or static units. */
+export function fn_isReadFcDrone(p_unit) {
+    return p_unit?.m_defined === true && p_unit.m_IsGCS !== true && fn_isStaticUnit(p_unit) !== true;
+}
+
 /** a free mission id for the role, from the operator's name. */
 function fn_readFcMissionFree(p_op, p_role, p_name) {
     return p_op?.missions?.[p_role]?.[p_name] === undefined;
@@ -73,14 +79,19 @@ function fn_readFcMissionFree(p_op, p_role, p_name) {
 export function ClssMapReadFc({ p_state, p_noteSlot }) {
     const [m_party, setParty] = useState('');
     const [m_note, setNote] = useState(null);
+    const [, setUnitTick] = useState(0);
     const m_armed = useRef(null);
     const c_list = js_session.fn_getAndruavUnitList();
-    const c_units = (c_list?.fn_getUnitValues?.() ?? []).filter((u) => fn_isStaticUnit(u) !== true);
+    const c_units = (c_list?.fn_getUnitsSorted?.() ?? []).filter(fn_isReadFcDrone);
     const c_party = (m_party !== '' && c_units.some((u) => u.getPartyID() === m_party))
         ? m_party : (c_units[0]?.getPartyID() ?? '');
     const c_unit = c_units.find((u) => u.getPartyID() === c_party);
     const c_view = fn_wpReadButtonView(c_unit);
     const c_role = fn_readFcRole(p_state);
+
+    // the default pick follows the list as drones appear and go offline
+    useEventSubscription(js_event.EE_unitAdded, () => setUnitTick((v) => v + 1));
+    useEventSubscription(js_event.EE_unitOnlineChanged, () => setUnitTick((v) => v + 1));
 
     useEventSubscription(js_event.EE_wpReadStatus, (p_data) => {
         if (m_armed.current === null || p_data?.partyID !== m_armed.current) return;
@@ -156,14 +167,14 @@ export function ClssMapReadFc({ p_state, p_noteSlot }) {
     return (
         <div className="ws-menu-form" data-role="map-read-fc">
             <span className="ws-flabel">{fn_T('mapReadFc', 'Read FC')}</span>
-            <select className="form-select form-select-sm"
-                data-role="map-read-fc-unit" value={c_party}
-                title={fn_T('mapReadFcUnitTip', 'the unit whose flight-controller mission to read')}
-                onChange={(e) => setParty(e.target.value)}>
-                {c_units.length === 0 && <option value="">{fn_T('mapReadFcNoUnit', '(no unit)')}</option>}
-                {c_units.map((u) => (
-                    <option key={'fc' + u.getPartyID()} value={u.getPartyID()}>{u.m_unitName}</option>))}
-            </select>
+            <div data-role="map-read-fc-unit"
+                title={fn_T('mapReadFcUnitTip', 'the unit whose flight-controller mission to read')}>
+                <ClssAndruavUnitDropDownList p_partyID={c_party} p_filter={fn_isReadFcDrone}
+                    p_showMissionMap={false}
+                    p_fixed_list={c_units.length === 0
+                        ? [['', fn_T('mapReadFcNoUnit', '(no unit)'), 'txt-theme-aware']] : []}
+                    onSelectUnit={setParty} />
+            </div>
             <button type="button" className={'btn btn-outline-info btn-sm' + c_view.cls}
                 data-role="map-read-fc-btn"
                 disabled={c_unit === undefined || c_role === null || c_view.busy === true}

@@ -6,7 +6,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../../js/i18n.js';
-import { ClssMapReadFc } from '../jsc_op_map_panel.jsx';
+import { ClssMapReadFc, fn_isReadFcDrone } from '../jsc_op_map_panel.jsx';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_opMapEditor } from '../../../../js/plan/js_op_map_editor.js';
 import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
@@ -19,13 +19,23 @@ import * as M from '../../../../js/protocol/messages/js_andruavMessages.js';
 
 window.IS_REACT_ACT_ENVIRONMENT = true;
 
-const mockUnit = { getPartyID: () => 'UAV_1', m_unitName: 'one', m_VehicleType: 2 };
+const fn_mockUnit = (p_id, p_extra) => ({
+    getPartyID: () => p_id, m_unitName: p_id, m_VehicleType: 2, m_defined: true, m_IsGCS: false,
+    module_version: () => '', ...p_extra,
+});
+const mockUnit = fn_mockUnit('UAV_1');
+const mockGcs = fn_mockUnit('GCS_1', { m_IsGCS: true });
+const mockUnits = [mockUnit, mockGcs];
 jest.mock('../../../../js/app/js_main.js', () => ({
     fn_do_modal_alert: jest.fn(), fn_do_modal_prompt: jest.fn(),
     fn_do_modal_confirmation: jest.fn(), fn_on_ready: jest.fn(),
+    getVehicleIcon: () => '', fn_gotoUnit: jest.fn(),
 }));
 jest.mock('../../../../js/state/session.js', () => ({
-    fn_getAndruavUnitList: () => ({ fn_getUnitValues: () => [mockUnit], fn_getUnit: () => mockUnit }),
+    fn_getAndruavUnitList: () => ({
+        fn_getUnitValues: () => mockUnits, fn_getUnit: () => mockUnit,
+        fn_getUnitsSorted: () => mockUnits, fn_getUnitsSortedBy_APID: () => mockUnits,
+    }),
     fn_getAndruavFacade: () => null,
 }));
 jest.mock('../../../../js/protocol/server_comm/js_andruav_facade.js', () => ({
@@ -81,6 +91,30 @@ afterEach(() => {
 });
 
 describe('Read FC on the Map panel', () => {
+    test('the V1 dropdown lists drones only and starts on the first one', () => {
+        const view = fn_render();
+        const c_select = view.querySelector('[data-role="map-read-fc-unit"] select');
+        expect([...c_select.options].map((o) => o.value)).toEqual(['UAV_1']);
+        expect(c_select.value).toBe('UAV_1');
+    });
+
+    test('with no drones Read is disabled, and a drone that appears becomes the pick', () => {
+        mockUnits.splice(0, 1);
+        const view = fn_render();
+        expect(fn_btn(view).disabled).toBe(true);
+        mockUnits.unshift(mockUnit);
+        act(() => { js_eventEmitter.fn_dispatch(js_event.EE_unitAdded, mockUnit); });
+        expect(fn_btn(view).disabled).toBe(false);
+        expect(view.querySelector('[data-role="map-read-fc-unit"] select').value).toBe('UAV_1');
+    });
+
+    test('ground stations, static units and undefined units are not drones', () => {
+        expect(fn_isReadFcDrone(mockUnit)).toBe(true);
+        expect(fn_isReadFcDrone(mockGcs)).toBe(false);
+        expect(fn_isReadFcDrone(fn_mockUnit('X', { m_defined: false }))).toBe(false);
+        expect(fn_isReadFcDrone(fn_mockUnit('X', { m_VehicleType: 0, m_modules: { has_fcb: false } }))).toBe(false);
+    });
+
     test('an armed read commits one undoable addMission and reports skipped items', () => {
         const view = fn_render();
         fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb('fc_a'));

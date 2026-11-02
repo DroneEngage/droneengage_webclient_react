@@ -16,6 +16,8 @@ import {EventBridge} from '../../js/hooks/EventBridge.jsx'
  * properties:
  * p_partyID
  * p_fixed_list = [ [value,text, text-color], [value,text, text-color],...]
+ * p_filter(unit) = false leaves the unit out of the list (optional)
+ * p_showMissionMap = false hides the supervisor mission buttons next to the list
  * 
  * event:
  * onSelectUnit(partyID)
@@ -115,17 +117,22 @@ export class ClssAndruavUnitDropDownList extends React.Component {
     {
         const me = this;
             
+        const v_unitList = js_session.fn_getAndruavUnitList();
         let sortedPartyIDs;
-        if (js_localStorage.fn_getUnitSortEnabled() === true)
+        if (v_unitList === null || v_unitList === undefined)
+        {
+            sortedPartyIDs = [];
+        }
+        else if (js_localStorage.fn_getUnitSortEnabled() === true)
         {
             // Sort the array alphabetically
             // returns array
-            sortedPartyIDs = js_session.fn_getAndruavUnitList().fn_getUnitsSortedBy_APID();
+            sortedPartyIDs = v_unitList.fn_getUnitsSortedBy_APID();
         }
         else
         {
             // returns list
-            sortedPartyIDs = js_session.fn_getAndruavUnitList().fn_getUnitsSorted();
+            sortedPartyIDs = v_unitList.fn_getUnitsSorted();
         }
         
         const v_prop = this.props;
@@ -152,6 +159,7 @@ export class ClssAndruavUnitDropDownList extends React.Component {
             
             // dont display if unit is not defined yet.
             if ((v_andruavUnit === null || v_andruavUnit === undefined) || (v_andruavUnit.m_defined !== true))return ;
+            if (v_prop.p_filter !== undefined && v_prop.p_filter(v_andruavUnit) !== true) return ;
             
             if (v_andruavUnit.m_IsGCS === false)
             {
@@ -177,7 +185,7 @@ export class ClssAndruavUnitDropDownList extends React.Component {
             }
         });
 
-        const v_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.state.m_selected_party_id);
+        const v_andruavUnit = v_unitList?.fn_getUnit(this.state.m_selected_party_id);
 
 
         return (
@@ -189,7 +197,8 @@ export class ClssAndruavUnitDropDownList extends React.Component {
                         {units_details}
                     </select>
                     <ClssCtrlUnitIcon className="ms-2 p-1" p_unit={v_andruavUnit}/>
-                    <ClssCtrlSupervisorMissionMap key={this.state.m_selected_party_id} p_unit={v_andruavUnit}/>
+                    {this.props.p_showMissionMap !== false && (
+                        <ClssCtrlSupervisorMissionMap key={this.state.m_selected_party_id} p_unit={v_andruavUnit}/>)}
                 </div>
 
         );
