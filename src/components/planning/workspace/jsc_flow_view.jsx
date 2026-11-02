@@ -922,6 +922,17 @@ export function ClssFlowView(p_props) {
             'YES', 'bg-warning txt-theme-aware');
     }, []);
 
+    /** MP-0392 — the selection and an open step list follow the moved mission. */
+    const fn_moveMissionToRole = useCallback((p_block, p_to) => {
+        const c_res = fn_dispatch({
+            type: 'moveMissionToRole', role: p_block.role, id: p_block.mission, to: p_to,
+        });
+        if (c_res.ok !== true) return;
+        fn_select({ role: p_to, mission: p_block.mission });
+        setOpen((p) => ((p?.role === p_block.role && p?.mission === p_block.mission)
+            ? { role: p_to, mission: p_block.mission } : p));
+    }, [fn_dispatch, fn_select]);
+
     /** side panel: double-click / Enter opens the step list. */
     const fn_openBlock = useCallback((p_block) => {
         setOpen({ role: p_block.role, mission: p_block.mission });
@@ -1276,6 +1287,17 @@ export function ClssFlowView(p_props) {
                                 e.stopPropagation();
                                 fn_dispatch({ type: 'moveMission', role: p_block.role, id: p_block.mission, dir: 1 });
                             }}>↓ {fn_T('flowBtnDown', 'Down')}</button>
+                        {Object.keys(c_op?.roles ?? {}).length > 1 && (
+                            <select className={c_selectCls} data-role="block-move-role"
+                                style={{ fontSize: '11px' }} disabled={c_readOnly} value=""
+                                title={fn_T('flowMoveToRoleTip', 'move this mission to another role')}
+                                onClick={(e) => e.stopPropagation()}
+                                onKeyDown={(e) => e.stopPropagation()}
+                                onChange={(e) => fn_moveMissionToRole(p_block, e.target.value)}>
+                                <option value="">{fn_T('flowMoveToRole', 'move to role…')}</option>
+                                {Object.keys(c_op.roles).filter((r) => r !== p_block.role).map((r) => (
+                                    <option key={'mvr' + r} value={r}>{r}</option>))}
+                            </select>)}
                         <button type="button" className="btn btn-outline-info btn-sm py-0"
                             data-role="block-steps" title={fn_T('flowOpenStepsTip', 'open the step list (Enter)')}
                             onClick={(e) => { e.stopPropagation(); fn_openBlock(p_block); }}>☰ {fn_T('flowBtnSteps', 'Steps')}</button>

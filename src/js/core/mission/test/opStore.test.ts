@@ -705,3 +705,107 @@ describe('opStore — the run view (SG-03)', () => {
         expect(store.fn_getSnapshot().view).toBe(null);
     });
 });
+
+describe('moveMissionToRole (MP-0392)', () => {
+    const C_MISSION = (p_trigger: unknown) => ({
+        trigger: p_trigger, end: 'hold',
+        steps: [{ id: 'w', nav: 'wp', pos: [30.3, 31.3, 40] }],
+    });
+    const C_OP = {
+        fileType: 'de_operation', schema: 'de.operation/2', op: 'move_test',
+        roles: {
+            a: { count: 1, vehicle: 'copter' },
+            b: { count: 1, vehicle: 'copter' },
+            mast: { count: 1, vehicle: 'static' },
+        },
+        missions: {
+            a: { first: C_MISSION('op.start'), second: C_MISSION('manual') },
+            b: { second: C_MISSION('manual'), own: C_MISSION('op.start') },
+        },
+    } as unknown as Operation;
+    const fn_store = (p_op: Operation = C_OP) => {
+        const c_s = new ClssOpStore();
+        expect(c_s.fn_dispatch({ type: 'load', op: p_op }).ok).toBe(true);
+        return c_s;
+    };
+    const fn_missions = (p_s: ClssOpStore) => p_s.fn_getSnapshot().op?.missions as any;
+
+    test('moves the whole mission, as one undo', () => {
+        const c_op = { ...C_OP, missions: { a: { ...C_OP.missions?.a }, b: { own: C_MISSION('op.start') } } } as unknown as Operation;
+        const c_s = fn_store(c_op);
+        const c_before = fn_missions(c_s).a.second;
+        expect(c_s.fn_dispatch({ type: 'moveMissionToRole', role: 'a', id: 'second', to: 'b' }).ok).toBe(true);
+        expect(fn_missions(c_s).a.second).toBe(undefined);
+        expect(fn_missions(c_s).b.second).toEqual(c_before);
+        c_s.fn_dispatch({ type: 'undo' });
+        expect(fn_missions(c_s).a.second).toEqual(c_before);
+        expect(fn_missions(c_s).b.second).toBe(undefined);
+    });
+
+    test('a name already in the target role refuses and changes nothing', () => {
+        const c_s = fn_store();
+        const c_before = c_s.fn_getSnapshot().op;
+        const c_res = c_s.fn_dispatch({ type: 'moveMissionToRole', role: 'a', id: 'second', to: 'b' });
+        expect(c_res.ok).toBe(false);
+        expect(c_res.errors?.[0].message).toContain("already has a mission named 'second'");
+        expect(c_s.fn_getSnapshot().op).toBe(c_before);
+    });
+
+    test('a static role refuses a flight mission', () => {
+        const c_s = fn_store();
+        const c_before = c_s.fn_getSnapshot().op;
+        const c_res = c_s.fn_dispatch({ type: 'moveMissionToRole', role: 'a', id: 'second', to: 'mast' });
+        expect(c_res.ok).toBe(false);
+        expect(c_res.errors?.[0].message).toContain('static');
+        expect(c_s.fn_getSnapshot().op).toBe(c_before);
+    });
+
+    test('a second op.start in the target role refuses', () => {
+        const c_s = fn_store();
+        const c_res = c_s.fn_dispatch({ type: 'moveMissionToRole', role: 'a', id: 'first', to: 'b' });
+        expect(c_res.ok).toBe(false);
+        expect(c_res.errors?.[0].message).toContain('op.start');
+    });
+
+    test("moving a role's only mission keeps the role", () => {
+        const c_op = { ...C_OP, missions: { a: { first: C_MISSION('op.start') } } } as unknown as Operation;
+        const c_s = fn_store(c_op);
+        expect(c_s.fn_dispatch({ type: 'moveMissionToRole', role: 'a', id: 'first', to: 'b' }).ok).toBe(true);
+        expect(c_s.fn_getSnapshot().op?.roles?.a).toEqual(C_OP.roles?.a);
+        expect(fn_missions(c_s).a).toBe(undefined);
+        expect(fn_missions(c_s).b.first.trigger).toBe('op.start');
+    });
+
+    test('a branch left pointing across roles is refused by validation, either way round', () => {
+        const c_branch = {
+            id: 'b', pos: [30.1, 31.1, 50],
+            branch: { if_event: 'x.y', then: 'target', else: 'standby' },
+            timeout: 60, on_timeout: 'else',
+        };
+        const c_op = {
+            ...C_OP, events: { 'x.y': {} },
+            missions: {
+                a: {
+                    from: { trigger: 'op.start', end: 'hold', steps: [c_branch] },
+                    target: C_MISSION('manual'),
+                },
+            },
+        } as unknown as Operation;
+        const c_s = fn_store(c_op);
+        const c_before = c_s.fn_getSnapshot().op;
+        for (const c_id of ['target', 'from']) {
+            const c_res = c_s.fn_dispatch({ type: 'moveMissionToRole', role: 'a', id: c_id, to: 'b' });
+            expect(c_res.ok).toBe(false);
+            expect(c_res.errors?.[0].message).toContain("branch.then 'target'");
+            expect(c_s.fn_getSnapshot().op).toBe(c_before);
+        }
+    });
+
+    test('a missing mission or role, or the same role, refuses', () => {
+        const c_s = fn_store();
+        expect(c_s.fn_dispatch({ type: 'moveMissionToRole', role: 'a', id: 'nope', to: 'b' }).ok).toBe(false);
+        expect(c_s.fn_dispatch({ type: 'moveMissionToRole', role: 'a', id: 'second', to: 'nope' }).ok).toBe(false);
+        expect(c_s.fn_dispatch({ type: 'moveMissionToRole', role: 'a', id: 'second', to: 'a' }).ok).toBe(false);
+    });
+});
+
