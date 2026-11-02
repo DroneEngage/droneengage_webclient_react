@@ -68,6 +68,9 @@ const CONST_HOME_ICON = '/images/home_b_24x24.png';
 const CONST_FINDING_ERR_ICON = '/images/circle-bolt_r.png';
 // MP-0384 — a drag pressed on a finding takes the waypoint within this distance
 const CONST_FINDING_DRAG_PX = 30;
+// MP-0395 — the map's own controls and popups are not a touch on the map
+const CONST_MAP_CHROME = '.leaflet-control, .leaflet-popup';
+const CONST_MAP_TAP_PX = 5;
 const CONST_FINDING_WARN_ICON = '/images/circle-bolt_g.png';
 
 /** the fence types the draw tools can create (panel toolbar + menu). */
@@ -168,6 +171,11 @@ export class ClssOpMapEditor {
         this.f_onUnit = () => this.fn_refresh();
         this.f_onVerify = () => this.fn_refresh();
         this.f_onUnbinding = () => this.fn_setActive(false);
+        // MP-0395 — the workspace's "the map was touched" callback
+        this.m_onMapTouch = null;
+        this.m_pressPt = null;
+        this.f_onMapPress = (e) => this.fn_onMapPress(e);
+        this.f_onMapTap = (e) => this.fn_onMapTap(e);
 
         // subscribed for the module's life — a counterexample link must
         // not be dropped just because the Map tab is not on top, and a
@@ -251,6 +259,11 @@ export class ClssOpMapEditor {
         c_map.on('contextmenu', this.f_onContextMenu);
         c_map.on('pm:drawstart', this.f_onDrawStart);
         c_map.on('pm:drawend', this.f_onDrawEnd);
+        // capture phase: layers may stop Leaflet's propagation before the map sees it
+        const c_box = c_map.getContainer();
+        c_box.addEventListener('mousedown', this.f_onMapPress, true);
+        c_box.addEventListener('click', this.f_onMapTap, true);
+        c_box.addEventListener('contextmenu', this.f_onMapTap, true);
         // a static role refuses at draw time (fn_onToolbarMarker), so the
         // marker tool stays on
         js_leafletmap.fn_enableDrawMarker(true);
@@ -268,8 +281,39 @@ export class ClssOpMapEditor {
             c_map.off('contextmenu', this.f_onContextMenu);
             c_map.off('pm:drawstart', this.f_onDrawStart);
             c_map.off('pm:drawend', this.f_onDrawEnd);
+            const c_box = c_map.getContainer();
+            c_box.removeEventListener('mousedown', this.f_onMapPress, true);
+            c_box.removeEventListener('click', this.f_onMapTap, true);
+            c_box.removeEventListener('contextmenu', this.f_onMapTap, true);
         }
         this.m_attached = false;
+    }
+
+    /** MP-0395 — p_fn runs when the map is touched; the workspace opens the Map tab. */
+    fn_setOnMapTouch(p_fn) {
+        this.m_onMapTouch = p_fn;
+    }
+
+    /** a Library or Places pick owns the map: it must not change the tab under it. */
+    fn_mapTouched() {
+        if (this.m_paramPick !== null || js_leafletmap.m_pickCancel != null) return;
+        this.m_onMapTouch?.();
+    }
+
+    /** a marker opens the tab on press, so a drag started from another tab shows its editor. */
+    fn_onMapPress(p_event) {
+        this.m_pressPt = [p_event.clientX, p_event.clientY];
+        if (p_event.target.closest?.(CONST_MAP_CHROME) != null) return;
+        if (p_event.target.closest?.('.leaflet-marker-icon') != null) this.fn_mapTouched();
+    }
+
+    /** a click counts unless the press moved: that was a pan, and the release is not a touch. */
+    fn_onMapTap(p_event) {
+        if (p_event.target.closest?.(CONST_MAP_CHROME) != null) return;
+        const c_pt = this.m_pressPt;
+        if (p_event.type === 'click' && c_pt !== null
+            && Math.hypot(p_event.clientX - c_pt[0], p_event.clientY - c_pt[1]) > CONST_MAP_TAP_PX) return;
+        this.fn_mapTouched();
     }
 
     /* -------------------------------------------------------------- *
