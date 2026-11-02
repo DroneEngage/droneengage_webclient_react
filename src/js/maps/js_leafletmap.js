@@ -645,6 +645,8 @@ class CLeafLetAndruavMap {
                 }
                 x.layer.pm.m_shape_type = x.shape;
                 js_eventEmitter.fn_dispatch(js_event.EE_onShapeCreated, x.layer)
+                // the workspace map editor took it into the store (MP-0368)
+                if (x.layer.m_opClaimed === true) return;
                 // add to shapes list.
                 js_session.fn_getMapShapes().push(x.layer);
                 let already_deleted = false;

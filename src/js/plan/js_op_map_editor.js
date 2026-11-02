@@ -157,6 +157,7 @@ export class ClssOpMapEditor {
         this.f_onStore = () => this.fn_refresh();
         this.f_onCase = (_me, e) => this.fn_applyCase(e);
         this.f_onShapeCreated = (_me, layer) => this.fn_onShapeCreated(layer);
+        this.f_onToolbarDraw = (_me, layer) => this.fn_onToolbarDraw(layer);
         this.f_onUnit = () => this.fn_refresh();
         this.f_onVerify = () => this.fn_refresh();
         this.f_onMapMission = () => this.fn_refresh();
@@ -198,6 +199,8 @@ export class ClssOpMapEditor {
             js_eventEmitter.fn_subscribe(js_event.EE_mapMissionUpdate, this, this.f_onMapMission);
             js_eventEmitter.fn_subscribe(js_event.EE_onShapeEdited, this, this.f_onMapMission);
             js_eventEmitter.fn_subscribe(js_event.EE_onShapeDeleted, this, this.f_onMapMission);
+            // MP-0368 — the map's own geoman toolbar draws land in the store
+            js_eventEmitter.fn_subscribe(js_event.EE_onShapeCreated, this, this.f_onToolbarDraw);
             // P6-03B — the pattern layer shares this dispatch so every
             // gesture is one store action on the same undo trail.
             js_patternLayer.fn_setActive(true, (p_action) => this.fn_dispatchOp(p_action));
@@ -228,6 +231,7 @@ export class ClssOpMapEditor {
             js_eventEmitter.fn_unsubscribe(js_event.EE_mapMissionUpdate, this);
             js_eventEmitter.fn_unsubscribe(js_event.EE_onShapeEdited, this);
             js_eventEmitter.fn_unsubscribe(js_event.EE_onShapeDeleted, this);
+            js_eventEmitter.fn_unsubscribe(js_event.EE_onShapeCreated, this);
             this.fn_resetPreview();
             this.m_diag = null;
             // the classic fence/alloc views repaint once the editor leaves
@@ -247,6 +251,9 @@ export class ClssOpMapEditor {
             return;
         }
         c_map.on('contextmenu', this.f_onContextMenu);
+        // a static role refuses at draw time (fn_onToolbarMarker), so the
+        // marker tool stays on whichever role is selected
+        js_leafletmap.fn_enableDrawMarker(true);
         this.m_attached = true;
     }
 
@@ -1023,7 +1030,6 @@ export class ClssOpMapEditor {
             return;
         }
         if (!this.m_active) return;
-        const c_shape = p_layer.pm?.m_shape_type;
         // like the classic "update operation fence" path (fn_addFence):
         // the first workspace draw creates the bare document it lands
         // in, so the draw tools work before any op is loaded
@@ -1039,34 +1045,118 @@ export class ClssOpMapEditor {
             });
             return;
         }
-        if (c_kind === 'fence') {
-            const c_op = js_operation.m_operation;
-            if (c_op === null) return;
-            const c_fence = {
-                id: fn_mapNewFenceId(c_op), keep: 'inside', hard: false,
+        if (c_kind === 'fence') this.fn_commitDrawnFence(p_layer);
+    }
+
+    /** a drawn fence layer → one setFence, then its settings menu. */
+    fn_commitDrawnFence(p_layer) {
+        const c_shape = p_layer.pm?.m_shape_type;
+        const c_op = js_operation.m_operation;
+        if (c_op === null) return;
+        const c_fence = {
+            id: fn_mapNewFenceId(c_op), keep: 'inside', hard: false,
+        };
+        if (c_shape === 'Circle') {
+            c_fence.shape = 'circle';
+            c_fence.center = [p_layer.getLatLng().lat, p_layer.getLatLng().lng];
+            c_fence.radius_m = Math.round(p_layer.getRadius());
+        } else if (c_shape === 'Line') {
+            c_fence.shape = 'line';
+            c_fence.points = p_layer.getLatLngs().map((p) => [p.lat, p.lng]);
+        } else {
+            c_fence.shape = 'polygon';
+            const c_ring = p_layer.getLatLngs()?.[0] ?? [];
+            c_fence.points = c_ring.map((p) => [p.lat, p.lng]);
+        }
+        const c_res = this.fn_dispatchOp({ type: 'setFence', fence: c_fence });
+        if (c_res !== null && typeof c_res === 'object' && c_res.ok === true) {
+            // like the classic fence card after a draw: surface the
+            // new fence's settings so it can be named / flagged now
+            const c_center = p_layer.getBounds?.().getCenter?.()
+                ?? p_layer.getLatLng?.();
+            if (c_center !== undefined && c_center !== null) {
+                this.fn_openMenu(c_center, this.fn_fenceActions(c_fence.id));
+            }
+        }
+    }
+
+    /**
+     * MP-0368 — a draw from the map's own geoman toolbar. The layer is
+     * scaffolding like any armed draw: it is hidden, m_opClaimed keeps it
+     * out of the classic shape list, and the store paints the result.
+     */
+    fn_onToolbarDraw(p_layer) {
+        if (!this.m_active || p_layer === null || p_layer === undefined) return;
+        const c_shape = p_layer.pm?.m_shape_type;
+        p_layer.m_opClaimed = true;
+        js_leafletmap.fn_hideItem(p_layer);
+        if (c_shape === 'Marker') {
+            const c_ll = p_layer.getLatLng();
+            this.fn_onToolbarMarker([c_ll.lat, c_ll.lng]);
+            return;
+        }
+        if (!['Polygon', 'Rectangle', 'Circle', 'Line'].includes(c_shape)) return;
+        if (js_operation.m_operation === null) {
+            this.fn_dispatchOp({ type: 'newFromTemplate' });
+        }
+        this.fn_commitDrawnFence(p_layer);
+    }
+
+    /**
+     * A toolbar waypoint → one store action: addStep into the selected
+     * flight mission (else the role's first), or, when the role has none,
+     * one addMission already holding the waypoint. No op yet → a bare
+     * document first (a new document starts a fresh undo trail).
+     */
+    fn_onToolbarMarker(p_ll) {
+        if (js_operation.m_operation === null) {
+            this.fn_dispatchOp({ type: 'newFromTemplate' });
+        }
+        const c_op = js_operation.m_operation;
+        if (c_op === null) return;
+        const c_sel = js_opStore.fn_getSnapshot().selection;
+        const c_roles = Object.keys(c_op.roles ?? {});
+        const c_role = (c_sel?.role !== undefined && c_roles.includes(c_sel.role))
+            ? c_sel.role
+            : (c_roles[0] ?? 'solo');
+        if (c_op.roles?.[c_role]?.vehicle === 'static') {
+            this.m_diag = {
+                errors: [fn_t('mapStaticNoWp',
+                    "role '{{role}}' is static — it cannot fly waypoints; select a flying role",
+                    { role: c_role })],
+                warnings: [],
             };
-            if (c_shape === 'Circle') {
-                c_fence.shape = 'circle';
-                c_fence.center = [p_layer.getLatLng().lat, p_layer.getLatLng().lng];
-                c_fence.radius_m = Math.round(p_layer.getRadius());
-            } else if (c_shape === 'Line') {
-                c_fence.shape = 'line';
-                c_fence.points = p_layer.getLatLngs().map((p) => [p.lat, p.lng]);
-            } else {
-                c_fence.shape = 'polygon';
-                const c_ring = p_layer.getLatLngs()?.[0] ?? [];
-                c_fence.points = c_ring.map((p) => [p.lat, p.lng]);
-            }
-            const c_res = this.fn_dispatchOp({ type: 'setFence', fence: c_fence });
-            if (c_res !== null && typeof c_res === 'object' && c_res.ok === true) {
-                // like the classic fence card after a draw: surface the
-                // new fence's settings so it can be named / flagged now
-                const c_center = p_layer.getBounds?.().getCenter?.()
-                    ?? p_layer.getLatLng?.();
-                if (c_center !== undefined && c_center !== null) {
-                    this.fn_openMenu(c_center, this.fn_fenceActions(c_fence.id));
-                }
-            }
+            js_eventEmitter.fn_dispatch(js_event.EE_opMapEditorChanged, { diag: this.m_diag });
+            return;
+        }
+        const c_missions = this.fn_editableMissions(c_role);
+        const c_target = c_missions.find((m) => m.mid === c_sel?.mission) ?? c_missions[0];
+        let c_mid;
+        if (c_target !== undefined) {
+            c_mid = c_target.mid;
+            this.fn_dispatchOp({
+                type: 'addStep', role: c_role, mission: c_mid,
+                step: fn_mapNewWpStep(c_target.mission, p_ll),
+            });
+        } else {
+            const c_lib = c_op.missions?.[c_role] ?? {};
+            let c_n = 1;
+            while (c_lib[`m${c_n}`] !== undefined) c_n += 1;
+            c_mid = `m${c_n}`;
+            const c_seed = { steps: [{ id: 'takeoff', nav: 'takeoff', alt: 40 }] };
+            this.fn_dispatchOp({
+                type: 'addMission', role: c_role, id: c_mid,
+                mission: {
+                    trigger: Object.keys(c_lib).length === 0 ? 'op.start' : 'manual',
+                    steps: [...c_seed.steps, fn_mapNewWpStep(c_seed, p_ll)],
+                    end: 'rtl',
+                },
+            });
+        }
+        if (this.m_diag === null && (c_sel?.role !== c_role || c_sel?.mission !== c_mid)) {
+            js_operation.fn_dispatchEdit({
+                type: 'select', selection: { role: c_role, mission: c_mid },
+            });
         }
     }
 

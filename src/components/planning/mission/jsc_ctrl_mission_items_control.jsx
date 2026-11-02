@@ -10,7 +10,6 @@ import { ClssSinglePlanContainer } from './jsc_ctrl_single_plan_container.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
-import { fn_opFenceFromShape } from '../../../js/plan/js_op_fence.js';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../../../js/core/mission/vehicleClass';
 
 export default class ClssMission_Container extends React.Component {
@@ -73,7 +72,9 @@ export default class ClssMission_Container extends React.Component {
      * Fence shapes stay enabled (they are not flight items).
      */
     fn_applyDrawTools() {
-        js_leafletmap.fn_enableDrawMarker(this.fn_currentTabIsStatic() !== true);
+        // the workspace editor refuses a static role at draw time instead
+        js_leafletmap.fn_enableDrawMarker(js_opMapEditor.fn_isActive() === true
+            || this.fn_currentTabIsStatic() !== true);
     }
 
     /** true when the current plan tab is bound to a static unit */
@@ -123,13 +124,15 @@ export default class ClssMission_Container extends React.Component {
     fn_onShapeCreated(p_shape) {
         js_common.fn_console_log("fn_onShapeCreated: " + p_shape);
 
+        // the workspace map editor owns draws while it is active (MP-0368)
+        if (js_opMapEditor.fn_isActive() === true) return;
+
         if (p_shape.pm.m_shape_type !== 'Marker') {
             // A fence shape was drawn: register it (the shape backs the
             // op fence's suppression check) and adopt it into op.fences
             // at once — the V1 Fences tab is gone, the shape stays as the
             // fence's editable map surface.
             js_mapmission_planmanager.fn_addFence(p_shape);
-            if (js_opMapEditor.fn_isActive() === true) this.fn_autoAdoptOpFence(p_shape);
             return;
         }
 
@@ -200,31 +203,6 @@ export default class ClssMission_Container extends React.Component {
         js_mapmission_planmanager.fn_openRole(p_role);
         this.fn_onOperationUpdated();
         this.setState({ m_update: this.state.m_update + 1 });
-    }
-
-    /**
-     * Workspace only: adopt a just-drawn fence shape into op.fences at
-     * once (the same defaults the fence card's fn_init applies). The
-     * drawn shape is scaffolding from then on: it leaves the map and the
-     * op map editor's projection is the fence's only layer, so an edit,
-     * undo or Reset can never leave a stale twin behind.
-     */
-    fn_autoAdoptOpFence(p_shape) {
-        if (p_shape.m_geofenceInfo == null) {
-            p_shape.m_geofenceInfo = {
-                m_geoFenceName: ('fence_' + js_common.fn_generateRandomString(4)),
-                m_valid: false,
-                m_shouldKeepOutside: false,
-                m_deleted: false,
-            };
-        }
-        const c_fence = fn_opFenceFromShape(p_shape);
-        if (c_fence === null) return;
-        const c_res = js_operation.fn_upsertFence(c_fence, p_shape.m_opFenceId);
-        if (c_res.ok === true) {
-            js_mapmission_planmanager.fn_removeFence(p_shape);
-            js_leafletmap.fn_hideItem(p_shape);
-        }
     }
 
     /**

@@ -25,6 +25,7 @@ jest.mock('../../maps/js_leafletmap.js', () => ({
         m_Map: null, m_isMapInit: false,
         fn_hideItem: jest.fn(), fn_showItem: jest.fn(),
         fn_pickMapPoint: jest.fn(() => () => {}),
+        fn_enableDrawMarker: jest.fn(),
     },
 }));
 jest.mock('../js_opVerify.js', () => ({ js_opVerify: { fn_findings: () => [] } }));
@@ -97,6 +98,93 @@ describe('op map editor — mirrored-mission suppression', () => {
             fn_plan({ m_opMissionSig: null, m_opMissionDocSig: null }),
         ]);
         expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm1')).toBe(false);
+    });
+});
+
+describe('op map editor — geoman toolbar draws (MP-0368)', () => {
+    const fn_marker = () => ({
+        pm: { m_shape_type: 'Marker' }, getLatLng: () => ({ lat: 30.5, lng: 31.5 }),
+    });
+    const fn_poly = () => ({
+        pm: { m_shape_type: 'Polygon' },
+        getLatLngs: () => [[{ lat: 30, lng: 31 }, { lat: 30.01, lng: 31 }, { lat: 30.01, lng: 31.01 }]],
+    });
+    const c_base = { fileType: 'de_operation', schema: 'de.operation/2', op: 't' };
+    const c_flight = {
+        trigger: 'op.start', end: 'hold',
+        steps: [{ id: 'w', nav: 'wp', pos: [30, 31, 40] }],
+    };
+    const fn_load = (p_op) => {
+        const c_res = js_opStore.fn_dispatch({ type: 'load', op: p_op });
+        expect(c_res.ok).toBe(true);
+    };
+    const fn_snap = () => js_opStore.fn_getSnapshot();
+
+    beforeEach(() => {
+        js_opStore.fn_dispatch({ type: 'reset' });
+        js_opMapEditor.m_active = true;
+        js_opMapEditor.m_diag = null;
+        js_opMapEditor.fn_openMenu = jest.fn();
+    });
+    afterEach(() => {
+        js_opMapEditor.m_active = false;
+        js_opStore.fn_dispatch({ type: 'reset' });
+    });
+
+    test('a marker adds one step to the selected mission; one undo removes it', () => {
+        fn_load({
+            ...c_base,
+            roles: { solo: { count: 1, vehicle: 'copter' } },
+            missions: { solo: { m1: c_flight, m2: { ...c_flight, trigger: 'manual' } } },
+        });
+        js_opStore.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'm2' } });
+        const c_layer = fn_marker();
+        js_opMapEditor.fn_onToolbarDraw(c_layer);
+        expect(c_layer.m_opClaimed).toBe(true);
+        expect(fn_snap().op.missions.solo.m2.steps).toHaveLength(2);
+        expect(fn_snap().op.missions.solo.m1.steps).toHaveLength(1);
+        js_opStore.fn_dispatch({ type: 'undo' });
+        expect(fn_snap().op.missions.solo.m2.steps).toHaveLength(1);
+    });
+
+    test('no selected mission falls back to the role\'s first flight mission', () => {
+        fn_load({
+            ...c_base,
+            roles: { solo: { count: 1, vehicle: 'copter' } },
+            missions: { solo: { m1: c_flight } },
+        });
+        js_opMapEditor.fn_onToolbarDraw(fn_marker());
+        expect(fn_snap().op.missions.solo.m1.steps).toHaveLength(2);
+    });
+
+    test('a polygon commits one fence and opens its menu', () => {
+        fn_load({ ...c_base, roles: { solo: { count: 1, vehicle: 'copter' } } });
+        js_opMapEditor.fn_onToolbarDraw({ ...fn_poly(), getBounds: () => ({ getCenter: () => ({ lat: 30, lng: 31 }) }) });
+        expect(fn_snap().op.fences).toHaveLength(1);
+        expect(fn_snap().op.fences[0].shape).toBe('polygon');
+        expect(js_opMapEditor.fn_openMenu).toHaveBeenCalledTimes(1);
+    });
+
+    test('a static role refuses the waypoint with the reason in the diag line', () => {
+        fn_load({ ...c_base, roles: { mast: { count: 1, vehicle: 'static' } } });
+        js_opMapEditor.fn_onToolbarDraw(fn_marker());
+        expect(fn_snap().op.missions).toBeUndefined();
+        expect(js_opMapEditor.fn_diag().errors[0]).toContain('mast');
+    });
+
+    test('a marker with no op creates a bare op, one role and one mission', () => {
+        js_opMapEditor.fn_onToolbarDraw(fn_marker());
+        const c_op = fn_snap().op;
+        expect(Object.keys(c_op.roles)).toEqual(['solo']);
+        expect(Object.keys(c_op.missions.solo)).toEqual(['m1']);
+        expect(c_op.missions.solo.m1.steps.map((s) => s.nav)).toEqual(['takeoff', 'wp']);
+        expect(fn_snap().selection).toMatchObject({ role: 'solo', mission: 'm1' });
+    });
+
+    test('a role with no editable mission gets one via addMission', () => {
+        fn_load({ ...c_base, roles: { scout: { count: 1, vehicle: 'copter' } } });
+        js_opMapEditor.fn_onToolbarDraw(fn_marker());
+        expect(fn_snap().op.missions.scout.m1.steps).toHaveLength(2);
     });
 });
 
