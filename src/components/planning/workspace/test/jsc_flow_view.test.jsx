@@ -22,7 +22,7 @@ import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../../js/events/js_eventList.js';
 import { fn_opHash } from '../../../../js/core/mission/packageHash';
 import { fn_mapMissions } from '../../../../js/core/mission/workspace/mapProjection';
-import { fn_do_modal_confirmation } from '../../../../js/app/js_main.js';
+import { fn_do_modal_confirmation, fn_do_modal_prompt } from '../../../../js/app/js_main.js';
 import sensor_sdr_mast from '../../../../js/core/mission/test/__golden__/sensor_sdr_mast.op.json';
 
 // the run-load test drives a facade through this mutable — the mock
@@ -35,6 +35,7 @@ jest.mock('../../../../js/app/js_main.js', () => ({
     fn_do_modal_cloud_missions: jest.fn(),
     fn_do_modal_apply_all: jest.fn(),
     fn_do_modal_class_pick: jest.fn(),
+    fn_do_modal_prompt: jest.fn(),
     fn_on_ready: jest.fn(),
 }));
 jest.mock('../../../../js/state/session.js', () => ({
@@ -627,5 +628,111 @@ describe("MP-0307 — 'use place' picker on step rows", () => {
         expect(fn_steps()[1].pos).toEqual([30.009, 31.009, 40]);
         expect(fn_steps()[2].pos).toBe('@pad');
         expect(view.querySelectorAll('[data-role="step-place-badge"]')).toHaveLength(1);
+    });
+});
+
+
+describe('ClssFlowView — role management on lane headers (MP-0369)', () => {
+    const c_doc = {
+        fileType: 'de_operation', schema: 'de.operation/2', op: 'roles_test',
+        roles: {
+            alpha: { count: 1, vehicle: 'copter' },
+            beta: { count: 1, vehicle: 'rover' },
+        },
+        missions: {
+            alpha: { m1: { trigger: 'op.start', end: 'hold', steps: [{ id: 't', nav: 'takeoff', alt: 30 }] } },
+            beta: { m2: { trigger: 'op.start', end: 'hold', steps: [{ id: 'w', nav: 'wp', pos: [30, 31, 0] }] } },
+        },
+        fences: [{
+            id: 'f1', shape: 'polygon', keep: 'inside', hard: false, roles: ['alpha'],
+            points: [[30, 31], [30.01, 31], [30.01, 31.01]],
+        }],
+    };
+    const fn_view = () => {
+        act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_doc }); });
+        return renderFlow().view;
+    };
+    const fn_head = (view, r) => view.querySelector(`[data-role="lane-header"][data-lane-role="${r}"]`);
+    const fn_op = () => js_opStore.fn_getSnapshot().op;
+    const fn_pick = (view, r, v) => fn_select(fn_head(view, r).querySelector('[data-role="lane-role-picker"]'), v);
+
+    test('detach is available with every role taken; it leaves a scratch lane and a chip', () => {
+        const view = fn_view();
+        fn_pick(view, 'alpha', '__detach__');
+        expect(fn_head(view, 'alpha')).toBeNull();
+        expect(view.querySelector('[data-lane-scratch]')).not.toBeNull();
+        expect(view.querySelector('[data-role="lane-restore"]').textContent).toContain('alpha');
+        expect(fn_op().roles.alpha).toBeDefined();
+        expect(fn_op().missions.alpha.m1).toBeDefined();
+    });
+
+    test('a scratch lane attaches to a free role; a bound lane swaps to one', () => {
+        const view = fn_view();
+        fn_pick(view, 'alpha', '__detach__');
+        fn_select(view.querySelector('[data-lane-scratch] [data-role="lane-role-picker"]'), 'alpha');
+        expect(fn_head(view, 'alpha')).not.toBeNull();
+        expect(view.querySelector('[data-lane-scratch]')).toBeNull();
+
+        act(() => { fn_head(view, 'beta').querySelector('[data-role="lane-hide"]').click(); });
+        fn_pick(view, 'alpha', 'beta');
+        expect(fn_head(view, 'beta')).not.toBeNull();
+        expect(fn_head(view, 'alpha')).toBeNull();
+    });
+
+    test('hide keeps the role in the document; the chip restores it', () => {
+        const view = fn_view();
+        const c_before = fn_op();
+        act(() => { fn_head(view, 'beta').querySelector('[data-role="lane-hide"]').click(); });
+        expect(fn_head(view, 'beta')).toBeNull();
+        expect(fn_op()).toBe(c_before);
+        act(() => { view.querySelector('[data-role="lane-restore"]').click(); });
+        expect(fn_head(view, 'beta')).not.toBeNull();
+    });
+
+    test('add role and vehicle class are undoable actions', () => {
+        const view = fn_view();
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb('gamma'));
+        act(() => { view.querySelector('[data-role="flow-add-role"]').click(); });
+        expect(fn_op().roles.gamma).toEqual({ count: 1 });
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(fn_op().roles.gamma).toBeUndefined();
+
+        act(() => { fn_head(view, 'alpha').querySelector('[data-role="lane-collapse"]').click(); });
+        fn_select(fn_head(view, 'alpha').querySelector('[data-role="lane-class"]'), 'plane');
+        expect(fn_op().roles.alpha.vehicle).toBe('plane');
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(fn_op().roles.alpha.vehicle).toBe('copter');
+    });
+
+    test('rename carries missions and fence scopes; undo restores', () => {
+        const view = fn_view();
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb('leader'));
+        act(() => { fn_head(view, 'alpha').querySelector('[data-role="lane-rename"]').click(); });
+        expect(fn_op().roles.leader).toBeDefined();
+        expect(fn_op().missions.leader.m1).toBeDefined();
+        expect(fn_op().fences[0].roles).toEqual(['leader']);
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(fn_op().roles.alpha).toBeDefined();
+    });
+
+    test('delete lists what it drops and is one undoable action', () => {
+        const view = fn_view();
+        act(() => { js_opStore.fn_dispatch({ type: 'setDeploy', deploy: { binding: { alpha: ['UAV_1'] } } }); });
+        let c_msg = '';
+        fn_do_modal_confirmation.mockImplementation((t, m, cb) => { c_msg = m; cb(true); });
+        act(() => { fn_head(view, 'alpha').querySelector('[data-role="lane-delete"]').click(); });
+        expect(c_msg).toContain('m1');
+        expect(c_msg).toContain('f1');
+        expect(c_msg).toContain('UAV_1');
+        expect(fn_op().roles.alpha).toBeUndefined();
+        expect(fn_op().fences[0].roles).toBeUndefined();
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(fn_op().roles.alpha).toBeDefined();
+    });
+
+    test('the flow view does not import the plan manager', () => {
+        const fs = require('fs');
+        const c_src = fs.readFileSync(require.resolve('../jsc_flow_view.jsx'), 'utf8');
+        expect(c_src).not.toMatch(/js_mapmission_planmanager/);
     });
 });

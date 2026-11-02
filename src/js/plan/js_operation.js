@@ -1045,6 +1045,12 @@ class ClssOperation {
         };
         c_op.roles = fn_rekey(c_op.roles);
         c_op.missions = fn_rekey(c_op.missions);
+        // a fence scoped to the role follows the new name
+        for (const c_f of (c_op.fences ?? [])) {
+            if (Array.isArray(c_f?.roles)) {
+                c_f.roles = c_f.roles.map((r) => (r === p_old ? nn : r));
+            }
+        }
         return this.fn_commitEdit(c_op);
     }
 

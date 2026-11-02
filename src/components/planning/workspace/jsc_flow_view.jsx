@@ -126,6 +126,9 @@ const C_END_FLIGHT = ['hold', 'rtl', 'land'];
 const C_END_SENSOR = ['hold', 'repeat'];
 const C_APPROVALS = ['auto', 'operator'];
 
+const C_LANE_DETACH = '__detach__';
+const C_ROLE_CLASSES = ['copter', 'plane', 'rover', 'static'];
+
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
 }
@@ -413,6 +416,12 @@ export function ClssFlowView(p_props) {
 
     const [m_search, setSearch] = useState('');
     const [m_collRoles, setCollRoles] = useState(() => new Set());
+    // MP-0369 — lanes are view instances bound to a role. Roles hidden here
+    // stay in the document and still compile and deploy; scratch lanes are
+    // unbound columns. Both are view-only and reset on remount.
+    const [m_hiddenRoles, setHiddenRoles] = useState(() => new Set());
+    const [m_scratchLanes, setScratchLanes] = useState([]);
+    const m_scratchSeq = useRef(0);
     const [m_collPhases, setCollPhases] = useState(() => new Set());
     const [m_opOpen, setOpOpen] = useState(true);
     const [m_open, setOpen] = useState(null);           // {role, mission} — step side panel
@@ -810,6 +819,84 @@ export function ClssFlowView(p_props) {
             setPaletteName('');
         }
     }, [m_paletteName, c_op, fn_dispatch]);
+
+    /* ---------------- MP-0369 — lanes and role actions ---------------- */
+
+    /** bound lane -> scratch lane; the released role folds into a chip. */
+    const fn_detachLane = useCallback((p_role) => {
+        setHiddenRoles((p) => new Set(p).add(p_role));
+        m_scratchSeq.current += 1;
+        setScratchLanes((p) => [...p, m_scratchSeq.current]);
+    }, []);
+
+    /** rebind a lane to a role no other lane owns (view-only). */
+    const fn_attachLane = useCallback((p_lane, p_role) => {
+        setHiddenRoles((p) => {
+            const c_next = new Set(p);
+            c_next.delete(p_role);
+            if (p_lane.scratchId === undefined) c_next.add(p_lane.role);
+            return c_next;
+        });
+        if (p_lane.scratchId !== undefined) {
+            setScratchLanes((p) => p.filter((id) => id !== p_lane.scratchId));
+        }
+    }, []);
+
+    const fn_setRoleHidden = useCallback((p_role, p_hidden) => {
+        setHiddenRoles((p) => {
+            const c_next = new Set(p);
+            if (p_hidden === true) c_next.add(p_role); else c_next.delete(p_role);
+            return c_next;
+        });
+    }, []);
+
+    const fn_addRole = useCallback(() => {
+        fn_do_modal_prompt(
+            fn_T('flowAddRoleTitle', 'Add role'),
+            fn_T('flowRoleNamePrompt', 'role name:'), '',
+            (p_in) => {
+                const c_name = (p_in ?? '').trim();
+                if (c_name === '') return;
+                if (js_opStore.fn_getSnapshot().op?.roles?.[c_name] !== undefined) {
+                    setDiag([{ path: 'roles', message: `role '${c_name}' already exists` }]);
+                    return;
+                }
+                fn_dispatch({ type: 'setRoleField', role: c_name, field: 'count', value: 1 });
+            });
+    }, [fn_dispatch]);
+
+    const fn_renameRole = useCallback((p_role) => {
+        fn_do_modal_prompt(
+            fn_T('flowRenameRoleTitle', 'Rename role'),
+            fn_T('flowRoleNamePrompt', 'role name:'), p_role,
+            (p_in) => {
+                const c_name = (p_in ?? '').trim();
+                if (c_name === '' || c_name === p_role) return;
+                const c_res = js_operation.fn_renameRole(p_role, c_name);
+                setDiag(c_res.ok === true ? [] : (c_res.errors ?? []));
+            });
+    }, []);
+
+    const fn_deleteRole = useCallback((p_role) => {
+        const c_snap = js_opStore.fn_getSnapshot();
+        const c_missions = Object.keys(c_snap.op?.missions?.[p_role] ?? {});
+        const c_fences = (c_snap.op?.fences ?? [])
+            .filter((f) => Array.isArray(f?.roles) && f.roles.includes(p_role)).map((f) => f.id);
+        const c_units = c_snap.deploy.binding?.[p_role] ?? [];
+        const fn_list = (p_items) => (p_items.length > 0 ? p_items.join(', ') : fn_T('flowNone', 'none'));
+        fn_do_modal_confirmation(
+            fn_T('flowDeleteRoleTitle', 'Delete role'),
+            fn_T('flowDeleteRoleConfirm',
+                "Delete role '{{role}}'? Missions dropped: {{missions}}. Fence scopes dropped: {{fences}}. Bound units released: {{units}}.",
+                {
+                    role: p_role, missions: fn_list(c_missions),
+                    fences: fn_list(c_fences), units: fn_list(c_units),
+                }),
+            (p_ok) => {
+                if (p_ok === true) fn_dispatch({ type: 'deleteRole', role: p_role });
+            },
+            'YES', 'bg-danger txt-theme-aware');
+    }, [fn_dispatch]);
 
     const fn_deleteMission = useCallback((p_role, p_mission) => {
         // the role's last mission takes the role (its drone slot) with it —
@@ -1217,7 +1304,46 @@ export function ClssFlowView(p_props) {
         );
     };
 
-    const fn_renderLaneHeader = (p_lane) => (
+    /** the lane's role picker: free roles + detach; shown when it can do anything. */
+    const fn_renderLanePicker = (p_lane, p_freeRoles) => {
+        const c_bound = p_lane.scratchId === undefined;
+        if (c_bound !== true && p_freeRoles.length === 0) {
+            return <span className="text-muted" data-role="lane-scratch">{fn_T('flowNoRole', '(no role)')}</span>;
+        }
+        return (
+            <select className="form-select form-select-sm py-0" style={{ width: 'auto', minWidth: 0 }}
+                data-role="lane-role-picker"
+                title={fn_T('flowLanePickerTip', 'which role this lane shows — the operation is not changed')}
+                value={c_bound ? p_lane.role : ''}
+                onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === C_LANE_DETACH) fn_detachLane(p_lane.role);
+                    else if (v !== '') fn_attachLane(p_lane, v);
+                }}>
+                {c_bound
+                    ? <option value={p_lane.role}>{p_lane.role}</option>
+                    : <option value="">{fn_T('flowAttachRole', '(attach to role…)')}</option>}
+                {p_freeRoles.map((r) => <option key={'lp' + r} value={r}>{r}</option>)}
+                {c_bound && <option value={C_LANE_DETACH}>{fn_T('flowDetachRole', '(no role - detach)')}</option>}
+            </select>
+        );
+    };
+
+    const fn_renderScratchHeader = (p_lane, p_freeRoles) => (
+        <div data-role="lane-header" data-lane-scratch={p_lane.scratchId}
+            className="border-bottom border-secondary pb-1 mb-1">
+            <div className="d-flex align-items-center gap-1">
+                {fn_renderLanePicker(p_lane, p_freeRoles)}
+                <button type="button" className="btn btn-link btn-sm p-0 text-muted ms-auto"
+                    data-role="lane-scratch-close"
+                    title={fn_T('flowLaneCloseTip', 'remove this empty lane')}
+                    onClick={() => setScratchLanes((p) => p.filter((id) => id !== p_lane.scratchId))}>
+                    <i className="bi bi-x-lg" /></button>
+            </div>
+        </div>
+    );
+
+    const fn_renderLaneHeader = (p_lane, p_freeRoles) => (
         <div key={'lh' + p_lane.role} data-role="lane-header" data-lane-role={p_lane.role}
             className="border-bottom border-secondary pb-1 mb-1"
             style={p_lane.collapsed === true ? { overflow: 'hidden' } : undefined}>
@@ -1227,14 +1353,39 @@ export function ClssFlowView(p_props) {
                     onClick={() => fn_toggleSet(m_collRoles, p_lane.role, setCollRoles)}>
                     {p_lane.collapsed ? '▸' : '▾'}
                 </button>
-                <strong className="txt-theme-aware" title={p_lane.role}
-                    style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {p_lane.role}</strong>
+                {fn_renderLanePicker(p_lane, p_freeRoles)}
+                <button type="button" className="btn btn-link btn-sm p-0 text-muted"
+                    data-role="lane-hide"
+                    title={fn_T('flowLaneHideTip', 'hide this lane — the role stays in the operation and still deploys')}
+                    onClick={() => fn_setRoleHidden(p_lane.role, true)}>
+                    <i className="bi bi-eye-slash" /></button>
+                <button type="button" className="btn btn-link btn-sm p-0 text-muted"
+                    data-role="lane-rename" disabled={c_readOnly}
+                    title={fn_T('flowLaneRenameTip', 'rename this role')}
+                    onClick={() => fn_renameRole(p_lane.role)}>
+                    <i className="bi bi-pencil" /></button>
+                <button type="button" className="btn btn-link btn-sm p-0 text-danger"
+                    data-role="lane-delete" disabled={c_readOnly}
+                    title={fn_T('flowLaneDeleteTip', 'delete this role from the operation')}
+                    onClick={() => fn_deleteRole(p_lane.role)}>
+                    <i className="bi bi-trash" /></button>
                 {p_lane.isStatic === true && (
                     <span className="badge bg-secondary" data-role="lane-static"
                         title={fn_T('flowStaticTip', 'static role — no flight controller; sensor missions only')}>
                         <i className="bi bi-broadcast" />{p_lane.collapsed !== true && ` ${fn_T('flowStatic', 'static')}`}</span>)}
             </div>
+            {p_lane.collapsed !== true && (
+                <select className="form-select form-select-sm py-0 mt-1" style={{ width: 'auto' }}
+                    data-role="lane-class" disabled={c_readOnly}
+                    title={fn_T('flowLaneClassTip', 'vehicle class of this role')}
+                    value={c_op?.roles?.[p_lane.role]?.vehicle ?? ''}
+                    onChange={(e) => fn_dispatch({
+                        type: 'setRoleField', role: p_lane.role, field: 'vehicle',
+                        value: e.target.value === '' ? undefined : e.target.value,
+                    })}>
+                    <option value="">{fn_T('flowClassAny', '(any class)')}</option>
+                    {C_ROLE_CLASSES.map((c) => <option key={'rc' + c} value={c}>{c}</option>)}
+                </select>)}
             {p_lane.collapsed === true && (
                 <div className="text-muted" data-role="lane-collapsed-count" style={{ fontSize: '12px' }}>
                     {fn_T('flowLaneMissions', '{{n}} missions', {
@@ -1573,10 +1724,15 @@ export function ClssFlowView(p_props) {
         );
     }
 
-    const c_lanes = c_layout.lanes;
+    // li stays the layout's own lane index — fn_renderBlock keys ports by it
+    const c_lanes = c_layout.lanes
+        .map((lane, li) => ({ lane, li }))
+        .filter((e) => m_hiddenRoles.has(e.lane.role) !== true);
+    const c_hiddenRoles = c_layout.lanes.map((l) => l.role).filter((r) => m_hiddenRoles.has(r));
+    const c_colCount = c_lanes.length + m_scratchLanes.length;
     const c_chains = fn_causeChains(c_op, c_layout);
-    const c_gridCols = c_lanes.map(() => 'minmax(17rem, 1fr)').join(' ');
-    const c_lanesMinW = `calc(${c_lanes.length} * 17rem + ${Math.max(0, c_lanes.length - 1)} * 8px)`;
+    const c_gridCols = Array(c_colCount).fill('minmax(17rem, 1fr)').join(' ');
+    const c_lanesMinW = `calc(${c_colCount} * 17rem + ${Math.max(0, c_colCount - 1)} * 8px)`;
 
     return (
         <div className="css_margin_top_small" data-role="flow-view">
@@ -1592,7 +1748,7 @@ export function ClssFlowView(p_props) {
                     data-role="flow-collapse-all"
                     title={fn_T('flowCollapseAllTip', 'fold every lane and phase row')}
                     onClick={() => {
-                        setCollRoles(new Set(c_lanes.map((l) => l.role)));
+                        setCollRoles(new Set(c_layout.lanes.map((l) => l.role)));
                         setCollPhases(new Set(c_layout.rows.map((r) => r.phase ?? '')));
                     }}>
                     {fn_T('flowCollapseAll', 'collapse all')}</button>
@@ -1601,6 +1757,17 @@ export function ClssFlowView(p_props) {
                     title={fn_T('flowExpandAllTip', 'open every lane and phase row')}
                     onClick={() => { setCollRoles(new Set()); setCollPhases(new Set()); }}>
                     {fn_T('flowExpandAll', 'expand all')}</button>
+                <button type="button" className="btn btn-outline-primary btn-sm py-0 px-1"
+                    data-role="flow-add-role" disabled={c_readOnly}
+                    title={fn_T('flowAddRoleTip', 'declare a new role in the operation')}
+                    onClick={fn_addRole}>
+                    {fn_T('flowAddRole', '+ role')}</button>
+                {c_hiddenRoles.map((r) => (
+                    <button key={'hr' + r} type="button" className="btn btn-outline-info btn-sm py-0 px-1"
+                        data-role="lane-restore" data-lane-role={r}
+                        title={fn_T('flowLaneRestoreTip', 'show this role\'s lane again — it stayed in the operation')}
+                        onClick={() => fn_setRoleHidden(r, false)}>
+                        + {r}</button>))}
                 {/* MP-0250 — declared places as '@name' badges + the
                  *  'build with AI' link / copyable starter prompt */}
                 {fn_placeBadges(c_op, 'flow')}
@@ -1677,8 +1844,11 @@ export function ClssFlowView(p_props) {
                         onScroll={() => m_measureRef.current?.()}>
                     <div className="css_flow_grid" data-role="flow-grid"
                         style={{ gridTemplateColumns: c_gridCols, minWidth: c_lanesMinW }}>
-                        {c_lanes.map((lane) => (
-                            <div key={'lc' + lane.role} data-role="lane-col">{fn_renderLaneHeader(lane)}</div>))}
+                        {c_lanes.map(({ lane }) => (
+                            <div key={'lc' + lane.role} data-role="lane-col">{fn_renderLaneHeader(lane, c_hiddenRoles)}</div>))}
+                        {m_scratchLanes.map((id) => (
+                            <div key={'ls' + id} data-role="lane-col">
+                                {fn_renderScratchHeader({ scratchId: id }, c_hiddenRoles)}</div>))}
                         {c_layout.rows.map((row, ri) => (
                             <React.Fragment key={'row' + (row.phase ?? 'unphased')}>
                                 <div style={{ gridColumn: '1 / -1' }} data-role="phase-row-head"
@@ -1700,7 +1870,7 @@ export function ClssFlowView(p_props) {
                                             className="badge bg-dark border border-secondary text-muted"
                                             title={`enter_on ← ${row.enter_on}`}>◂ {row.enter_on}</span>)}
                                 </div>
-                                {row.collapsed !== true && c_lanes.map((lane, li) => (
+                                {row.collapsed !== true && c_lanes.map(({ lane, li }) => (
                                     <div key={'cell' + row.phase + lane.role}
                                         data-role="flow-cell" data-phase={row.phase ?? ''} data-lane={lane.role}
                                         style={{ minHeight: '1.5rem' }}
@@ -1754,6 +1924,8 @@ export function ClssFlowView(p_props) {
                                                     </div>)}
                                             </div>)}
                                     </div>))}
+                                {row.collapsed !== true && m_scratchLanes.map((id) => (
+                                    <div key={'cs' + row.phase + id} data-role="flow-cell-scratch" />))}
                             </React.Fragment>))}
                     </div>
                     </div>
