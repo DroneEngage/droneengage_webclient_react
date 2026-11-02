@@ -39,7 +39,7 @@ anchor preview, and ghost layers.
 
 - **Lifecycle**: `ClssOpMapPanel` calls `fn_setActive(true)` only while
   the Map tab is shown. Deactivation sweeps all editor layers via
-  `fn_clearAll()` (classic views own the map again); activation repaints
+  `fn_clearAll()`; activation repaints
   and redraws the kept template-preview doc.
 - **Draw scaffolding**: shapes drawn for the workspace carry
   `options.deOpMapEdit` (`'area' | 'fence' | 'param'`). `pm:create`
@@ -79,17 +79,19 @@ confirm dialog fires only when dirty).
   (`m_tplPv` layers + `m_tplPvDoc` kept for tab round-trips). It does
   **not** switch tabs — the map is beside the panel on every tab.
 
-## Fences — two pipelines, two lists
+## Fences — one pipeline
 
-| path | artefact | listed in |
-|---|---|---|
-| geoman toolbar (map's own controls) | classic v1 shape → `mapShapes`/`fn_getFences()`; **auto-adopted** into `op.fences` when the workspace editor is active (`fn_autoAdoptOpFence` in `jsc_ctrl_mission_items_control.jsx` — the drawn shape then leaves the map and the editor's projection is the only layer) | the **Map panel's fence strip** (same as below) |
-| workspace "Fence" stripe / right-click menu | `op.fences` entry directly (`deOpMapEdit:'fence'` → `setFence`) | the **Map panel's fence strip** (`jsc_op_map_panel.jsx`, `data-role="map-fence-list"`) + the Op panel's `fn_renderFences` rows |
+Every fence is an `op.fences` entry made by one `setFence`: the geoman
+toolbar (`fn_onToolbarDraw`) and the workspace "Fence" stripe / right-click
+menu (`deOpMapEdit:'fence'`) both land in `fn_commitDrawnFence`. The drawn
+layer is scaffolding and is hidden; the projection is the only layer. Fences
+are listed in the **Map panel's fence strip** (`jsc_op_map_panel.jsx`,
+`data-role="map-fence-list"`).
 
 `OpFence` (`types.ts:743`): `{id, shape|place, keep, hard, points|center+radius_m, max_dist_m?, roles?}`.
 
 - `keep:'inside'` = stay-in/flyable zone; `keep:'outside'` =
-  restricted/keep-out ("Restricted Area" in the classic card).
+  restricted/keep-out.
 - `hard` = breach triggers the `geofence` handler; off = report only.
 - `roles` — **absent = every flying role**; present = only those roles'
   packages carry it. Static roles never get fences (no fence manager);
@@ -130,3 +132,12 @@ legend, and the anchor-preview metrics.
 - Tests live in `test/` subfolders; the editor test mocks
   `js_leafletmap` (`m_Map: null`), so new methods must null-guard the
   map.
+
+## The classic panel is dormant (MP-0373)
+
+`ClssOpWorkspace` no longer renders `ClssMain_Control_Buttons`.
+`jsc_ctrl_main_control_buttons.jsx`, the classic `mission/` panel files and
+`jsc_fence_shape_control.jsx` stay in the tree uncalled, along with
+`js_mapmissionPlanManager`'s buffer and lifecycle, until MP-0367 deletes them.
+Map toolbar draws reach the store through `js_opMapEditor.fn_onToolbarDraw`,
+Read FC is on the Map panel and role management is on the Flow lane headers.

@@ -1,6 +1,6 @@
 /**
  * TASK-P6-01 — ClssOpWorkspace render test: header (op name, dirty dot,
- * save/undo/redo), the eight tabs (Map hosts the classic panel container,
+ * save/undo/redo), the eight tabs (Map hosts the map editor panels,
  * the rest hold their P6-NN placeholders), the findings drawer, and the
  * store-driven flow: load an op, edit, undo, save clears dirty.
  */
@@ -71,15 +71,6 @@ jest.mock('../../../../js/plan/js_mapmissionPlanManager.js', () => ({
         fn_closedRoles: () => new Set(),
     },
 }));
-// the Map tab's content is the classic container — stubbed here so this
-// test only covers the shell (the panel has its own test suite)
-jest.mock('../../jsc_ctrl_main_control_buttons.jsx', () => {
-    const React = require('react');
-    return {
-        __esModule: true,
-        default: () => React.createElement('div', { 'data-role': 'classic-panel-stub' }),
-    };
-});
 // P6-05 — the Deploy tab's content is the deploy wizard, stubbed the
 // same way (its own test file covers the steps)
 jest.mock('../jsc_deploy_wizard.jsx', () => {
@@ -152,7 +143,8 @@ describe('ClssOpWorkspace', () => {
         // all panes stay mounted — only the active one is visible
         const panes = view.querySelectorAll('[data-role="workspace-pane"]');
         expect(panes).toHaveLength(8);
-        expect(view.querySelector('[data-role="classic-panel-stub"]')).not.toBeNull();
+        expect(require('fs').readFileSync(require.resolve('../jsc_op_workspace.jsx'), 'utf8'))
+            .not.toMatch(/jsc_ctrl_main_control_buttons/);
         // every tab mounts real content — flow the swimlane editor
         // (P6-02), library the template catalog (P6-04), deploy the
         // P6-05 wizard, story the CS-04 storyboard, run the P6-06 view,

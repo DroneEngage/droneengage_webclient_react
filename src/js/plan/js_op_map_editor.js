@@ -26,7 +26,6 @@ import i18n from '../i18n.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_leafletmap } from '../maps/js_leafletmap.js';
-import { js_mapmission_planmanager } from './js_mapmissionPlanManager.js';
 import { js_operation } from './js_operation.js';
 import { js_opStore } from '../core/mission/workspace/opStore';
 import { js_opVerify } from './js_opVerify.js';
@@ -160,7 +159,6 @@ export class ClssOpMapEditor {
         this.f_onToolbarDraw = (_me, layer) => this.fn_onToolbarDraw(layer);
         this.f_onUnit = () => this.fn_refresh();
         this.f_onVerify = () => this.fn_refresh();
-        this.f_onMapMission = () => this.fn_refresh();
         this.f_onUnbinding = () => this.fn_setActive(false);
 
         // subscribed for the module's life — a counterexample link must
@@ -169,6 +167,9 @@ export class ClssOpMapEditor {
         // shape hidden.
         js_eventEmitter.fn_subscribe(js_event.EE_templatePreviewCase, this, this.f_onCase);
         js_eventEmitter.fn_subscribe(js_event.EE_opMapShapeCreated, this, this.f_onShapeCreated);
+        // the map stays visible beside every workspace tab, so the geoman
+        // toolbar can finish a draw while the Map tab is not on top
+        js_eventEmitter.fn_subscribe(js_event.EE_onShapeCreated, this, this.f_onToolbarDraw);
     }
 
     /* -------------------------------------------------------------- *
@@ -194,13 +195,6 @@ export class ClssOpMapEditor {
             js_eventEmitter.fn_subscribe(js_event.EE_unitUpdated, this, this.f_onUnit);
             js_eventEmitter.fn_subscribe(js_event.EE_unitNavUpdated, this, this.f_onUnit);
             js_eventEmitter.fn_subscribe(js_event.EE_opVerifyUpdated, this, this.f_onVerify);
-            // the plan buffer's edits are not store actions, but they lift
-            // the mirrored-mission suppression (fn_planShowsMission)
-            js_eventEmitter.fn_subscribe(js_event.EE_mapMissionUpdate, this, this.f_onMapMission);
-            js_eventEmitter.fn_subscribe(js_event.EE_onShapeEdited, this, this.f_onMapMission);
-            js_eventEmitter.fn_subscribe(js_event.EE_onShapeDeleted, this, this.f_onMapMission);
-            // MP-0368 — the map's own geoman toolbar draws land in the store
-            js_eventEmitter.fn_subscribe(js_event.EE_onShapeCreated, this, this.f_onToolbarDraw);
             // P6-03B — the pattern layer shares this dispatch so every
             // gesture is one store action on the same undo trail.
             js_patternLayer.fn_setActive(true, (p_action) => this.fn_dispatchOp(p_action));
@@ -228,10 +222,6 @@ export class ClssOpMapEditor {
             js_eventEmitter.fn_unsubscribe(js_event.EE_unitUpdated, this);
             js_eventEmitter.fn_unsubscribe(js_event.EE_unitNavUpdated, this);
             js_eventEmitter.fn_unsubscribe(js_event.EE_opVerifyUpdated, this);
-            js_eventEmitter.fn_unsubscribe(js_event.EE_mapMissionUpdate, this);
-            js_eventEmitter.fn_unsubscribe(js_event.EE_onShapeEdited, this);
-            js_eventEmitter.fn_unsubscribe(js_event.EE_onShapeDeleted, this);
-            js_eventEmitter.fn_unsubscribe(js_event.EE_onShapeCreated, this);
             this.fn_resetPreview();
             this.m_diag = null;
             // the classic fence/alloc views repaint once the editor leaves
@@ -251,9 +241,13 @@ export class ClssOpMapEditor {
             return;
         }
         c_map.on('contextmenu', this.f_onContextMenu);
-        // a static role refuses at draw time (fn_onToolbarMarker), so the
-        // marker tool stays on whichever role is selected
+        // the workspace owns the geoman toolbar; a static role refuses at
+        // draw time (fn_onToolbarMarker), so the marker tool stays on
         js_leafletmap.fn_enableDrawMarker(true);
+        js_leafletmap.fn_enableDrawLine(true);
+        js_leafletmap.fn_enableDrawCircle(true);
+        js_leafletmap.fn_enableDrawPolygon(true);
+        js_leafletmap.fn_enableDrawRectangle(true);
         this.m_attached = true;
     }
 
@@ -357,32 +351,6 @@ export class ClssOpMapEditor {
      *  Mission tracks + step markers                                   *
      * -------------------------------------------------------------- */
 
-    /**
-     * The classic plan buffer draws its own markers/path for the mission it
-     * was last synced with (m_opMission). When the buffer still mirrors that
-     * mission exactly — the buffer export still equals m_opMissionSig AND
-     * the mission doc still equals m_opMissionDocSig — the projection would
-     * stack a second, identical marker set on top of the plan's: skip it.
-     * Either side changing lifts the suppression, so unsaved buffer edits
-     * and store-side mission edits both become visible again.
-     */
-    fn_planShowsMission(p_op, p_role, p_mid) {
-        const c_def = p_op?.missions?.[p_role]?.[p_mid];
-        if (c_def === undefined || c_def === null) return false;
-        let c_docSig = null;
-        try { c_docSig = JSON.stringify(c_def); } catch (e) { return false; }
-        for (const c_plan of js_mapmission_planmanager.fn_getPlans()) {
-            if (c_plan.m_role !== p_role || c_plan.m_opMission !== p_mid) continue;
-            if ((c_plan.m_all_mission_items_shaps?.length ?? 0) === 0) continue;
-            if (c_plan.m_opMissionSig === null || c_plan.m_opMissionSig === undefined) continue;
-            if (c_plan.m_opMissionDocSig !== c_docSig) continue;
-            try {
-                if (c_plan.m_opMissionSig === c_plan.fn_exportToDE_V1(null)) return true;
-            } catch (e) { /* export failed — let the projection draw */ }
-        }
-        return false;
-    }
-
     fn_syncMissions(p_op, p_sel) {
         const c_map = js_leafletmap.m_Map;
         const c_groups = fn_mapMissions(p_op, p_sel ?? undefined);
@@ -392,7 +360,6 @@ export class ClssOpMapEditor {
         const c_seenPat = new Set();
 
         for (const c_grp of c_groups) {
-            if (this.fn_planShowsMission(p_op, c_grp.role, c_grp.mission) === true) continue;
             const c_selTop = (c_grp.selected === true);
             const c_editable = (c_grp.editable === true && c_grp.kind === 'flight');
             const c_mKey = `${c_grp.role}.${c_grp.mission}`;
@@ -921,31 +888,11 @@ export class ClssOpMapEditor {
             this.fn_fenceActions(p_fenceId));
     }
 
-    /**
-     * A classic fence shape linked to an operation fence draws itself,
-     * so projecting its op fence too would stack a second layer on top.
-     * (Workspace draws retire their shape on adoption and never match.)
-     * Skip the projection while the doc still matches the fence the
-     * shape last upserted (m_opFenceDocSig); an undo, load, or edit
-     * made outside the card lifts the suppression and the projection
-     * reappears beside the stale shape.
-     */
-    fn_shapeBacksFence(p_op, p_id) {
-        const c_raw = p_op?.fences?.find((f) => f !== null && f !== undefined && f.id === p_id);
-        if (c_raw === undefined || c_raw === null) return false;
-        const c_sig = JSON.stringify(c_raw);
-        for (const c_shape of js_mapmission_planmanager.fn_getFences()) {
-            if (c_shape.m_opFenceId === p_id && c_shape.m_opFenceDocSig === c_sig) return true;
-        }
-        return false;
-    }
-
     fn_syncFences(p_op) {
         const c_map = js_leafletmap.m_Map;
         const c_fences = fn_mapFences(p_op);
         const c_seen = new Set();
         for (const c_f of c_fences) {
-            if (this.fn_shapeBacksFence(p_op, c_f.id) === true) continue;
             const c_key = `fnc:${c_f.id}`;
             c_seen.add(c_key);
             // a '@name' fence draws the place's geometry read-only —
@@ -1086,7 +1033,7 @@ export class ClssOpMapEditor {
      * out of the classic shape list, and the store paints the result.
      */
     fn_onToolbarDraw(p_layer) {
-        if (!this.m_active || p_layer === null || p_layer === undefined) return;
+        if (p_layer === null || p_layer === undefined) return;
         const c_shape = p_layer.pm?.m_shape_type;
         p_layer.m_opClaimed = true;
         js_leafletmap.fn_hideItem(p_layer);

@@ -1,8 +1,8 @@
 /**
  * TASK-P6-01 — ClssOpWorkspace: the operation workspace shell (decision
  * U1/O1). One typed store (js_opStore) under seven tabs — Flow · Map ·
- * Library · Deploy · Story · Run · Replay; the Map tab hosts the classic
- * mission/operation panel 1:1 (ClssMain_Control_Buttons), Deploy the
+ * Library · Deploy · Story · Run · Replay; the Map tab hosts the map
+ * editor panels (MP-0373: the classic panel is no longer rendered), Deploy the
  * P6-05 wizard (ClssDeployWizard), and the rest hold their
  * "coming with P6-NN" placeholders until P6-06…P6-08 fill them.
  *
@@ -26,9 +26,7 @@ import { EventBridge } from '../../../js/hooks/EventBridge.jsx'
 import { useOpStore } from '../../../js/hooks/useOpStore.js'
 import { js_opStore } from '../../../js/core/mission/workspace/opStore'
 import { js_operation } from '../../../js/plan/js_operation.js'
-import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js'
 import { js_allocCoord } from '../../../js/fleet/js_allocCoord.js'
-import { js_leafletmap } from '../../../js/maps/js_leafletmap.js'
 import '../../../js/plan/js_opChecks.js'   // U3 — live checks into state.checks
 import { fn_opHash } from '../../../js/core/mission/packageHash'
 import {
@@ -39,7 +37,6 @@ import {
 } from '../../../js/app/js_main.js'
 import i18n from '../../../js/i18n.js'
 
-import ClssMain_Control_Buttons from '../jsc_ctrl_main_control_buttons.jsx'
 import { ClssFindingsPanel } from './jsc_findings_panel.jsx'
 import { ClssFlowView } from './jsc_flow_view.jsx'
 import { ClssLibraryView } from './jsc_library_view.jsx'
@@ -223,28 +220,14 @@ export function ClssOpWorkspace() {
     }, []);
 
     /**
-     * RESET — wipe every plan's drawn shapes off the map and drop the
-     * loaded operation, so the next draw/load starts a fresh operation.
-     * System-wide, so it lives in the toolbar (moved off the classic
-     * panel's button row).
+     * RESET — drop the loaded operation, so the next draw/load starts a
+     * fresh one.
      */
     const fn_onReset = useCallback(() => {
         fn_do_modal_confirmation('Reset Plans',
-            'Remove all plans from the map editor and clear the loaded operation? Nothing is sent to or removed from the unit.',
+            'Clear the loaded operation? Nothing is sent to or removed from the unit.',
             function (p_approved) {
                 if (p_approved !== true) return;
-                for (const c_plan of js_mapmission_planmanager.fn_getPlans()) {
-                    c_plan.fn_deleteAll();
-                    c_plan.m_opMission = '';
-                    c_plan.m_opMissionSig = null;
-                    c_plan.m_opMissionDocSig = null;
-                }
-                // shapes not adopted into the op have no other way off the map
-                for (const c_shape of [...js_mapmission_planmanager.fn_getFences()]) {
-                    js_mapmission_planmanager.fn_removeFence(c_shape);
-                    js_leafletmap.fn_hideItem(c_shape);
-                }
-                js_mapmission_planmanager.fn_closedRoles().clear();
                 js_operation.fn_clear();
             }, 'YES', 'bg-danger txt-theme-aware');
     }, []);
@@ -420,7 +403,6 @@ export function ClssOpWorkspace() {
                              *  workspace's findings drawer shows it on every tab. */}
                             <ClssOpMapPanel p_active={m_tab === 'map'} />
                             <ClssPlacesPanel p_active={m_tab === 'map'} />
-                            <ClssMain_Control_Buttons />
                         </div>)}
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}

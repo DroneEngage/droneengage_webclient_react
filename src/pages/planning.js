@@ -130,9 +130,7 @@ const Planning = () => {
 	}, [navigate]);
 
 	// EE_onSocketStatus only fires on a status CHANGE, so seed from the
-	// socket's live status — the same check the embedded panel's inner
-	// controls (jsc_fence_shape_control, jsc_ctrl_mission_items_control)
-	// use. The workspace's buttons send unit commands and error out when
+	// socket's live status. The workspace's buttons send unit commands and error out when
 	// pressed before login, so the workspace is gated on it below.
 	const [isSocketRegistered, setIsSocketRegistered] = useState(
 		() => js_session.fn_getAndruavWS()?.getSocketStatus() === js_andruavMessages.CONST_SOCKET_STATUS_REGISTERED);

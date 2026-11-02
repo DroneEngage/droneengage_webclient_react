@@ -43,7 +43,6 @@ jest.mock('../../../../js/plan/js_mapmissionPlanManager.js', () => ({
     js_mapmission_planmanager: { fn_getPlans: () => [], fn_getFences: () => [] },
 }));
 jest.mock('../../../../js/fleet/js_fleetRoster.js', () => ({ js_fleetRoster: {} }));
-jest.mock('../../jsc_ctrl_main_control_buttons.jsx', () => () => null, { virtual: true });
 
 const OP = {
     fileType: 'de_operation', schema: 'de.operation/2', op: 'fc',
