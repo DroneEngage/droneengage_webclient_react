@@ -754,6 +754,15 @@ export class ClssOpMapEditor {
         this.fn_dispatchOp({ type: 'setArea', area: c_pts });
     }
 
+    /** MP-0386 — fit the map to the operation area; only the view moves. */
+    fn_fitArea() {
+        const c_map = js_leafletmap.m_Map;
+        const c_area = fn_mapArea(js_operation.m_operation);
+        if (!c_map || c_area === null) return false;
+        c_map.fitBounds(L.latLngBounds(c_area.map(fn_ll)).pad(0.25));
+        return true;
+    }
+
     fn_drawArea() {
         const c_map = js_leafletmap.m_Map;
         if (c_map === null || c_map === undefined) return;

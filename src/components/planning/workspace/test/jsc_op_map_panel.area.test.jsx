@@ -1,0 +1,103 @@
+/**
+ * MP-0386 — the Map panel's go-to-area button: it fits the map to the
+ * operation area, needs no unit, and never touches the operation.
+ */
+/* eslint-disable testing-library/no-unnecessary-act */
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../../../../js/i18n.js';
+import { ClssOpMapPanel } from '../jsc_op_map_panel.jsx';
+import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
+import { js_leafletmap } from '../../../../js/maps/js_leafletmap.js';
+
+window.IS_REACT_ACT_ENVIRONMENT = true;
+
+jest.mock('../../../../js/app/js_main.js', () => ({
+    fn_do_modal_alert: jest.fn(), fn_do_modal_prompt: jest.fn(),
+    fn_do_modal_confirmation: jest.fn(), fn_on_ready: jest.fn(),
+}));
+jest.mock('../../../../js/state/session.js', () => ({
+    fn_getAndruavUnitList: () => null, fn_getAndruavFacade: () => null,
+}));
+jest.mock('../../../../js/protocol/server_comm/js_andruav_facade.js', () => ({
+    AndruavClientFacade: { API_requestWayPoints: jest.fn() },
+}));
+jest.mock('../../../../js/plan/js_opDeploy.js', () => ({ js_opDeploy: {} }));
+jest.mock('../../../../js/plan/js_opVerify.js', () => ({ js_opVerify: { fn_findings: () => [] } }));
+jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
+    js_leafletmap: {
+        m_Map: null, m_isMapInit: false, fn_hideItem: () => {}, fn_showItem: () => {},
+        fn_enableDrawMarker: () => {},
+    },
+}));
+jest.mock('../../../../js/plan/js_pattern_layer.js', () => ({
+    js_patternLayer: { fn_setActive: () => {}, fn_refresh: () => {}, fn_startDraw: () => {} },
+}));
+jest.mock('../../../../js/fleet/js_fleetRoster.js', () => ({ js_fleetRoster: {} }));
+
+const C_RING = [[30, 31], [30, 31.02], [30.01, 31.02]];
+const C_BASE = { fileType: 'de_operation', schema: 'de.operation/2', op: 't' };
+
+describe('Map panel — go to area (MP-0386)', () => {
+    let m_root, m_el;
+    const fn_btn = () => m_el.querySelector('[data-role="map-goto-area"]');
+    const fn_wrap = () => m_el.querySelector('[data-role="map-goto-area-wrap"]');
+    const fn_load = (p_op) => {
+        act(() => {
+            expect(js_opStore.fn_dispatch({ type: 'load', op: p_op }).ok).toBe(true);
+        });
+        act(() => { m_root.render(<ClssOpMapPanel p_active={false} />); });
+    };
+
+    beforeEach(() => {
+        js_leafletmap.m_Map = { fitBounds: jest.fn() };
+        m_el = document.createElement('div');
+        document.body.appendChild(m_el);
+        m_root = createRoot(m_el);
+    });
+
+    afterEach(() => {
+        act(() => { m_root.unmount(); });
+        m_el.remove();
+        js_leafletmap.m_Map = null;
+    });
+
+    test('with no area it is disabled and the tooltip says to draw one', () => {
+        fn_load(C_BASE);
+        expect(fn_btn().disabled).toBe(true);
+        expect(fn_wrap().title).toMatch(/draw an operation area/);
+    });
+
+    test('a click fits the map to the area, with a margin', () => {
+        fn_load({ ...C_BASE, area: C_RING });
+        expect(fn_btn().disabled).toBe(false);
+        act(() => { fn_btn().click(); });
+        expect(js_leafletmap.m_Map.fitBounds).toHaveBeenCalledTimes(1);
+        const c_bounds = js_leafletmap.m_Map.fitBounds.mock.calls[0][0];
+        expect(c_bounds.getSouth()).toBeLessThan(30);
+        expect(c_bounds.getNorth()).toBeGreaterThan(30.01);
+        expect(c_bounds.getWest()).toBeLessThan(31);
+        expect(c_bounds.getEast()).toBeGreaterThan(31.02);
+    });
+
+    test('an area given as a @name place fits the same way', () => {
+        fn_load({
+            ...C_BASE, area: '@site',
+            places: { site: { type: 'polygon', points: C_RING } },
+        });
+        expect(fn_btn().disabled).toBe(false);
+        act(() => { fn_btn().click(); });
+        expect(js_leafletmap.m_Map.fitBounds).toHaveBeenCalledTimes(1);
+        expect(js_leafletmap.m_Map.fitBounds.mock.calls[0][0].getEast()).toBeGreaterThan(31.02);
+    });
+
+    test('a click changes nothing in the operation', () => {
+        fn_load({ ...C_BASE, area: C_RING });
+        const c_before = js_opStore.fn_getSnapshot();
+        act(() => { fn_btn().click(); });
+        const c_after = js_opStore.fn_getSnapshot();
+        expect(c_after.op).toBe(c_before.op);
+        expect(c_after.dirty).toBe(c_before.dirty);
+        expect(c_after.history.past.length).toBe(c_before.history.past.length);
+    });
+});
