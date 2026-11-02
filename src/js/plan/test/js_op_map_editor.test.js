@@ -133,6 +133,28 @@ describe('op map editor — geoman toolbar draws (MP-0368)', () => {
     });
 });
 
+describe('op map editor — live path during a waypoint drag (MP-0380)', () => {
+    test('moves only the dragged point of that mission track', () => {
+        const c_track = {
+            m_opGrp: { draw: {
+                marks: [{ index: 0, pos: [30, 31] }, { index: 1, pos: [30.1, 31.1] }],
+                tracks: [[[30, 31], [30.1, 31.1]]],
+            } },
+            setLatLngs: jest.fn(),
+        };
+        const c_other = { m_opGrp: c_track.m_opGrp, setLatLngs: jest.fn() };
+        js_opMapEditor.m_tracks.set('trk:solo.m1.0', c_track);
+        js_opMapEditor.m_tracks.set('trk:solo.m2.0', c_other);
+        js_opMapEditor.fn_previewStepDrag('solo.m1', 1, [30.2, 31.2]);
+        js_opMapEditor.m_tracks.clear();
+        expect(c_track.setLatLngs).toHaveBeenCalledTimes(1);
+        const c_pts = c_track.setLatLngs.mock.calls[0][0];
+        const fn_xy = (p) => [p.lat ?? p[0], p.lng ?? p[1]];
+        expect(c_pts.map(fn_xy)).toEqual([[30, 31], [30.2, 31.2]]);
+        expect(c_other.setLatLngs).not.toHaveBeenCalled();
+    });
+});
+
 describe('op map editor — fence menu keep items', () => {
     const fn_labels = (p_fence) => {
         const c_res = js_opStore.fn_dispatch({

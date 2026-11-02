@@ -793,5 +793,14 @@
     "mapReadFcTip": "استيراد مهمة FC للوحدة كمهمة جديدة للدور '{{role}}'",
     "mapReadFcTimeout": "قراءة FC: لا يوجد رد من {{name}} — قد تكون مهمة FC فارغة أو تعمل الوحدة بإصدار أقدم من de_mavlink.",
     "mapReadFcFailed": "قراءة FC: فشلت قراءة المهمة من {{name}}.",
-    "mapStaticNoWp": "الدور '{{role}}' ثابت ولا يمكنه الطيران عبر نقاط المسار؛ اختر دورًا طائرًا"
+    "mapStaticNoWp": "الدور '{{role}}' ثابت ولا يمكنه الطيران عبر نقاط المسار؛ اختر دورًا طائرًا",
+    "mapStepLat": "خط العرض",
+    "mapStepLng": "خط الطول",
+    "mapStepAlt": "الارتفاع (م)",
+    "mapStepLatTip": "خط العرض (درجة)",
+    "mapStepLngTip": "خط الطول (درجة)",
+    "mapStepAltTip": "الارتفاع بالأمتار",
+    "mapStepFrameTip": "مرجع الارتفاع: نسبة إلى نقطة الانطلاق أو مطلق أو فوق التضاريس",
+    "mapStepDelete": "حذف",
+    "mapStepDeleteTip": "حذف هذه الخطوة — يعيدها Ctrl+Z"
 }

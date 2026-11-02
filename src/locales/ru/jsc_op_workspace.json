@@ -793,5 +793,14 @@
     "mapReadFcTip": "импортировать миссию FC юнита как новую миссию роли '{{role}}'",
     "mapReadFcTimeout": "Чтение FC: нет ответа от {{name}}; миссия FC может быть пустой, либо на юните старый de_mavlink.",
     "mapReadFcFailed": "Чтение FC: не удалось прочитать миссию с {{name}}.",
-    "mapStaticNoWp": "роль '{{role}}' статична и не может летать по точкам; выберите летающую роль"
+    "mapStaticNoWp": "роль '{{role}}' статична и не может летать по точкам; выберите летающую роль",
+    "mapStepLat": "шир",
+    "mapStepLng": "дол",
+    "mapStepAlt": "выс (м)",
+    "mapStepLatTip": "широта (град)",
+    "mapStepLngTip": "долгота (град)",
+    "mapStepAltTip": "высота в метрах",
+    "mapStepFrameTip": "система высоты: от дома, абсолютная или над рельефом",
+    "mapStepDelete": "Удалить",
+    "mapStepDeleteTip": "удалить шаг; Ctrl+Z вернёт его"
 }

@@ -1,0 +1,99 @@
+/**
+ * MP-0380 — the selected-waypoint editor on the Map tab.
+ */
+/* eslint-disable testing-library/no-unnecessary-act, testing-library/no-render-in-setup */
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../../../../js/i18n.js';
+import { ClssMapStepPanel } from '../jsc_map_step_panel.jsx';
+import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
+import { useOpStore } from '../../../../js/hooks/useOpStore.js';
+
+window.IS_REACT_ACT_ENVIRONMENT = true;
+
+jest.mock('../../../../js/plan/js_op_map_editor.js', () => {
+    const { js_opStore: mockStore } = require('../../../../js/core/mission/workspace/opStore');
+    return { js_opMapEditor: { fn_dispatchOp: (a) => mockStore.fn_dispatch(a) } };
+});
+
+const OP = {
+    fileType: 'de_operation', schema: 'de.operation/2', op: 't',
+    roles: { solo: { count: 1, vehicle: 'copter' } },
+    missions: { solo: { m1: {
+        trigger: 'op.start', end: 'hold',
+        steps: [
+            { id: 'to', nav: 'takeoff', alt: 20 },
+            { id: 'w1', nav: 'wp', pos: [30, 31, 40] },
+            { id: 'w2', nav: 'wp', pos: [30.1, 31.1, 40] },
+        ],
+    } } },
+};
+
+function Host() {
+    const c_state = useOpStore();
+    return <ClssMapStepPanel p_state={c_state} />;
+}
+
+const INPUT_SETTER = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+let m_root = null;
+let m_view = null;
+const fn_steps = () => js_opStore.fn_getSnapshot().op.missions.solo.m1.steps;
+const fn_select = (p_step) => act(() => {
+    js_opStore.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'm1', step: p_step } });
+});
+const fn_edit = (p_role, p_v) => act(() => {
+    const c_el = m_view.querySelector(`[data-role="${p_role}"]`);
+    INPUT_SETTER.call(c_el, p_v);
+    c_el.focus();
+    c_el.blur();
+});
+
+beforeEach(() => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: OP }); });
+    m_view = document.createElement('div');
+    document.body.appendChild(m_view);
+    m_root = createRoot(m_view);
+    act(() => { m_root.render(<Host />); });
+});
+afterEach(() => {
+    act(() => { m_root.unmount(); js_opStore.fn_dispatch({ type: 'reset' }); });
+    document.body.innerHTML = '';
+});
+
+describe('ClssMapStepPanel', () => {
+    test('shows nothing without a selected nav step', () => {
+        expect(m_view.querySelector('[data-role="map-step-panel"]')).toBeNull();
+    });
+
+    test('altitude and position edits are one undoable update each', () => {
+        fn_select('w1');
+        fn_edit('map-step-alt', '55');
+        expect(fn_steps()[1].pos).toEqual([30, 31, 55]);
+        fn_edit('map-step-lat', '30.5');
+        expect(fn_steps()[1].pos).toEqual([30.5, 31, 55]);
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(fn_steps()[1].pos).toEqual([30, 31, 55]);
+    });
+
+    test('takeoff edits its alt field and has no position fields', () => {
+        fn_select('to');
+        expect(m_view.querySelector('[data-role="map-step-lat"]')).toBeNull();
+        fn_edit('map-step-alt', '35');
+        expect(fn_steps()[0].alt).toBe(35);
+    });
+
+    test('a blank value changes nothing', () => {
+        fn_select('w1');
+        fn_edit('map-step-alt', '');
+        expect(fn_steps()[1].pos).toEqual([30, 31, 40]);
+    });
+
+    test('delete removes the step and clears it from the selection; undo restores it', () => {
+        fn_select('w2');
+        act(() => { m_view.querySelector('[data-role="map-step-delete"]').click(); });
+        expect(fn_steps().map((s) => s.id)).toEqual(['to', 'w1']);
+        expect(m_view.querySelector('[data-role="map-step-panel"]')).toBeNull();
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(fn_steps().map((s) => s.id)).toEqual(['to', 'w1', 'w2']);
+    });
+});

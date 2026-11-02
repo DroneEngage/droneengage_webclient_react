@@ -522,6 +522,11 @@ export class ClssOpMapEditor {
             this.fn_stepContextMenu(r, e.latlng, p_editable);
         });
         p_mark.on('dragstart', () => this.m_dragging.add(c_key));
+        p_mark.on('drag', () => {
+            const r = p_mark.m_opRef;
+            const c_ll = p_mark.getLatLng();
+            this.fn_previewStepDrag(`${r.role}.${r.mid}`, r.index, [c_ll.lat, c_ll.lng]);
+        });
         p_mark.on('dragend', () => {
             this.m_dragging.delete(c_key);
             const r = p_mark.m_opRef;
@@ -533,6 +538,20 @@ export class ClssOpMapEditor {
                 index: r.index, patch: c_patch,
             });
         });
+    }
+
+    /** the mission's path follows a dragged marker; dragend commits it to the store. */
+    fn_previewStepDrag(p_mKey, p_index, p_ll) {
+        const c_prefix = `trk:${p_mKey}.`;
+        for (const [c_key, c_track] of this.m_tracks) {
+            if (!c_key.startsWith(c_prefix)) continue;
+            const c_draw = c_track.m_opGrp?.draw;
+            const c_old = c_draw?.marks?.find((m) => m.index === p_index)?.pos;
+            const c_run = c_draw?.tracks?.[Number(c_key.slice(c_prefix.length))];
+            if (!Array.isArray(c_old) || !Array.isArray(c_run)) continue;
+            c_track.setLatLngs(c_run.map((p) => fn_ll(
+                (p[0] === c_old[0] && p[1] === c_old[1]) ? p_ll : p)));
+        }
     }
 
     fn_stepAt(p_role, p_mid, p_index) {

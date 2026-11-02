@@ -20,6 +20,7 @@ import { js_patternLayer } from '../../../js/plan/js_pattern_layer.js';
 import { fn_mapLayerLegend } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_patternGate } from '../../../js/core/mission/workspace/patternProjection';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
+import { ClssMapStepPanel } from './jsc_map_step_panel.jsx';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { ClssAiImportDialog } from './jsc_ai_import_dialog.jsx';
 import { fn_downloadAiBundle } from './jsc_ai_bundle.js';
@@ -380,6 +381,7 @@ export function ClssOpMapPanel({ p_active }) {
                         </span>))}
                 </div>)}
 
+            <ClssMapStepPanel p_state={c_state} />
             <ClssMapReadFc p_state={c_state} />
 
             {/* P6-03B — the selected pattern step's edit surface (the same

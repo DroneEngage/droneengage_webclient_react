@@ -793,5 +793,14 @@
     "mapReadFcTip": "importer la mission FC de l'unité comme nouvelle mission du rôle '{{role}}'",
     "mapReadFcTimeout": "Lire FC : pas de réponse de {{name}} ; la mission FC est peut-être vide ou l'unité utilise un ancien de_mavlink.",
     "mapReadFcFailed": "Lire FC : la lecture de la mission depuis {{name}} a échoué.",
-    "mapStaticNoWp": "le rôle '{{role}}' est statique et ne peut pas voler de waypoints ; sélectionnez un rôle volant"
+    "mapStaticNoWp": "le rôle '{{role}}' est statique et ne peut pas voler de waypoints ; sélectionnez un rôle volant",
+    "mapStepLat": "lat",
+    "mapStepLng": "lng",
+    "mapStepAlt": "alt (m)",
+    "mapStepLatTip": "latitude (degrés)",
+    "mapStepLngTip": "longitude (degrés)",
+    "mapStepAltTip": "altitude en mètres",
+    "mapStepFrameTip": "référence d'altitude : relative au départ, absolue ou au-dessus du terrain",
+    "mapStepDelete": "Supprimer",
+    "mapStepDeleteTip": "supprimer cette étape ; Ctrl+Z la rétablit"
 }
