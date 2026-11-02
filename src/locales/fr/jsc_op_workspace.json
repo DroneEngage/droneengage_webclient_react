@@ -829,5 +829,13 @@
     "mapStepEmitRemoveTip": "ne plus émettre cet événement ici",
     "mapStepEmitName": "area.event",
     "mapStepEmitNameTip": "un événement déclaré ou un nouveau nom avec point, comme wp2.reached",
-    "mapStepEmitAdd": "Ajouter"
+    "mapStepEmitAdd": "Ajouter",
+    "mapMissionRoleTip": "le rôle avec lequel cette mission vole — '(non assignée)' la garde en brouillon hors du plan",
+    "mapMissionNameTip": "nom de la mission — Entrée ou clic ailleurs la renomme",
+    "mapMissionAddTip": "ajoute un trajet de mission attaché à rien — un brouillon hors du plan",
+    "mapMissionUnassigned": "(non assignée)",
+    "mapNoDetachedMission": "aucune mission non assignée — créez-en une avec le + du panneau Missions",
+    "flowDetachedLane": "(non assignée)",
+    "flowDetachedLaneTip": "trajets de mission brouillons — ne font pas partie de l'opération",
+    "flowDeleteDetachedConfirm": "Supprimer la mission brouillon '{{mission}}' ?"
 }

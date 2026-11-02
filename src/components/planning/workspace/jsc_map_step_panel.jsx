@@ -8,7 +8,8 @@ import React, { useState } from 'react';
 
 import i18n from '../../../js/i18n.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
-import { fn_mapNewStepId, fn_mapStepEmits } from '../../../js/core/mission/workspace/mapProjection';
+import { js_opStore } from '../../../js/core/mission/workspace/opStore';
+import { fn_mapNewStepId, fn_mapStepEmits, fn_opWithDetached, CONST_DETACHED_ROLE } from '../../../js/core/mission/workspace/mapProjection';
 import { ClssMicroNudge } from '../../micro_gadgets/jsc_mctrl_nudge.jsx';
 
 function fn_T(p_key, p_default, p_opts) {
@@ -50,6 +51,18 @@ function ClssStepEmits({ p_op, p_role, p_mission, p_index, p_steps }) {
     const fn_add = () => {
         const c_event = m_name.trim();
         if (c_event === '') return;
+        if (p_role === CONST_DETACHED_ROLE) {
+            // a draft mission: the step goes to the detached bucket —
+            // there is no document to declare an event in
+            const c_mission = js_opStore.fn_getSnapshot().detached?.[p_mission];
+            const c_res = js_opMapEditor.fn_dispatchOp({
+                type: 'addStep', role: p_role, mission: p_mission,
+                index: p_index + 1 + c_emits.length,
+                step: { id: fn_mapNewStepId(c_mission, 'emit'), emit: c_event },
+            });
+            if (c_res?.ok === true) setName('');
+            return;
+        }
         const c_mission = p_op.missions[p_role][p_mission];
         const c_stepsNext = [...p_steps];
         c_stepsNext.splice(p_index + 1 + c_emits.length, 0,
@@ -96,7 +109,7 @@ function ClssStepEmits({ p_op, p_role, p_mission, p_index, p_steps }) {
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') fn_add(); }} />
             <datalist id={c_listId}>
-                {Object.keys(p_op.events ?? {}).map((n) => <option key={'ev' + n} value={n} />)}
+                {Object.keys(p_op?.events ?? {}).map((n) => <option key={'ev' + n} value={n} />)}
             </datalist>
             <button type="button" className="btn btn-outline-info btn-sm"
                 data-role="map-step-emit-add" disabled={m_name.trim() === ''} onClick={fn_add}>
@@ -108,7 +121,10 @@ function ClssStepEmits({ p_op, p_role, p_mission, p_index, p_steps }) {
 
 export function ClssMapStepPanel({ p_state, p_embedded }) {
     const c_sel = p_state.selection ?? {};
-    const c_steps = p_state.op?.missions?.[c_sel.role]?.[c_sel.mission]?.steps;
+    // the merged view only reads — dispatches below still write through
+    // the store, so a detached step never lands in the document
+    const c_steps = fn_opWithDetached(p_state.op, p_state.detached)
+        ?.missions?.[c_sel.role]?.[c_sel.mission]?.steps;
     if (!Array.isArray(c_steps) || c_sel.step === undefined) return null;
     const c_index = c_steps.findIndex((s) => s?.id === c_sel.step);
     const c_step = c_steps[c_index];

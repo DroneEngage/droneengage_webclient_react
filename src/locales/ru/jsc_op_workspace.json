@@ -829,5 +829,13 @@
     "mapStepEmitRemoveTip": "больше не отправлять здесь это событие",
     "mapStepEmitName": "area.event",
     "mapStepEmitNameTip": "объявленное событие или новое имя с точкой, например wp2.reached",
-    "mapStepEmitAdd": "Добавить"
+    "mapStepEmitAdd": "Добавить",
+    "mapMissionRoleTip": "роль, с которой летит эта миссия — '(не привязана)' оставляет её черновым маршрутом вне плана",
+    "mapMissionNameTip": "имя миссии — Enter или клик вне поля переименовывает её",
+    "mapMissionAddTip": "добавить маршрут миссии, ни к чему не привязанный — черновик вне плана",
+    "mapMissionUnassigned": "(не привязана)",
+    "mapNoDetachedMission": "нет непривязанной миссии — создайте её кнопкой + в панели «Миссии»",
+    "flowDetachedLane": "(не привязана)",
+    "flowDetachedLaneTip": "черновые маршруты миссий — не часть операции",
+    "flowDeleteDetachedConfirm": "Удалить черновую миссию '{{mission}}'?"
 }

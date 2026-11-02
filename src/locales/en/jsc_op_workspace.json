@@ -829,5 +829,13 @@
     "mapStepEmitRemoveTip": "stop emitting this event here",
     "mapStepEmitName": "area.event",
     "mapStepEmitNameTip": "a declared event, or a new dotted name such as wp2.reached",
-    "mapStepEmitAdd": "Add"
+    "mapStepEmitAdd": "Add",
+    "mapMissionRoleTip": "the role this mission flies with — '(unattached)' keeps it a draft path outside the plan",
+    "mapMissionNameTip": "mission name — Enter or click away renames it",
+    "mapMissionAddTip": "add a mission path attached to nothing — a draft outside the plan",
+    "mapMissionUnassigned": "(unattached)",
+    "mapNoDetachedMission": "no unattached mission — create one with the Missions panel's +",
+    "flowDetachedLane": "(unattached)",
+    "flowDetachedLaneTip": "draft mission paths — not part of the operation",
+    "flowDeleteDetachedConfirm": "Remove draft mission '{{mission}}'?"
 }

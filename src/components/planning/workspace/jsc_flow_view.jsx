@@ -57,6 +57,7 @@ import { useReplayStore, useReplayCollect } from '../../../js/hooks/useReplaySto
 import { useEventSubscription } from '../../../js/hooks/useEventSubscription.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { fn_opHash } from '../../../js/core/mission/packageHash';
+import { fn_opWithDetached, CONST_DETACHED_ROLE } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_opsnapMissionId, fn_shortHash } from '../../../js/core/mission/replay/collect';
 import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
 import { CRunGraphBuilder } from '../../../js/core/mission/graph/runGraph';
@@ -540,7 +541,9 @@ export function ClssFlowView(p_props) {
 
     const c_layout = useMemo(() => {
         if (c_op === null) return null;
-        return fn_flowLayout(c_op, {
+        // the '_detached' lane is display-only — the store's draft
+        // bucket rides the layout, the document is never touched
+        return fn_flowLayout(fn_opWithDetached(c_op, c_state.detached), {
             ctx: js_opVerify.fn_buildCtx(),
             // P6-05 — the lane chips read the store's deploy binding
             // directly, the same source the Deploy wizard edits
@@ -550,7 +553,7 @@ export function ClssFlowView(p_props) {
             collapsedPhases: m_collPhases,
             search: m_search,
         });
-    }, [c_op, c_state.deploy.binding, c_state.checks.findings, m_collRoles, m_collPhases, m_search]);
+    }, [c_op, c_state.detached, c_state.deploy.binding, c_state.checks.findings, m_collRoles, m_collPhases, m_search]);
 
     // measure every rendered port into overlay coordinates (jsdom: all 0)
     const m_measureRef = useRef(null);
@@ -900,6 +903,20 @@ export function ClssFlowView(p_props) {
     }, [fn_dispatch]);
 
     const fn_deleteMission = useCallback((p_role, p_mission) => {
+        if (p_role === CONST_DETACHED_ROLE) {
+            // a draft delete touches only the bucket — no role goes with it
+            fn_do_modal_confirmation(
+                fn_T('flowDeleteArrowTitle', 'Remove wiring'),
+                fn_T('flowDeleteDetachedConfirm', "Remove draft mission '{{mission}}'?",
+                    { mission: p_mission }),
+                (p_ok) => {
+                    if (p_ok !== true) return;
+                    const c_res = fn_dispatch({ type: 'deleteMission', role: p_role, id: p_mission });
+                    if (c_res.ok !== true) setDiag(c_res.errors ?? []);
+                },
+                'YES', 'bg-warning txt-theme-aware');
+            return;
+        }
         // the role's last mission takes the role (its drone slot) with it —
         // same warning the classic panel's delete gives
         const c_dropsRole = js_operation.fn_missionList(p_role).length === 1
@@ -920,7 +937,7 @@ export function ClssFlowView(p_props) {
                 if (c_res.ok !== true) setDiag(c_res.errors ?? []);
             },
             'YES', 'bg-warning txt-theme-aware');
-    }, []);
+    }, [fn_dispatch]);
 
     /** MP-0392 — the selection and an open step list follow the moved mission. */
     const fn_moveMissionToRole = useCallback((p_block, p_to) => {
@@ -1366,7 +1383,33 @@ export function ClssFlowView(p_props) {
         </div>
     );
 
-    const fn_renderLaneHeader = (p_lane, p_freeRoles) => (
+    const fn_renderLaneHeader = (p_lane, p_freeRoles) => {
+        // the '_detached' lane shows draft paths, not a document role —
+        // collapse/hide still apply; role tools (pick/rename/delete/
+        // class/binding) would act on a role that does not exist
+        if (p_lane.role === CONST_DETACHED_ROLE) {
+            return (
+                <div key={'lh' + p_lane.role} data-role="lane-header" data-lane-role={p_lane.role}
+                    className="border-bottom border-secondary pb-1 mb-1">
+                    <div className="d-flex align-items-center gap-1">
+                        <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
+                            data-role="lane-collapse" title={fn_T('flowLaneCollapseTip', 'collapse lane')}
+                            onClick={() => fn_toggleSet(m_collRoles, p_lane.role, setCollRoles)}>
+                            {p_lane.collapsed ? '▸' : '▾'}
+                        </button>
+                        <span className="txt-theme-aware" data-role="lane-detached"
+                            title={fn_T('flowDetachedLaneTip', 'draft mission paths — not part of the operation')}>
+                            {fn_T('flowDetachedLane', '(unattached)')}</span>
+                        <button type="button" className="btn btn-link btn-sm p-0 text-muted"
+                            data-role="lane-hide"
+                            title={fn_T('flowLaneHideTip', 'hide this lane — the role stays in the operation and still deploys')}
+                            onClick={() => fn_setRoleHidden(p_lane.role, true)}>
+                            <i className="bi bi-eye-slash" /></button>
+                    </div>
+                </div>
+            );
+        }
+        return (
         <div key={'lh' + p_lane.role} data-role="lane-header" data-lane-role={p_lane.role}
             className="border-bottom border-secondary pb-1 mb-1"
             style={p_lane.collapsed === true ? { overflow: 'hidden' } : undefined}>
@@ -1435,7 +1478,8 @@ export function ClssFlowView(p_props) {
                             {fn_T('flowHiddenTip', '{{count}} hidden', { count: p_lane.hiddenBySearch })}</span>)}
                 </div>)}
         </div>
-    );
+        );
+    };
 
     /** the collapsible Operation panel: events, phases, end, handlers. */
     const fn_renderOpPanel = () => {
@@ -1780,7 +1824,7 @@ export function ClssFlowView(p_props) {
                     title={fn_T('flowExpandAllTip', 'open every lane and phase row')}
                     onClick={() => { setCollRoles(new Set()); setCollPhases(new Set()); }}>
                     {fn_T('flowExpandAll', 'expand all')}</button>
-                <button type="button" className="btn btn-outline-primary btn-sm py-0 px-1"
+                <button type="button" className="btn btn-outline-warning btn-sm py-0 px-1"
                     data-role="flow-add-role" disabled={c_readOnly}
                     title={fn_T('flowAddRoleTip', 'declare a new role in the operation')}
                     onClick={fn_addRole}>

@@ -829,5 +829,13 @@
     "mapStepEmitRemoveTip": "إيقاف إطلاق هذا الحدث هنا",
     "mapStepEmitName": "area.event",
     "mapStepEmitNameTip": "حدث معلن أو اسم جديد بنقطة مثل wp2.reached",
-    "mapStepEmitAdd": "إضافة"
+    "mapStepEmitAdd": "إضافة",
+    "mapMissionRoleTip": "الدور الذي تعمل معه هذه المهمة — '(غير مرتبطة)' يبقيها مساراً مسودة خارج الخطة",
+    "mapMissionNameTip": "اسم المهمة — Enter أو النقر خارج الحقل يعيد تسميتها",
+    "mapMissionAddTip": "أضف مسار مهمة غير مرتبط بأي شيء — مسودة خارج الخطة",
+    "mapMissionUnassigned": "(غير مرتبطة)",
+    "mapNoDetachedMission": "لا توجد مهمة غير مرتبطة — أنشئ واحدة بزر + في قسم المهمات",
+    "flowDetachedLane": "(غير مرتبطة)",
+    "flowDetachedLaneTip": "مسارات مهمات مسودة — ليست جزءاً من العملية",
+    "flowDeleteDetachedConfirm": "حذف مهمة المسودة '{{mission}}'؟"
 }

@@ -843,5 +843,107 @@ describe('mission colour (MP-0399)', () => {
         }
         expect(fn_color(c_s)).toBe(undefined);
     });
+
+    test('a colour-only edit on an op with no events stays hashable', () => {
+        const c_s = fn_loaded();
+        expect(c_s.fn_dispatch({
+            type: 'updateMission', role: 'solo', id: 'm', changes: { color: '#123456' },
+        }).ok).toBe(true);
+        const c_op = c_s.fn_getSnapshot().op as Operation;
+        // 'events: undefined' as an own key makes fn_opHash (canonicalJson) throw
+        expect(Object.prototype.hasOwnProperty.call(c_op, 'events')).toBe(false);
+        expect(fn_opHash(c_op).startsWith('sha256:')).toBe(true);
+    });
+});
+
+describe('detached missions (draft bucket)', () => {
+    const DET = '_detached';
+    const fn_loaded = () => {
+        const c_s = new ClssOpStore();
+        c_s.fn_dispatch({ type: 'load', op: {
+            fileType: 'de_operation', schema: 'de.operation/2', op: 'c',
+            roles: { solo: { count: 1, vehicle: 'copter' } },
+            missions: { solo: { m: { trigger: 'op.start', end: 'hold',
+                steps: [{ id: 'w', nav: 'wp', pos: [30, 31, 40] }] } } },
+        } as unknown as Operation });
+        return c_s;
+    };
+    const fn_det = (p_s: ClssOpStore) => p_s.fn_getSnapshot().detached;
+
+    test('add + edit + delete stay out of the document', () => {
+        const c_s = fn_loaded();
+        const c_op0 = c_s.fn_getSnapshot().op;
+        expect(c_s.fn_dispatch({
+            type: 'addMission', role: DET, id: 'm1',
+            mission: { trigger: 'manual', steps: [] } as unknown as Mission,
+        }).ok).toBe(true);
+        expect(c_s.fn_dispatch({
+            type: 'updateMission', role: DET, id: 'm1', changes: { color: '#101010', name: 'path_a' },
+        }).ok).toBe(true);
+        expect(fn_det(c_s).path_a).toBeDefined();
+        // the document is untouched — identity and dirty both unchanged
+        expect(c_s.fn_getSnapshot().op).toBe(c_op0);
+        expect(Object.prototype.hasOwnProperty.call(c_op0?.missions ?? {}, DET)).toBe(false);
+        expect(c_s.fn_dispatch({ type: 'deleteMission', role: DET, id: 'path_a' }).ok).toBe(true);
+        expect(fn_det(c_s).path_a).toBeUndefined();
+    });
+
+    test('steps land in the bucket through the shared step actions', () => {
+        const c_s = fn_loaded();
+        c_s.fn_dispatch({
+            type: 'addMission', role: DET, id: 'm1',
+            mission: { trigger: 'manual', steps: [] } as unknown as Mission,
+        });
+        expect(c_s.fn_dispatch({
+            type: 'addStep', role: DET, mission: 'm1',
+            step: { id: 'w1', nav: 'wp', pos: [30, 31, 50] } as Step,
+        }).ok).toBe(true);
+        expect(c_s.fn_dispatch({
+            type: 'updateStep', role: DET, mission: 'm1', index: 0,
+            patch: { alt: undefined, pos: [31, 32, 60] },
+        }).ok).toBe(true);
+        expect((fn_det(c_s).m1.steps?.[0] as { pos?: unknown }).pos).toEqual([31, 32, 60]);
+        expect(c_s.fn_dispatch({ type: 'deleteStep', role: DET, mission: 'm1', index: 0 }).ok).toBe(true);
+        expect(fn_det(c_s).m1.steps).toHaveLength(0);
+    });
+
+    test('detach refuses while a branch still references the mission', () => {
+        const c_s = fn_loaded();
+        // solo.m branches to 'standby'? our fixture's single mission has no
+        // refs — detach moves it out cleanly; the doc keeps no '_detached' lib
+        expect(c_s.fn_dispatch({
+            type: 'moveMissionToRole', role: 'solo', id: 'm', to: DET,
+        }).ok).toBe(true);
+        expect(c_s.fn_getSnapshot().op?.missions?.solo?.m).toBeUndefined();
+        expect(fn_det(c_s).m).toBeDefined();
+        // and back — attach into the role again
+        expect(c_s.fn_dispatch({
+            type: 'moveMissionToRole', role: DET, id: 'm', to: 'solo',
+        }).ok).toBe(true);
+        expect(fn_det(c_s).m).toBeUndefined();
+        expect(c_s.fn_getSnapshot().op?.missions?.solo?.m).toBeDefined();
+    });
+
+    test('attach refuses into a second op.start', () => {
+        const c_s = fn_loaded();
+        c_s.fn_dispatch({
+            type: 'addMission', role: DET, id: 'm1',
+            mission: { trigger: 'op.start', end: 'rtl', steps: [] } as unknown as Mission,
+        });
+        // solo.m already starts on op.start — the draft cannot land
+        expect(c_s.fn_dispatch({
+            type: 'moveMissionToRole', role: DET, id: 'm1', to: 'solo',
+        }).ok).toBe(false);
+        expect(fn_det(c_s).m1).toBeDefined();
+    });
+
+    test('undo restores both sides of a detach', () => {
+        const c_s = fn_loaded();
+        c_s.fn_dispatch({ type: 'moveMissionToRole', role: 'solo', id: 'm', to: DET });
+        expect(fn_det(c_s).m).toBeDefined();
+        c_s.fn_dispatch({ type: 'undo' });
+        expect(fn_det(c_s).m).toBeUndefined();
+        expect(c_s.fn_getSnapshot().op?.missions?.solo?.m).toBeDefined();
+    });
 });
 

@@ -69,6 +69,40 @@ export function fn_mapColorComplement(p_color: string): string {
     return `#${(0xffffff - c_rgb).toString(16).padStart(6, '0')}`;
 }
 
+/**
+ * The pseudo-role key of the store's detached-mission bucket — a mission
+ * "attached to nothing". '_detached' fails RE_ID (`^[a-z][a-z0-9_]*$`) on
+ * purpose: no declared role can ever collide with it, and it must never
+ * appear inside a saved de.operation/2 document (the store keeps the
+ * bucket in a separate slice — the merge below is display-only).
+ */
+export const CONST_DETACHED_ROLE = '_detached';
+
+/**
+ * Display-only view of the op with the detached drafts riding as a
+ * `missions._detached` library, so projections (`fn_mapMissions`,
+ * `fn_flowLayout`, `fn_opMissionColor`, …) render them like a role's
+ * missions without any signature change. The result is NEVER stored,
+ * validated or hashed — `fn_opHash`/`fn_opGraphJson` callers must use
+ * the real op. Identity is preserved when there is nothing to merge so
+ * useMemo deps stay stable.
+ */
+export function fn_opWithDetached(
+    p_op: Operation | null | undefined,
+    p_detached?: Record<string, Mission> | null,
+): Operation | null {
+    if (p_op === null || p_op === undefined) return null;
+    if (p_detached === null || p_detached === undefined
+        || Object.keys(p_detached).length === 0) return p_op;
+    return {
+        ...p_op,
+        missions: {
+            ...(p_op.missions ?? {}),
+            [CONST_DETACHED_ROLE]: p_detached,
+        },
+    };
+}
+
 /* ------------------------------------------------------------------ *
  *  Named places — read-side geometry lookup (MP-0307 / D-0017)        *
  *                                                                     *

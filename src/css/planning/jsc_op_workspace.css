@@ -97,9 +97,11 @@
     border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 /* the left edge carries the mission's map colour (set inline) */
-.ws-mission-row { padding-left: 8px; border-left: 3px solid transparent; }
+.ws-mission-row { padding-left: 8px; border-left: 3px solid transparent; font-size: 16px; }
 .ws-mission-selected { background: rgba(255, 255, 255, 0.05); }
 .ws-mission-step { min-width: 90px; text-align: center; font-weight: 500; color: #e9ecef; }
+.ws-mission-role { width: auto; min-width: 0; font-size: 15px; }
+.ws-mission-name { width: 110px; min-width: 0; font-size: 15px; }
 .ws-mission-color {
     margin-bottom: 0; padding: 2px 8px; cursor: pointer;
     border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 4px; color: #fff;

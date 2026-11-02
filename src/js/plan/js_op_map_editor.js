@@ -43,7 +43,7 @@ import {
     fn_mapMissions, fn_mapMissionDraw, fn_mapArea, fn_mapFences, fn_mapStepEmits, fn_mapColorComplement,
     fn_mapStaticRoles, fn_mapFindings, fn_mapDragPatch, fn_mapInsertIndex,
     fn_mapNewWpStep, fn_mapAnchorDefault, fn_mastFootprint,
-    fn_mapNewFenceId, fn_homePlacePos,
+    fn_mapNewFenceId, fn_homePlacePos, fn_opWithDetached, CONST_DETACHED_ROLE,
 } from '../core/mission/workspace/mapProjection';
 import { fn_opFencePathStyle } from './js_op_fence.js';
 import { js_patternLayer } from './js_pattern_layer.js';
@@ -415,6 +415,9 @@ export class ClssOpMapEditor {
 
     fn_syncMissions(p_op, p_sel) {
         const c_map = js_leafletmap.m_Map;
+        // detached drafts draw like a '_detached' role's missions — the
+        // merge is display-only, the document is untouched
+        p_op = fn_opWithDetached(p_op, js_opStore.fn_getSnapshot().detached);
         const c_groups = fn_mapMissions(p_op, p_sel ?? undefined);
         const c_seenTrk = new Set();
         const c_seenStp = new Set();
@@ -490,8 +493,8 @@ export class ClssOpMapEditor {
                 const c_icon = c_isHold ? CONST_HOLD_ICON : fn_navIconUrl(c_grp.color);
                 // anchors: hold pin and nav pin both land on their tip
                 // (bottom-center of the icon)
-                const c_anchor = c_isHold ? [12, 24] : [8, 16];
-                const c_size = c_isHold ? [24, 24] : [16, 16];
+                const c_anchor = c_isHold ? [12, 24] : [10, 20];
+                const c_size = c_isHold ? [24, 24] : [20, 20];
                 if (c_mark === undefined) {
                     c_mark = js_leafletmap.fn_CreateMarker(
                         c_icon, c_title, c_anchor, c_draggable, c_selStep,
@@ -657,8 +660,16 @@ export class ClssOpMapEditor {
         }
     }
 
+    /** mission doc by address — '_detached' resolves in the store's draft bucket. */
+    fn_missionDoc(p_role, p_mid) {
+        if (p_role === CONST_DETACHED_ROLE) {
+            return js_opStore.fn_getSnapshot().detached?.[p_mid] ?? null;
+        }
+        return js_operation.m_operation?.missions?.[p_role]?.[p_mid] ?? null;
+    }
+
     fn_stepAt(p_role, p_mid, p_index) {
-        const c_steps = js_operation.m_operation?.missions?.[p_role]?.[p_mid]?.steps;
+        const c_steps = this.fn_missionDoc(p_role, p_mid)?.steps;
         return (Array.isArray(c_steps) && c_steps[p_index] !== undefined)
             ? c_steps[p_index] : null;
     }
@@ -684,8 +695,9 @@ export class ClssOpMapEditor {
 
     /** flight missions of the editable role (add-step targets). */
     fn_editableMissions(p_role) {
-        const c_op = js_operation.m_operation;
-        const c_ms = c_op?.missions?.[p_role];
+        const c_ms = (p_role === CONST_DETACHED_ROLE)
+            ? js_opStore.fn_getSnapshot().detached
+            : js_operation.m_operation?.missions?.[p_role];
         const out = [];
         if (p_role === null || p_role === undefined
             || c_ms === null || typeof c_ms !== 'object') return out;
@@ -755,9 +767,8 @@ export class ClssOpMapEditor {
                 label: fn_t('mapInsertWpHere', 'insert waypoint here ({{mission}})',
                     { mission: p_draw.mission }),
                 fn: () => {
-                    const c_m = js_operation.m_operation
-                        ?.missions?.[p_draw.role]?.[p_draw.mission];
-                    const c_step = fn_mapNewWpStep(c_m, [p_latlng.lat, p_latlng.lng]);
+                    const c_m = this.fn_missionDoc(p_draw.role, p_draw.mission);
+                    const c_step = fn_mapNewWpStep(c_m ?? undefined, [p_latlng.lat, p_latlng.lng]);
                     const c_idx = fn_mapInsertIndex(p_draw, [p_latlng.lat, p_latlng.lng]);
                     this.fn_dispatchOp({
                         type: 'addStep', role: p_draw.role, mission: p_draw.mission,
@@ -781,8 +792,8 @@ export class ClssOpMapEditor {
             c_actions.push({
                 label: fn_t('mapInsertAfter', "insert waypoint after '{{step}}'", { step: p_ref.step }),
                 fn: () => {
-                    const c_m = js_operation.m_operation?.missions?.[p_ref.role]?.[p_ref.mid];
-                    const c_step = fn_mapNewWpStep(c_m, [p_latlng.lat, p_latlng.lng]);
+                    const c_m = this.fn_missionDoc(p_ref.role, p_ref.mid);
+                    const c_step = fn_mapNewWpStep(c_m ?? undefined, [p_latlng.lat, p_latlng.lng]);
                     this.fn_dispatchOp({
                         type: 'addStep', role: p_ref.role, mission: p_ref.mid,
                         index: p_ref.index + 1, step: c_step,
@@ -1182,6 +1193,27 @@ export class ClssOpMapEditor {
         const c_op = js_operation.m_operation;
         if (c_op === null) return;
         const c_sel = js_opStore.fn_getSnapshot().selection;
+        if (c_sel?.role === CONST_DETACHED_ROLE) {
+            // a detached draft is selected — the waypoint lands in it
+            // (else the bucket's first), never in a document role
+            const c_det = js_opStore.fn_getSnapshot().detached ?? {};
+            const c_target = (c_sel.mission !== undefined && c_det[c_sel.mission] !== undefined)
+                ? c_sel.mission : Object.keys(c_det)[0];
+            if (c_target === undefined) {
+                this.m_diag = {
+                    errors: [fn_t('mapNoDetachedMission',
+                        "no unattached mission — create one with the Missions panel's +")],
+                    warnings: [],
+                };
+                js_eventEmitter.fn_dispatch(js_event.EE_opMapEditorChanged, { diag: this.m_diag });
+                return;
+            }
+            this.fn_dispatchOp({
+                type: 'addStep', role: CONST_DETACHED_ROLE, mission: c_target,
+                step: fn_mapNewWpStep(c_det[c_target], p_ll),
+            });
+            return;
+        }
         const c_roles = Object.keys(c_op.roles ?? {});
         const c_role = (c_sel?.role !== undefined && c_roles.includes(c_sel.role))
             ? c_sel.role

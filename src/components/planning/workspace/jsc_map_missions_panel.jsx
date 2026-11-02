@@ -3,13 +3,20 @@
  * with prev/next buttons that walk its nav steps. The waypoint editor opens
  * under the row of the mission it belongs to. Stepping only moves the shared
  * selection, so it adds nothing to the undo trail.
+ *
+ * The row's role combo re-homes the mission (any declared role, or
+ * '(unattached)' — the store's detached bucket of draft paths that live
+ * outside the document); the name field renames it. The (+) button adds a
+ * detached draft mission — drawn on the map like a role's missions but
+ * never saved into the operation.
  */
 import React, { useEffect, useRef, useState } from 'react';
 
 import i18n from '../../../js/i18n.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
-import { fn_opMissionColor } from '../../../js/core/mission/workspace/mapProjection';
+import { fn_opMissionColor, fn_opWithDetached, CONST_DETACHED_ROLE }
+    from '../../../js/core/mission/workspace/mapProjection';
 import { ClssMapStepPanel } from './jsc_map_step_panel.jsx';
 
 function fn_T(p_key, p_default, p_opts) {
@@ -26,8 +33,13 @@ function fn_navSteps(p_mission) {
     return c_out;
 }
 
-/** one row: toggle, prev, the current step, next, then whose mission it is. */
-function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_open, p_onToggle, p_onStep }) {
+/**
+ * one row: toggle, prev, the current step, next, then the role combo and
+ * the editable mission name. A click on the bare row selects the mission
+ * (the combo and the name field bubble to it on purpose — picking a role
+ * or renaming is working on that mission).
+ */
+function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_viewOp, p_roles, p_open, p_onToggle, p_onStep }) {
     const c_sel = p_state.selection ?? {};
     const c_selected = c_sel.role === p_role && c_sel.mission === p_mission;
     const c_nav = fn_navSteps(p_doc);
@@ -37,23 +49,35 @@ function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_open, p_onToggle,
     const c_prev = c_at >= 0 ? c_nav[c_at - 1] : c_nav[c_nav.length - 1];
     const c_next = c_at >= 0 ? c_nav[c_at + 1] : c_nav[0];
     const c_showEditor = p_open && c_cur !== null;
-    const c_color = fn_opMissionColor(p_state.op, p_role, p_mission);
+    const c_color = fn_opMissionColor(p_viewOp, p_role, p_mission);
+    const fn_commitName = (p_el) => {
+        const c_v = p_el.value.trim();
+        p_el.value = p_mission;
+        if (c_v === '' || c_v === p_mission) return;
+        js_opMapEditor.fn_dispatchOp({
+            type: 'updateMission', role: p_role, id: p_mission,
+            changes: { name: c_v },
+        });
+    };
     return (
         <div data-role="map-mission" data-mission={`${p_role}.${p_mission}`}>
             <div className={'ws-row ws-mission-row' + (c_selected ? ' ws-mission-selected' : '')}
-                style={{ borderLeftColor: c_color }}>
+                style={{ borderLeftColor: c_color }}
+                onClick={() => js_opStore.fn_dispatch({
+                    type: 'select', selection: { role: p_role, mission: p_mission },
+                })}>
                 <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
                     data-role="mission-toggle" disabled={c_cur === null}
                     aria-expanded={c_showEditor}
                     title={fn_T('mapMissionToggleTip', 'show or hide the waypoint editor')}
-                    onClick={p_onToggle}>
+                    onClick={(e) => { e.stopPropagation(); p_onToggle(); }}>
                     <i className={'bi ' + (c_showEditor ? 'bi-chevron-down' : 'bi-chevron-right')}></i>
                 </button>
                 {c_nav.length > 0 && (
                     <button type="button" className="btn btn-outline-info btn-sm"
                         data-role="mission-step-prev" disabled={c_prev === undefined}
                         title={fn_T('mapMissionPrevTip', 'previous waypoint')}
-                        onClick={() => p_onStep(c_prev)}>
+                        onClick={(e) => { e.stopPropagation(); p_onStep(c_prev); }}>
                         <i className="bi bi-chevron-double-left"></i></button>)}
                 <span className="ws-mission-step" data-role="mission-step">
                     {c_cur !== null
@@ -64,21 +88,37 @@ function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_open, p_onToggle,
                     <button type="button" className="btn btn-outline-info btn-sm"
                         data-role="mission-step-next" disabled={c_next === undefined}
                         title={fn_T('mapMissionNextTip', 'next waypoint')}
-                        onClick={() => p_onStep(c_next)}>
+                        onClick={(e) => { e.stopPropagation(); p_onStep(c_next); }}>
                         <i className="bi bi-chevron-double-right"></i></button>)}
                 {c_cur !== null && <span className="text-muted">{c_cur.nav}</span>}
-                <button type="button" className="btn btn-link btn-sm p-0 text-decoration-none txt-theme-aware"
-                    data-role="mission-select"
-                    title={fn_T('mapMissionSelectTip', 'select this mission: new waypoints go into it')}
-                    onClick={() => js_opStore.fn_dispatch({
-                        type: 'select', selection: { role: p_role, mission: p_mission },
+                <select className="form-select form-select-sm ws-mission-role ms-auto"
+                    data-role="mission-role"
+                    title={fn_T('mapMissionRoleTip',
+                        "the role this mission flies with — '(unattached)' keeps it a draft path outside the plan")}
+                    value={p_role}
+                    onChange={(e) => js_opMapEditor.fn_dispatchOp({
+                        type: 'moveMissionToRole', role: p_role, id: p_mission,
+                        to: e.target.value,
                     })}>
-                    {`${p_role} › ${p_mission}`}</button>
-                <label className="ws-mission-color ms-auto" style={{ backgroundColor: c_color }}
+                    {p_roles.map((r) => <option key={'rl' + r} value={r}>{r}</option>)}
+                    <option value={CONST_DETACHED_ROLE}>
+                        {fn_T('mapMissionUnassigned', '(unattached)')}</option>
+                </select>
+                <input type="text" className="form-control form-control-sm ws-mission-name"
+                    data-role="mission-name" key={p_mission} defaultValue={p_mission}
+                    title={fn_T('mapMissionNameTip', 'mission name — Enter or click away renames it')}
+                    onClick={(e) => e.stopPropagation()}
+                    onBlur={(e) => fn_commitName(e.target)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.target.blur();
+                        else if (e.key === 'Escape') { e.target.value = p_mission; e.target.blur(); }
+                    }} />
+                <label className="ws-mission-color" style={{ backgroundColor: c_color }}
                     title={fn_T('mapMissionColorTip', 'mission colour: the line takes this colour, its waypoints the opposite one')}>
                     <i className="bi bi-palette-fill"></i>
                     {/* the picker fires while dragging: one group, so one Ctrl+Z */}
                     <input type="color" className="d-none" data-role="mission-color" value={c_color}
+                        onClick={(e) => e.stopPropagation()}
                         onChange={(e) => js_opStore.fn_dispatch({
                             type: 'updateMission', role: p_role, id: p_mission,
                             changes: { color: e.target.value },
@@ -113,7 +153,15 @@ export function ClssMapMissionsPanel({ p_state }) {
             c_rows.push({ role: c_role, mission: c_mid, doc: c_doc, key: `${c_role}.${c_mid}` });
         }
     }
-    if (c_rows.length === 0) return null;
+    for (const [c_mid, c_doc] of Object.entries(p_state.detached ?? {})) {
+        c_rows.push({
+            role: CONST_DETACHED_ROLE, mission: c_mid, doc: c_doc,
+            key: `${CONST_DETACHED_ROLE}.${c_mid}`,
+        });
+    }
+    if (p_state.op === null || p_state.op === undefined) return null;
+    const c_roles = Object.keys(p_state.op.roles ?? {});
+    const c_viewOp = fn_opWithDetached(p_state.op, p_state.detached);
 
     const fn_toggle = (p_key) => setOpen((p) => {
         const c_next = new Set(p);
@@ -128,16 +176,38 @@ export function ClssMapMissionsPanel({ p_state }) {
         });
         js_opMapEditor.fn_showStep(p_row.role, p_row.mission, p_step.index);
     };
+    const fn_addDetached = () => {
+        const c_det = p_state.detached ?? {};
+        let c_n = 1;
+        while (c_det[`m${c_n}`] !== undefined) c_n += 1;
+        const c_id = `m${c_n}`;
+        // 'manual' + 'rtl' match the map-drawn mission seed — the draft
+        // attaches cleanly once it has at least one step
+        js_opMapEditor.fn_dispatchOp({
+            type: 'addMission', role: CONST_DETACHED_ROLE, id: c_id,
+            mission: { trigger: 'manual', end: 'rtl', steps: [] },
+        });
+        js_opStore.fn_dispatch({
+            type: 'select', selection: { role: CONST_DETACHED_ROLE, mission: c_id },
+        });
+    };
 
     return (
         <div className="ws-section" data-role="map-missions">
             <div className="ws-section-head">
                 <strong className="txt-theme-aware">
                     {fn_T('mapMissionSection', 'Missions ({{n}})', { n: c_rows.length })}</strong>
+                <button type="button" className="btn btn-outline-success btn-sm py-0 ms-auto"
+                    data-role="mission-add-detached"
+                    title={fn_T('mapMissionAddTip',
+                        'add a mission path attached to nothing — a draft outside the plan')}
+                    onClick={fn_addDetached}>
+                    <i className="bi bi-plus-lg"></i></button>
             </div>
             {c_rows.map((r) => (
                 <ClssMissionRow key={r.key} p_role={r.role} p_mission={r.mission} p_doc={r.doc}
-                    p_state={p_state} p_open={m_open.has(r.key)}
+                    p_state={p_state} p_viewOp={c_viewOp} p_roles={c_roles}
+                    p_open={m_open.has(r.key)}
                     p_onToggle={() => fn_toggle(r.key)}
                     p_onStep={(s) => fn_step(r, s)} />))}
         </div>

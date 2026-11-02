@@ -83,7 +83,8 @@ afterEach(() => {
 test('one collapsed row per mission, naming role and mission', () => {
     const c_rows = [...m_view.querySelectorAll('[data-role="map-mission"]')];
     expect(c_rows.map((r) => r.dataset.mission)).toEqual(['solo.m1', 'solo.m2', 'mast.listen']);
-    expect(fn_in('solo.m1', 'mission-select').textContent).toBe('solo › m1');
+    expect(fn_in('solo.m1', 'mission-role').value).toBe('solo');
+    expect(fn_in('solo.m1', 'mission-name').value).toBe('m1');
     expect(m_view.querySelector('[data-role="map-step-panel"]')).toBeNull();
     expect(fn_label('solo.m1')).toBe('3 steps');
 });
@@ -140,8 +141,8 @@ test('a mission with no nav steps has a row with no stepping', () => {
     expect(fn_label('mast.listen')).toBe('0 steps');
 });
 
-test('the mission name selects the mission, so new waypoints land in it', () => {
-    fn_click(fn_in('solo.m2', 'mission-select'));
+test('clicking the row selects the mission, so new waypoints land in it', () => {
+    fn_click(fn_row('solo.m2').querySelector('.ws-mission-row'));
     expect(fn_sel()).toEqual({ role: 'solo', mission: 'm2' });
 });
 
@@ -185,6 +186,47 @@ describe('mission colour (MP-0399)', () => {
     test('a bad colour in a loaded file falls back to the automatic one', () => {
         const c_op = { missions: { solo: { m1: { color: 'red' } } } };
         expect(fn_opMissionColor(c_op, 'solo', 'm1')).toBe(fn_mapMissionColor('solo', 'm1'));
+    });
+});
+
+describe('detached drafts (+ and the role combo)', () => {
+    const fn_changeRole = (p_key, p_to) => act(() => {
+        const c_el = fn_in(p_key, 'mission-role');
+        Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')
+            .set.call(c_el, p_to);
+        c_el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    test('+ adds an unattached row — it never lands in the document', () => {
+        fn_click(m_view.querySelector('[data-role="mission-add-detached"]'));
+        expect(js_opStore.fn_getSnapshot().detached.m1).toBeDefined();
+        expect(fn_in('_detached.m1', 'mission-role').value).toBe('_detached');
+        expect(js_opStore.fn_getSnapshot().op.missions._detached).toBeUndefined();
+    });
+
+    test('the combo attaches a renamed draft, and detaches a doc mission', () => {
+        fn_click(m_view.querySelector('[data-role="mission-add-detached"]'));
+        // solo already has an m1 — the collision refuses and the row stays
+        fn_changeRole('_detached.m1', 'solo');
+        expect(fn_row('_detached.m1')).not.toBeNull();
+        expect(js_opStore.fn_getSnapshot().detached.m1).toBeDefined();
+        act(() => {
+            js_opStore.fn_dispatch({
+                type: 'updateMission', role: '_detached', id: 'm1', changes: { name: 'path_a' },
+            });
+            // a draft needs at least one step before it can attach
+            js_opStore.fn_dispatch({
+                type: 'addStep', role: '_detached', mission: 'path_a',
+                step: { id: 'w1', nav: 'wp', pos: [30, 31, 40] },
+            });
+        });
+        fn_changeRole('_detached.path_a', 'solo');
+        expect(js_opStore.fn_getSnapshot().detached.path_a).toBeUndefined();
+        expect(js_opStore.fn_getSnapshot().op.missions.solo.path_a).toBeDefined();
+        expect(fn_row('solo.path_a')).not.toBeNull();
+        fn_changeRole('solo.path_a', '_detached');
+        expect(js_opStore.fn_getSnapshot().detached.path_a).toBeDefined();
+        expect(js_opStore.fn_getSnapshot().op.missions.solo.path_a).toBeUndefined();
     });
 });
 

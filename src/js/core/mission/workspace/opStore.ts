@@ -27,7 +27,7 @@
 
 import schema from '../operation.v2.schema.json';
 import { fn_missionIsSensor, validateOperation, type ValidationError } from '../validate';
-import { RE_MISSION_COLOR } from './mapProjection';
+import { RE_MISSION_COLOR, CONST_DETACHED_ROLE } from './mapProjection';
 import type {
     Operation, OperationEnd, Mission, Step, EventDecl, Phase, OpFence, TriggerRef, HandlerKey,
 } from '../types';
@@ -93,6 +93,7 @@ export interface OpChecks {
 export interface OpHistoryEntry {
     op: Operation | null;
     selection: OpSelection;
+    detached: Record<string, Mission>;
 }
 
 /**
@@ -137,6 +138,14 @@ export interface OpStoreState {
     history: { past: OpHistoryEntry[]; future: OpHistoryEntry[] };
     checks: OpChecks;
     deploy: OpDeployState;
+    /**
+     * Draft missions "attached to nothing" — the (+)/role-detach UX in
+     * the Missions panel. Session scratch only: never in `op`, never
+     * validated, hashed, saved, compiled or deployed. Edits ride the
+     * same undo trail; views see them via fn_opWithDetached (the
+     * '_detached' display lib).
+     */
+    detached: Record<string, Mission>;
     /** non-null while the store shows the read-only running plan. */
     view: OpRunView | null;
 }
@@ -186,6 +195,11 @@ export type OpAction =
      * pointing across roles is refused by the re-validation.
      */
     | { type: 'moveMissionToRole'; role: string; id: string; to: string }
+    /**
+     * Drop a detached draft (role is always CONST_DETACHED_ROLE — doc
+     * missions keep the legacy js_operation.fn_deleteMission path).
+     */
+    | { type: 'deleteMission'; role: string; id: string }
     /**
      * Move a mission into a phase (phases list mission ids): the id is
      * removed from every phase's missions list and appended to `phase`
@@ -278,6 +292,7 @@ function fn_initialState(): OpStoreState {
         history: { past: [], future: [] },
         checks: { errors: [], warnings: [], findings: [] },
         deploy: fn_initialDeploy(),
+        detached: {},
         view: null,
     };
 }
@@ -292,7 +307,7 @@ function fn_initialState(): OpStoreState {
  */
 const C_RUN_VIEW_BLOCKED = new Set<OpAction['type']>([
     'newFromTemplate', 'commit', 'setRoleField', 'deleteRole', 'addMission',
-    'updateMission', 'moveMission', 'moveMissionToRole', 'setMissionPhase', 'setEnd',
+    'updateMission', 'moveMission', 'moveMissionToRole', 'deleteMission', 'setMissionPhase', 'setEnd',
     'setHandler', 'moveStep', 'addStep', 'deleteStep', 'updateStep',
     'setEvent', 'setPhase', 'setArea', 'setFence',
     'undo', 'redo', 'markSaved',
@@ -335,8 +350,15 @@ function fn_triggerType(p_trigger: unknown): 'op.start' | 'manual' | 'event' {
     return (c_ev === 'op.start') ? 'op.start' : 'event';
 }
 
-/** a reducer's output: the next document or a single path-addressed refusal. */
-type ReduceOut = { op: Operation } | { path: string; message: string };
+/**
+ * A reducer's output: the next document and/or detached bucket, or a
+ * single path-addressed refusal. `op` absent means the document is
+ * untouched (a detached-only edit skips validation and never sets
+ * dirty); `detached` absent leaves the bucket as-is.
+ */
+type ReduceOut =
+    | { op?: Operation; detached?: Record<string, Mission> }
+    | { path: string; message: string };
 
 /* ------------------------------------------------------------------ *
  *  The store                                                          *
@@ -377,15 +399,23 @@ export class ClssOpStore {
      * The shared edit path: validate the reducer's document, then commit
      * it with an undo step (or fold it into the open undo group), mark
      * dirty and notify. A rejected document leaves the state untouched.
+     * A detached-only edit (no `op` in the out) skips validation — the
+     * bucket is draft space, not document — and never flips `dirty`.
      */
     private fn_applyEdit(
         p_out: ReduceOut,
         p_opts?: { group?: string; file?: OpFilePatch },
     ): OpDispatchResult {
         if ('message' in p_out) return fn_failAt(p_out.path, p_out.message);
-        const v = validateOperation(p_out.op);
-        if (v.ok !== true || v.operation === undefined) {
-            return fn_fail(v.errors, v.warnings);
+        let c_nextOp = this.m_state.op;
+        let c_warnings: ValidationError[] = [];
+        if (p_out.op !== undefined) {
+            const v = validateOperation(p_out.op);
+            if (v.ok !== true || v.operation === undefined) {
+                return fn_fail(v.errors, v.warnings);
+            }
+            c_nextOp = v.operation;
+            c_warnings = v.warnings;
         }
         const c_now = this.m_now();
         const c_key = p_opts?.group;
@@ -394,18 +424,20 @@ export class ClssOpStore {
         const c_past = c_grouped
             ? this.m_state.history.past
             : [...this.m_state.history.past,
-               { op: this.m_state.op, selection: this.m_state.selection }];
+               { op: this.m_state.op, selection: this.m_state.selection,
+                   detached: this.m_state.detached }];
         if (c_past.length > C_HISTORY_MAX) c_past.shift();
         this.m_group = { key: c_key, t: c_now };
         this.m_state = {
             ...this.m_state,
-            op: v.operation,
+            op: c_nextOp,
+            detached: p_out.detached ?? this.m_state.detached,
             file: fn_mergeFile(this.m_state.file, p_opts?.file),
-            dirty: v.operation !== this.m_cleanOp,
+            dirty: c_nextOp !== this.m_cleanOp,
             history: { past: c_past, future: [] },
         };
         this.fn_emit();
-        return fn_ok(true, v.warnings);
+        return fn_ok(true, c_warnings);
     }
 
     /* ------------------------- reducers ---------------------------- */
@@ -456,6 +488,15 @@ export class ClssOpStore {
     }
 
     private fn_reduceAddMission(p_a: Extract<OpAction, { type: 'addMission' }>): ReduceOut {
+        if (p_a.role === CONST_DETACHED_ROLE) {
+            if (!RE_ID.test(p_a.id)) {
+                return { path: 'detached', message: `mission name '${p_a.id}' must match ${RE_ID.source}` };
+            }
+            if (this.m_state.detached[p_a.id] !== undefined) {
+                return { path: 'detached', message: `detached mission '${p_a.id}' already exists` };
+            }
+            return { detached: { ...this.m_state.detached, [p_a.id]: p_a.mission } };
+        }
         const c_op = this.m_state.op;
         if (c_op === null) return { path: '', message: 'no operation loaded' };
         if (!RE_ID.test(p_a.id)) {
@@ -476,6 +517,47 @@ export class ClssOpStore {
     }
 
     private fn_reduceUpdateMission(p_a: Extract<OpAction, { type: 'updateMission' }>): ReduceOut {
+        if (p_a.role === CONST_DETACHED_ROLE) {
+            // draft space: colour is still checked and 'name' still
+            // renames the bucket key; every other change merges raw —
+            // the document rules apply when the mission attaches
+            const c_det = this.m_state.detached;
+            const c_m0 = c_det[p_a.id];
+            if (c_m0 === undefined) {
+                return { path: 'detached', message: `no detached mission '${p_a.id}'` };
+            }
+            const c_ch = p_a.changes ?? {};
+            const c_m: Mission = { ...c_m0 };
+            const c_mRaw = c_m as unknown as Record<string, unknown>;
+            for (const k of Object.keys(c_ch)) {
+                if (k === 'name' || k === 'color') continue;
+                if (c_ch[k] === null) delete c_mRaw[k];
+                else c_mRaw[k] = c_ch[k];
+            }
+            if (c_ch.color !== undefined) {
+                if (c_ch.color === null) delete (c_m as { color?: unknown }).color;
+                else if (typeof c_ch.color !== 'string' || !RE_MISSION_COLOR.test(c_ch.color)) {
+                    return { path: `detached.${p_a.id}.color`, message: 'color must be #rrggbb' };
+                } else {
+                    (c_m as { color?: unknown }).color = c_ch.color;
+                }
+            }
+            if (c_ch.name === undefined || c_ch.name === p_a.id) {
+                return { detached: { ...c_det, [p_a.id]: c_m } };
+            }
+            const c_nn = String(c_ch.name).trim();
+            if (!RE_ID.test(c_nn)) {
+                return { path: 'detached', message: `mission name '${c_nn}' must match ${RE_ID.source}` };
+            }
+            if (c_det[c_nn] !== undefined) {
+                return { path: 'detached', message: `detached mission '${c_nn}' already exists` };
+            }
+            const c_out: Record<string, Mission> = {};
+            for (const k of Object.keys(c_det)) {
+                c_out[k === p_a.id ? c_nn : k] = (k === p_a.id) ? c_m : c_det[k];
+            }
+            return { detached: c_out };
+        }
         const c_op = this.m_state.op;
         if (c_op === null) return { path: '', message: 'no operation loaded' };
         const c_lib0 = c_op.missions?.[p_a.role];
@@ -572,7 +654,11 @@ export class ClssOpStore {
 
         c_lib[p_a.id] = c_m;
 
-        const c_out: Operation = { ...c_op, events: c_events };
+        const c_out: Operation = { ...c_op };
+        // an op without declared events must not gain an 'events: undefined'
+        // key — fn_opHash (canonicalJson) refuses undefined values
+        if (c_events !== undefined) c_out.events = c_events;
+        else delete c_out.events;
         let c_nextLib = c_lib;
         if (c_ch.name !== undefined && c_ch.name !== p_a.id) {
             const c_nn = String(c_ch.name).trim();
@@ -623,6 +709,24 @@ export class ClssOpStore {
     }
 
     private fn_reduceMoveMission(p_a: Extract<OpAction, { type: 'moveMission' }>): ReduceOut {
+        if (p_a.role === CONST_DETACHED_ROLE) {
+            const c_det = this.m_state.detached;
+            if (c_det[p_a.id] === undefined) {
+                return { path: 'detached', message: `no detached mission '${p_a.id}'` };
+            }
+            const c_dKeys = Object.keys(c_det);
+            const c_dFrom = c_dKeys.indexOf(p_a.id);
+            const c_dTo = c_dFrom + p_a.dir;
+            if (c_dTo < 0 || c_dTo >= c_dKeys.length) {
+                return { path: `detached.${p_a.id}`, message: 'cannot move further' };
+            }
+            const c_dt = c_dKeys[c_dFrom];
+            c_dKeys[c_dFrom] = c_dKeys[c_dTo];
+            c_dKeys[c_dTo] = c_dt;
+            const c_out: Record<string, Mission> = {};
+            for (const k of c_dKeys) c_out[k] = c_det[k];
+            return { detached: c_out };
+        }
         const c_op = this.m_state.op;
         if (c_op === null) return { path: '', message: 'no operation loaded' };
         const c_lib0 = c_op.missions?.[p_a.role];
@@ -643,7 +747,84 @@ export class ClssOpStore {
         return { op: { ...c_op, missions: { ...c_op.missions, [p_a.role]: c_lib } } };
     }
 
+    private fn_reduceDeleteMission(p_a: Extract<OpAction, { type: 'deleteMission' }>): ReduceOut {
+        if (p_a.role !== CONST_DETACHED_ROLE) {
+            return { path: `missions.${p_a.role}`,
+                message: 'deleteMission only drops detached drafts — use the classic delete for document missions' };
+        }
+        if (this.m_state.detached[p_a.id] === undefined) {
+            return { path: 'detached', message: `no detached mission '${p_a.id}'` };
+        }
+        const c_out = { ...this.m_state.detached };
+        delete c_out[p_a.id];
+        return { detached: c_out };
+    }
+
     private fn_reduceMoveMissionToRole(p_a: Extract<OpAction, { type: 'moveMissionToRole' }>): ReduceOut {
+        const c_det0 = this.m_state.detached;
+        // detach: doc -> bucket. The reduced document still validates, so
+        // a mission a branch or phase still references refuses to leave.
+        if (p_a.to === CONST_DETACHED_ROLE) {
+            if (p_a.role === CONST_DETACHED_ROLE) {
+                return { path: 'detached', message: `mission '${p_a.id}' is already detached` };
+            }
+            const c_op = this.m_state.op;
+            if (c_op === null) return { path: '', message: 'no operation loaded' };
+            const c_mission = c_op.missions?.[p_a.role]?.[p_a.id];
+            if (c_mission === undefined) {
+                return { path: `missions.${p_a.role}`, message: `no mission '${p_a.id}' in role '${p_a.role}'` };
+            }
+            if (c_det0[p_a.id] !== undefined) {
+                return { path: `missions.${p_a.role}.${p_a.id}`,
+                    message: `a detached mission named '${p_a.id}' already exists` };
+            }
+            const c_libFrom = { ...c_op.missions?.[p_a.role] };
+            delete c_libFrom[p_a.id];
+            const c_missions = { ...c_op.missions };
+            if (Object.keys(c_libFrom).length > 0) c_missions[p_a.role] = c_libFrom;
+            else delete c_missions[p_a.role];
+            return {
+                op: { ...c_op, missions: c_missions },
+                detached: { ...c_det0, [p_a.id]: c_mission },
+            };
+        }
+        // attach: bucket -> doc. The role checks and the full document
+        // validation apply as for any move — a draft that cannot fly
+        // where it lands simply refuses to attach.
+        if (p_a.role === CONST_DETACHED_ROLE) {
+            const c_op = this.m_state.op;
+            if (c_op === null) return { path: '', message: 'no operation loaded' };
+            const c_mission = c_det0[p_a.id];
+            if (c_mission === undefined) {
+                return { path: 'detached', message: `no detached mission '${p_a.id}'` };
+            }
+            const c_path = `missions.${p_a.to}.${p_a.id}`;
+            const c_role = c_op.roles?.[p_a.to];
+            if (c_role === undefined) return { path: c_path, message: `no role '${p_a.to}'` };
+            const c_libTo = c_op.missions?.[p_a.to] ?? {};
+            if (c_libTo[p_a.id] !== undefined) {
+                return { path: c_path, message: `role '${p_a.to}' already has a mission named '${p_a.id}'` };
+            }
+            if (c_role.vehicle === 'static' && !fn_missionIsSensor(c_mission)) {
+                return { path: c_path, message: `role '${p_a.to}' is static — it cannot fly mission '${p_a.id}'` };
+            }
+            if (fn_triggerType(c_mission.trigger) === 'op.start') {
+                for (const c_other of Object.keys(c_libTo)) {
+                    if (fn_triggerType(c_libTo[c_other].trigger) === 'op.start') {
+                        return {
+                            path: c_path,
+                            message: `role '${p_a.to}' already starts with '${c_other}' on op.start — change one trigger first`,
+                        };
+                    }
+                }
+            }
+            const c_det = { ...c_det0 };
+            delete c_det[p_a.id];
+            return {
+                op: { ...c_op, missions: { ...c_op.missions, [p_a.to]: { ...c_libTo, [p_a.id]: c_mission } } },
+                detached: c_det,
+            };
+        }
         const c_op = this.m_state.op;
         if (c_op === null) return { path: '', message: 'no operation loaded' };
         const c_mission = c_op.missions?.[p_a.role]?.[p_a.id];
@@ -720,7 +901,16 @@ export class ClssOpStore {
 
     /** shared steps-array lookup; null when the mission/steps are absent. */
     private fn_missionSteps(p_role: string, p_mission: string):
-        { op: Operation; lib: Record<string, Mission>; mis: Mission; steps: Step[] } | { path: string; message: string } {
+        { op: Operation | null; lib: Record<string, Mission>; mis: Mission; steps: Step[];
+            detached?: Record<string, Mission> } | { path: string; message: string } {
+        if (p_role === CONST_DETACHED_ROLE) {
+            const c_det = this.m_state.detached;
+            const c_mis = c_det[p_mission];
+            if (c_mis === undefined || c_mis === null || !Array.isArray(c_mis.steps)) {
+                return { path: `detached.${p_mission}`, message: 'mission not found' };
+            }
+            return { op: null, lib: c_det, mis: c_mis, steps: c_mis.steps, detached: c_det };
+        }
         const c_op = this.m_state.op;
         if (c_op === null) return { path: '', message: 'no operation loaded' };
         const c_lib = c_op.missions?.[p_role];
@@ -732,16 +922,23 @@ export class ClssOpStore {
     }
 
     private fn_withSteps(
-        p_ctx: { op: Operation; lib: Record<string, Mission>; mis: Mission; steps: Step[] },
+        p_ctx: { op: Operation | null; lib: Record<string, Mission>; mis: Mission; steps: Step[];
+            detached?: Record<string, Mission> },
         p_role: string,
         p_mission: string,
         p_steps: Step[],
     ): ReduceOut {
+        if (p_ctx.detached !== undefined) {
+            return {
+                detached: { ...p_ctx.detached,
+                    [p_mission]: { ...p_ctx.mis, steps: p_steps } },
+            };
+        }
         return {
             op: {
-                ...p_ctx.op,
+                ...(p_ctx.op as Operation),
                 missions: {
-                    ...p_ctx.op.missions,
+                    ...(p_ctx.op as Operation).missions,
                     [p_role]: { ...p_ctx.lib, [p_mission]: { ...p_ctx.mis, steps: p_steps } },
                 },
             },
@@ -1084,8 +1281,21 @@ export class ClssOpStore {
                 return this.fn_applyEdit(this.fn_reduceUpdateMission(p_action), { group: p_action.group });
             case 'moveMission':
                 return this.fn_applyEdit(this.fn_reduceMoveMission(p_action), {});
-            case 'moveMissionToRole':
-                return this.fn_applyEdit(this.fn_reduceMoveMissionToRole(p_action), {});
+            case 'moveMissionToRole': {
+                const c_res = this.fn_applyEdit(this.fn_reduceMoveMissionToRole(p_action), {});
+                if (c_res.ok === true && c_res.changed === true
+                    && this.m_state.selection.role === p_action.role
+                    && this.m_state.selection.mission === p_action.id) {
+                    // the highlight rides with the mission — doc role,
+                    // another doc role, or the detached bucket
+                    this.m_state = { ...this.m_state,
+                        selection: { ...this.m_state.selection, role: p_action.to } };
+                    this.fn_emit();
+                }
+                return c_res;
+            }
+            case 'deleteMission':
+                return this.fn_applyEdit(this.fn_reduceDeleteMission(p_action), {});
             case 'setMissionPhase':
                 return this.fn_applyEdit(this.fn_reduceSetMissionPhase(p_action), {});
             case 'setEnd':
@@ -1121,11 +1331,13 @@ export class ClssOpStore {
                     ...this.m_state,
                     op: c_prev.op,
                     selection: c_prev.selection,
+                    detached: c_prev.detached,
                     dirty: c_prev.op !== this.m_cleanOp,
                     history: {
                         past: c_past.slice(0, -1),
                         future: [...this.m_state.history.future,
-                            { op: this.m_state.op, selection: this.m_state.selection }],
+                            { op: this.m_state.op, selection: this.m_state.selection,
+                                detached: this.m_state.detached }],
                     },
                 };
                 this.fn_emit();
@@ -1140,10 +1352,12 @@ export class ClssOpStore {
                     ...this.m_state,
                     op: c_next.op,
                     selection: c_next.selection,
+                    detached: c_next.detached,
                     dirty: c_next.op !== this.m_cleanOp,
                     history: {
                         past: [...this.m_state.history.past,
-                            { op: this.m_state.op, selection: this.m_state.selection }],
+                            { op: this.m_state.op, selection: this.m_state.selection,
+                                detached: this.m_state.detached }],
                         future: c_future.slice(0, -1),
                     },
                 };
