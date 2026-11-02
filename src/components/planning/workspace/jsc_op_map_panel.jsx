@@ -17,7 +17,7 @@ import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
 import { js_patternLayer } from '../../../js/plan/js_pattern_layer.js';
-import { fn_mapLayerLegend } from '../../../js/core/mission/workspace/mapProjection';
+import { fn_mapArea, fn_mapLayerLegend } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_patternGate } from '../../../js/core/mission/workspace/patternProjection';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 import { ClssMapStepPanel } from './jsc_map_step_panel.jsx';
@@ -203,6 +203,7 @@ export function ClssOpMapPanel({ p_active }) {
     // a mission step); the draw tools auto-create a bare op on the
     // finished shape (js_opMapEditor.fn_onShapeCreated)
     const c_canEdit = c_state.op !== null;
+    const c_hasArea = fn_mapArea(c_state.op) !== null;
     // P6-03B — the Add-pattern gate (the tooltip names the refusal).
     const c_patGate = fn_patternGate(c_state.op, c_state.selection);
     // the missions a pattern can go into (same gate, asked per mission) —
@@ -235,6 +236,16 @@ export function ClssOpMapPanel({ p_active }) {
                         title={fn_T('mapDrawAreaTip', 'draw the operation area polygon on the map')}
                         onClick={() => js_opMapEditor.fn_drawArea()}>
                         <i className="bi bi-bounding-box me-1"></i>{fn_T('mapAreaShort', 'area')}</button>
+                    {/* the title sits on a wrapper: a disabled button shows no tooltip */}
+                    <span className="d-inline-block" data-role="map-goto-area-wrap"
+                        title={c_hasArea
+                            ? fn_T('mapGotoAreaTip', 'move the map to the operation area')
+                            : fn_T('mapGotoAreaNone', 'draw an operation area first')}>
+                        <button type="button" className="btn btn-outline-info btn-sm py-0"
+                            data-role="map-goto-area" disabled={!c_hasArea}
+                            onClick={() => js_opMapEditor.fn_fitArea()}>
+                            <i className="bi bi-crosshair me-1"></i>{fn_T('mapGotoArea', 'go to area')}</button>
+                    </span>
                 </div>
                 <div className="ws-tgroup">
                     <span className="ws-tlabel">{fn_T('mapGrpFence', 'Fence')}</span>
