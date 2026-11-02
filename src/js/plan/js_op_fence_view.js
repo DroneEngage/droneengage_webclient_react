@@ -1,10 +1,11 @@
 /**
  * TASK-P4A-12 — draws the loaded operation's fences (op.fences) on the
- * map. They render like plan fences (keep-inside green / keep-outside
- * pink) but dashed and tagged 'op:<id>', so they read as operation
- * fences, not editable shapes: pmIgnore keeps them out of the geoman
- * editor (and the v1 fence list) and non-interactive keeps clicks for
- * the shapes underneath. Redrawn on every EE_operationUpdated.
+ * map. They wear the shared op-fence style (fn_opFencePathStyle: red
+ * keep-out / green keep-in, solid hard / dashed soft, yellow while
+ * keep/hard is undefined) and are tagged 'op:<id>', so they read as
+ * operation fences, not editable shapes: pmIgnore keeps them out of the
+ * geoman editor (and the v1 fence list) and non-interactive keeps clicks
+ * for the shapes underneath. Redrawn on every EE_operationUpdated.
  */
 import L from 'leaflet';
 
@@ -13,6 +14,7 @@ import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { js_leafletmap } from '../maps/js_leafletmap.js';
 import { js_operation } from './js_operation.js';
 import { js_opMapEditor } from './js_op_map_editor.js';
+import { fn_opFencePathStyle } from './js_op_fence.js';
 
 const C_RETRY_MAX = 40;   // ~32 s of 800 ms retries while the page's map inits
 const C_RETRY_MS = 800;
@@ -20,8 +22,6 @@ const C_TOOLTIP_OPTS = {
     sticky: true, permanent: true, opacity: 0.5,
     className: 'bg-transparent fence_tooltip border-0 fs-6 txt-theme-aware',
 };
-
-const fn_fenceColor = (p_keepOutside) => (p_keepOutside === true ? '#FF1493' : '#32CD32');
 
 class COpFenceView {
     constructor() {
@@ -50,10 +50,10 @@ class COpFenceView {
     }
 
     fn_drawFence(p_fence) {
-        const c_color = fn_fenceColor(p_fence.keep === 'outside');
+        const c_style = fn_opFencePathStyle(p_fence);
         const c_opts = {
-            color: c_color, fillColor: c_color,
-            opacity: 0.9, weight: 2, dashArray: '6 4',
+            ...c_style, fillColor: c_style.color,
+            opacity: 0.9,
             pmIgnore: true, interactive: false,
         };
         const fn_points = (p_pts) => (Array.isArray(p_pts) ? p_pts : [])

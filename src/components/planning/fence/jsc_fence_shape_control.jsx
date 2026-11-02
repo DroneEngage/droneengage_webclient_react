@@ -219,24 +219,15 @@ class ClssShapeControl extends React.Component {
 			this.props.shape.m_geofenceInfo.m_geoFenceName      = v_name;
 			this.props.shape.m_geofenceInfo.m_maximumDistance   = 0;
 
-            if (this.props.shape.m_opFenceId !== null && this.props.shape.m_opFenceId !== undefined)
-            {
-                // a shape linked to an operation fence IS its rendering
-                // (the op projection is suppressed for it) — wear the op
-                // fence style so it matches workspace-drawn fences
-                this.props.shape.setStyle(fn_opFencePathStyle({
-                    keep: this.props.shape.m_geofenceInfo.m_shouldKeepOutside === true ? 'outside' : 'inside',
-                    hard: (parseInt(this.props.shape.m_geofenceInfo.isHardFence) || 0) !== 0,
-                }));
-            }
-            else
-            {
-                let color;
-                if(this.props.shape.m_geofenceInfo.m_shouldKeepOutside) {color='#FF1493';} else {color='#32CD32';}
-                this.props.shape.setStyle({
-                    color: color
-                });
-            }
+            // the shape wears the shared op-fence style — linked or not it
+            // renders like the workspace fences (red keep-out / green
+            // keep-in, solid hard / dashed soft, yellow while a flag is
+            // still undefined)
+            this.props.shape.setStyle(fn_opFencePathStyle({
+                keep: this.props.shape.m_geofenceInfo.m_shouldKeepOutside === true ? 'outside'
+                    : (this.props.shape.m_geofenceInfo.m_shouldKeepOutside === false ? 'inside' : undefined),
+                hard: (parseInt(this.props.shape.m_geofenceInfo.isHardFence) || 0) !== 0,
+            }));
 			this.props.shape.m_geofenceInfo.m_valid = true;
             this.fn_updateToolTip();
      }

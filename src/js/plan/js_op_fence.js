@@ -99,13 +99,21 @@ export function fn_opFenceFromShape(p_shape) {
 /**
  * Leaflet path options for an op fence — the single style the workspace
  * map editor projects and a classic shape backing an op fence wears, so
- * both render identically (soft orange / hard red, dashed keep-outside).
+ * both render identically. Color encodes the keep direction (red =
+ * keep-out / restricted stay-out, green = keep-in / restricted stay-in),
+ * the dash encodes hardness (solid = hard, a breach triggers the
+ * geofence handler; dashed = soft, report only). A fence whose keep or
+ * hard is still undefined renders solid yellow — the "not configured
+ * yet" state (imported/legacy docs).
  */
 export function fn_opFencePathStyle(p_fence) {
+    const c_defined = (p_fence?.keep === 'inside' || p_fence?.keep === 'outside')
+        && typeof p_fence?.hard === 'boolean';
     return {
-        color: p_fence?.hard === true ? '#d32f2f' : '#f57c00',
+        color: !c_defined ? '#fbc02d'
+            : (p_fence.keep === 'outside' ? '#d32f2f' : '#32CD32'),
         weight: 2,
-        dashArray: p_fence?.keep === 'outside' ? '2 6' : null,
+        dashArray: (!c_defined || p_fence.hard === true) ? null : '6 4',
         fillOpacity: 0.08,
     };
 }

@@ -6,6 +6,7 @@
 
 import {
     fn_sanitizeOpFenceId, fn_opFenceFromShape, fn_opFenceAppliesToRole,
+    fn_opFencePathStyle,
 } from '../js_op_fence.js';
 import { js_operation } from '../js_operation.js';
 import { js_opDeploy } from '../js_opDeploy.js';
@@ -111,6 +112,38 @@ describe('fn_opFenceFromShape', () => {
             getLatLngs: () => [{ lat: 1, lng: 1 }, { lat: 2, lng: 2 }],
         };
         expect(fn_opFenceFromShape(shape).roles).toBeUndefined();
+    });
+});
+
+describe('fn_opFencePathStyle', () => {
+    it('keep-out renders red — solid when hard, dashed when soft', () => {
+        const c_hard = fn_opFencePathStyle({ keep: 'outside', hard: true });
+        expect(c_hard.color).toBe('#d32f2f');
+        expect(c_hard.dashArray).toBeNull();
+        const c_soft = fn_opFencePathStyle({ keep: 'outside', hard: false });
+        expect(c_soft.color).toBe('#d32f2f');
+        expect(c_soft.dashArray).not.toBeNull();
+    });
+
+    it('keep-in renders green — solid when hard, dashed when soft', () => {
+        const c_hard = fn_opFencePathStyle({ keep: 'inside', hard: true });
+        expect(c_hard.color).toBe('#32CD32');
+        expect(c_hard.dashArray).toBeNull();
+        const c_soft = fn_opFencePathStyle({ keep: 'inside', hard: false });
+        expect(c_soft.color).toBe('#32CD32');
+        expect(c_soft.dashArray).not.toBeNull();
+    });
+
+    it('missing or invalid keep/hard renders solid yellow', () => {
+        for (const c_f of [
+            {}, { keep: 'outside' }, { hard: true },
+            { keep: 'sideways', hard: true }, { keep: 'inside', hard: 'yes' },
+            null, undefined,
+        ]) {
+            const c_style = fn_opFencePathStyle(c_f);
+            expect(c_style.color).toBe('#fbc02d');
+            expect(c_style.dashArray).toBeNull();
+        }
     });
 });
 
