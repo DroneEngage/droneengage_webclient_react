@@ -20,6 +20,7 @@ class ClssAndruavMissionPlanManager {
         // them — they stay in the operation document, fn_onOperationUpdated
         // just skips auto-creating a tab (restore clears the mark)
         this.m_closedRoles = new Set();
+        this.m_closedRolesOp = null;    // the op name the marks belong to
     }
 
     /** mark an op role as tab-less on purpose (closed/detached) */
@@ -28,6 +29,17 @@ class ClssAndruavMissionPlanManager {
     fn_openRole(p_role) { this.m_closedRoles.delete(p_role); }
     /** op roles currently marked tab-less */
     fn_closedRoles() { return this.m_closedRoles; }
+    /**
+     * Closed marks belong to one operation: forget them all when another
+     * operation is open, and any whose role left the document.
+     */
+    fn_syncClosedRoles(p_opName, p_roles) {
+        if (p_opName !== this.m_closedRolesOp) this.m_closedRoles.clear();
+        this.m_closedRolesOp = p_opName;
+        for (const c_role of [...this.m_closedRoles]) {
+            if (!p_roles.includes(c_role)) this.m_closedRoles.delete(c_role);
+        }
+    }
 
     /**
      * Singleton instance retrieval method.

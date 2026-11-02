@@ -640,6 +640,9 @@ export class ClssOperationPanel extends React.Component {
             && (c_roleBound === true || c_attachChoices.length > 0);
         const fn_onAttachRole = (p_newRole) => {
             if (p_newRole === '' || p_newRole === p_role) return;
+            // like detach: the released role stays tab-less, the op-update
+            // pass must not create a tab for it
+            if (c_roleBound === true) js_mapmission_planmanager.fn_closeRole(p_role);
             c_plan.m_role = p_newRole;
             c_plan.m_opMission = '';
             c_plan.m_opMissionSig = null;

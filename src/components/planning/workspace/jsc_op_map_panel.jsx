@@ -51,16 +51,17 @@ export function ClssOpMapPanel({ p_active }) {
     const c_pv = js_opMapEditor.fn_previewState();
     const c_diag = js_opMapEditor.fn_diag();
     const c_legend = fn_mapLayerLegend(c_state.op);
-    // the operation's fences (op.fences): the stripe's draws land here —
-    // classic-toolbar shapes live in the combined panel's Fences tab.
+    // the operation's fences (op.fences): both draw paths land here.
     // raw doc entries (not fn_mapFences) so a patch never bakes a
     // place-linked fence's resolved geometry into the document
     const c_fences = (c_state.op?.fences ?? [])
         .filter((f) => f !== null && typeof f === 'object');
     /** one setFence store action per toggle — refusals land in m_diag. */
-    const fn_fencePatch = (p_f, p_changes) => js_opMapEditor.fn_dispatchOp({
-        type: 'setFence', fence: { ...p_f, ...p_changes }, previousId: p_f.id,
-    });
+    const fn_fencePatch = (p_f, p_changes) => {
+        const c_fence = { ...p_f, ...p_changes };
+        if (c_fence.max_dist_m === undefined) delete c_fence.max_dist_m;
+        js_opMapEditor.fn_dispatchOp({ type: 'setFence', fence: c_fence, previousId: p_f.id });
+    };
     // the pattern select still needs an existing document (a pattern is
     // a mission step); the draw tools auto-create a bare op on the
     // finished shape (js_opMapEditor.fn_onShapeCreated)
@@ -200,18 +201,21 @@ export function ClssOpMapPanel({ p_active }) {
                                 title={fn_T('mapFenceMenuTip', 'fence menu — rename, role scope, delete')}
                                 onClick={() => js_opMapEditor.fn_openFenceMenu(f.id)}>
                                 {f.id}
-                                <span className="badge bg-secondary ms-1">{f.shape ?? 'place'}</span>
+                                <span className="badge bg-secondary ms-1">{f.shape ?? fn_T('mapFencePlace', 'place')}</span>
                             </button>
                             <button type="button" data-role="fence-keep-toggle"
                                 className={'btn btn-sm py-0 '
-                                    + (f.keep === 'outside' ? 'btn-outline-danger' : 'btn-outline-success')}
+                                    + (f.keep === 'outside' ? 'btn-outline-danger'
+                                        : (f.keep === 'inside' ? 'btn-outline-success' : 'btn-outline-warning'))}
                                 title={fn_T('mapFenceKeepTip',
                                     'stay in = units stay inside · keep out = units keep out — click to switch')}
                                 onClick={() => fn_fencePatch(f,
-                                    { keep: f.keep === 'outside' ? 'inside' : 'outside' })}>
+                                    { keep: f.keep === 'inside' ? 'outside' : 'inside' })}>
                                 {f.keep === 'outside'
                                     ? fn_T('mapFenceKeepOut', 'keep out')
-                                    : fn_T('mapFenceKeepIn', 'stay in')}
+                                    : (f.keep === 'inside'
+                                        ? fn_T('mapFenceKeepIn', 'stay in')
+                                        : fn_T('mapFenceKeepUnset', 'keep unset'))}
                             </button>
                             <button type="button" data-role="fence-hard-toggle"
                                 className={'btn btn-sm py-0 '
@@ -221,6 +225,18 @@ export function ClssOpMapPanel({ p_active }) {
                                 onClick={() => fn_fencePatch(f, { hard: !(f.hard === true) })}>
                                 {fn_T('mapFenceHard', 'hard')}
                             </button>
+                            {f.shape !== 'circle' && f.shape !== undefined && (
+                                <input type="number" min="0" step="1"
+                                    key={'fd' + f.id + ':' + (f.max_dist_m ?? 0)}
+                                    className="form-control form-control-sm py-0" style={{ width: '64px' }}
+                                    data-role="fence-max-dist"
+                                    title={fn_T('mapFenceDistTip', 'allowed distance from the fence, in metres (0 = none)')}
+                                    defaultValue={f.max_dist_m ?? 0}
+                                    onBlur={(e) => {
+                                        const c_dist = parseFloat(e.target.value);
+                                        const c_next = (Number.isFinite(c_dist) && c_dist > 0) ? c_dist : undefined;
+                                        if (c_next !== f.max_dist_m) fn_fencePatch(f, { max_dist_m: c_next });
+                                    }} />)}
                             {Array.isArray(f.roles) && f.roles.length > 0 && (
                                 <span className="text-muted" data-role="fence-roles"
                                     title={fn_T('mapFenceRolesTip2', 'applies to these roles only')}>

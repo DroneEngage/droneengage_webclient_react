@@ -66,6 +66,9 @@ jest.mock('../../../../js/plan/js_mapmissionPlanManager.js', () => ({
         fn_createNewMission: () => {},
         fn_setCurrentMission: () => {},
         fn_activateNextMission: () => {},
+        fn_getFences: () => [],
+        fn_removeFence: () => {},
+        fn_closedRoles: () => new Set(),
     },
 }));
 // the Map tab's content is the classic container — stubbed here so this

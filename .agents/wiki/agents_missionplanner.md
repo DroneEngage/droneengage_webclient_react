@@ -83,7 +83,7 @@ confirm dialog fires only when dirty).
 
 | path | artefact | listed in |
 |---|---|---|
-| geoman toolbar (map's own controls) | classic v1 shape → `mapShapes`/`fn_getFences()`; **auto-adopted** into `op.fences` when the workspace editor is active (`fn_autoAdoptOpFence` in `jsc_ctrl_mission_items_control.jsx` — shape keeps rendering, `m_opFenceId`/`m_opFenceDocSig` link it, `fn_shapeBacksFence` suppresses the double projection) | the combined panel's **Fences (N)** tab (`jsc_fence_shape_control.jsx`) |
+| geoman toolbar (map's own controls) | classic v1 shape → `mapShapes`/`fn_getFences()`; **auto-adopted** into `op.fences` when the workspace editor is active (`fn_autoAdoptOpFence` in `jsc_ctrl_mission_items_control.jsx` — the drawn shape then leaves the map and the editor's projection is the only layer) | the **Map panel's fence strip** (same as below) |
 | workspace "Fence" stripe / right-click menu | `op.fences` entry directly (`deOpMapEdit:'fence'` → `setFence`) | the **Map panel's fence strip** (`jsc_op_map_panel.jsx`, `data-role="map-fence-list"`) + the Op panel's `fn_renderFences` rows |
 
 `OpFence` (`types.ts:743`): `{id, shape|place, keep, hard, points|center+radius_m, max_dist_m?, roles?}`.

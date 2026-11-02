@@ -817,21 +817,21 @@ export class ClssOpMapEditor {
                 },
             },
             {
-                label: (c_f.keep === 'outside')
+                label: (c_f.keep !== 'inside')
                     ? fn_t('mapFenceKindIn', "make '{{id}}' flyable — units stay inside", { id: c_f.id })
                     : fn_t('mapFenceKindInOn', "✓ '{{id}}' flyable — units stay inside", { id: c_f.id }),
                 hint: (c_f.keep === 'outside')
                     ? fn_t('mapFenceKindInTip', 'currently restricted (keep-out)')
                     : '',
-                fn: () => { if (c_f.keep === 'outside') c_patch({ keep: 'inside' }); },
+                fn: () => { if (c_f.keep !== 'inside') c_patch({ keep: 'inside' }); },
             },
             {
                 label: (c_f.keep === 'outside')
                     ? fn_t('mapFenceKindOutOn', "✓ '{{id}}' restricted — units keep out", { id: c_f.id })
                     : fn_t('mapFenceKindOut', "make '{{id}}' restricted — units keep out", { id: c_f.id }),
-                hint: (c_f.keep === 'outside')
-                    ? ''
-                    : fn_t('mapFenceKindOutTip', 'currently flyable (stay inside)'),
+                hint: (c_f.keep === 'inside')
+                    ? fn_t('mapFenceKindOutTip', 'currently flyable (stay inside)')
+                    : '',
                 fn: () => { if (c_f.keep !== 'outside') c_patch({ keep: 'outside' }); },
             },
             {
@@ -915,9 +915,9 @@ export class ClssOpMapEditor {
     }
 
     /**
-     * A classic fence shape adopted into the operation keeps drawing
-     * itself — the Fences-tab card edits it through m_opFenceId — so
-     * projecting its op fence too would stack a second layer on top.
+     * A classic fence shape linked to an operation fence draws itself,
+     * so projecting its op fence too would stack a second layer on top.
+     * (Workspace draws retire their shape on adoption and never match.)
      * Skip the projection while the doc still matches the fence the
      * shape last upserted (m_opFenceDocSig); an undo, load, or edit
      * made outside the card lifts the suppression and the projection

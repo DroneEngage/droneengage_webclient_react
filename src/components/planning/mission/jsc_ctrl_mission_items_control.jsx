@@ -8,8 +8,9 @@ import {EventBridge} from '../../../js/hooks/EventBridge.jsx'
 import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import { ClssSinglePlanContainer } from './jsc_ctrl_single_plan_container.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
+import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
-import { fn_opFenceFromShape, fn_opFencePathStyle } from '../../../js/plan/js_op_fence.js';
+import { fn_opFenceFromShape } from '../../../js/plan/js_op_fence.js';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../../../js/core/mission/vehicleClass';
 
 export default class ClssMission_Container extends React.Component {
@@ -158,8 +159,22 @@ export default class ClssMission_Container extends React.Component {
      * of the operation it is remembered as "closed" — the role and its
      * mission library stay in the document untouched (compiled and
      * deployed as before); the restore chip on the + row re-opens it.
+     * The tab's drawn waypoints are not part of the document and go with
+     * the tab, so closing one that holds any asks first.
      */
     fn_removePlanTab(p_plan) {
+        const c_drawn = p_plan.m_all_mission_items_shaps?.length ?? 0;
+        if (c_drawn === 0) {
+            this.fn_closePlanTab(p_plan);
+            return;
+        }
+        fn_do_modal_confirmation('Close Tab',
+            `Close tab '${p_plan.m_role}'? Its ${c_drawn} drawn waypoint(s) are removed from the map. Missions already added to the operation are kept.`,
+            (p_ok) => { if (p_ok === true) this.fn_closePlanTab(p_plan); },
+            'YES', 'bg-warning txt-theme-aware');
+    }
+
+    fn_closePlanTab(p_plan) {
         const c_role = p_plan.m_role;
         if (js_operation.fn_roles().includes(c_role)) {
             js_mapmission_planmanager.fn_closeRole(c_role);
@@ -190,10 +205,9 @@ export default class ClssMission_Container extends React.Component {
     /**
      * Workspace only: adopt a just-drawn fence shape into op.fences at
      * once (the same defaults the fence card's fn_init applies). The
-     * shape stays on the map as the fence's classic editing surface —
-     * linked through m_opFenceId — and m_opFenceDocSig records the
-     * stored fence so the op map editor knows the shape already
-     * represents it (fn_shapeBacksFence) instead of doubling it.
+     * drawn shape is scaffolding from then on: it leaves the map and the
+     * op map editor's projection is the fence's only layer, so an edit,
+     * undo or Reset can never leave a stale twin behind.
      */
     fn_autoAdoptOpFence(p_shape) {
         if (p_shape.m_geofenceInfo == null) {
@@ -208,12 +222,8 @@ export default class ClssMission_Container extends React.Component {
         if (c_fence === null) return;
         const c_res = js_operation.fn_upsertFence(c_fence, p_shape.m_opFenceId);
         if (c_res.ok === true) {
-            p_shape.m_opFenceId = c_res.fence.id;
-            p_shape.m_opFenceDocSig = JSON.stringify(c_res.fence);
-            // the shape IS the fence's rendering (the op projection is
-            // suppressed for it) — wear the op fence style so it looks
-            // identical to a workspace-drawn fence, not a staged shape
-            p_shape.setStyle(fn_opFencePathStyle(c_res.fence));
+            js_mapmission_planmanager.fn_removeFence(p_shape);
+            js_leafletmap.fn_hideItem(p_shape);
         }
     }
 
@@ -282,6 +292,7 @@ export default class ClssMission_Container extends React.Component {
     fn_onOperationUpdated() {
         this.fn_applyDrawTools();   // SU-05: an op change or class pick can re-bind the tab
         const c_roles = js_operation.fn_roles();
+        js_mapmission_planmanager.fn_syncClosedRoles(js_operation.m_operation?.op ?? null, c_roles);
         const c_new = [];
         for (const c_role of c_roles) {
             // a closed tab stays closed — the role is still in the op

@@ -1000,7 +1000,11 @@ export class ClssOpStore {
                 const c_op: Operation = {
                     fileType: 'de_operation', schema: 'de.operation/2', op: c_name,
                 };
-                return this.fn_dispatch({ type: 'load', op: c_op, file: { name: 'template' }, dirty: true });
+                return this.fn_dispatch({
+                    type: 'load', op: c_op,
+                    file: { name: typeof p_action.name === 'string' && p_action.name !== '' ? p_action.name : 'template' },
+                    dirty: true,
+                });
             }
             case 'commit':
                 return this.fn_applyEdit({ op: p_action.op },

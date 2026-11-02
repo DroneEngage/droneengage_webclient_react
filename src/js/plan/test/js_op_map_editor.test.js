@@ -11,6 +11,8 @@
 import { js_mapmission_planmanager } from '../js_mapmissionPlanManager.js';
 import { js_leafletmap } from '../../maps/js_leafletmap.js';
 import { js_opMapEditor } from '../js_op_map_editor.js';
+import { js_opStore } from '../../core/mission/workspace/opStore';
+import '../../i18n.js';
 
 jest.mock('../js_mapmissionPlanManager.js', () => ({
     js_mapmission_planmanager: {
@@ -95,6 +97,23 @@ describe('op map editor — mirrored-mission suppression', () => {
             fn_plan({ m_opMissionSig: null, m_opMissionDocSig: null }),
         ]);
         expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm1')).toBe(false);
+    });
+});
+
+describe('op map editor — fence menu keep items', () => {
+    const fn_labels = (p_fence) => {
+        const c_res = js_opStore.fn_dispatch({
+            type: 'load',
+            op: { fileType: 'de_operation', schema: 'de.operation/2', op: 't', fences: [p_fence] },
+        });
+        expect(c_res.ok).toBe(true);
+        return js_opMapEditor.fn_fenceActions(p_fence.id).map((c_a) => c_a.label);
+    };
+    const c_base = { id: 'f', shape: 'polygon', hard: false, points: [[30, 31], [30.001, 31], [30.001, 31.001]] };
+
+    test('flyable is ticked only when keep is inside', () => {
+        expect(fn_labels({ ...c_base, keep: 'inside' })[1]).toMatch(/^✓/);
+        expect(fn_labels({ ...c_base, keep: 'outside' })[1]).not.toMatch(/^✓/);
     });
 });
 

@@ -28,6 +28,7 @@ import { js_opStore } from '../../../js/core/mission/workspace/opStore'
 import { js_operation } from '../../../js/plan/js_operation.js'
 import { js_mapmission_planmanager } from '../../../js/plan/js_mapmissionPlanManager.js'
 import { js_allocCoord } from '../../../js/fleet/js_allocCoord.js'
+import { js_leafletmap } from '../../../js/maps/js_leafletmap.js'
 import '../../../js/plan/js_opChecks.js'   // U3 — live checks into state.checks
 import { fn_opHash } from '../../../js/core/mission/packageHash'
 import {
@@ -74,6 +75,7 @@ export function ClssOpWorkspace() {
     const [m_tab, setTab] = useState('map');
     const [m_drawer, setDrawer] = useState(true);
     const [m_fileMenu, setFileMenu] = useState(false);
+    const [, setAllocTick] = useState(0);
     const m_drawerRef = useRef(null);
     const [m_cloudNote, setCloudNote] = useState(null);
     const m_loadFileRef = useRef(null);
@@ -237,6 +239,12 @@ export function ClssOpWorkspace() {
                     c_plan.m_opMissionSig = null;
                     c_plan.m_opMissionDocSig = null;
                 }
+                // shapes not adopted into the op have no other way off the map
+                for (const c_shape of [...js_mapmission_planmanager.fn_getFences()]) {
+                    js_mapmission_planmanager.fn_removeFence(c_shape);
+                    js_leafletmap.fn_hideItem(c_shape);
+                }
+                js_mapmission_planmanager.fn_closedRoles().clear();
                 js_operation.fn_clear();
             }, 'YES', 'bg-danger txt-theme-aware');
     }, []);
@@ -310,6 +318,8 @@ export function ClssOpWorkspace() {
     return (
         <div className="col-12 padding_zero" data-role="op-workspace">
             <EventBridge eventName={js_event.EE_Mission_Saved} onEvent={(p) => fn_onMissionSaved(p)} />
+            {/* js_allocCoord is not store state — repaint its checkbox */}
+            <EventBridge eventName={js_event.EE_allocUpdated} onEvent={() => setAllocTick((n) => n + 1)} />
 
             {/* header: document chrome + findings counts */}
             <div className="d-flex flex-wrap align-items-center gap-1 css_margin_top_small"
@@ -362,7 +372,7 @@ export function ClssOpWorkspace() {
                     title={fn_T('redoTip', 'redo (Ctrl+Shift+Z)')}
                     onClick={fn_redo}>{fn_T('redo', 'Redo')}</button>
                 <button type="button" className="btn btn-outline-danger btn-sm py-0"
-                    data-role="op-reset" disabled={c_op === null}
+                    data-role="op-reset"
                     title={fn_T('resetTip', 'remove all plans from the map and clear the loaded operation')}
                     onClick={fn_onReset}>{fn_T('reset', 'Reset')}</button>
                 <label className="form-check-label d-flex align-items-center gap-1 text-muted ms-1"
@@ -415,7 +425,7 @@ export function ClssOpWorkspace() {
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}
                         {c_t.id === 'library' && (
-                            <ClssLibraryView />)}
+                            <ClssLibraryView p_onSwitchTab={setTab} />)}
                         {c_t.id === 'deploy' && (
                             <ClssDeployWizard p_onSwitchTab={setTab} />)}
                         {c_t.id === 'requirements' && (

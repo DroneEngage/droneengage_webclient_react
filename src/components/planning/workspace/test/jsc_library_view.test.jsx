@@ -186,6 +186,23 @@ describe('ClssLibraryView', () => {
         expect(kinds.filter((k) => k === 'operation').length).toBe(4);
     });
 
+    test('Custom operation creates a blank named operation', () => {
+        const { view } = renderLib();
+        fn_type(view.querySelector('[data-role="lib-search"]'), 'no_such_template');
+        fn_click(view.querySelector('[data-role="lib-custom"]'));
+        fn_type(view.querySelector('[data-role="lib-custom-name"]'), 'Bad Name');
+        fn_click(view.querySelector('[data-role="lib-custom-create"]'));
+        expect(view.querySelector('[data-role="lib-error"]')).not.toBeNull();
+        expect(js_opStore.fn_getSnapshot().op).toBeNull();
+
+        fn_type(view.querySelector('[data-role="lib-custom-name"]'), 'night_watch');
+        fn_click(view.querySelector('[data-role="lib-custom-create"]'));
+        const c_snap = js_opStore.fn_getSnapshot();
+        expect(c_snap.op.op).toBe('night_watch');
+        expect(c_snap.op.roles).toBeUndefined();
+        expect(c_snap.file.name).toBe('night_watch');
+    });
+
     test('search narrows the list', () => {
         const { view } = renderLib();
         fn_type(view.querySelector('[data-role="lib-search"]'), 'sdr');

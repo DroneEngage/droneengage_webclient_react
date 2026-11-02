@@ -52,6 +52,9 @@ import { fn_deriveRequirements } from '../../../js/core/mission/requirements/req
 import { fn_fitFleet } from '../../../js/core/mission/fleet/fit';
 import { ClssSaveTemplateDialog } from './jsc_template_save_dialog.jsx';
 
+// the schema's stepId pattern — an operation name must pass validation
+const C_RE_OP_NAME = /^[a-z][a-z0-9_]*$/;
+
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...p_opts });
 }
@@ -335,7 +338,7 @@ function fn_seedParams(p_tpl) {
     return c_defs;
 }
 
-export function ClssLibraryView() {
+export function ClssLibraryView(p_props) {
     const c_state = useOpStore();
     const c_op = c_state.op;
 
@@ -353,6 +356,8 @@ export function ClssLibraryView() {
     const [m_notice, setNotice] = useState(null);
     const [m_cloudLoading, setCloudLoading] = useState(false);
     const [m_saveOp, setSaveOp] = useState(false);
+    const [m_custom, setCustom] = useState(false);   // the Custom operation card is selected
+    const [m_customName, setCustomName] = useState('custom_operation');
     const m_rqList = useRef(null);
     const m_rqLoad = useRef(null);
 
@@ -557,6 +562,10 @@ export function ClssLibraryView() {
         }
     }, [m_params, m_sel]);
 
+    // leaving the planning page unmounts this view — its ghosts have no
+    // other owner (they deliberately survive the editor's fn_clearAll)
+    useEffect(() => () => js_opMapEditor.fn_clearTemplatePreview(), []);
+
     const fn_onLoaded = useCallback((p_payload) => {
         const c_list = fn_listPayload(p_payload, m_rqList.current);
         if (c_list !== null) {
@@ -588,6 +597,7 @@ export function ClssLibraryView() {
         setError(null);
         setNotice(null);
         setBadParams(new Set());
+        setCustom(false);
         js_opMapEditor.fn_clearTemplatePreview();   // a previous ghost is stale
         if (p_e.stub === true) {
             // fetch the full document before preview/insert
@@ -656,6 +666,47 @@ export function ClssLibraryView() {
         }
     };
 
+    /** the pinned Custom operation card: select it, nothing created yet. */
+    const fn_selectCustom = () => {
+        setError(null);
+        setNotice(null);
+        setBadParams(new Set());
+        setSel(null);
+        setCustom(true);
+        js_opMapEditor.fn_clearTemplatePreview();
+    };
+
+    /** start a blank operation — roles and missions are added on the Map tab. */
+    const fn_createCustom = () => {
+        if (!C_RE_OP_NAME.test(m_customName)) {
+            setError(fn_T('libCustomBadName',
+                'use lowercase letters, digits and _ ; start with a letter'));
+            setNotice(null);
+            return;
+        }
+        const fn_create = () => {
+            const c_r = js_opStore.fn_dispatch({ type: 'newFromTemplate', name: m_customName });
+            if (c_r.ok !== true) {
+                setError(c_r.errors.map((e) => e.message).join('\n'));
+                setNotice(null);
+                return;
+            }
+            setError(null);
+            setNotice(fn_T('tplCreated', "new operation '{{id}}' created", { id: m_customName }));
+            p_props.p_onSwitchTab?.('map');
+        };
+        if (c_op !== null && c_state.dirty === true) {
+            fn_do_modal_confirmation(
+                fn_T('tplNewTitle', 'Replace operation'),
+                fn_T('tplNewConfirm',
+                    'Replace the current operation? Unsaved changes are lost.'),
+                (p_ok) => { if (p_ok === true) fn_create(); },
+                'YES', 'bg-warning txt-theme-aware');
+            return;
+        }
+        fn_create();
+    };
+
     /* ----------------------------- render ------------------------------- */
 
     return (
@@ -711,6 +762,15 @@ export function ClssLibraryView() {
                 {/* catalog list */}
                 <div className="flex-grow-0" style={{ width: '300px', maxHeight: '60vh', overflowY: 'auto' }}
                     data-role="lib-list">
+                    <div className={'border rounded p-1 mb-1 ' + (m_custom ? 'border-info' : 'border-secondary')}
+                        data-role="lib-custom" role="button" tabIndex={0}
+                        style={{ cursor: 'pointer', fontSize: '12px' }}
+                        onClick={fn_selectCustom}
+                        onKeyDown={(ev) => { if (ev.key === 'Enter') fn_selectCustom(); }}>
+                        <strong className="txt-theme-aware">{fn_T('libCustomTitle', 'Custom operation')}</strong>
+                        <div className="text-muted" style={{ fontSize: '11px' }}>
+                            {fn_T('libCustomDesc', 'start blank and build your own')}</div>
+                    </div>
                     {c_visible.length === 0 && (
                         <p className="text-muted" data-role="lib-empty">
                             {fn_T('libEmpty', 'no templates match')}</p>)}
@@ -778,7 +838,27 @@ export function ClssLibraryView() {
 
                 {/* detail: preview + params + insert */}
                 <div className="flex-grow-1 border border-secondary rounded p-2" data-role="lib-detail">
-                    {m_sel === null ? (
+                    {m_custom === true ? (<>
+                        <strong className="txt-theme-aware">{fn_T('libCustomTitle', 'Custom operation')}</strong>
+                        <div className="text-muted" style={{ fontSize: '12px' }}>
+                            {fn_T('libCustomHelp', 'creates an empty operation — then add roles and draw missions on the Map tab')}</div>
+                        <div className="d-flex align-items-center gap-1 mt-2">
+                            <span className="text-muted" style={{ width: '140px', fontSize: '11px' }}>
+                                {fn_T('libCustomName', 'Operation name')}</span>
+                            <input type="text" className="form-control form-control-sm" data-role="lib-custom-name"
+                                value={m_customName} onChange={(e) => setCustomName(e.target.value)} />
+                        </div>
+                        {m_error !== null && (
+                            <pre className="text-danger mt-1 mb-0" data-role="lib-error"
+                                style={{ whiteSpace: 'pre-wrap', fontSize: '11px' }}>{m_error}</pre>)}
+                        {m_notice !== null && (
+                            <div className="text-success mt-1" data-role="lib-notice"
+                                style={{ fontSize: '12px' }}>{m_notice}</div>)}
+                        <button type="button" className="btn btn-info btn-sm mt-2"
+                            data-role="lib-custom-create" onClick={fn_createCustom}>
+                            {fn_T('libNewOp', 'New operation')}
+                        </button>
+                    </>) : m_sel === null ? (
                         <p className="text-muted" data-role="lib-hint">
                             {fn_T('libHint', 'pick a template — mission templates insert into a role, operation templates start a new operation')}</p>
                     ) : (<>
