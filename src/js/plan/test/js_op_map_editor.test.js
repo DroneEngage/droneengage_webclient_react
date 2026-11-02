@@ -155,6 +155,26 @@ describe('op map editor — live path during a waypoint drag (MP-0380)', () => {
     });
 });
 
+describe('op map editor — refresh during a waypoint drag', () => {
+    afterEach(() => {
+        js_opMapEditor.m_active = false;
+        js_opMapEditor.m_attached = false;
+        js_opMapEditor.m_dragging.clear();
+    });
+
+    test('a refresh waits for the drop, and clearAll drops the drag state', () => {
+        js_opMapEditor.m_active = true;
+        js_opMapEditor.m_attached = true;
+        const c_sync = jest.spyOn(js_opMapEditor, 'fn_syncMissions').mockImplementation(() => {});
+        js_opMapEditor.m_dragging.add('stp:solo.m1.1');
+        js_opMapEditor.fn_refresh();
+        expect(c_sync).not.toHaveBeenCalled();
+        js_opMapEditor.fn_clearAll();
+        expect(js_opMapEditor.m_dragging.size).toBe(0);
+        c_sync.mockRestore();
+    });
+});
+
 describe('op map editor — fence menu keep items', () => {
     const fn_labels = (p_fence) => {
         const c_res = js_opStore.fn_dispatch({

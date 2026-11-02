@@ -305,6 +305,9 @@ export class ClssOpMapEditor {
 
     fn_refresh() {
         if (!this.m_active) return;
+        // repainting would setIcon the dragged marker, which replaces its
+        // drag handler and loses the dragend; dragend's commit refreshes
+        if (this.m_dragging.size > 0) return;
         // the Leaflet map may still be initialising — every refresh restarts
         // the bounded attach retry, so a later store change finishes it.
         if (!this.m_attached) { this.m_attachRetries = 0; this.fn_attach(); if (!this.m_attached) return; }
@@ -1808,6 +1811,7 @@ export class ClssOpMapEditor {
      * -------------------------------------------------------------- */
 
     fn_clearAll() {
+        this.m_dragging.clear();
         for (const c_group of [this.m_tracks, this.m_steps, this.m_holds,
             this.m_patterns, this.m_fences, this.m_statics, this.m_footprints,
             this.m_findings, this.m_preview]) {
