@@ -9,12 +9,15 @@ import React, { useState } from 'react';
 import i18n from '../../../js/i18n.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
 import { fn_mapNewStepId } from '../../../js/core/mission/workspace/mapProjection';
+import { ClssMicroNudge } from '../../micro_gadgets/jsc_mctrl_nudge.jsx';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
 }
 
 const C_FRAMES = ['rel', 'abs', 'terrain'];
+/** metres per degree of latitude (longitude divides by cos(lat)). */
+const C_M_PER_DEG = 111320;
 
 /** a number field that commits on blur or Enter; a blank or unchanged value does nothing. */
 function ClssStepNumber({ p_role, p_value, p_title, p_step, p_onCommit, p_width }) {
@@ -133,6 +136,9 @@ export function ClssMapStepPanel({ p_state }) {
         c_next[p_i] = p_v;
         fn_patch({ pos: c_next });
     };
+    // 7 decimals is about 1 cm: enough to keep a nudge exact, and the field stays readable
+    const fn_nudge = (p_i, p_degPerM, p_dir) => fn_setPos(p_i,
+        Number((c_pos[p_i] + p_dir * p_degPerM).toFixed(7)));
     const c_isTakeoff = c_step.nav === 'takeoff';
     const c_altEditable = c_isTakeoff
         || (c_pos !== null && c_step.nav !== 'land' && c_step.nav !== 'rtl');
@@ -150,9 +156,14 @@ export function ClssMapStepPanel({ p_state }) {
                 <span className="ws-tlabel">{fn_T('mapStepLat', 'lat')}</span>
                 <ClssStepNumber p_role="map-step-lat" p_value={c_pos[0]} p_step="any" p_width="110px"
                     p_title={fn_T('mapStepLatTip', 'latitude (deg)')} p_onCommit={(v) => fn_setPos(0, v)} />
+                <ClssMicroNudge vertical title={fn_T('patNudgeTip', 'nudge 1 m')}
+                    onNudge={(d) => fn_nudge(0, 1 / C_M_PER_DEG, d)} />
                 <span className="ws-tlabel">{fn_T('mapStepLng', 'lng')}</span>
                 <ClssStepNumber p_role="map-step-lng" p_value={c_pos[1]} p_step="any" p_width="110px"
                     p_title={fn_T('mapStepLngTip', 'longitude (deg)')} p_onCommit={(v) => fn_setPos(1, v)} />
+                <ClssMicroNudge title={fn_T('patNudgeTip', 'nudge 1 m')}
+                    onNudge={(d) => fn_nudge(1,
+                        1 / (C_M_PER_DEG * Math.cos(c_pos[0] * Math.PI / 180)), d)} />
             </>)}
             {c_altEditable && (<>
                 <span className="ws-tlabel">{fn_T('mapStepAlt', 'alt (m)')}</span>

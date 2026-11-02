@@ -62,6 +62,53 @@ afterEach(() => {
 });
 
 describe('ClssMapStepPanel', () => {
+    describe('1 m nudge (MP-0387)', () => {
+        const fn_nudge = (p_title) => act(() => {
+            [...m_view.querySelectorAll('[data-role="mctrl-nudge"] button')]
+                .find((b) => b.title.startsWith(p_title)).click();
+        });
+        const fn_pos = (p_id) => fn_steps().find((s) => s.id === p_id).pos;
+
+        test('north and south move latitude 1 m and keep longitude and altitude', () => {
+            fn_select('w1');
+            const c_start = fn_pos('w1');
+            fn_nudge('north');
+            expect(fn_pos('w1')[0]).toBeCloseTo(c_start[0] + 1 / 111320, 7);
+            expect(fn_pos('w1')[1]).toBe(c_start[1]);
+            expect(fn_pos('w1')[2]).toBe(c_start[2]);
+            fn_nudge('south');
+            expect(fn_pos('w1')[0]).toBeCloseTo(c_start[0], 7);
+        });
+
+        test('east and west scale longitude by the cosine of latitude', () => {
+            fn_select('w1');
+            const c_start = fn_pos('w1');
+            const c_step = 1 / (111320 * Math.cos(c_start[0] * Math.PI / 180));
+            fn_nudge('east');
+            expect(fn_pos('w1')[1]).toBeCloseTo(c_start[1] + c_step, 7);
+            expect(fn_pos('w1')[0]).toBe(c_start[0]);
+            fn_nudge('west');
+            expect(fn_pos('w1')[1]).toBeCloseTo(c_start[1], 7);
+        });
+
+        test('each click is one undo', () => {
+            fn_select('w1');
+            const c_start = fn_pos('w1');
+            fn_nudge('north');
+            fn_nudge('north');
+            act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+            expect(fn_pos('w1')[0]).toBeCloseTo(c_start[0] + 1 / 111320, 7);
+            act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+            expect(fn_pos('w1')).toEqual(c_start);
+        });
+
+        test('a step with no position of its own shows no nudge', () => {
+            fn_select('to');
+            expect(m_view.querySelector('[data-role="map-step-panel"]')).not.toBeNull();
+            expect(m_view.querySelector('[data-role="mctrl-nudge"]')).toBeNull();
+        });
+    });
+
     test('shows nothing without a selected nav step', () => {
         expect(m_view.querySelector('[data-role="map-step-panel"]')).toBeNull();
     });
