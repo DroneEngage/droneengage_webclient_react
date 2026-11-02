@@ -66,6 +66,25 @@ let openskyCreds = { clientId: '', clientSecret: '' };
 }
 
 module.exports = function (app) {
+  // The LLM guide: server.js answers these in production. Here public/ would
+  // redirect the bare path to a slash and fall back to the app's not-found page.
+  const guideDir = path.join(__dirname, '..', 'public', 'how_to_build_a_mission');
+  const sendGuideFile = (res, file, contentType) => {
+    const filePath = path.join(guideDir, file);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).type('text/plain')
+        .send('LLM guide not generated: run npm run build:llm-guide');
+    }
+    res.set('Content-Type', contentType);
+    res.sendFile(filePath);
+  };
+  app.get('/how_to_build_a_mission', (req, res) => {
+    sendGuideFile(res, 'index.md', 'text/markdown; charset=utf-8');
+  });
+  app.get('/llms.txt', (req, res) => {
+    sendGuideFile(res, 'llms.txt', 'text/plain; charset=utf-8');
+  });
+
   // Proxy: OpenSky states API (GET) — straight passthrough.
   app.use(
     '/opensky/api',
