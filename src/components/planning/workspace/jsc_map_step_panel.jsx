@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 
 import i18n from '../../../js/i18n.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
-import { fn_mapNewStepId } from '../../../js/core/mission/workspace/mapProjection';
+import { fn_mapNewStepId, fn_mapStepEmits } from '../../../js/core/mission/workspace/mapProjection';
 import { ClssMicroNudge } from '../../micro_gadgets/jsc_mctrl_nudge.jsx';
 
 function fn_T(p_key, p_default, p_opts) {
@@ -45,10 +45,7 @@ function ClssStepNumber({ p_role, p_value, p_title, p_step, p_onCommit, p_width 
  */
 function ClssStepEmits({ p_op, p_role, p_mission, p_index, p_steps }) {
     const [m_name, setName] = useState('');
-    const c_emits = [];
-    for (let i = p_index + 1; i < p_steps.length && typeof p_steps[i]?.emit === 'string'; ++i) {
-        c_emits.push({ index: i, event: p_steps[i].emit });
-    }
+    const c_emits = fn_mapStepEmits(p_steps, p_index);
     const c_listId = `map-step-events-${p_role}-${p_mission}`;
     const fn_add = () => {
         const c_event = m_name.trim();

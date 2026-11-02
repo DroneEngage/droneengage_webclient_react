@@ -40,7 +40,7 @@ import {
     fn_anchorPreview, ANCHOR_PREVIEW_DEFAULT_SPEED_MPS,
 } from '../core/mission/workspace/anchorPreview';
 import {
-    fn_mapMissions, fn_mapMissionDraw, fn_mapArea, fn_mapFences,
+    fn_mapMissions, fn_mapMissionDraw, fn_mapArea, fn_mapFences, fn_mapStepEmits,
     fn_mapStaticRoles, fn_mapFindings, fn_mapDragPatch, fn_mapInsertIndex,
     fn_mapNewWpStep, fn_mapAnchorDefault, fn_mastFootprint,
     fn_mapNewFenceId, fn_homePlacePos,
@@ -452,7 +452,8 @@ export class ClssOpMapEditor {
                     c_mark.setZIndexOffset(c_selStep ? 1000 : 0);
                 }
                 if (!this.m_dragging.has(c_key)) c_mark.setLatLng(fn_ll(c_it.pos));
-                this.fn_decorateStepMark(c_mark, c_selStep === true);
+                this.fn_decorateStepMark(c_mark, c_selStep === true, c_isHold ? []
+                    : fn_mapStepEmits(p_op?.missions?.[c_grp.role]?.[c_grp.mission]?.steps, c_it.index));
             }
 
             /* ---- authored pattern outlines (read-only; P6-03B owns
@@ -517,9 +518,20 @@ export class ClssOpMapEditor {
      * icon's html, so every refresh applies them again. The scale grows from
      * the bottom centre, the tip the marker is anchored on.
      */
-    fn_decorateStepMark(p_mark, p_selected) {
+    fn_decorateStepMark(p_mark, p_selected, p_emits) {
         const c_img = p_mark.getElement()?.querySelector('img');
         if (!c_img) return;
+        // MP-0389 — a child of the icon, so a press on it still drags the waypoint
+        if (p_emits.length > 0) {
+            const c_badge = document.createElement('span');
+            c_badge.dataset.role = 'map-step-emit-badge';
+            c_badge.textContent = '⚡';
+            c_badge.title = p_emits.map((e) => e.event).join(', ');
+            c_badge.style.cssText = 'position:absolute;top:-6px;right:-8px;width:12px;height:12px;'
+                + 'line-height:12px;font-size:9px;text-align:center;border-radius:50%;'
+                + 'background:#ff9800;color:#000;';
+            c_img.parentElement.appendChild(c_badge);
+        }
         c_img.style.transformOrigin = 'bottom center';
         c_img.style.transform = p_selected ? 'scale(1.6)' : '';
         c_img.style.filter = p_selected

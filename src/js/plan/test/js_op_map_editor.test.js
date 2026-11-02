@@ -393,6 +393,52 @@ describe('op map editor — marks on step markers', () => {
         js_leafletmap.m_Map = null;
     });
 
+    describe('emit badge (MP-0389)', () => {
+        const fn_badge = (p_index) => fn_mark(p_index).getElement()
+            .querySelector('[data-role="map-step-emit-badge"]');
+        const fn_withEmits = (p_emits) => {
+            js_opStore.fn_dispatch({
+                type: 'load',
+                op: { ...C_MARK_OP,
+                    events: Object.fromEntries(p_emits.map((e) => [e, {}])),
+                    missions: { solo: { m1: { ...C_MARK_OP.missions.solo.m1, steps: [
+                        C_MARK_OP.missions.solo.m1.steps[0],
+                        ...p_emits.map((e, i) => ({ id: `e${i}`, emit: e })),
+                        C_MARK_OP.missions.solo.m1.steps[1],
+                    ] } } } },
+            });
+        };
+
+        test('a waypoint with emits shows one badge naming them; the next waypoint shows none', () => {
+            fn_withEmits(['line.wp3', 'line.other']);
+            fn_sync({});
+            expect(fn_badge(0).title).toBe('line.wp3, line.other');
+            expect(fn_badge(3)).toBeNull();
+        });
+
+        test('a refresh keeps exactly one badge, and removing the emits removes it', () => {
+            fn_withEmits(['line.wp3']);
+            fn_sync({});
+            fn_sync({});
+            expect(fn_mark(0).getElement().querySelectorAll('[data-role="map-step-emit-badge"]')).toHaveLength(1);
+            js_opStore.fn_dispatch({ type: 'load', op: C_MARK_OP });
+            fn_sync({});
+            expect(fn_badge(0)).toBeNull();
+        });
+
+        test('a drag pressed on the badge still moves the waypoint', () => {
+            fn_withEmits(['line.wp3']);
+            fn_sync({ role: 'solo', mission: 'm1' });
+            const c_down = jest.fn();
+            fn_mark(0).dragging._draggable.on('down', c_down);
+            const c_event = new MouseEvent('mousedown', { bubbles: true, button: 0 });
+            Object.defineProperty(c_event, 'which', { value: 1 });
+            fn_badge(0).dispatchEvent(c_event);
+            document.body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+            expect(c_down).toHaveBeenCalledTimes(1);
+        });
+    });
+
     describe('selected waypoint (MP-0388)', () => {
         const C_W1 = { role: 'solo', mission: 'm1', step: 'w1' };
         const C_W2 = { role: 'solo', mission: 'm1', step: 'w2' };

@@ -451,6 +451,18 @@ export function fn_mapNewStepId(p_mission: Mission | undefined, p_prefix = 'wp')
     return c_id;
 }
 
+/** the emit steps directly after a step: they fire when it is reached. */
+export function fn_mapStepEmits(p_steps: Step[] | undefined, p_index: number): { index: number; event: string }[] {
+    const out: { index: number; event: string }[] = [];
+    if (!Array.isArray(p_steps)) return out;
+    for (let i = p_index + 1; i < p_steps.length; ++i) {
+        const c_emit = (p_steps[i] as { emit?: unknown } | null | undefined)?.emit;
+        if (typeof c_emit !== 'string') break;
+        out.push({ index: i, event: c_emit });
+    }
+    return out;
+}
+
 /**
  * The altitude a map-added waypoint takes: the mission's last declared
  * nav altitude (wp pos[2], loiter alt, takeoff alt — the newest wins),
