@@ -58,19 +58,6 @@ jest.mock('../../../../js/protocol/server_comm/js_andruav_facade.js', () => ({
 jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
     js_opDeploy: { fn_binding: () => ({}) },
 }));
-jest.mock('../../../../js/plan/js_mapmissionPlanManager.js', () => ({
-    js_mapmission_planmanager: {
-        fn_getPlans: () => [],
-        fn_getPlanByRole: () => null,
-        fn_getCurrentMission: () => null,
-        fn_createNewMission: () => {},
-        fn_setCurrentMission: () => {},
-        fn_activateNextMission: () => {},
-        fn_getFences: () => [],
-        fn_removeFence: () => {},
-        fn_closedRoles: () => new Set(),
-    },
-}));
 // P6-05 — the Deploy tab's content is the deploy wizard, stubbed the
 // same way (its own test file covers the steps)
 jest.mock('../jsc_deploy_wizard.jsx', () => {

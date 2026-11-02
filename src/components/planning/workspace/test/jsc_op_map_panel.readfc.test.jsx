@@ -39,9 +39,6 @@ jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
 jest.mock('../../../../js/plan/js_pattern_layer.js', () => ({
     js_patternLayer: { fn_setActive: () => {}, fn_refresh: () => {}, fn_startDraw: () => {} },
 }));
-jest.mock('../../../../js/plan/js_mapmissionPlanManager.js', () => ({
-    js_mapmission_planmanager: { fn_getPlans: () => [], fn_getFences: () => [] },
-}));
 jest.mock('../../../../js/fleet/js_fleetRoster.js', () => ({ js_fleetRoster: {} }));
 
 const OP = {
