@@ -66,11 +66,20 @@ function fn_T(p_key, p_default, p_params) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_params ?? {}) });
 }
 
+/**
+ * MP-0395 — the map stays visible on every tab, so the operation stays drawn
+ * on it. Run and Replay paint their own layers from the live or recorded run.
+ */
+export function fn_opLayersShown(p_tab) {
+    return p_tab !== 'run' && p_tab !== 'replay';
+}
+
 export function ClssOpWorkspace() {
     // one subscription for the whole shell — the store's snapshot is a
     // stable reference between dispatches
     const c_state = useOpStore();
     const [m_tab, setTab] = useState('map');
+    const fn_openMapTab = useCallback(() => setTab('map'), []);
     const [m_drawer, setDrawer] = useState(false);
     const [m_fileMenu, setFileMenu] = useState(false);
     const [, setAllocTick] = useState(0);
@@ -402,7 +411,8 @@ export function ClssOpWorkspace() {
                              *  the role/editors panel (kept 1:1). The panel's
                              *  own Verify list is suppressed here: the
                              *  workspace's findings drawer shows it on every tab. */}
-                            <ClssOpMapPanel p_active={m_tab === 'map'} />
+                            <ClssOpMapPanel p_active={fn_opLayersShown(m_tab)}
+                                p_onMapTouch={fn_openMapTab} />
                         </div>)}
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}

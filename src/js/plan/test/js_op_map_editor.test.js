@@ -472,3 +472,90 @@ describe('op map editor — marks on step markers', () => {
         });
     });
 });
+
+describe('op map editor — a touch on the map opens the Map tab (MP-0395)', () => {
+    let m_map, m_box, m_touch, m_icon;
+    const fn_at = (p_target, p_type, p_x = 10, p_y = 10) => {
+        p_target.dispatchEvent(new MouseEvent(p_type, {
+            bubbles: true, cancelable: true, button: 0, clientX: p_x, clientY: p_y,
+        }));
+    };
+
+    beforeEach(() => {
+        m_box = document.createElement('div');
+        document.body.appendChild(m_box);
+        m_map = L.map(m_box, { zoomAnimation: false, fadeAnimation: false }).setView([30, 31], 15);
+        js_leafletmap.m_Map = m_map;
+        js_leafletmap.m_isMapInit = true;
+        js_leafletmap.m_pickCancel = null;
+        m_icon = document.createElement('div');
+        m_icon.className = 'leaflet-marker-icon';
+        m_box.appendChild(m_icon);
+        m_touch = jest.fn();
+        js_opMapEditor.fn_setOnMapTouch(m_touch);
+        js_opMapEditor.fn_attach();
+    });
+
+    afterEach(() => {
+        js_opMapEditor.fn_detach();
+        js_opMapEditor.fn_setOnMapTouch(null);
+        js_opMapEditor.m_paramPick = null;
+        m_map.remove();
+        js_leafletmap.m_Map = null;
+        js_leafletmap.m_isMapInit = false;
+        js_leafletmap.m_pickCancel = null;
+    });
+
+    test('pressing a marker opens it straight away', () => {
+        fn_at(m_icon, 'mousedown');
+        expect(m_touch).toHaveBeenCalledTimes(1);
+    });
+
+    test('a click on the map opens it', () => {
+        fn_at(m_box, 'mousedown');
+        expect(m_touch).not.toHaveBeenCalled();
+        fn_at(m_box, 'click');
+        expect(m_touch).toHaveBeenCalledTimes(1);
+    });
+
+    test('a right click opens it', () => {
+        fn_at(m_box, 'contextmenu');
+        expect(m_touch).toHaveBeenCalledTimes(1);
+    });
+
+    test('a pan does not, even when it starts on a layer', () => {
+        const c_path = document.createElement('div');
+        c_path.className = 'leaflet-interactive';
+        m_box.appendChild(c_path);
+        fn_at(c_path, 'mousedown', 10, 10);
+        fn_at(m_box, 'mouseup', 60, 40);
+        fn_at(m_box, 'click', 60, 40);
+        expect(m_touch).not.toHaveBeenCalled();
+    });
+
+    test("the map's own controls do not", () => {
+        const c_zoom = m_box.querySelector('.leaflet-control-zoom');
+        fn_at(c_zoom, 'mousedown');
+        fn_at(c_zoom, 'click');
+        expect(m_touch).not.toHaveBeenCalled();
+    });
+
+    test('a Library point or polygon pick keeps the tab', () => {
+        js_leafletmap.m_pickCancel = () => {};
+        fn_at(m_box, 'mousedown');
+        fn_at(m_box, 'click');
+        js_leafletmap.m_pickCancel = null;
+        js_opMapEditor.m_paramPick = { cb: () => {} };
+        fn_at(m_icon, 'mousedown');
+        fn_at(m_box, 'click');
+        expect(m_touch).not.toHaveBeenCalled();
+    });
+
+    test('detaching stops listening', () => {
+        js_opMapEditor.fn_detach();
+        fn_at(m_box, 'mousedown');
+        fn_at(m_box, 'click');
+        expect(m_touch).not.toHaveBeenCalled();
+    });
+});
+

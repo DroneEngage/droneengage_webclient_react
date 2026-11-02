@@ -11,7 +11,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../../js/i18n.js';
 import * as js_helpers from '../../../../js/helpers/js_helpers.js';
-import { ClssOpWorkspace } from '../jsc_op_workspace.jsx';
+import { ClssOpWorkspace, fn_opLayersShown } from '../jsc_op_workspace.jsx';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_operation } from '../../../../js/plan/js_operation.js';
 
@@ -234,3 +234,14 @@ describe('ClssOpWorkspace', () => {
         expect(document.querySelector('[data-role="findings-drawer"] [data-role="verify-findings"]')).not.toBeNull();
     });
 });
+
+describe('the operation stays on the map across tabs (MP-0395)', () => {
+    test('every planning tab keeps its layers; Run and Replay paint their own', () => {
+        for (const c_tab of ['library', 'flow', 'map', 'story', 'requirements', 'deploy']) {
+            expect(fn_opLayersShown(c_tab)).toBe(true);
+        }
+        expect(fn_opLayersShown('run')).toBe(false);
+        expect(fn_opLayersShown('replay')).toBe(false);
+    });
+});
+

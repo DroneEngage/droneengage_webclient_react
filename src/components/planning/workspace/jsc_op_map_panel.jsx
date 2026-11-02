@@ -191,7 +191,7 @@ export function ClssMapReadFc({ p_state, p_noteSlot }) {
     );
 }
 
-export function ClssOpMapPanel({ p_active }) {
+export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
     const c_state = useOpStore();
     const [, setTick] = useState(0);
     const [m_aiImport, setAiImport] = useState(false);
@@ -201,11 +201,15 @@ export function ClssOpMapPanel({ p_active }) {
     const [m_pickSlot, setPickSlot] = useState(null);
     const [m_noteSlot, setNoteSlot] = useState(null);
 
-    // the editor lives exactly while the Map tab is shown
+    // the workspace decides on which tabs the editor's layers stay on the map
     useEffect(() => {
         js_opMapEditor.fn_setActive(p_active === true);
     }, [p_active]);
     useEffect(() => () => js_opMapEditor.fn_setActive(false), []);
+    useEffect(() => {
+        js_opMapEditor.fn_setOnMapTouch(p_onMapTouch ?? null);
+        return () => js_opMapEditor.fn_setOnMapTouch(null);
+    }, [p_onMapTouch]);
 
     const c_pv = js_opMapEditor.fn_previewState();
     const c_diag = js_opMapEditor.fn_diag();
