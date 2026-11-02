@@ -106,7 +106,7 @@ function ClssStepEmits({ p_op, p_role, p_mission, p_index, p_steps }) {
     );
 }
 
-export function ClssMapStepPanel({ p_state }) {
+export function ClssMapStepPanel({ p_state, p_embedded }) {
     const c_sel = p_state.selection ?? {};
     const c_steps = p_state.op?.missions?.[c_sel.role]?.[c_sel.mission]?.steps;
     if (!Array.isArray(c_steps) || c_sel.step === undefined) return null;
@@ -144,12 +144,14 @@ export function ClssMapStepPanel({ p_state }) {
     const c_alt = c_isTakeoff ? c_step.alt : c_pos?.[2];
 
     return (
-        <div className="ws-section" data-role="map-step-panel">
+        <div className={p_embedded === true ? 'ws-mission-editor' : 'ws-section'} data-role="map-step-panel">
             <div className="ws-section-head">
-                <strong className="txt-theme-aware" title={`${c_sel.role} › ${c_sel.mission}`}>
-                    {c_index + 1}. {c_step.id}</strong>
-                <span className="text-muted">{c_step.nav}</span>
-                <span className="text-muted">{`${c_sel.role} › ${c_sel.mission}`}</span>
+                {p_embedded !== true && (<>
+                    <strong className="txt-theme-aware" title={`${c_sel.role} › ${c_sel.mission}`}>
+                        {c_index + 1}. {c_step.id}</strong>
+                    <span className="text-muted">{c_step.nav}</span>
+                    <span className="text-muted">{`${c_sel.role} › ${c_sel.mission}`}</span>
+                </>)}
                 {typeof c_step.pos === 'string' && (
                     <span className="text-muted" data-role="map-step-place">{c_step.pos}</span>)}
                 <button type="button" className="btn btn-outline-danger btn-sm ms-auto"

@@ -21,7 +21,7 @@ import { js_patternLayer } from '../../../js/plan/js_pattern_layer.js';
 import { fn_mapArea, fn_mapLayerLegend } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_patternGate } from '../../../js/core/mission/workspace/patternProjection';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
-import { ClssMapStepPanel } from './jsc_map_step_panel.jsx';
+import { ClssMapMissionsPanel } from './jsc_map_missions_panel.jsx';
 import { ClssPlacesPanel, ClssToolMenu } from './jsc_places_panel.jsx';
 import { ClssAndruavUnitDropDownList } from '../../gadgets/jsc_ctrl_unit_drop_down_list.jsx';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
@@ -373,7 +373,7 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
             {m_aiImport === true && (
                 <ClssAiImportDialog p_onClose={() => setAiImport(false)} />)}
 
-            <ClssMapStepPanel p_state={c_state} />
+            <ClssMapMissionsPanel p_state={c_state} />
 
             {/* P6-03B — the selected pattern step's edit surface (the same
              *  panel the flow side panel opens). */}

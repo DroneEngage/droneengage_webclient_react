@@ -592,6 +592,12 @@ export class ClssOpMapEditor {
             ? 'drop-shadow(0 0 2px #ffeb3b) drop-shadow(0 0 4px #ffeb3b)' : '';
     }
 
+    /** MP-0398 — bring a step's marker into view; a step with none (takeoff) moves nothing. */
+    fn_showStep(p_role, p_mission, p_index) {
+        const c_mark = this.m_steps.get(`stp:${p_role}.${p_mission}.${p_index}`);
+        if (c_mark !== undefined) js_leafletmap.m_Map?.panInside(c_mark.getLatLng());
+    }
+
     /** click → shared selection; drag → one updateStep; menu → edit actions. */
     fn_bindStepMarker(p_mark, p_mKey, p_index, p_editable) {
         const c_key = `${p_mark.m_opRef.hold === true ? 'hld' : 'stp'}:${p_mKey}.${p_index}`;

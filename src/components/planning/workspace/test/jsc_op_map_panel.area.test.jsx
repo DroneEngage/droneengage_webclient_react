@@ -152,6 +152,23 @@ describe('Map panel — go to area (MP-0386)', () => {
     });
 });
 
+describe('fn_showStep (MP-0398)', () => {
+    afterEach(() => {
+        js_opMapEditor.m_steps.clear();
+        js_leafletmap.m_Map = null;
+    });
+
+    test("pans to the step's marker only if it has one", () => {
+        js_leafletmap.m_Map = { panInside: jest.fn() };
+        const c_ll = { lat: 30, lng: 31 };
+        js_opMapEditor.m_steps.set('stp:solo.m1.1', { getLatLng: () => c_ll });
+        js_opMapEditor.fn_showStep('solo', 'm1', 1);
+        expect(js_leafletmap.m_Map.panInside).toHaveBeenCalledWith(c_ll);
+        js_opMapEditor.fn_showStep('solo', 'm1', 0);
+        expect(js_leafletmap.m_Map.panInside).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('Map panel — fence rows line up (MP-0396)', () => {
     let m_root, m_el;
     const C_FENCES = [
