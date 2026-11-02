@@ -154,7 +154,13 @@ export class ClssOpMapEditor {
         // is stashed here and applied on the next activation.
         this.m_pendingCase = null;
 
+        // what is being drawn right now (null = no draw); the panel names it
+        this.m_drawLabel = null;
+        this.m_drawNext = null;
+
         this.f_onContextMenu = (e) => this.fn_onMapContextMenu(e);
+        this.f_onDrawStart = (e) => this.fn_setDrawLabel(this.m_drawNext ?? e?.shape ?? '');
+        this.f_onDrawEnd = () => this.fn_setDrawLabel(null);
         this.f_onStore = () => this.fn_refresh();
         this.f_onCase = (_me, e) => this.fn_applyCase(e);
         this.f_onShapeCreated = (_me, layer) => this.fn_onShapeCreated(layer);
@@ -243,6 +249,8 @@ export class ClssOpMapEditor {
             return;
         }
         c_map.on('contextmenu', this.f_onContextMenu);
+        c_map.on('pm:drawstart', this.f_onDrawStart);
+        c_map.on('pm:drawend', this.f_onDrawEnd);
         // a static role refuses at draw time (fn_onToolbarMarker), so the
         // marker tool stays on
         js_leafletmap.fn_enableDrawMarker(true);
@@ -258,6 +266,8 @@ export class ClssOpMapEditor {
         const c_map = js_leafletmap.m_Map;
         if (c_map !== null && c_map !== undefined) {
             c_map.off('contextmenu', this.f_onContextMenu);
+            c_map.off('pm:drawstart', this.f_onDrawStart);
+            c_map.off('pm:drawend', this.f_onDrawEnd);
         }
         this.m_attached = false;
     }
@@ -1192,6 +1202,21 @@ export class ClssOpMapEditor {
 
     fn_cancelDraw() {
         js_leafletmap.m_Map?.pm.disableDraw();
+    }
+
+    /** the label the next draw start shows; a draw nobody named shows its shape. */
+    fn_nameNextDraw(p_label) {
+        this.m_drawNext = p_label;
+    }
+
+    fn_setDrawLabel(p_label) {
+        this.m_drawLabel = p_label;
+        this.m_drawNext = null;
+        js_eventEmitter.fn_dispatch(js_event.EE_opMapEditorChanged, { draw: p_label });
+    }
+
+    fn_drawLabel() {
+        return this.m_drawLabel;
     }
 
     /* -------------------------------------------------------------- *

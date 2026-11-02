@@ -22,6 +22,7 @@
  * (additionalProperties:true) — a locked layer never gets pm:edit.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import L from 'leaflet';
 
 import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
@@ -285,7 +286,61 @@ function fn_clearPlaces() {
  *  The panel                                                         *
  * ------------------------------------------------------------------ */
 
-export function ClssPlacesPanel({ p_active }) {
+/**
+ * A toolbar menu. The list stays mounted while closed, so its items keep
+ * their state and tests reach them. Closing listens on the DOM, not on React:
+ * the Places items are portaled in, and their React events never bubble here.
+ */
+export function ClssToolMenu({ p_role, p_label, p_icon, p_title, p_end, children }) {
+    const [m_open, setOpen] = useState(false);
+    const m_ref = useRef(null);
+    const m_list = useRef(null);
+
+    useEffect(() => {
+        const c_list = m_list.current;
+        const fn_onClick = (e) => { if (e.target.closest?.('button')) setOpen(false); };
+        c_list.addEventListener('click', fn_onClick);
+        return () => c_list.removeEventListener('click', fn_onClick);
+    }, []);
+
+    useEffect(() => {
+        if (m_open !== true) return undefined;
+        const fn_onDown = (e) => { if (!m_ref.current?.contains(e.target)) setOpen(false); };
+        const fn_onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+        document.addEventListener('mousedown', fn_onDown);
+        document.addEventListener('keydown', fn_onKey);
+        return () => {
+            document.removeEventListener('mousedown', fn_onDown);
+            document.removeEventListener('keydown', fn_onKey);
+        };
+    }, [m_open]);
+
+    return (
+        <span className="ws-menu" ref={m_ref}>
+            <button type="button" className="btn btn-outline-info" data-role={p_role}
+                aria-expanded={m_open} aria-haspopup="menu" title={p_title}
+                onClick={() => setOpen(m_open !== true)}>
+                <i className={`bi ${p_icon} me-1`}></i>{p_label}<i className="bi bi-chevron-down ms-1"></i></button>
+            <div className={'dropdown-menu ws-menu-list' + (p_end === true ? ' ws-menu-end' : '')}
+                data-role={`${p_role}-list`} ref={m_list}
+                style={{ display: m_open ? 'block' : 'none' }}>
+                {children}
+            </div>
+        </span>
+    );
+}
+
+/**
+ * p_slots places the panel's toolbar pieces in the Map toolbar ({ place, more,
+ * pick }: DOM nodes, null until mounted). Without it they render in the panel.
+ * p_onNameDraw receives the name of a draw about to start.
+ */
+export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
+    const fn_slot = (p_key, p_node) => {
+        if (p_slots === undefined) return p_node;
+        return (p_slots[p_key] === null || p_slots[p_key] === undefined)
+            ? null : createPortal(p_node, p_slots[p_key]);
+    };
     const c_state = useOpStore();
     const c_places = useMemo(() => c_state.op?.places ?? {}, [c_state.op]);
     // DE-0014 — visible state for things the store/map used to do silently
@@ -414,6 +469,7 @@ export function ClssPlacesPanel({ p_active }) {
             return;
         }
         m_map.pendingKind = p_kind;
+        p_onNameDraw?.(`${fn_T('mapMenuPlace', 'Place')} · ${fn_T(`placeDraw.${p_kind}`, p_kind)}`);
         c_map.pm.enableDraw(C_DRAW_SHAPE[p_kind], {
             tooltips: true,
             pathOptions: { deOpMapEdit: C_DRAW_TAG, color: C_PLACE_COLOR },
@@ -497,60 +553,61 @@ export function ClssPlacesPanel({ p_active }) {
     };
 
     return (
-        <div className="border rounded p-1 mt-1" data-role="places-panel">
-            <div className="d-flex flex-wrap align-items-center gap-1">
-                <strong className="smaller2" data-role="places-title">
-                    {fn_T('placesTitle', 'places')}</strong>
-                {[...Object.keys(C_DRAW_SHAPE), 'point'].map((c_kind) => (
-                    <button key={`pl-draw-${c_kind}`} type="button"
-                        className="btn btn-outline-info btn-sm py-0"
-                        data-role={`place-draw-${c_kind}`}
-                        title={fn_T(`placeDraw.${c_kind}Tip`, `draw a ${c_kind} place on the map`)}
-                        onClick={() => fn_draw(c_kind)}>
-                        <i className={`bi ${C_DRAW_ICON[c_kind] ?? 'bi-vector-pen'} me-1`}></i>
-                        {fn_T(`placeDraw.${c_kind}`, c_kind)}</button>))}
-                <button type="button" className="btn btn-outline-success btn-sm py-0"
-                    data-role="place-add-homes"
-                    title={fn_T('placeAddHomesTip', "add a draggable 'home_<role>' hint point for every flying role — the proposed drone staging (seeded at the op area / map centre)")}
-                    onClick={fn_addHomes}>
-                    <i className="bi bi-house-door me-1"></i>{fn_T('placeAddHomes', 'home')}</button>
-                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
-                    data-role="place-draw-cancel"
-                    title={fn_T('placeDrawCancelTip', 'cancel the current draw')}
-                    onClick={fn_cancelDraw}>
-                    <i className="bi bi-x-lg me-1"></i>{fn_T('placeDrawCancel', 'cancel')}</button>
-                <button type="button" className="btn btn-outline-primary btn-sm py-0"
+        <div className="ws-section" data-role="places-panel">
+            {fn_slot('place', (
+                <ClssToolMenu p_role="map-menu-place" p_icon="bi-geo-alt"
+                    p_label={fn_T('mapMenuPlace', 'Place')}>
+                    {[...Object.keys(C_DRAW_SHAPE), 'point'].map((c_kind) => (
+                        <button key={`pl-draw-${c_kind}`} type="button" className="dropdown-item"
+                            data-role={`place-draw-${c_kind}`}
+                            title={fn_T(`placeDraw.${c_kind}Tip`, `draw a ${c_kind} place on the map`)}
+                            onClick={() => fn_draw(c_kind)}>
+                            <i className={`bi ${C_DRAW_ICON[c_kind] ?? 'bi-vector-pen'} me-2`}></i>
+                            {fn_T(`placeDraw.${c_kind}`, c_kind)}</button>))}
+                    <button type="button" className="dropdown-item"
+                        data-role="place-add-homes"
+                        title={fn_T('placeAddHomesTip', "add a draggable 'home_<role>' hint point for every flying role — the proposed drone staging (seeded at the op area / map centre)")}
+                        onClick={fn_addHomes}>
+                        <i className="bi bi-house-door me-2"></i>{fn_T('placeAddHomes', 'home')}</button>
+                </ClssToolMenu>))}
+            {fn_slot('more', (<>
+                <button type="button" className="dropdown-item"
                     data-role="places-export"
                     title={fn_T('placesExportTip', 'export bound places to a .desite site file')}
                     onClick={fn_exportSite}>
-                    <i className="bi bi-download me-1"></i>{fn_T('placesExport', 'export site')}</button>
-                <button type="button" className="btn btn-outline-primary btn-sm py-0"
+                    <i className="bi bi-download me-2"></i>{fn_T('placesExport', 'export site')}</button>
+                <button type="button" className="dropdown-item"
                     data-role="places-import"
                     title={fn_T('placesImportTip', 'import a .desite site file')}
                     onClick={() => m_siteFileRef.current?.click()}>
-                    <i className="bi bi-upload me-1"></i>{fn_T('placesImport', 'import site')}</button>
-                <button type="button" className="btn btn-outline-primary btn-sm py-0"
+                    <i className="bi bi-upload me-2"></i>{fn_T('placesImport', 'import site')}</button>
+                <button type="button" className="dropdown-item"
                     data-role="places-summary"
                     title={fn_T('placesSummaryTip', 'download the coordinate-free LLM summary (types, sizes, distances — no coordinates)')}
                     onClick={fn_exportSummary}>
-                    <i className="bi bi-stars me-1"></i>{fn_T('placesSummary', 'LLM summary')}</button>
-                <input type="file" accept=".desite,.json" className="hidden"
-                    ref={m_siteFileRef} data-role="places-import-input"
-                    onChange={fn_onSiteFile} />
-            </div>
+                    <i className="bi bi-stars me-2"></i>{fn_T('placesSummary', 'LLM summary')}</button>
+            </>))}
+            <input type="file" accept=".desite,.json" className="hidden"
+                ref={m_siteFileRef} data-role="places-import-input"
+                onChange={fn_onSiteFile} />
 
-            {m_armedPick !== null && (
-                <div className="text-info smaller2 mt-1 d-flex align-items-center gap-1"
-                    data-role="places-pick-armed">
-                    {m_armedPick === 'new'
-                        ? fn_T('placePickArmedNew', 'click the map to drop the new point')
-                        : fn_T('placePickArmed', 'click the map to move @{{name}}', { name: m_armedPick })}
-                    <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+            {m_armedPick !== null && fn_slot('pick', (
+                <div className="ws-draw-strip" data-role="places-pick-armed">
+                    <span>
+                        {m_armedPick === 'new'
+                            ? fn_T('placePickArmedNew', 'click the map to drop the new point')
+                            : fn_T('placePickArmed', 'click the map to move @{{name}}', { name: m_armedPick })}
+                    </span>
+                    <button type="button" className="btn btn-outline-warning btn-sm"
                         data-role="places-pick-cancel"
                         title={fn_T('placePickCancelTip', 'cancel the armed pick (Esc also works)')}
                         onClick={fn_cancelDraw}>
                         {fn_T('placePickCancel', 'cancel pick')}</button>
-                </div>)}
+                </div>))}
+            <div className="ws-section-head">
+                <strong className="txt-theme-aware" data-role="places-title">
+                    {fn_T('placesSection', 'Places ({{n}})', { n: c_names.length })}</strong>
+            </div>
             {m_refusal !== null && (
                 <div className="text-danger smaller2 mt-1" data-role="places-refusal">
                     {fn_T('placesRefusal', 'edit refused')}: {m_refusal}</div>)}
@@ -563,7 +620,7 @@ export function ClssPlacesPanel({ p_active }) {
                 const c_place = c_places[c_name];
                 return (
                     <div key={`pl-${c_name}`}
-                        className="d-flex flex-wrap align-items-center gap-1 mt-1"
+                        className="ws-row"
                         data-role="place-row" data-place={c_name}>
                         <input type="text" className="form-control form-control-sm"
                             style={{ width: '110px' }}
@@ -591,12 +648,12 @@ export function ClssPlacesPanel({ p_active }) {
                             {fn_T('placeLock', 'lock')}</label>
                         {c_place.type === 'point' && (
                             <button type="button"
-                                className="btn btn-outline-secondary btn-sm py-0"
+                                className="btn btn-outline-secondary btn-sm"
                                 data-role="place-repick"
                                 title={fn_T('placeRepickTip', 'click the map to move this point')}
                                 onClick={() => fn_repick(c_name)}>
                                 {fn_T('placeRepick', 're-pick')}</button>)}
-                        <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                        <button type="button" className="btn btn-outline-danger btn-sm ms-auto"
                             data-role="place-delete"
                             title={fn_T('placeDeleteTip', 'remove this place')}
                             onClick={() => fn_remove(c_name)}>

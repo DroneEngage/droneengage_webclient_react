@@ -43,7 +43,6 @@ import { ClssFindingsPanel } from './jsc_findings_panel.jsx'
 import { ClssFlowView } from './jsc_flow_view.jsx'
 import { ClssLibraryView } from './jsc_library_view.jsx'
 import { ClssOpMapPanel } from './jsc_op_map_panel.jsx'
-import { ClssPlacesPanel } from './jsc_places_panel.jsx'
 import { ClssDeployWizard } from './jsc_deploy_wizard.jsx'
 import { ClssPlanStoryView } from './jsc_plan_story_view.jsx'
 import { ClssRunView } from './jsc_run_view.jsx'
@@ -63,8 +62,8 @@ const C_TABS = [
     { id: 'replay', task: '' },
 ];
 
-function fn_T(p_key, p_default) {
-    return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key });
+function fn_T(p_key, p_default, p_params) {
+    return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_params ?? {}) });
 }
 
 export function ClssOpWorkspace() {
@@ -72,7 +71,7 @@ export function ClssOpWorkspace() {
     // stable reference between dispatches
     const c_state = useOpStore();
     const [m_tab, setTab] = useState('map');
-    const [m_drawer, setDrawer] = useState(true);
+    const [m_drawer, setDrawer] = useState(false);
     const [m_fileMenu, setFileMenu] = useState(false);
     const [, setAllocTick] = useState(0);
     const m_drawerRef = useRef(null);
@@ -404,7 +403,6 @@ export function ClssOpWorkspace() {
                              *  own Verify list is suppressed here: the
                              *  workspace's findings drawer shows it on every tab. */}
                             <ClssOpMapPanel p_active={m_tab === 'map'} />
-                            <ClssPlacesPanel p_active={m_tab === 'map'} />
                         </div>)}
                         {c_t.id === 'flow' && (
                             <ClssFlowView p_onSwitchTab={setTab} />)}
@@ -430,13 +428,21 @@ export function ClssOpWorkspace() {
 
             {/* findings drawer — visible on every tab */}
             <div className="css_margin_top_small" data-role="findings-drawer" ref={m_drawerRef}>
-                <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware"
-                    data-role="findings-toggle"
+                {/* one line until opened; the panel stays mounted so acks and
+                 *  template checks keep their state */}
+                <button type="button" className="btn ws-findings-line" data-role="findings-toggle"
+                    aria-expanded={m_drawer}
                     onClick={() => setDrawer(m_drawer !== true)}>
-                    {(m_drawer === true ? '▾ ' : '▸ ') + fn_T('findings', 'Findings')}
+                    <i className={`bi ${m_drawer === true ? 'bi-chevron-down' : 'bi-chevron-right'} me-2`}></i>
+                    <span className="me-2">{fn_T('findings', 'Findings')}</span>
+                    <span data-role="findings-summary"
+                        className={c_nErr > 0 ? 'text-danger' : (c_nWarn > 0 ? 'text-warning' : 'text-muted')}>
+                        {fn_T('findingsSummary', '{{err}} errors · {{warn}} warnings · {{info}} notes',
+                            { err: c_nErr, warn: c_nWarn, info: c_nInfo })}</span>
                 </button>
-                {m_drawer === true && (
-                    <ClssFindingsPanel p_onFinding={fn_onFinding} />)}
+                <div style={m_drawer === true ? undefined : { display: 'none' }}>
+                    <ClssFindingsPanel p_onFinding={fn_onFinding} />
+                </div>
             </div>
         </div>
     );

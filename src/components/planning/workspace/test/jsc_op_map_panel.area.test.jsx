@@ -9,6 +9,7 @@ import '../../../../js/i18n.js';
 import { ClssOpMapPanel } from '../jsc_op_map_panel.jsx';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_leafletmap } from '../../../../js/maps/js_leafletmap.js';
+import { js_opMapEditor } from '../../../../js/plan/js_op_map_editor.js';
 
 window.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -89,6 +90,54 @@ describe('Map panel — go to area (MP-0386)', () => {
         act(() => { fn_btn().click(); });
         expect(js_leafletmap.m_Map.fitBounds).toHaveBeenCalledTimes(1);
         expect(js_leafletmap.m_Map.fitBounds.mock.calls[0][0].getEast()).toBeGreaterThan(31.02);
+    });
+
+    test('a keep-out fence is labelled keep out, a stay-in fence stay in', () => {
+        fn_load({
+            ...C_BASE,
+            fences: [
+                { id: 'a', shape: 'circle', center: [30, 31], radius_m: 50, keep: 'outside', hard: false },
+                { id: 'b', shape: 'circle', center: [30, 31], radius_m: 50, keep: 'inside', hard: false },
+            ],
+        });
+        const fn_keep = (p_id) => m_el.querySelector(
+            `[data-fence="${p_id}"] [data-role="fence-keep-toggle"]`).textContent;
+        expect(fn_keep('a')).toBe('keep out');
+        expect(fn_keep('b')).toBe('stay in');
+    });
+
+    test('the draw strip shows only during a draw and names it', () => {
+        fn_load(C_BASE);
+        const fn_strip = () => m_el.querySelector('[data-role="map-draw-strip"]');
+        expect(fn_strip()).toBeNull();
+        act(() => {
+            js_opMapEditor.fn_nameNextDraw('Fence · circle');
+            js_opMapEditor.f_onDrawStart({ shape: 'Circle' });
+        });
+        expect(fn_strip().textContent).toContain('Fence · circle');
+        act(() => { js_opMapEditor.f_onDrawEnd(); });
+        expect(fn_strip()).toBeNull();
+    });
+
+    test('a menu opens on click, and closes when an item is chosen', () => {
+        fn_load(C_BASE);
+        const fn_list = () => m_el.querySelector('[data-role="map-menu-more-list"]');
+        expect(fn_list().style.display).toBe('none');
+        act(() => { m_el.querySelector('[data-role="map-menu-more"]').click(); });
+        expect(fn_list().style.display).toBe('block');
+        // a Places item is portaled into this menu
+        expect(fn_list().querySelector('[data-role="places-export"]')).not.toBeNull();
+        act(() => { fn_list().querySelector('[data-role="places-summary"]').click(); });
+        expect(fn_list().style.display).toBe('none');
+    });
+
+    test('every draw action sits in the one toolbar', () => {
+        fn_load(C_BASE);
+        const c_tools = m_el.querySelector('[data-role="map-tools"]');
+        for (const c_role of ['map-draw-area', 'map-draw-fence-poly', 'map-add-pattern-survey',
+            'place-draw-polygon', 'place-draw-point', 'map-read-fc-btn', 'map-ai-import', 'places-import']) {
+            expect(c_tools.querySelector(`[data-role="${c_role}"]`)).not.toBeNull();
+        }
     });
 
     test('a click changes nothing in the operation', () => {

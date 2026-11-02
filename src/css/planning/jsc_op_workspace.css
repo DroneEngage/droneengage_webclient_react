@@ -53,21 +53,70 @@
 }
 .ws-tgroup { display: flex; align-items: center; gap: 4px; }
 .ws-tlabel { color: #868e96; font-size: 11px; margin-right: 2px; }
-.ws-toolbar .btn-sm { font-size: 12px; }
-
-/* the classic AI row moves into the map toolbar (jsc_op_map_panel.jsx) */
-
-/* places panel: same strip style; site actions pushed right; cancel quiet */
-.ws-map [data-role="places-panel"] {
-    background: rgba(16, 22, 34, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
-    border-radius: 8px !important;
-    padding: 6px 8px !important;
-    margin-top: 6px !important;
+.ws-toolbar > .btn, .ws-toolbar .ws-menu > .btn, .ws-toolbar [data-role="map-goto-area"] {
+    min-height: 34px;
+    padding: 4px 12px;
     font-size: 13px;
 }
-.ws-map [data-role="places-panel"] > div:first-child { gap: 4px !important; }
-.ws-map [data-role="places-title"] { color: #868e96; font-size: 11px; font-weight: 400; margin-right: 4px; }
-.ws-map [data-role="places-export"] { margin-left: auto; }
-.ws-map [data-role="place-draw-cancel"] { border-color: transparent; color: #868e96; }
-.ws-map [data-role="places-panel"] .btn-sm { font-size: 12px; }
+.ws-toolbar { gap: 8px; }
+.ws-menu { position: relative; display: inline-block; }
+.ws-menu-slot:empty { display: none; }
+.ws-menu-list { min-width: 240px; padding: 6px 0; z-index: 1000; }
+.ws-menu-end { right: 0; left: auto; }
+.ws-menu-list .dropdown-item { font-size: 13px; padding: 6px 12px; }
+.ws-menu-form { display: flex; flex-direction: column; gap: 6px; padding: 6px 12px; }
+.ws-menu-note { padding: 6px 12px; font-size: 12px; color: #868e96; white-space: normal; }
+
+.ws-draw-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 6px 12px;
+    background: rgba(255, 212, 59, 0.14);
+    border: 1px solid rgba(255, 212, 59, 0.4);
+    border-radius: 8px;
+    color: #ffd43b;
+    font-size: 13px;
+}
+
+.ws-section {
+    margin-top: 8px;
+    padding: 10px 12px;
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    font-size: 13px;
+}
+.ws-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ws-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.ws-row-field { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: #adb5bd; font-size: 12px; }
+
+.ws-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.ws-field { min-width: 0; }
+.ws-field-row { display: flex; align-items: center; gap: 4px; }
+.ws-flabel { display: block; margin-bottom: 3px; color: #adb5bd; font-size: 12px; }
+
+.ws-findings-line {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 8px 12px;
+    text-align: start;
+    font-size: 13px;
+    color: #ced4da;
+    background: rgba(16, 22, 34, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+}
+
+
+/* the classic AI row moves into the map toolbar (jsc_op_map_panel.jsx) */

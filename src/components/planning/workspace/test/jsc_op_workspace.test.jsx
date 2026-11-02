@@ -125,6 +125,9 @@ describe('ClssOpWorkspace', () => {
         expect(view.querySelector('[data-role="op-workspace"]')).not.toBeNull();
         expect(view.querySelectorAll('[data-role="workspace-tab"]')).toHaveLength(8);
         expect(view.querySelector('[data-role="findings-drawer"]')).not.toBeNull();
+        // closed by default: one line with the counts filled in
+        expect(view.querySelector('[data-role="findings-toggle"]').getAttribute('aria-expanded')).toBe('false');
+        expect(view.querySelector('[data-role="findings-summary"]').textContent).toMatch(/^\d+ errors · \d+ warnings · \d+ notes$/);
         expect(view.querySelector('[data-role="op-name"]').textContent).toContain('no operation');
         expect(view.querySelector('[data-role="dirty-dot"]')).toBeNull();
         // all panes stay mounted — only the active one is visible

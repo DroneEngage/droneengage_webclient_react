@@ -10,6 +10,7 @@
  * panel never holds an op copy (useOpStore supplies read-only state).
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
 import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
@@ -21,6 +22,7 @@ import { fn_mapArea, fn_mapLayerLegend } from '../../../js/core/mission/workspac
 import { fn_patternGate } from '../../../js/core/mission/workspace/patternProjection';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 import { ClssMapStepPanel } from './jsc_map_step_panel.jsx';
+import { ClssPlacesPanel, ClssToolMenu } from './jsc_places_panel.jsx';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { ClssAiImportDialog } from './jsc_ai_import_dialog.jsx';
 import { fn_downloadAiBundle } from './jsc_ai_bundle.js';
@@ -68,7 +70,7 @@ function fn_readFcMissionFree(p_op, p_role, p_name) {
  * as one addMission into the selected role. A late reply is still accepted
  * while the read stays armed, like the classic panel.
  */
-export function ClssMapReadFc({ p_state }) {
+export function ClssMapReadFc({ p_state, p_noteSlot }) {
     const [m_party, setParty] = useState('');
     const [m_note, setNote] = useState(null);
     const m_armed = useRef(null);
@@ -147,10 +149,14 @@ export function ClssMapReadFc({ p_state }) {
         AndruavClientFacade.API_requestWayPoints(c_unit, true);
     };
 
+    // the menu closes after Read, so in the toolbar the outcome shows below it
+    const c_note = (m_note === null) ? null : (
+        <small className={m_note.cls} data-role="map-read-fc-note">{m_note.text}</small>);
+
     return (
-        <div className="d-flex flex-wrap align-items-center gap-1 mt-1" data-role="map-read-fc">
-            <span className="ws-tlabel">{fn_T('mapReadFc', 'Read FC')}</span>
-            <select className="form-select form-select-sm d-inline-block" style={{ width: 'auto' }}
+        <div className="ws-menu-form" data-role="map-read-fc">
+            <span className="ws-flabel">{fn_T('mapReadFc', 'Read FC')}</span>
+            <select className="form-select form-select-sm"
                 data-role="map-read-fc-unit" value={c_party}
                 title={fn_T('mapReadFcUnitTip', 'the unit whose flight-controller mission to read')}
                 onChange={(e) => setParty(e.target.value)}>
@@ -158,7 +164,7 @@ export function ClssMapReadFc({ p_state }) {
                 {c_units.map((u) => (
                     <option key={'fc' + u.getPartyID()} value={u.getPartyID()}>{u.m_unitName}</option>))}
             </select>
-            <button type="button" className={'btn btn-outline-info btn-sm py-0' + c_view.cls}
+            <button type="button" className={'btn btn-outline-info btn-sm' + c_view.cls}
                 data-role="map-read-fc-btn"
                 disabled={c_unit === undefined || c_role === null || c_view.busy === true}
                 title={c_role === null
@@ -168,8 +174,8 @@ export function ClssMapReadFc({ p_state }) {
                 {c_view.busy === true && <span className="spinner-border spinner-border-sm me-1" />}
                 {fn_T('mapReadFcBtn', 'Read')}{c_view.label}
             </button>
-            {m_note !== null && (
-                <small className={m_note.cls} data-role="map-read-fc-note">{m_note.text}</small>)}
+            {c_note !== null && (p_noteSlot === undefined
+                ? c_note : (p_noteSlot === null ? null : createPortal(c_note, p_noteSlot)))}
         </div>
     );
 }
@@ -178,6 +184,11 @@ export function ClssOpMapPanel({ p_active }) {
     const c_state = useOpStore();
     const [, setTick] = useState(0);
     const [m_aiImport, setAiImport] = useState(false);
+    // the toolbar spots the Places panel and the Read FC note render into
+    const [m_placeSlot, setPlaceSlot] = useState(null);
+    const [m_moreSlot, setMoreSlot] = useState(null);
+    const [m_pickSlot, setPickSlot] = useState(null);
+    const [m_noteSlot, setNoteSlot] = useState(null);
 
     // the editor lives exactly while the Map tab is shown
     useEffect(() => {
@@ -187,6 +198,14 @@ export function ClssOpMapPanel({ p_active }) {
 
     const c_pv = js_opMapEditor.fn_previewState();
     const c_diag = js_opMapEditor.fn_diag();
+    const c_drawLabel = js_opMapEditor.fn_drawLabel();
+    /** arm a draw under the name the strip shows while it runs. */
+    const fn_arm = (p_group, p_what, p_start) => {
+        js_opMapEditor.fn_nameNextDraw(`${p_group} · ${p_what}`);
+        p_start();
+    };
+    const c_grpFence = fn_T('mapGrpFence', 'Fence');
+    const c_grpPattern = fn_T('mapGrpPattern', 'Pattern');
     const c_legend = fn_mapLayerLegend(c_state.op);
     // the operation's fences (op.fences): both draw paths land here.
     // raw doc entries (not fn_mapFences) so a patch never bakes a
@@ -226,100 +245,93 @@ export function ClssOpMapPanel({ p_active }) {
             <EventBridge eventName={js_event.EE_opMapEditorChanged}
                 onEvent={() => setTick((v) => v + 1)} />
 
-            {/* draw tools — one store action per finished shape. Grouped:
-             *  operation area · fences · patterns, then AI on the right. */}
+            {/* one toolbar: everything that adds to the map on the left, in
+             *  menus; view and less frequent actions on the right. */}
             <div className="ws-toolbar" data-role="map-tools">
-                <div className="ws-tgroup">
-                    <span className="ws-tlabel">{fn_T('mapGrpOperation', 'Operation')}</span>
-                    <button type="button" className="btn btn-outline-info btn-sm py-0"
-                        data-role="map-draw-area"
-                        title={fn_T('mapDrawAreaTip', 'draw the operation area polygon on the map')}
-                        onClick={() => js_opMapEditor.fn_drawArea()}>
-                        <i className="bi bi-bounding-box me-1"></i>{fn_T('mapAreaShort', 'area')}</button>
-                    {/* the title sits on a wrapper: a disabled button shows no tooltip */}
-                    <span className="d-inline-block" data-role="map-goto-area-wrap"
-                        title={c_hasArea
-                            ? fn_T('mapGotoAreaTip', 'move the map to the operation area')
-                            : fn_T('mapGotoAreaNone', 'draw an operation area first')}>
-                        <button type="button" className="btn btn-outline-info btn-sm py-0"
-                            data-role="map-goto-area" disabled={!c_hasArea}
-                            onClick={() => js_opMapEditor.fn_fitArea()}>
-                            <i className="bi bi-crosshair me-1"></i>{fn_T('mapGotoArea', 'go to area')}</button>
-                    </span>
-                </div>
-                <div className="ws-tgroup">
-                    <span className="ws-tlabel">{fn_T('mapGrpFence', 'Fence')}</span>
-                    <div className="btn-group btn-group-sm">
-                        <button type="button" className="btn btn-outline-info py-0"
-                            data-role="map-draw-fence-poly"
-                            title={fn_T('mapDrawFencePolyTip', 'draw a polygon fence')}
-                            onClick={() => js_opMapEditor.fn_drawFence('Polygon')}>
-                            <i className="bi bi-pentagon me-1"></i>{fn_T('mapShapePolygon', 'polygon')}</button>
-                        <button type="button" className="btn btn-outline-info py-0"
-                            data-role="map-draw-fence-circle"
-                            title={fn_T('mapDrawFenceCircleTip', 'draw a circle fence')}
-                            onClick={() => js_opMapEditor.fn_drawFence('Circle')}>
-                            <i className="bi bi-circle me-1"></i>{fn_T('mapShapeCircle', 'circle')}</button>
-                        <button type="button" className="btn btn-outline-info py-0"
-                            data-role="map-draw-fence-line"
-                            title={fn_T('mapDrawFenceLineTip', 'draw a line fence')}
-                            onClick={() => js_opMapEditor.fn_drawFence('Line')}>
-                            <i className="bi bi-bezier2 me-1"></i>{fn_T('mapShapeLine', 'line')}</button>
-                    </div>
-                </div>
-                <div className="ws-tgroup">
-                    <span className="ws-tlabel">{fn_T('mapGrpPattern', 'Pattern')}</span>
+                <button type="button" className="btn btn-outline-info"
+                    data-role="map-draw-area"
+                    title={fn_T('mapDrawAreaTip', 'draw the operation area polygon on the map')}
+                    onClick={() => fn_arm(fn_T('mapGrpOperation', 'Operation'), fn_T('mapAreaShort', 'area'),
+                        () => js_opMapEditor.fn_drawArea())}>
+                    <i className="bi bi-bounding-box me-1"></i>{fn_T('mapAreaShort', 'area')}</button>
+                <ClssToolMenu p_role="map-menu-fence" p_icon="bi-pentagon" p_label={c_grpFence}>
+                    <button type="button" className="dropdown-item"
+                        data-role="map-draw-fence-poly"
+                        title={fn_T('mapDrawFencePolyTip', 'draw a polygon fence')}
+                        onClick={() => fn_arm(c_grpFence, fn_T('mapShapePolygon', 'polygon'),
+                            () => js_opMapEditor.fn_drawFence('Polygon'))}>
+                        <i className="bi bi-pentagon me-2"></i>{fn_T('mapShapePolygon', 'polygon')}</button>
+                    <button type="button" className="dropdown-item"
+                        data-role="map-draw-fence-circle"
+                        title={fn_T('mapDrawFenceCircleTip', 'draw a circle fence')}
+                        onClick={() => fn_arm(c_grpFence, fn_T('mapShapeCircle', 'circle'),
+                            () => js_opMapEditor.fn_drawFence('Circle'))}>
+                        <i className="bi bi-circle me-2"></i>{fn_T('mapShapeCircle', 'circle')}</button>
+                    <button type="button" className="dropdown-item"
+                        data-role="map-draw-fence-line"
+                        title={fn_T('mapDrawFenceLineTip', 'draw a line fence')}
+                        onClick={() => fn_arm(c_grpFence, fn_T('mapShapeLine', 'line'),
+                            () => js_opMapEditor.fn_drawFence('Line'))}>
+                        <i className="bi bi-bezier2 me-2"></i>{fn_T('mapShapeLine', 'line')}</button>
+                </ClssToolMenu>
+                <ClssToolMenu p_role="map-menu-pattern" p_icon="bi-signpost-split" p_label={c_grpPattern}
+                    p_title={c_patGateTip}>
                     {c_patMissions.length > 0 && (
-                        <select className="form-select form-select-sm d-inline-block"
-                            style={{ width: 'auto' }} data-role="map-pattern-mission"
-                            title={fn_T('mapPatternMissionTip', 'the flight mission the pattern is added to')}
-                            value={c_patGate.ok === true ? `${c_patGate.role}|${c_patGate.mission}` : ''}
-                            onChange={(e) => {
-                                const [c_role, c_mid] = e.target.value.split('|');
-                                if (c_mid === undefined) return;
-                                js_opStore.fn_dispatch({ type: 'select', selection: { role: c_role, mission: c_mid } });
-                            }}>
-                            <option value="">{fn_T('mapPatternPickMission', 'into mission…')}</option>
-                            {c_patMissions.map((m) => (
-                                <option key={`pm-${m.role}-${m.mission}`} value={`${m.role}|${m.mission}`}>
-                                    {`${m.role} · ${m.mission}`}</option>))}
-                        </select>)}
+                        <div className="ws-menu-form">
+                            <select className="form-select form-select-sm" data-role="map-pattern-mission"
+                                title={fn_T('mapPatternMissionTip', 'the flight mission the pattern is added to')}
+                                value={c_patGate.ok === true ? `${c_patGate.role}|${c_patGate.mission}` : ''}
+                                onChange={(e) => {
+                                    const [c_role, c_mid] = e.target.value.split('|');
+                                    if (c_mid === undefined) return;
+                                    js_opStore.fn_dispatch({ type: 'select', selection: { role: c_role, mission: c_mid } });
+                                }}>
+                                <option value="">{fn_T('mapPatternPickMission', 'into mission…')}</option>
+                                {c_patMissions.map((m) => (
+                                    <option key={`pm-${m.role}-${m.mission}`} value={`${m.role}|${m.mission}`}>
+                                        {`${m.role} · ${m.mission}`}</option>))}
+                            </select>
+                        </div>)}
                     {/* P6-03B — Add pattern: pick a kind, then draw its shape.
-                     *  Disabled (with the reason as the tooltip) on static
-                     *  roles / sensor / template missions / no selection. */}
-                    <select className="form-select form-select-sm d-inline-block"
-                        style={{ width: 'auto' }} data-role="map-add-pattern"
-                        disabled={!c_canEdit || c_patGate.ok !== true}
-                        title={c_patGateTip} value=""
-                        onChange={(e) => {
-                            if (e.target.value !== '') js_patternLayer.fn_startDraw(e.target.value);
-                        }}>
-                        <option value="">{fn_T('mapAddPattern', 'add pattern…')}</option>
-                        <option value="survey">{fn_T('patKindSurvey', 'survey')}</option>
-                        <option value="corridor">{fn_T('patKindCorridor', 'corridor')}</option>
-                        <option value="orbit">{fn_T('patKindOrbit', 'orbit')}</option>
-                        <option value="expanding_square">{fn_T('patKindSq', 'expanding square')}</option>
-                    </select>
+                     *  Disabled on static roles / sensor / template missions /
+                     *  no selection; the line below names the reason. */}
+                    {[['survey', fn_T('patKindSurvey', 'survey')],
+                        ['corridor', fn_T('patKindCorridor', 'corridor')],
+                        ['orbit', fn_T('patKindOrbit', 'orbit')],
+                        ['expanding_square', fn_T('patKindSq', 'expanding square')]].map(([c_kind, c_name]) => (
+                        <button key={'pk' + c_kind} type="button" className="dropdown-item"
+                            data-role={`map-add-pattern-${c_kind}`}
+                            disabled={!c_canEdit || c_patGate.ok !== true}
+                            onClick={() => fn_arm(c_grpPattern, c_name, () => js_patternLayer.fn_startDraw(c_kind))}>
+                            {c_name}</button>))}
                     {c_patGate.ok !== true && (
-                        <span className="text-muted" data-role="map-pattern-why" style={{ fontSize: '12px' }}>
+                        <div className="ws-menu-note" data-role="map-pattern-why">
                             {c_patMissions.length === 0
                                 ? fn_T('mapPatternNone', 'no flight mission can take a pattern yet — add one in Flow')
-                                : c_patGateTip}</span>)}
-                </div>
-                <button type="button" className="btn btn-link btn-sm py-0 text-muted"
-                    data-role="map-draw-cancel"
-                    title={fn_T('mapDrawCancelTip', 'cancel the current draw')}
-                    onClick={() => { js_opMapEditor.fn_cancelDraw(); js_patternLayer.fn_cancelDraw(); }}>
-                    <i className="bi bi-x-lg me-1"></i>{fn_T('mapDrawCancel', 'cancel draw')}</button>
-                <div className="ws-tgroup ms-auto">
-                    <span className="ws-tlabel">{fn_T('mapGrpAi', 'AI')}</span>
+                                : c_patGateTip}</div>)}
+                </ClssToolMenu>
+                <span className="ws-menu-slot" ref={setPlaceSlot} data-role="map-place-slot" />
+                {/* the title sits on a wrapper: a disabled button shows no tooltip */}
+                <span className="d-inline-block ms-auto" data-role="map-goto-area-wrap"
+                    title={c_hasArea
+                        ? fn_T('mapGotoAreaTip', 'move the map to the operation area')
+                        : fn_T('mapGotoAreaNone', 'draw an operation area first')}>
+                    <button type="button" className="btn btn-outline-info"
+                        data-role="map-goto-area" disabled={!c_hasArea}
+                        onClick={() => js_opMapEditor.fn_fitArea()}>
+                        <i className="bi bi-crosshair me-1"></i>{fn_T('mapGotoArea', 'go to area')}</button>
+                </span>
+                <ClssToolMenu p_role="map-menu-more" p_icon="bi-three-dots" p_end={true}
+                    p_label={fn_T('mapMenuMore', 'More')}>
+                    <ClssMapReadFc p_state={c_state} p_noteSlot={m_noteSlot} />
+                    <div className="dropdown-divider" />
                     {/* same two actions as the classic panel's AI row (hidden in the workspace) */}
-                    <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    <button type="button" className="dropdown-item"
                         data-role="map-ai-import"
                         title={fn_T('mapAiImportTip', 'import an AI-authored operation or a .demission package')}
                         onClick={() => setAiImport(m_aiImport !== true)}>
-                        {fn_T('mapAiImport', 'AI mission…')}</button>
-                    <button type="button" className="btn btn-outline-info btn-sm py-0"
+                        <i className="bi bi-stars me-2"></i>{fn_T('mapAiImport', 'AI mission…')}</button>
+                    <button type="button" className="dropdown-item"
                         data-role="map-ai-instructions"
                         title={fn_T('mapAiInstructionsTip', 'download the AI instructions zip (guide + schema + example + prompt)')}
                         onClick={() => {
@@ -327,23 +339,51 @@ export function ClssOpMapPanel({ p_active }) {
                                 fn_do_modal_alert(fn_T('mapAiInstructions', 'AI instructions'), err.message);
                             });
                         }}>
-                        {fn_T('mapAiInstructions', 'AI instructions')}</button>
-                </div>
+                        <i className="bi bi-file-earmark-zip me-2"></i>{fn_T('mapAiInstructions', 'AI instructions')}</button>
+                    <div className="dropdown-divider" />
+                    <div ref={setMoreSlot} data-role="map-more-slot" />
+                </ClssToolMenu>
             </div>
+            {c_drawLabel !== null && (
+                <div className="ws-draw-strip" data-role="map-draw-strip">
+                    <span data-role="map-draw-what">{fn_T('mapDrawing', 'Drawing {{what}}', { what: c_drawLabel })}</span>
+                    <button type="button" className="btn btn-outline-warning btn-sm"
+                        data-role="map-draw-cancel"
+                        title={fn_T('mapDrawCancelTip', 'cancel the current draw')}
+                        onClick={() => { js_opMapEditor.fn_cancelDraw(); js_patternLayer.fn_cancelDraw(); }}>
+                        {fn_T('mapDrawCancelBtn', 'Cancel (Esc)')}</button>
+                </div>)}
+            <div ref={setPickSlot} data-role="map-pick-slot" />
+            <div ref={setNoteSlot} data-role="map-note-slot" />
             {m_aiImport === true && (
                 <ClssAiImportDialog p_onClose={() => setAiImport(false)} />)}
+
+            <ClssMapStepPanel p_state={c_state} />
+
+            {/* P6-03B — the selected pattern step's edit surface (the same
+             *  panel the flow side panel opens). */}
+            <ClssPatternPanel />
+
+            {/* the last refused edit, verbatim (validation bounces back here) */}
+            {c_diag !== null && Array.isArray(c_diag.errors) && c_diag.errors.length > 0 && (
+                <div className="alert alert-warning py-1 px-2 mt-1 mb-0" data-role="map-edit-refused">
+                    {c_diag.errors.map((msg, i) => (
+                        <div key={`diag${i}`} className="smaller2">{msg}</div>))}
+                </div>)}
 
             {/* the op's fences — keep/hard are direct toggles; the id
              *  button opens the same actions menu the map contextmenu
              *  offers (rename, role scope, delete) anchored at the fence */}
             {c_fences.length > 0 && (
-                <div className="d-flex flex-wrap align-items-center gap-1 mt-1" data-role="map-fence-list">
-                    <span className="ws-tlabel"
-                        title={fn_T('mapFenceListTip', 'operation fences — saved in the operation, compiled into the roles they apply to')}>
-                        {fn_T('mapFenceList', 'fences')}</span>
+                <div className="ws-section" data-role="map-fence-list">
+                    <div className="ws-section-head">
+                        <strong className="txt-theme-aware"
+                            title={fn_T('mapFenceListTip', 'operation fences — saved in the operation, compiled into the roles they apply to')}>
+                            {fn_T('mapFenceSection', 'Fences ({{n}})', { n: c_fences.length })}</strong>
+                    </div>
                     {c_fences.map((f) => (
                         <span key={'fl' + f.id} data-role="map-fence" data-fence={f.id}
-                            className="d-inline-flex align-items-center gap-1 border border-secondary rounded px-1">
+                            className="ws-row">
                             <button type="button" className="btn btn-link btn-sm p-0 txt-theme-aware text-decoration-none"
                                 data-role="fence-menu"
                                 title={fn_T('mapFenceMenuTip', 'fence menu — rename, role scope, delete')}
@@ -352,7 +392,7 @@ export function ClssOpMapPanel({ p_active }) {
                                 <span className="badge bg-secondary ms-1">{f.shape ?? fn_T('mapFencePlace', 'place')}</span>
                             </button>
                             <button type="button" data-role="fence-keep-toggle"
-                                className={'btn btn-sm py-0 '
+                                className={'btn btn-sm ms-auto '
                                     + (f.keep === 'outside' ? 'btn-outline-danger'
                                         : (f.keep === 'inside' ? 'btn-outline-success' : 'btn-outline-warning'))}
                                 title={fn_T('mapFenceKeepTip',
@@ -366,7 +406,7 @@ export function ClssOpMapPanel({ p_active }) {
                                         : fn_T('mapFenceKeepUnset', 'keep unset'))}
                             </button>
                             <button type="button" data-role="fence-hard-toggle"
-                                className={'btn btn-sm py-0 '
+                                className={'btn btn-sm '
                                     + (f.hard === true ? 'btn-warning text-dark' : 'btn-outline-secondary')}
                                 title={fn_T('mapFenceHardTip',
                                     'hard = a breach triggers the geofence handler — click to switch')}
@@ -374,9 +414,10 @@ export function ClssOpMapPanel({ p_active }) {
                                 {fn_T('mapFenceHard', 'hard')}
                             </button>
                             {f.shape !== 'circle' && f.shape !== undefined && (
+                                <label className="ws-row-field">{fn_T('mapFenceDistLabel', 'max m')}
                                 <input type="number" min="0" step="1"
                                     key={'fd' + f.id + ':' + (f.max_dist_m ?? 0)}
-                                    className="form-control form-control-sm py-0" style={{ width: '64px' }}
+                                    className="form-control form-control-sm" style={{ width: '72px' }}
                                     data-role="fence-max-dist"
                                     title={fn_T('mapFenceDistTip', 'allowed distance from the fence, in metres (0 = none)')}
                                     defaultValue={f.max_dist_m ?? 0}
@@ -384,7 +425,7 @@ export function ClssOpMapPanel({ p_active }) {
                                         const c_dist = parseFloat(e.target.value);
                                         const c_next = (Number.isFinite(c_dist) && c_dist > 0) ? c_dist : undefined;
                                         if (c_next !== f.max_dist_m) fn_fencePatch(f, { max_dist_m: c_next });
-                                    }} />)}
+                                    }} /></label>)}
                             {Array.isArray(f.roles) && f.roles.length > 0 && (
                                 <span className="text-muted" data-role="fence-roles"
                                     title={fn_T('mapFenceRolesTip2', 'applies to these roles only')}>
@@ -392,19 +433,9 @@ export function ClssOpMapPanel({ p_active }) {
                         </span>))}
                 </div>)}
 
-            <ClssMapStepPanel p_state={c_state} />
-            <ClssMapReadFc p_state={c_state} />
-
-            {/* P6-03B — the selected pattern step's edit surface (the same
-             *  panel the flow side panel opens). */}
-            <ClssPatternPanel />
-
-            {/* the last refused edit, verbatim (validation bounces back here) */}
-            {c_diag !== null && Array.isArray(c_diag.errors) && c_diag.errors.length > 0 && (
-                <div className="alert alert-warning py-1 px-2 mt-1 mb-0" data-role="map-edit-refused">
-                    {c_diag.errors.map((msg, i) => (
-                        <div key={`diag${i}`} className="smaller2">{msg}</div>))}
-                </div>)}
+            <ClssPlacesPanel p_active={p_active === true}
+                p_slots={{ place: m_placeSlot, more: m_moreSlot, pick: m_pickSlot }}
+                p_onNameDraw={(p_label) => js_opMapEditor.fn_nameNextDraw(p_label)} />
 
             {/* the altitude-layer legend (P4B-07): base/step/count + roles */}
             {c_legend !== null && (

@@ -20,7 +20,7 @@ const C_FRAMES = ['rel', 'abs', 'terrain'];
 const C_M_PER_DEG = 111320;
 
 /** a number field that commits on blur or Enter; a blank or unchanged value does nothing. */
-function ClssStepNumber({ p_role, p_value, p_title, p_step, p_onCommit, p_width }) {
+function ClssStepNumber({ p_role, p_value, p_title, p_step, p_onCommit }) {
     const fn_commit = (p_el) => {
         const c_v = parseFloat(p_el.value);
         if (!Number.isFinite(c_v) || c_v === p_value) {
@@ -32,7 +32,7 @@ function ClssStepNumber({ p_role, p_value, p_title, p_step, p_onCommit, p_width 
     return (
         <input type="number" step={p_step} data-role={p_role} title={p_title}
             key={`${p_role}:${p_value}`} defaultValue={p_value ?? ''}
-            className="form-control form-control-sm py-0" style={{ width: p_width }}
+            className="form-control form-control-sm"
             onBlur={(e) => fn_commit(e.target)}
             onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }} />
     );
@@ -72,10 +72,11 @@ function ClssStepEmits({ p_op, p_role, p_mission, p_index, p_steps }) {
         if (c_res?.ok === true) setName('');
     };
     return (
-        <div className="d-flex flex-wrap align-items-center gap-1 w-100" data-role="map-step-emits">
-            <span className="ws-tlabel"
+        <div className="ws-field mt-2" data-role="map-step-emits">
+            <span className="ws-flabel"
                 title={fn_T('mapStepEmitTip', 'events fired when the drone reaches this waypoint')}>
                 {fn_T('mapStepEmit', 'on reached, emit')}</span>
+            <div className="d-flex flex-wrap align-items-center gap-1">
             {c_emits.map((e) => (
                 <span key={'em' + e.index} data-role="map-step-emit" data-event={e.event}
                     className="badge bg-dark border border-secondary d-inline-flex align-items-center gap-1">
@@ -87,7 +88,7 @@ function ClssStepEmits({ p_op, p_role, p_mission, p_index, p_steps }) {
                             type: 'deleteStep', role: p_role, mission: p_mission, index: e.index,
                         })}>×</button>
                 </span>))}
-            <input type="text" className="form-control form-control-sm py-0" style={{ width: '150px' }}
+            <input type="text" className="form-control form-control-sm" style={{ width: '200px' }}
                 data-role="map-step-emit-name" list={c_listId}
                 placeholder={fn_T('mapStepEmitName', 'area.event')}
                 title={fn_T('mapStepEmitNameTip', 'a declared event, or a new dotted name such as wp2.reached')}
@@ -97,9 +98,10 @@ function ClssStepEmits({ p_op, p_role, p_mission, p_index, p_steps }) {
             <datalist id={c_listId}>
                 {Object.keys(p_op.events ?? {}).map((n) => <option key={'ev' + n} value={n} />)}
             </datalist>
-            <button type="button" className="btn btn-outline-info btn-sm py-0"
+            <button type="button" className="btn btn-outline-info btn-sm"
                 data-role="map-step-emit-add" disabled={m_name.trim() === ''} onClick={fn_add}>
                 {fn_T('mapStepEmitAdd', 'Add')}</button>
+            </div>
         </div>
     );
 }
@@ -142,45 +144,61 @@ export function ClssMapStepPanel({ p_state }) {
     const c_alt = c_isTakeoff ? c_step.alt : c_pos?.[2];
 
     return (
-        <div className="d-flex flex-wrap align-items-center gap-1 mt-1 border border-secondary rounded p-1"
-            data-role="map-step-panel">
-            <strong className="txt-theme-aware" title={`${c_sel.role} › ${c_sel.mission}`}>
-                {c_index + 1}. {c_step.id}</strong>
-            <span className="text-muted">{c_step.nav}</span>
-            {typeof c_step.pos === 'string' && (
-                <span className="text-muted" data-role="map-step-place">{c_step.pos}</span>)}
-            {c_pos !== null && (<>
-                <span className="ws-tlabel">{fn_T('mapStepLat', 'lat')}</span>
-                <ClssStepNumber p_role="map-step-lat" p_value={c_pos[0]} p_step="any" p_width="110px"
-                    p_title={fn_T('mapStepLatTip', 'latitude (deg)')} p_onCommit={(v) => fn_setPos(0, v)} />
-                <ClssMicroNudge vertical title={fn_T('patNudgeTip', 'nudge 1 m')}
-                    onNudge={(d) => fn_nudge(0, 1 / C_M_PER_DEG, d)} />
-                <span className="ws-tlabel">{fn_T('mapStepLng', 'lng')}</span>
-                <ClssStepNumber p_role="map-step-lng" p_value={c_pos[1]} p_step="any" p_width="110px"
-                    p_title={fn_T('mapStepLngTip', 'longitude (deg)')} p_onCommit={(v) => fn_setPos(1, v)} />
-                <ClssMicroNudge title={fn_T('patNudgeTip', 'nudge 1 m')}
-                    onNudge={(d) => fn_nudge(1,
-                        1 / (C_M_PER_DEG * Math.cos(c_pos[0] * Math.PI / 180)), d)} />
-            </>)}
-            {c_altEditable && (<>
-                <span className="ws-tlabel">{fn_T('mapStepAlt', 'alt (m)')}</span>
-                <ClssStepNumber p_role="map-step-alt" p_value={c_alt} p_step="1" p_width="72px"
-                    p_title={fn_T('mapStepAltTip', 'altitude in metres')}
-                    p_onCommit={(v) => (c_isTakeoff ? fn_patch({ alt: v }) : fn_setPos(2, v))} />
-            </>)}
-            {c_step.nav !== 'rtl' && (
-                <select className="form-select form-select-sm py-0" style={{ width: 'auto' }}
-                    data-role="map-step-frame"
-                    title={fn_T('mapStepFrameTip', 'altitude frame: relative to home, absolute, or above terrain')}
-                    value={c_step.frame ?? 'rel'}
-                    onChange={(e) => fn_patch({ frame: e.target.value })}>
-                    {C_FRAMES.map((f) => <option key={'fr' + f} value={f}>{f}</option>)}
-                </select>)}
-            <button type="button" className="btn btn-outline-danger btn-sm py-0 ms-auto"
-                data-role="map-step-delete"
-                title={fn_T('mapStepDeleteTip', 'delete this step — Ctrl+Z restores it')}
-                onClick={fn_delete}>
-                {fn_T('mapStepDelete', 'Delete')}</button>
+        <div className="ws-section" data-role="map-step-panel">
+            <div className="ws-section-head">
+                <strong className="txt-theme-aware" title={`${c_sel.role} › ${c_sel.mission}`}>
+                    {c_index + 1}. {c_step.id}</strong>
+                <span className="text-muted">{c_step.nav}</span>
+                <span className="text-muted">{`${c_sel.role} › ${c_sel.mission}`}</span>
+                {typeof c_step.pos === 'string' && (
+                    <span className="text-muted" data-role="map-step-place">{c_step.pos}</span>)}
+                <button type="button" className="btn btn-outline-danger btn-sm ms-auto"
+                    data-role="map-step-delete"
+                    title={fn_T('mapStepDeleteTip', 'delete this step — Ctrl+Z restores it')}
+                    onClick={fn_delete}>
+                    <i className="bi bi-trash me-1"></i>{fn_T('mapStepDelete', 'Delete')}</button>
+            </div>
+            <div className="ws-form">
+                {c_pos !== null && (<>
+                    <div className="ws-field">
+                        <span className="ws-flabel">{fn_T('mapStepLat', 'lat')}</span>
+                        <div className="ws-field-row">
+                            <ClssStepNumber p_role="map-step-lat" p_value={c_pos[0]} p_step="any"
+                                p_title={fn_T('mapStepLatTip', 'latitude (deg)')} p_onCommit={(v) => fn_setPos(0, v)} />
+                            <ClssMicroNudge vertical title={fn_T('patNudgeTip', 'nudge 1 m')}
+                                onNudge={(d) => fn_nudge(0, 1 / C_M_PER_DEG, d)} />
+                        </div>
+                    </div>
+                    <div className="ws-field">
+                        <span className="ws-flabel">{fn_T('mapStepLng', 'lng')}</span>
+                        <div className="ws-field-row">
+                            <ClssStepNumber p_role="map-step-lng" p_value={c_pos[1]} p_step="any"
+                                p_title={fn_T('mapStepLngTip', 'longitude (deg)')} p_onCommit={(v) => fn_setPos(1, v)} />
+                            <ClssMicroNudge title={fn_T('patNudgeTip', 'nudge 1 m')}
+                                onNudge={(d) => fn_nudge(1,
+                                    1 / (C_M_PER_DEG * Math.cos(c_pos[0] * Math.PI / 180)), d)} />
+                        </div>
+                    </div>
+                </>)}
+                {c_altEditable && (
+                    <div className="ws-field">
+                        <span className="ws-flabel">{fn_T('mapStepAlt', 'alt (m)')}</span>
+                        <ClssStepNumber p_role="map-step-alt" p_value={c_alt} p_step="1"
+                            p_title={fn_T('mapStepAltTip', 'altitude in metres')}
+                            p_onCommit={(v) => (c_isTakeoff ? fn_patch({ alt: v }) : fn_setPos(2, v))} />
+                    </div>)}
+                {c_step.nav !== 'rtl' && (
+                    <div className="ws-field">
+                        <span className="ws-flabel">{fn_T('mapStepFrame', 'Frame')}</span>
+                        <select className="form-select form-select-sm"
+                            data-role="map-step-frame"
+                            title={fn_T('mapStepFrameTip', 'altitude frame: relative to home, absolute, or above terrain')}
+                            value={c_step.frame ?? 'rel'}
+                            onChange={(e) => fn_patch({ frame: e.target.value })}>
+                            {C_FRAMES.map((f) => <option key={'fr' + f} value={f}>{f}</option>)}
+                        </select>
+                    </div>)}
+            </div>
             <ClssStepEmits key={`${c_sel.role}.${c_sel.mission}.${c_step.id}`}
                 p_op={p_state.op} p_role={c_sel.role} p_mission={c_sel.mission}
                 p_index={c_index} p_steps={c_steps} />
