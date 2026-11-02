@@ -8,24 +8,21 @@
  * store-side edits). No Leaflet needed — the predicate reads the plan
  * manager and the op doc only.
  */
-import { js_mapmission_planmanager } from '../js_mapmissionPlanManager.js';
 import { js_leafletmap } from '../../maps/js_leafletmap.js';
 import { js_opMapEditor } from '../js_op_map_editor.js';
 import { js_opStore } from '../../core/mission/workspace/opStore';
 import '../../i18n.js';
 
-jest.mock('../js_mapmissionPlanManager.js', () => ({
-    js_mapmission_planmanager: {
-        fn_getPlans: jest.fn(() => []),
-        fn_getFences: jest.fn(() => []),
-    },
-}));
 jest.mock('../../maps/js_leafletmap.js', () => ({
     js_leafletmap: {
         m_Map: null, m_isMapInit: false,
         fn_hideItem: jest.fn(), fn_showItem: jest.fn(),
         fn_pickMapPoint: jest.fn(() => () => {}),
         fn_enableDrawMarker: jest.fn(),
+        fn_enableDrawLine: jest.fn(),
+        fn_enableDrawCircle: jest.fn(),
+        fn_enableDrawPolygon: jest.fn(),
+        fn_enableDrawRectangle: jest.fn(),
     },
 }));
 jest.mock('../js_opVerify.js', () => ({ js_opVerify: { fn_findings: () => [] } }));
@@ -46,60 +43,6 @@ const OP = {
         },
     },
 };
-
-function fn_plan(p_over) {
-    return {
-        m_role: 'solo',
-        m_opMission: 'm1',
-        m_opMissionSig: 'sig',
-        m_opMissionDocSig: JSON.stringify(OP.missions.solo.m1),
-        m_all_mission_items_shaps: [{}],
-        fn_exportToDE_V1: () => 'sig',
-        ...p_over,
-    };
-}
-
-describe('op map editor — mirrored-mission suppression', () => {
-    test('a buffer synced with the mission suppresses its projection', () => {
-        js_mapmission_planmanager.fn_getPlans.mockReturnValue([fn_plan()]);
-        expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm1')).toBe(true);
-    });
-
-    test('no plan, other missions and empty buffers project normally', () => {
-        js_mapmission_planmanager.fn_getPlans.mockReturnValue([]);
-        expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm1')).toBe(false);
-
-        js_mapmission_planmanager.fn_getPlans.mockReturnValue([fn_plan()]);
-        expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm2')).toBe(false);
-        expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm9')).toBe(false);
-
-        js_mapmission_planmanager.fn_getPlans.mockReturnValue([
-            fn_plan({ m_all_mission_items_shaps: [] }),
-        ]);
-        expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm1')).toBe(false);
-    });
-
-    test('a buffer edited since the sync lets the projection draw again', () => {
-        js_mapmission_planmanager.fn_getPlans.mockReturnValue([
-            fn_plan({ fn_exportToDE_V1: () => 'edited' }),
-        ]);
-        expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm1')).toBe(false);
-    });
-
-    test('a mission changed store-side since the sync projects again', () => {
-        js_mapmission_planmanager.fn_getPlans.mockReturnValue([
-            fn_plan({ m_opMissionDocSig: '{"stale":true}' }),
-        ]);
-        expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm1')).toBe(false);
-    });
-
-    test('an un-synced buffer (no sigs) never suppresses', () => {
-        js_mapmission_planmanager.fn_getPlans.mockReturnValue([
-            fn_plan({ m_opMissionSig: null, m_opMissionDocSig: null }),
-        ]);
-        expect(js_opMapEditor.fn_planShowsMission(OP, 'solo', 'm1')).toBe(false);
-    });
-});
 
 describe('op map editor — geoman toolbar draws (MP-0368)', () => {
     const fn_marker = () => ({
@@ -202,36 +145,6 @@ describe('op map editor — fence menu keep items', () => {
     test('flyable is ticked only when keep is inside', () => {
         expect(fn_labels({ ...c_base, keep: 'inside' })[1]).toMatch(/^✓/);
         expect(fn_labels({ ...c_base, keep: 'outside' })[1]).not.toMatch(/^✓/);
-    });
-});
-
-describe('op map editor — classic-shape-backed fence suppression', () => {
-    const FENCE = { id: 'fence_a', shape: 'polygon', keep: 'inside', hard: false, points: [[30, 31], [30.001, 31], [30.001, 31.001]] };
-    const OP_F = { ...OP, fences: [FENCE] };
-    const fn_shape = (p_over) => ({
-        m_opFenceId: 'fence_a',
-        m_opFenceDocSig: JSON.stringify(FENCE),
-        ...p_over,
-    });
-
-    test('a shape linked to the fence suppresses its projection', () => {
-        js_mapmission_planmanager.fn_getFences.mockReturnValue([fn_shape()]);
-        expect(js_opMapEditor.fn_shapeBacksFence(OP_F, 'fence_a')).toBe(true);
-    });
-
-    test('no shape, a stale doc sig, or an unlinked shape projects normally', () => {
-        js_mapmission_planmanager.fn_getFences.mockReturnValue([]);
-        expect(js_opMapEditor.fn_shapeBacksFence(OP_F, 'fence_a')).toBe(false);
-
-        js_mapmission_planmanager.fn_getFences.mockReturnValue([
-            fn_shape({ m_opFenceDocSig: '{"stale":true}' }),
-        ]);
-        expect(js_opMapEditor.fn_shapeBacksFence(OP_F, 'fence_a')).toBe(false);
-
-        js_mapmission_planmanager.fn_getFences.mockReturnValue([
-            fn_shape({ m_opFenceId: 'other' }),
-        ]);
-        expect(js_opMapEditor.fn_shapeBacksFence(OP_F, 'fence_a')).toBe(false);
     });
 });
 

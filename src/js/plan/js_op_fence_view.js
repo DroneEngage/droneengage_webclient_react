@@ -108,9 +108,6 @@ class COpFenceView {
         this.m_retries = 0;
         for (const c_fence of c_fences) {
             if (c_fence === null || typeof c_fence !== 'object') continue;
-            // a classic shape still mirroring this fence already draws
-            // it (card edits sync through m_opFenceId) — no dashed twin
-            if (js_opMapEditor.fn_shapeBacksFence(js_operation.m_operation, c_fence.id) === true) continue;
             this.fn_drawFence(c_fence);
         }
     }
