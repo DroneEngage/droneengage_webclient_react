@@ -238,6 +238,7 @@ export function ClssMapStepPanel({ p_state, p_embedded }) {
                     p_focus={m_dialog.focus}
                     p_onChange={(p_next) => fn_patch({ actions: p_next })}
                     p_emits={c_emits}
+                    p_op={p_state.op}
                     p_declaredEvents={c_declaredEvents}
                     p_signalFocus={m_dialog.signal}
                     p_onAddEmit={fn_addEmit}

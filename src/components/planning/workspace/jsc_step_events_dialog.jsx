@@ -40,7 +40,7 @@
  * p_onRemoveEmit — fn(stepIndex): delete that emit step
  * p_onClose      — fn() closes the dialog
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 import i18n from '../../../js/i18n.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
@@ -49,6 +49,9 @@ import {
     fn_registryFromStub, fn_registryFromUnitCaps,
 } from '../../../js/core/mission/capRegistry';
 import { PHASE1_EVENT_NAMES } from '../../../js/core/mission/capabilities.stub';
+import {
+    fn_opListeners, fn_opListenerSelfTrigger,
+} from '../../../js/core/mission/graph/opListeners';
 import { fn_capActionHidden } from '../../../js/config/js_siteConfig.js';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
 
@@ -102,6 +105,10 @@ export function ClssStepEventsDialog(p_props) {
     const c_registry = p_props.p_registry ?? fn_registryFromStub();
     const c_emits = p_props.p_emits;
     const c_declared = p_props.p_declaredEvents ?? [];
+    /* MP-0415 — event name -> the missions waiting on it (recomputed
+     * when the op changes, so edits elsewhere update the lines). */
+    const c_listeners = useMemo(
+        () => fn_opListeners(p_props.p_op), [p_props.p_op]);
     // the signal picker's chosen declared event and the advanced name draft
     const [m_pick, setPick] = useState('');
     const [m_adv, setAdv] = useState('');
@@ -235,6 +242,32 @@ export function ClssStepEventsDialog(p_props) {
                                         title={fn_T('stepSignalRemoveTip', 'stop emitting this event here')}
                                         aria-label={fn_T('stepSignalRemoveTip', 'stop emitting this event here')}
                                         onClick={() => p_props.p_onRemoveEmit?.(p_e.index)}>✕</button>
+                                </div>
+                            );
+                        })}
+                        {c_emits.map((p_e, p_i) => {
+                            const c_ls = c_listeners[p_e.event] ?? [];
+                            const c_isCmd = c_registry.command?.(p_e.event) !== undefined;
+                            return (
+                                <div key={'sl' + p_i} data-role={`step-signal-listeners-${p_i}`}
+                                    className="mb-2 ms-1" style={{ fontSize: '12px' }}>
+                                    {c_ls.length === 0 && !c_isCmd && (
+                                        <span style={{ color: '#ffd43b' }} data-role="step-signal-nolistener">
+                                            {fn_T('stepSignalNoListener', '⚠ nothing waits for this signal')}
+                                        </span>)}
+                                    {c_ls.length === 0 && c_isCmd && (
+                                        <span style={{ color: C_COLORS.muted }} data-role="step-signal-cmd">
+                                            {fn_T('stepSignalIsCommand', 'a module command — it runs on the drone itself')}
+                                        </span>)}
+                                    {c_ls.map((l, li) => (
+                                        <span key={'ls' + li} data-role="step-signal-listener"
+                                            className="me-2" style={{ color: C_COLORS.muted }}>
+                                            {l.label}
+                                            {fn_opListenerSelfTrigger(p_props.p_op, l, p_e.event) && (
+                                                <span data-role="step-signal-selftrigger" style={{ color: '#ffd43b' }}
+                                                    title={fn_T('stepSignalSelfTrigger', 'this gate waits for the event that started its mission — it never releases')}>
+                                                    {' ⚠'}</span>)}
+                                        </span>))}
                                 </div>
                             );
                         })}

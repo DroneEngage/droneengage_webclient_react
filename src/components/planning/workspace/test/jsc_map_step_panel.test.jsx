@@ -293,6 +293,35 @@ describe('ClssMapStepPanel', () => {
             expect(c_h2).toBe(c_h1);
         });
 
+        test('the listener line updates when a listener is added or removed (MP-0415)', () => {
+            fn_select('w1');
+            fn_open();
+            fn_typeSignal('wp1.reached');
+            fn_addSignal();
+            expect(m_view.querySelector('[data-role="step-signal-nolistener"]')).not.toBeNull();
+            // a mission triggered by the signal appears as a listener
+            const c_op = fn_op();
+            act(() => {
+                js_opStore.fn_dispatch({ type: 'commit', op: {
+                    ...c_op,
+                    missions: {
+                        ...c_op.missions,
+                        solo: {
+                            ...c_op.missions.solo,
+                            watch: { trigger: { event: 'wp1.reached' }, end: 'hold', steps: [
+                                { id: 'w', nav: 'wp', pos: [30, 31, 40] }] },
+                        },
+                    },
+                } });
+            });
+            expect(m_view.querySelector('[data-role="step-signal-listener"]')).not.toBeNull();
+            expect(m_view.querySelector('[data-role="step-signal-nolistener"]')).toBeNull();
+            act(() => {
+                js_opStore.fn_dispatch({ type: 'commit', op: c_op });
+            });
+            expect(m_view.querySelector('[data-role="step-signal-nolistener"]')).not.toBeNull();
+        });
+
         test('a reserved name is refused and changes nothing', () => {
             fn_select('w1');
             const c_before = fn_op();

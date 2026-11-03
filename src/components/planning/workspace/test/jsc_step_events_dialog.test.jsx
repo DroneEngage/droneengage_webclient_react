@@ -178,4 +178,45 @@ describe('ClssStepEventsDialog — signals section (MP-0414)', () => {
         expect(m_view.querySelector('[data-role="step-signal-advanced-add"]').disabled).toBe(true);
         expect(m_view.querySelector('[data-role="step-signal-advanced-err"]')).not.toBeNull();
     });
+
+    describe('listener lines (MP-0415)', () => {
+        const OP = {
+            fileType: 'de_operation', schema: 'de.operation/2', op: 't',
+            roles: { solo: { count: 1, vehicle: 'copter' }, mast: { count: 1, vehicle: 'static' } },
+            events: { 'area.ss': {} },
+            missions: {
+                solo: {
+                    fly: { trigger: 'op.start', end: 'hold', steps: [
+                        { id: 'to', nav: 'takeoff', alt: 20 },
+                        { id: 'e1', emit: 'area.ss' }] },
+                    chase: { trigger: { event: 'area.ss' }, end: 'hold', steps: [
+                        { id: 'w', nav: 'wp', pos: [30, 31, 40] }] },
+                },
+                mast: {
+                    watch: { trigger: { event: 'area.ss' }, end: 'hold', steps: [
+                        { id: 'g', gate: { event: 'area.ss' }, timeout: 10, on_timeout: 'end' }] },
+                },
+            },
+        };
+        const EMIT_SS = [{ index: 2, event: 'area.ss' }];
+
+        test('a flight trigger and a sensor gate are named; a self-trigger gate is flagged', () => {
+            fn_render({ p_step: { id: 'w1', actions: [] }, p_op: OP, p_emits: EMIT_SS });
+            const c_l = m_view.querySelectorAll('[data-role="step-signal-listener"]');
+            const c_txt = [...c_l].map((e) => e.textContent).join(' ');
+            expect(c_txt).toContain('solo.chase');
+            expect(c_txt).toContain('mast.watch');
+            expect(m_view.querySelector('[data-role="step-signal-selftrigger"]')).not.toBeNull();
+        });
+
+        test('an unheard signal warns; a module command does not', () => {
+            fn_render({ p_step: { id: 'w1', actions: [] }, p_op: OP,
+                p_emits: [{ index: 2, event: 'nothing.hears' }] });
+            expect(m_view.querySelector('[data-role="step-signal-nolistener"]')).not.toBeNull();
+            fn_render({ p_step: { id: 'w1', actions: [] }, p_op: OP,
+                p_emits: [{ index: 2, event: 'gpio.strobe.on' }] });
+            expect(m_view.querySelector('[data-role="step-signal-nolistener"]')).toBeNull();
+            expect(m_view.querySelector('[data-role="step-signal-cmd"]')).not.toBeNull();
+        });
+    });
 });
