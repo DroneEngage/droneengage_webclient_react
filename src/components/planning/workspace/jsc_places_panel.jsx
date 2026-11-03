@@ -595,6 +595,37 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
             }, 'YES', 'bg-danger txt-theme-aware');
     };
 
+    /** 'fence_1', 'fence_2', … — first free fence id. */
+    const fn_newFenceId = (p_fences) => {
+        let i = 1;
+        while ((p_fences ?? []).some((f) => f?.id === `fence_${i}`)) i += 1;
+        return `fence_${i}`;
+    };
+
+    /** MP-0408 — a fence that references the place (never baked
+     *  geometry): keep_out hints default keep 'outside', others 'inside'. */
+    const fn_makeFence = (p_name) => {
+        const c_op = fn_op();
+        const c_place = c_places[p_name];
+        if (c_op === null || c_place === undefined || c_place.type === 'point') return;
+        js_opStore.fn_dispatch({
+            type: 'setFence',
+            fence: {
+                id: fn_newFenceId(c_op.fences), place: `@${p_name}`,
+                keep: c_place.hint === 'keep_out' ? 'outside' : 'inside',
+                hard: false,
+            },
+        });
+    };
+
+    /** MP-0408 — op.area as a '@name' ref through the store commit path
+     *  (the validator/resolve already accept it). */
+    const fn_useAsArea = (p_name) => {
+        const c_op = fn_op();
+        if (c_op === null || c_places[p_name]?.type !== 'polygon') return;
+        js_opStore.fn_dispatch({ type: 'commit', op: { ...c_op, area: `@${p_name}` } });
+    };
+
     const fn_repick = (p_name) => {
         m_map.pickTarget = p_name;
         setArmedPick(p_name);   // DE-0014 — show the armed strip
@@ -776,6 +807,20 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                                         title={fn_T('placeRepickTip', 'click the map to move this point')}
                                         onClick={() => fn_repick(c_name)}>
                                         <i className="bi bi-pin-map"></i></button>)}
+                                {c_place.type !== 'point' && (
+                                    <button type="button"
+                                        className="btn btn-outline-warning btn-sm"
+                                        data-role="place-fence"
+                                        title={fn_T('placeMakeFenceTip', "create a fence linked to this place — 'keep outside' when the hint is keep_out")}
+                                        onClick={() => fn_makeFence(c_name)}>
+                                        {fn_T('placeMakeFence', 'fence')}</button>)}
+                                {c_place.type === 'polygon' && (
+                                    <button type="button"
+                                        className="btn btn-outline-warning btn-sm"
+                                        data-role="place-area"
+                                        title={fn_T('placeUseAreaTip', 'use this polygon as the operation area')}
+                                        onClick={() => fn_useAsArea(c_name)}>
+                                        {fn_T('placeUseArea', 'op area')}</button>)}
                             </div>
                             <div className="ws-place-cell">
                                 <button type="button" className="btn btn-outline-danger btn-sm"

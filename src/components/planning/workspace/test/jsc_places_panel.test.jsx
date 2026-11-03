@@ -251,3 +251,50 @@ test("a 'route' place from an older file shows 'Line' on its row (MP-0406)", () 
     expect(h.el.querySelector('[data-place="track"] [data-role="place-type"]').textContent).toBe('Line');
     act(() => h.root.unmount());
 });
+
+test("'fence' on a polygon/line row links a fence with place only (MP-0408)", () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-fence"]')); });
+    const c_f = js_opStore.fn_getSnapshot().op.fences;
+    expect(c_f).toHaveLength(1);
+    expect(c_f[0].place).toBe('@yard');
+    expect(c_f[0].keep).toBe('inside');
+    expect(c_f[0].shape).toBeUndefined();
+    expect(c_f[0].points).toBeUndefined();
+    // a point row offers no fence button
+    expect(h.el.querySelector('[data-place="spare_pt"] [data-role="place-fence"]')).toBeNull();
+    act(() => h.root.unmount());
+});
+
+test("a keep_out hint makes the linked fence keep 'outside' (MP-0408)", () => {
+    const c_op = JSON.parse(JSON.stringify(C_OP));
+    c_op.places.yard.hint = 'keep_out';
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-fence"]')); });
+    expect(js_opStore.fn_getSnapshot().op.fences[0].keep).toBe('outside');
+    act(() => h.root.unmount());
+});
+
+test("'op area' on a polygon row sets op.area to '@name' (MP-0408)", () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-area"]')); });
+    expect(js_opStore.fn_getSnapshot().op.area).toBe('@yard');
+    // non-polygon rows offer no area button
+    expect(h.el.querySelector('[data-place="spare_pt"] [data-role="place-area"]')).toBeNull();
+    act(() => h.root.unmount());
+});
+
+test('a place linked by a fence cannot be deleted — the refusal shows (MP-0408)', () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-fence"]')); });
+    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-delete"]')); });
+    expect(h.el.querySelector('[data-place="yard"]')).not.toBeNull();
+    const c_ref = h.el.querySelector('[data-role="places-refusal"]');
+    expect(c_ref).not.toBeNull();
+    expect(c_ref.textContent).toContain('yard');
+    act(() => h.root.unmount());
+});
