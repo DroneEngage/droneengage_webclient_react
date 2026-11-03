@@ -114,23 +114,25 @@ function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_viewOp, p_roles, 
                     onClick={(e) => { e.stopPropagation(); p_onToggle(); }}>
                     <i className={'bi ' + (c_showEditor ? 'bi-chevron-down' : 'bi-chevron-right')}></i>
                 </button>
+                {/* DE-0058 — prev+next sit together left of the label so
+                    a long step id (corridor_1_lane1_b) never moves them */}
                 {c_nav.length > 0 && (
                     <button type="button" className="btn btn-outline-info btn-sm"
                         data-role="mission-step-prev" disabled={c_prev === undefined}
                         title={fn_T('mapMissionPrevTip', 'previous waypoint')}
                         onClick={(e) => { e.stopPropagation(); p_onStep(c_prev); }}>
                         <i className="bi bi-chevron-double-left"></i></button>)}
-                <span className="ws-mission-step" data-role="mission-step">
-                    {c_cur !== null
-                        ? `${c_cur.index + 1}. ${c_cur.id}`
-                        : fn_T('mapMissionSteps', '{{n}} steps', { n: c_nav.length })}
-                </span>
                 {c_nav.length > 0 && (
                     <button type="button" className="btn btn-outline-info btn-sm"
                         data-role="mission-step-next" disabled={c_next === undefined}
                         title={fn_T('mapMissionNextTip', 'next waypoint')}
                         onClick={(e) => { e.stopPropagation(); p_onStep(c_next); }}>
                         <i className="bi bi-chevron-double-right"></i></button>)}
+                <span className="ws-mission-step" data-role="mission-step">
+                    {c_cur !== null
+                        ? `${c_cur.index + 1}. ${c_cur.id}`
+                        : fn_T('mapMissionSteps', '{{n}} steps', { n: c_nav.length })}
+                </span>
                 {c_cur !== null && <span className="text-muted">{c_cur.nav}</span>}
                 <select className="form-select form-select-sm ws-mission-role ms-auto"
                     data-role="mission-role"

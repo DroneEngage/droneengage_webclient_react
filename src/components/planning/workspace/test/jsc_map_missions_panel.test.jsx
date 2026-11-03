@@ -269,3 +269,12 @@ describe('mission delete (row trash button)', () => {
     });
 });
 
+
+test('DE-0058 — prev and next sit adjacent before the step label', () => {
+    fn_pick('m1', 'w1');
+    const c_prev = fn_in('solo.m1', 'mission-step-prev');
+    const c_next = fn_in('solo.m1', 'mission-step-next');
+    const c_label = fn_in('solo.m1', 'mission-step');
+    expect(c_prev.nextElementSibling).toBe(c_next);
+    expect(c_next.nextElementSibling).toBe(c_label);
+});
