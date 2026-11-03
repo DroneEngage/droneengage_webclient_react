@@ -33,6 +33,7 @@ import type {
 } from '../types';
 import type { Finding } from '../verify/types';
 import { fn_opHash } from '../packageHash';
+import { fn_renamePlaceRefs } from '../places/usage';
 import type { RoleBinding } from '../deploy/deployTypes';
 import {
     fn_deployWizardInitial, fn_deploySanitizeBinding, fn_deployBindingEqual,
@@ -195,6 +196,12 @@ export type OpAction =
      * pointing across roles is refused by the re-validation.
      */
     | { type: 'moveMissionToRole'; role: string; id: string; to: string }
+    /** rename a place and repoint every '@name' link, drafts too — one undo. */
+    | { type: 'renamePlace'; name: string; to: string }
+    /** move a step to another mission, draft or document — one undo; the selection follows. */
+    | { type: 'moveStepToMission'; role: string; mission: string; index: number; toRole: string; toMission: string }
+    /** keep only this step, the takeoff steps and a final rtl — one undo. */
+    | { type: 'replaceMissionSteps'; role: string; mission: string; index: number }
     /**
      * Drop a detached draft (role is always CONST_DETACHED_ROLE — doc
      * missions keep the legacy js_operation.fn_deleteMission path).
@@ -309,7 +316,7 @@ const C_RUN_VIEW_BLOCKED = new Set<OpAction['type']>([
     'newFromTemplate', 'commit', 'setRoleField', 'deleteRole', 'addMission',
     'updateMission', 'moveMission', 'moveMissionToRole', 'deleteMission', 'setMissionPhase', 'setEnd',
     'setHandler', 'moveStep', 'addStep', 'deleteStep', 'updateStep',
-    'setEvent', 'setPhase', 'setArea', 'setFence',
+    'setEvent', 'setPhase', 'setArea', 'setFence', 'renamePlace', 'moveStepToMission', 'replaceMissionSteps',
     'undo', 'redo', 'markSaved',
 ]);
 
@@ -326,6 +333,12 @@ function fn_mergeFile(p_file: OpFileRef, p_patch: OpFilePatch | undefined): OpFi
         else c_out.cloud_id = p_patch.cloud_id;
     }
     return c_out;
+}
+
+/** where an appended step goes: before a final rtl, which stays last. */
+function fn_appendIndex(p_steps: Step[]): number {
+    const c_last = p_steps[p_steps.length - 1] as { nav?: string } | undefined;
+    return c_last?.nav === 'rtl' ? p_steps.length - 1 : p_steps.length;
 }
 
 /** a failed dispatch — the shared {ok:false, errors, warnings} shape. */
@@ -1094,6 +1107,76 @@ export class ClssOpStore {
         return { op: c_out };
     }
 
+    private fn_reduceMoveStepToMission(p_a: Extract<OpAction, { type: 'moveStepToMission' }>): ReduceOut {
+        const c_from = this.fn_missionSteps(p_a.role, p_a.mission);
+        if ('message' in c_from) return c_from;
+        const c_to = this.fn_missionSteps(p_a.toRole, p_a.toMission);
+        if ('message' in c_to) return c_to;
+        const c_path = `missions.${p_a.role}.${p_a.mission}.steps[${p_a.index}]`;
+        if (p_a.role === p_a.toRole && p_a.mission === p_a.toMission) {
+            return { path: c_path, message: 'the step is already in this mission' };
+        }
+        const c_step = c_from.steps[p_a.index];
+        if (c_step === undefined) return { path: c_path, message: 'step not found' };
+        // the id stays unless the target already uses it
+        const c_used = new Set(c_to.steps.map((s) => s.id));
+        let c_id = c_step.id as string;
+        for (let n = 2; c_used.has(c_id); ++n) c_id = `${c_step.id}_${n}`;
+        let c_op = this.m_state.op as Operation;
+        let c_det = this.m_state.detached;
+        const fn_put = (p_role: string, p_mission: string, p_mis: Mission, p_steps: Step[]) => {
+            const c_mis = { ...p_mis, steps: p_steps };
+            if (p_role === CONST_DETACHED_ROLE) {
+                c_det = { ...c_det, [p_mission]: c_mis };
+            } else {
+                c_op = { ...c_op, missions: { ...c_op.missions,
+                    [p_role]: { ...c_op.missions?.[p_role], [p_mission]: c_mis } } };
+            }
+        };
+        fn_put(p_a.role, p_a.mission, c_from.mis, c_from.steps.filter((_, i) => i !== p_a.index));
+        // like an appended waypoint: before a final rtl, which stays last
+        const c_next = [...c_to.steps];
+        c_next.splice(fn_appendIndex(c_next), 0, { ...c_step, id: c_id } as Step);
+        fn_put(p_a.toRole, p_a.toMission, c_to.mis, c_next);
+        return {
+            ...(c_op !== this.m_state.op ? { op: c_op } : {}),
+            ...(c_det !== this.m_state.detached ? { detached: c_det } : {}),
+        };
+    }
+
+    private fn_reduceReplaceMissionSteps(p_a: Extract<OpAction, { type: 'replaceMissionSteps' }>): ReduceOut {
+        const c_ctx = this.fn_missionSteps(p_a.role, p_a.mission);
+        if ('message' in c_ctx) return c_ctx;
+        const c_step = c_ctx.steps[p_a.index];
+        if (c_step === undefined) {
+            return { path: `missions.${p_a.role}.${p_a.mission}.steps[${p_a.index}]`, message: 'step not found' };
+        }
+        const c_nav = (s: Step) => (s as { nav?: string })?.nav;
+        const c_last = c_ctx.steps[c_ctx.steps.length - 1];
+        const c_steps = [
+            ...c_ctx.steps.filter((s) => s !== c_step && c_nav(s) === 'takeoff'),
+            c_step,
+            ...(c_last !== c_step && c_nav(c_last) === 'rtl' ? [c_last] : []),
+        ];
+        return this.fn_withSteps(c_ctx, p_a.role, p_a.mission, c_steps);
+    }
+
+    private fn_reduceRenamePlace(p_a: Extract<OpAction, { type: 'renamePlace' }>): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        if (c_op.places?.[p_a.name] === undefined) {
+            return { path: `places.${p_a.name}`, message: `no place '${p_a.name}'` };
+        }
+        if (!RE_ID.test(p_a.to)) {
+            return { path: 'places', message: `place name '${p_a.to}' must match ${RE_ID.source}` };
+        }
+        if (c_op.places[p_a.to] !== undefined) {
+            return { path: `places.${p_a.to}`, message: `place '${p_a.to}' already exists` };
+        }
+        const c_out = fn_renamePlaceRefs(c_op, this.m_state.detached, p_a.name, p_a.to);
+        return { op: c_out.op, detached: c_out.detached as Record<string, Mission> };
+    }
+
     private fn_reduceSetFence(p_a: Extract<OpAction, { type: 'setFence' }>): ReduceOut {
         const c_op: Operation = this.m_state.op
             ?? { fileType: 'de_operation', schema: 'de.operation/2', op: 'operation' };
@@ -1318,6 +1401,24 @@ export class ClssOpStore {
                 return this.fn_applyEdit(this.fn_reduceSetArea(p_action), {});
             case 'setFence':
                 return this.fn_applyEdit(this.fn_reduceSetFence(p_action), {});
+            case 'replaceMissionSteps':
+                return this.fn_applyEdit(this.fn_reduceReplaceMissionSteps(p_action), {});
+            case 'moveStepToMission': {
+                const c_res = this.fn_applyEdit(this.fn_reduceMoveStepToMission(p_action), {});
+                if (c_res.ok === true) {
+                    const c_ctx = this.fn_missionSteps(p_action.toRole, p_action.toMission);
+                    if (!('message' in c_ctx)) {
+                        this.m_state = { ...this.m_state, selection: {
+                            role: p_action.toRole, mission: p_action.toMission,
+                            step: c_ctx.steps[fn_appendIndex(c_ctx.steps) - 1].id as string,
+                        } };
+                        this.fn_emit();
+                    }
+                }
+                return c_res;
+            }
+            case 'renamePlace':
+                return this.fn_applyEdit(this.fn_reduceRenamePlace(p_action), {});
             case 'select':
                 this.m_state = { ...this.m_state, selection: { ...p_action.selection } };
                 this.fn_emit();

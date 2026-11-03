@@ -13,6 +13,7 @@
 
 /* eslint-disable testing-library/no-unnecessary-act */
 /* global globalThis */
+import { fn_do_modal_alert } from '../../../../js/app/js_main.js';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TextDecoder as NodeTextDecoder } from 'util';
@@ -38,7 +39,7 @@ jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
 
 // plain fn (CRA's resetMocks strips jest.fn impls): a delete confirm says yes
 jest.mock('../../../../js/app/js_main.js', () => ({
-    fn_do_modal_alert: () => {},
+    fn_do_modal_alert: jest.fn(),
     fn_do_modal_confirmation: (_title, _body, cb) => cb(true),
 }));
 
@@ -101,26 +102,75 @@ function fn_type(p_el, p_v) {
     p_el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-test('deleting a still-referenced place is refused and the refusal is shown', () => {
+function fn_pickFence(p_h, p_place, p_keep) {
+    act(() => {
+        const c_el = p_h.el.querySelector(`[data-place="${p_place}"] [data-role="place-fence"]`);
+        c_el.value = p_keep;
+        c_el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+}
+
+test('deleting a place in use shows its links and changes nothing', () => {
     act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
     const h = fn_mount();
+    fn_do_modal_alert.mockClear();
     act(() => { fn_click(h.el.querySelector('[data-place="home_pad"] [data-role="place-delete"]')); });
-    // the row survives and the refusal strip carries the store's message
     expect(h.el.querySelector('[data-place="home_pad"]')).not.toBeNull();
-    const c_ref = h.el.querySelector('[data-role="places-refusal"]');
-    expect(c_ref).not.toBeNull();
-    expect(c_ref.textContent).toContain('home_pad');
+    expect(fn_do_modal_alert).toHaveBeenCalledTimes(1);
+    expect(fn_do_modal_alert.mock.calls[0][1]).toContain("'home_pad' is in use");
+    expect(fn_do_modal_alert.mock.calls[0][1]).not.toContain('E_PLACE');
     act(() => h.root.unmount());
 });
 
-test('deleting an unreferenced place commits and clears a shown refusal', () => {
+test('deleting an unreferenced place commits', () => {
     act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
     const h = fn_mount();
-    act(() => { fn_click(h.el.querySelector('[data-place="home_pad"] [data-role="place-delete"]')); });
-    expect(h.el.querySelector('[data-role="places-refusal"]')).not.toBeNull();
     act(() => { fn_click(h.el.querySelector('[data-place="spare_pt"] [data-role="place-delete"]')); });
     expect(h.el.querySelector('[data-place="spare_pt"]')).toBeNull();
+    act(() => h.root.unmount());
+});
+
+test('rename repoints the links in one undo; a taken name is refused in plain words', () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    fn_pickFence(h, 'yard', 'inside');
+    const fn_blurName = (p_place, p_name) => act(() => {
+        const c_el = h.el.querySelector(`[data-place="${p_place}"] [data-role="place-name"]`);
+        c_el.value = p_name;
+        c_el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+    fn_blurName('yard', 'spare_pt');
+    expect(h.el.querySelector('[data-role="places-refusal"]').textContent).toContain("'spare_pt' already exists");
+    fn_blurName('yard', 'Zone');
+    expect(js_opStore.fn_getSnapshot().op.places.zone).toBeDefined();
+    expect(js_opStore.fn_getSnapshot().op.fences[0].place).toBe('@zone');
     expect(h.el.querySelector('[data-role="places-refusal"]')).toBeNull();
+    act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+    expect(js_opStore.fn_getSnapshot().op.fences[0].place).toBe('@yard');
+    act(() => h.root.unmount());
+});
+
+test('the used by line names each link and its behaviour', () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    const fn_uses = () => h.el.querySelector('[data-place="yard"] [data-role="place-uses"]');
+    expect(fn_uses()).toBeNull();
+    fn_pickFence(h, 'yard', 'outside');
+    expect(fn_uses().textContent).toContain('fence_1: keep out');
+    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-area"]')); });
+    expect(fn_uses().textContent).toContain('operation area');
+    act(() => h.root.unmount());
+});
+
+test('the hint list has no keep_out, and an old file loads without it', () => {
+    const c_op = JSON.parse(JSON.stringify(C_OP));
+    c_op.places.yard.hint = 'keep_out';
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op, file: { name: 't' }, dirty: false }); });
+    expect(js_opStore.fn_getSnapshot().op.places.yard.hint).toBeUndefined();
+    expect(js_opStore.fn_getSnapshot().dirty).toBe(false);
+    const h = fn_mount();
+    const c_options = [...h.el.querySelectorAll('[data-place="yard"] [data-role="place-hint"] option')].map((o) => o.value);
+    expect(c_options).not.toContain('keep_out');
     act(() => h.root.unmount());
 });
 
@@ -267,7 +317,7 @@ test("a 'route' place from an older file shows 'Line' on its row (MP-0406)", () 
 test("'fence' on a polygon/line row links a fence with place only (MP-0408)", () => {
     act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
     const h = fn_mount();
-    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-fence"]')); });
+    fn_pickFence(h, 'yard', 'inside');
     const c_f = js_opStore.fn_getSnapshot().op.fences;
     expect(c_f).toHaveLength(1);
     expect(c_f[0].place).toBe('@yard');
@@ -279,13 +329,12 @@ test("'fence' on a polygon/line row links a fence with place only (MP-0408)", ()
     act(() => h.root.unmount());
 });
 
-test("a keep_out hint makes the linked fence keep 'outside' (MP-0408)", () => {
-    const c_op = JSON.parse(JSON.stringify(C_OP));
-    c_op.places.yard.hint = 'keep_out';
-    act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op, file: { name: 't' }, dirty: false }); });
+test("the fence list sets the keep of the new fence (MP-0408)", () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
     const h = fn_mount();
-    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-fence"]')); });
-    expect(js_opStore.fn_getSnapshot().op.fences[0].keep).toBe('outside');
+    fn_pickFence(h, 'yard', 'outside');
+    fn_pickFence(h, 'yard', 'inside');
+    expect(js_opStore.fn_getSnapshot().op.fences.map((f) => f.keep)).toEqual(['outside', 'inside']);
     act(() => h.root.unmount());
 });
 
@@ -299,15 +348,14 @@ test("'op area' on a polygon row sets op.area to '@name' (MP-0408)", () => {
     act(() => h.root.unmount());
 });
 
-test('a place linked by a fence cannot be deleted — the refusal shows (MP-0408)', () => {
+test('a place linked by a fence cannot be deleted (MP-0408)', () => {
     act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
     const h = fn_mount();
-    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-fence"]')); });
+    fn_pickFence(h, 'yard', 'inside');
+    fn_do_modal_alert.mockClear();
     act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-delete"]')); });
     expect(h.el.querySelector('[data-place="yard"]')).not.toBeNull();
-    const c_ref = h.el.querySelector('[data-role="places-refusal"]');
-    expect(c_ref).not.toBeNull();
-    expect(c_ref.textContent).toContain('yard');
+    expect(fn_do_modal_alert.mock.calls[0][1]).toContain('fence_1: stay in');
     act(() => h.root.unmount());
 });
 

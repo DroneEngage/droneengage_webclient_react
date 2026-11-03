@@ -26,6 +26,7 @@ import i18n from '../i18n.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_leafletmap } from '../maps/js_leafletmap.js';
+import { fn_opWithDetached } from '../core/mission/workspace/mapProjection';
 import { js_operation } from './js_operation.js';
 import { js_opStore } from '../core/mission/workspace/opStore';
 import { js_opDeploy } from './js_opDeploy.js';
@@ -36,7 +37,7 @@ import {
     fn_patternVertexPatch, fn_patternInsertVertex, fn_patternDeleteVertex,
     fn_patternCenterPatch, fn_patternRadiusPatch, fn_patternHeadingPatch,
     fn_patternAnchor, fn_patternFootprintRect, fn_patternHeading,
-    fn_patternStepFor, fn_patternGate, fn_patternStep,
+    fn_patternStepFor, fn_patternGate, fn_patternStep, fn_patternOverlap,
     PATTERN_DRAW_SHAPE,
 } from '../core/mission/workspace/patternProjection';
 
@@ -52,6 +53,10 @@ export function fn_patternCameraDefaults() {
         if (c_raw === null) return null;
         const c_v = JSON.parse(c_raw);
         if (c_v === null || typeof c_v !== 'object') return null;
+        // a value saved before the overlap conversion must not reach a new step
+        for (const c_key of ['side_overlap', 'front_overlap']) {
+            if (typeof c_v[c_key] === 'number') c_v[c_key] = fn_patternOverlap(c_v[c_key]);
+        }
         return c_v;
     } catch (e) {
         return null;
@@ -297,7 +302,7 @@ class ClssPatternLayer {
             };
         }
         if (c_shape === null) return;
-        const c_op = js_operation.m_operation;
+        const c_op = this.fn_viewOp();
         const c_sel = js_opStore.fn_getSnapshot().selection;
         const c_gate = fn_patternGate(c_op, c_sel);
         if (c_gate.ok !== true) return;
@@ -387,6 +392,11 @@ class ClssPatternLayer {
      *  Dispatch + step lookup                                         *
      * -------------------------------------------------------------- */
 
+    /** the document plus the draft missions, which hold patterns too. */
+    fn_viewOp() {
+        return fn_opWithDetached(js_operation.m_operation, js_opStore.fn_getSnapshot().detached);
+    }
+
     fn_dispatch(p_action) {
         return (typeof this.m_dispatch === 'function')
             ? this.m_dispatch(p_action)
@@ -394,7 +404,7 @@ class ClssPatternLayer {
     }
 
     fn_stepAt(p_role, p_mid, p_index) {
-        const c_s = js_operation.m_operation?.missions?.[p_role]?.[p_mid]?.steps;
+        const c_s = this.fn_viewOp()?.missions?.[p_role]?.[p_mid]?.steps;
         const c_step = (Array.isArray(c_s) && c_s[p_index] !== undefined) ? c_s[p_index] : null;
         return fn_patternStep(c_step);
     }
@@ -909,7 +919,7 @@ class ClssPatternLayer {
     /** centre the map on a pattern (a findings-row click target). */
     fn_focus(p_role, p_mid, p_index) {
         const c_map = js_leafletmap.m_Map;
-        const c_op = js_operation.m_operation;
+        const c_op = this.fn_viewOp();
         if (c_map === null || c_map === undefined || c_op === null) return;
         const c_mission = c_op.missions?.[p_role]?.[p_mid];
         const c_draw = fn_patternDraw(c_op, p_role, p_mid, p_index);

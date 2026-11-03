@@ -34,7 +34,7 @@ const SITE: Site = {
         home_pad:     { type: 'point',    hint: 'home',     pos: [-35.363, 149.165, 0] },
         yard:         { type: 'circle',   hint: 'patrol',
                         center: [-35.3625, 149.166], radius_m: 80 },
-        fence_line:   { type: 'polyline', hint: 'keep_out',
+        fence_line:   { type: 'polyline', hint: 'patrol',
                         points: [[-35.364, 149.164], [-35.361, 149.167]] },
         perimeter_rd: { type: 'route',    hint: 'patrol',
                         points: [[-35.363, 149.165], [-35.361, 149.166], [-35.362, 149.168]] },

@@ -144,6 +144,7 @@
     border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 .ws-place-cell:last-child { padding-right: 0; justify-content: flex-end; }
+.ws-place-uses { grid-column: 1 / -1; padding: 0 0 6px 2px; font-size: 11px; }
 /* the kind badge is one width for every row — sized for 'polyline' */
 .ws-place-type { width: 76px; text-align: center; }
 

@@ -87,8 +87,10 @@ place may serve them, and the resolve pass substitutes its plain points
 `role.launch.area` is still deferred. Place kinds: `point` (`pos`),
 `polygon` / `polyline` (`points`;
 `route` is a legacy alias of polyline — old files read the same), `circle` (`center` + `radius_m`); hints are
-advisory only (`home`, `pad`, `keep_out`, `patrol`, `search`,
-`staging`). A declaration marked `"placeholder": true` carries
+advisory only (`home`, `pad`, `patrol`, `search`, `staging`). A place
+has no behaviour of its own: what links to it decides. A keep-out area
+is a fence with `keep: "outside"`; the old `keep_out` hint still
+validates and load drops it. A declaration marked `"placeholder": true` carries
 provisional geometry for editing — resolve refuses until it is bound.
 
 ### Reserved namespaces

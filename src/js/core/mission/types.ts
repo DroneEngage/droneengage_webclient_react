@@ -181,7 +181,8 @@ export type PlaceKind = 'point' | 'polygon' | 'polyline' | 'route' | 'circle';
 
 /**
  * MP-0297 — advisory hint vocabulary ($defs.placeHint): guides the LLM
- * site summary, panel styling/lock and 'offer as fence'. Never compiled.
+ * site summary and panel styling/lock. Never compiled. 'keep_out' is
+ * retired — old files stay valid and load drops it.
  */
 export type PlaceHint = 'home' | 'pad' | 'keep_out' | 'patrol' | 'search' | 'staging';
 

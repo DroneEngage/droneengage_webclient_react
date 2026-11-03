@@ -18,8 +18,7 @@ import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
 import { js_patternLayer } from '../../../js/plan/js_pattern_layer.js';
-import { js_surveyManager } from '../../../js/plan/js_survey_manager.js';
-import { fn_mapArea, fn_mapLayerLegend } from '../../../js/core/mission/workspace/mapProjection';
+import { fn_mapArea, fn_mapLayerLegend, fn_opWithDetached, CONST_DETACHED_ROLE } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_patternGate } from '../../../js/core/mission/workspace/patternProjection';
 import { ClssPatternPanel } from './jsc_pattern_panel.jsx';
 import { ClssMapMissionsPanel } from './jsc_map_missions_panel.jsx';
@@ -240,13 +239,14 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
     const c_canEdit = c_state.op !== null;
     const c_hasArea = fn_mapArea(c_state.op) !== null;
     // P6-03B — the Add-pattern gate (the tooltip names the refusal).
-    const c_patGate = fn_patternGate(c_state.op, c_state.selection);
+    const c_patOp = fn_opWithDetached(c_state.op, c_state.detached);
+    const c_patGate = fn_patternGate(c_patOp, c_state.selection);
     // the missions a pattern can go into (same gate, asked per mission) —
     // the picker below makes the selection reachable from the Map tab
     const c_patMissions = [];
-    for (const [c_role, c_ms] of Object.entries(c_state.op?.missions ?? {})) {
+    for (const [c_role, c_ms] of Object.entries(c_patOp?.missions ?? {})) {
         for (const c_mid of Object.keys(c_ms ?? {})) {
-            if (fn_patternGate(c_state.op, { role: c_role, mission: c_mid }).ok === true) {
+            if (fn_patternGate(c_patOp, { role: c_role, mission: c_mid }).ok === true) {
                 c_patMissions.push({ role: c_role, mission: c_mid });
             }
         }
@@ -273,8 +273,14 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                 <button type="button" className="btn btn-outline-warning"
                     data-role="map-draw-survey"
                     title={fn_T('mapDrawSurveyTip', 'draw a border and fill it with zigzag waypoints')}
-                    onClick={() => fn_arm(fn_T('mapGrpOperation', 'Operation'), fn_T('mapSurveyShort', 'survey'),
-                        () => js_surveyManager.fn_startDraw())}>
+                    onClick={() => {
+                        if (c_patGate.ok === true) {
+                            fn_arm(c_grpPattern, fn_T('mapSurveyShort', 'survey'),
+                                () => js_patternLayer.fn_startDraw('survey'));
+                        } else {
+                            fn_mapDiagLine([c_patGateTip]);
+                        }
+                    }}>
                     <i className="bi bi-grid-3x3-gap me-1"></i>{fn_T('mapSurveyShort', 'survey')}</button>
                 <ClssToolMenu p_role="map-menu-fence" p_cls="btn-outline-danger" p_icon="bi-pentagon" p_label={c_grpFence}>
                     <button type="button" className="dropdown-item"
@@ -311,7 +317,7 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                                 <option value="">{fn_T('mapPatternPickMission', 'into mission…')}</option>
                                 {c_patMissions.map((m) => (
                                     <option key={`pm-${m.role}-${m.mission}`} value={`${m.role}|${m.mission}`}>
-                                        {`${m.role} · ${m.mission}`}</option>))}
+                                        {`${m.role === CONST_DETACHED_ROLE ? fn_T('mapMissionUnassigned', '(unattached)') : m.role} · ${m.mission}`}</option>))}
                             </select>
                         </div>)}
                     {/* P6-03B — Add pattern: pick a kind, then draw its shape.

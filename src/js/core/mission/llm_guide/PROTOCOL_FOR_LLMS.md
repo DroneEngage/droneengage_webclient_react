@@ -94,6 +94,9 @@ The output is four artifacts, in this order:
 1. **The operation** — a complete `de.operation/2` JSON.
    - `places` holds declarations only: `{type, hint?}` (+ optional
      `placeholder:true` if the user hasn't drawn it yet). No geometry.
+     A place has no behaviour of its own: for a no-fly area, add a
+     fence with `place: "@name"` and `keep: "outside"`. Never use a
+     `keep_out` hint — it is retired and does nothing.
    - Every place use is a whole-value `"@name"`. Accepted slots:
      nav/gate/branch step `pos`, pattern `area`/`path`/`center`,
      `fences[].place`, `gen.params` fields of `pos`/`poly` shape

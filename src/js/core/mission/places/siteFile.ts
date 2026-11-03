@@ -22,6 +22,7 @@ import type { ValidationError } from '../validate';
 import { fn_makeDiag } from '../errors';
 import { fn_roundDeg, fn_roundM } from '../geo/geoCore';
 import type { PlaceHint, PlaceKind, Pos } from '../types';
+import { RETIRED_PLACE_HINT } from './places';
 
 /** File envelope — the literal markers a site file opens with. */
 export const SITE_FILE_TYPE = 'de_site';
@@ -208,7 +209,7 @@ export function fn_parseSite(p_input: unknown): SiteFileResult {
             if (raw.hint !== undefined) {
                 if (typeof raw.hint !== 'string' || !PLACE_HINTS.has(raw.hint)) {
                     err(`${ppath}.hint`, `place hint must be one of ${[...PLACE_HINTS].join('|')}`);
-                } else {
+                } else if (raw.hint !== RETIRED_PLACE_HINT) {
                     place.hint = raw.hint as PlaceHint;
                 }
             }

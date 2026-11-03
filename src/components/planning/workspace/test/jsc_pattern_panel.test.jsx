@@ -15,6 +15,7 @@ import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_operation } from '../../../../js/plan/js_operation.js';
 import { js_patternLayer } from '../../../../js/plan/js_pattern_layer.js';
 import { fn_do_modal_confirmation } from '../../../../js/app/js_main.js';
+import { fn_patternExpandStep } from '../../../../js/core/mission/workspace/patternProjection';
 
 window.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -138,7 +139,7 @@ describe('ClssPatternPanel — mount + gate', () => {
         expect(view.querySelector('[data-role="pattern-panel"]')).not.toBeNull();
         expect(view.querySelector('[data-role="pat-kind"]').textContent).toBe('survey');
         expect(view.querySelector('[data-role="pat-id"]').textContent).toBe('survey_1');
-        expect(view.querySelector('[data-role="pat-summary"]').textContent).toContain('lanes');
+        expect(view.querySelector('[data-role="pat-summary"]').textContent).toContain('waypoints');
         act(() => {
             js_opStore.fn_dispatch({
                 type: 'select',
@@ -332,6 +333,189 @@ describe('ClssPatternPanel — map handles toggle', () => {
 
 const PLACE_YARD = { type: 'polygon', points: SQ200 };
 const PLACE_PAD = { type: 'point', pos: [30.001, 31.0005, 40] };
+
+describe('the survey form', () => {
+    test('it has the yellow title, the named corners and the waypoint summary', () => {
+        fn_load(SURVEY);
+        const { view } = fn_render();
+        expect(view.querySelector('[data-role="pat-header"]').className).toContain('bg-warning');
+        expect(view.querySelector('[data-role="pat-survey-title"]').textContent).toBe('Survey: Zigzag Waypoints');
+        const c_labels = [...view.querySelectorAll('[data-role="pat-start"] option')].map((o) => o.textContent);
+        expect(c_labels).toHaveLength(5);
+        expect(c_labels[1]).toMatch(/^(N|NE|E|SE|S|SW|W|NW) \(→\)$/);
+        expect(view.querySelector('[data-role="pat-summary"]').textContent).toMatch(/\d+ waypoints/);
+        expect(view.querySelector('[data-role="pat-explode"]').textContent).toContain('Generate Waypoints');
+    });
+
+    test('the slider sets the heading and the speed box clears the speed', () => {
+        fn_load(SURVEY);
+        const { view } = fn_render();
+        const c_steps = () => js_opStore.fn_getSnapshot().op.missions.solo.main.steps[1];
+        act(() => { view.querySelector('[data-role="pat-speed-on"]').click(); });
+        expect(c_steps().speed).toBe(5);
+        act(() => { view.querySelector('[data-role="pat-speed-on"]').click(); });
+        expect(c_steps().speed).toBeUndefined();
+        const c_range = view.querySelector('[data-role="pat-heading-slider"]');
+        const c_set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        act(() => {
+            c_set.call(c_range, '37');
+            c_range.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        expect(c_steps().heading).toBe(37);
+    });
+
+    test('replace all keeps the takeoff, this survey and a final rtl in one undo', () => {
+        act(() => {
+            js_opStore.fn_dispatch({ type: 'load', op: {
+                ...fn_op(SURVEY),
+                missions: { solo: { main: { trigger: 'op.start', end: 'hold', steps: [
+                    { id: 't', nav: 'takeoff', alt: 30 },
+                    { id: 'w0', nav: 'wp', pos: [30.001, 30.998, 50] },
+                    SURVEY,
+                    { id: 'r', nav: 'rtl' },
+                ] } } },
+            } });
+            js_opStore.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'main', step: 'survey_1' } });
+        });
+        const { view } = fn_render();
+        act(() => { view.querySelector('[data-role="pat-replace-all"]').click(); });
+        act(() => { fn_do_modal_confirmation.mock.lastCall[2](true); });
+        const c_ids = () => js_opStore.fn_getSnapshot().op.missions.solo.main.steps.map((s) => s.id);
+        expect(c_ids()).toEqual(['t', 'survey_1', 'r']);
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(c_ids()).toEqual(['t', 'w0', 'survey_1', 'r']);
+    });
+
+    const fn_loadDraftSurvey = (p_step) => act(() => {
+        js_opStore.fn_dispatch({ type: 'load', op: fn_op(SURVEY) });
+        js_opStore.fn_dispatch({
+            type: 'addMission', role: '_detached', id: 'd1',
+            mission: { trigger: 'manual', end: 'rtl', steps: [p_step] },
+        });
+        js_opStore.fn_dispatch({ type: 'select', selection: { role: '_detached', mission: 'd1', step: p_step.id } });
+    });
+    const CAM_SURVEY = {
+        id: 'survey_2', pattern: 'survey', area: SQ200, alt: 50,
+        footprint: { hfov_deg: 60, vfov_deg: 45, side_overlap: 0.3, front_overlap: 0.6 },
+    };
+
+    test('a bad overlap already on a draft converts, so the lines and the spacing show', () => {
+        fn_loadDraftSurvey({ ...CAM_SURVEY, footprint: { ...CAM_SURVEY.footprint, side_overlap: 2 } });
+        const { view } = fn_render();
+        expect(js_opStore.fn_getSnapshot().detached.d1.steps[0].footprint.side_overlap).toBeCloseTo(0.02);
+        expect(view.querySelector('[data-role="pat-summary"]').textContent).toMatch(/[1-9]\d* waypoints/);
+        expect(view.querySelector('[data-role="pat-spacing-resolved"]').value).not.toBe('');
+        expect(view.querySelector('[data-role="pat-findings"]')?.textContent ?? '').not.toContain('overlap must');
+    });
+
+    test('a bad overlap saved in the browser does not reach a new survey', () => {
+        window.localStorage.setItem('de.pattern.camera', JSON.stringify({ hfov_deg: 67, side_overlap: 2, front_overlap: 90 }));
+        const c_fp = js_patternLayer.fn_newStepDefaults('survey').footprint;
+        expect(c_fp.side_overlap).toBeCloseTo(0.02);
+        expect(c_fp.front_overlap).toBeCloseTo(0.9);
+    });
+
+    test('an expansion that throws gives an error note, not a crash', () => {
+        const c_op = { ...fn_op({ ...CAM_SURVEY, footprint: { ...CAM_SURVEY.footprint, side_overlap: 30 } }) };
+        const c_res = fn_patternExpandStep(c_op, 'solo', 'main', 1);
+        expect(c_res.steps).toEqual([]);
+        expect(c_res.notes.some((n) => n.level === 'error')).toBe(true);
+    });
+
+    test('an overlap typed as a percentage converts to a fraction', () => {
+        fn_loadDraftSurvey(CAM_SURVEY);
+        const { view } = fn_render();
+        fn_type(view.querySelector('[data-role="pat-side-ov"]'), 30);
+        expect(js_opStore.fn_getSnapshot().detached.d1.steps[0].footprint.side_overlap).toBeCloseTo(0.3);
+    });
+
+    test('a corridor keeps the short form', () => {
+        fn_load(CORRIDOR);
+        const { view } = fn_render();
+        expect(view.querySelector('[data-role="pat-survey-title"]')).toBeNull();
+        expect(view.querySelector('[data-role="pat-header"]').className).not.toContain('bg-warning');
+    });
+});
+
+describe('delete and move a pattern', () => {
+    const fn_addDraft = (p_id, p_steps) => act(() => {
+        js_opStore.fn_dispatch({
+            type: 'addMission', role: '_detached', id: p_id,
+            mission: { trigger: 'manual', end: 'rtl', steps: p_steps },
+        });
+    });
+    const fn_steps = () => js_opStore.fn_getSnapshot().op.missions.solo.main.steps.map((s) => s.id);
+
+    test('delete removes the pattern in one undo and keeps the mission selected', () => {
+        fn_load(SURVEY);
+        const { view } = fn_render();
+        act(() => { fn_click(view.querySelector('[data-role="pat-delete"]')); });
+        expect(fn_steps()).toEqual(['w0', 'r']);
+        expect(js_opStore.fn_getSnapshot().selection).toEqual({ role: 'solo', mission: 'main' });
+        expect(view.querySelector('[data-role="pat-kind"]')).toBeNull();
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(fn_steps()).toEqual(['w0', 'survey_1', 'r']);
+    });
+
+    test('a survey moves to an empty draft, opens there, and the draft can attach', () => {
+        fn_load(SURVEY);
+        fn_addDraft('m3', []);
+        const { view } = fn_render();
+        const c_sel = view.querySelector('[data-role="pat-move"]');
+        expect([...c_sel.options].map((o) => o.value)).toContain('_detached/m3');
+        fn_change(c_sel, '_detached/m3');
+        const c_snap = js_opStore.fn_getSnapshot();
+        expect(fn_steps()).toEqual(['w0', 'r']);
+        expect(c_snap.detached.m3.steps.map((s) => s.id)).toEqual(['survey_1']);
+        expect(c_snap.selection).toEqual({ role: '_detached', mission: 'm3', step: 'survey_1' });
+        // the panel follows: it edits the draft's step, with no convert button
+        expect(view.querySelector('[data-role="pat-id"]').textContent).toBe('survey_1');
+        expect(view.querySelector('[data-role="pat-explode"]')).toBeNull();
+
+        let c_res;
+        act(() => {
+            c_res = js_opStore.fn_dispatch({ type: 'moveMissionToRole', role: '_detached', id: 'm3', to: 'solo' });
+        });
+        expect(c_res.ok).toBe(true);
+        expect(js_opStore.fn_getSnapshot().op.missions.solo.m3.steps[0].pattern).toBe('survey');
+
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(fn_steps()).toEqual(['w0', 'survey_1', 'r']);
+    });
+
+    test('a target that already has the id gets a new id', () => {
+        fn_load(SURVEY);
+        fn_addDraft('m4', [{ id: 'survey_1', nav: 'wp', pos: [30, 31, 40] }]);
+        const { view } = fn_render();
+        fn_change(view.querySelector('[data-role="pat-move"]'), '_detached/m4');
+        expect(js_opStore.fn_getSnapshot().detached.m4.steps.map((s) => s.id)).toEqual(['survey_1', 'survey_1_2']);
+    });
+
+    test('a moved pattern goes before a final rtl and stays selected', () => {
+        fn_load(SURVEY);
+        fn_addDraft('m5', [{ id: 'w', nav: 'wp', pos: [30, 31, 40] }, { id: 'home', nav: 'rtl' }]);
+        const { view } = fn_render();
+        fn_change(view.querySelector('[data-role="pat-move"]'), '_detached/m5');
+        const c_snap = js_opStore.fn_getSnapshot();
+        expect(c_snap.detached.m5.steps.map((s) => s.id)).toEqual(['w', 'survey_1', 'home']);
+        expect(c_snap.selection.step).toBe('survey_1');
+    });
+
+    test('deleting the last step of a document mission is refused with the reason', () => {
+        act(() => {
+            js_opStore.fn_dispatch({ type: 'load', op: {
+                ...fn_op(SURVEY),
+                missions: { solo: { main: { trigger: 'op.start', end: 'hold', steps: [SURVEY] } } },
+            } });
+            js_opStore.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'main', step: 'survey_1' } });
+        });
+        const { view } = fn_render();
+        act(() => { fn_click(view.querySelector('[data-role="pat-delete"]')); });
+        expect(view.querySelector('[data-role="pat-refusal"]').textContent).toContain('at least one step');
+        expect(fn_steps()).toEqual(['survey_1']);
+    });
+});
 
 function fn_loadPlaces(p_step, p_places) {
     const c_doc = fn_op(p_step);

@@ -13,8 +13,10 @@
  * Groups: geometry (+ the map-edit toggle), altitude/frame (+ the
  * terrain warning), spacing/camera, heading/start/overshoot, nav
  * extras, camera trigger, lane actions (capability forms), findings,
- * the summary line, and "Convert to waypoints" (one commit — undo
- * restores the authored pattern).
+ * the summary line, "Convert to waypoints" (one commit — undo restores
+ * the authored pattern), and the step's own delete and move to another
+ * mission (a draft too). A survey shows as the yellow labelled form,
+ * the toolbar 'survey' button opens the same step.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import i18n from '../../../js/i18n.js';
@@ -31,11 +33,11 @@ import {
 import { ClssStepEventsDialog } from './jsc_step_events_dialog.jsx';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import {
-    fn_patternGeom, fn_patternHeading,
+    fn_patternGeom, fn_patternHeading, fn_patternGate, fn_patternDraw, fn_compassName, fn_patternOverlap,
     fn_patternAnchor, fn_patternMoveCenterPatch,
 } from '../../../js/core/mission/workspace/patternProjection';
 import {
-    fn_placeGeoms, fn_stepPlaceResolved,
+    fn_placeGeoms, fn_stepPlaceResolved, fn_opWithDetached, CONST_DETACHED_ROLE,
 } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_isPlaceRef, fn_placeGeometry } from '../../../js/core/mission/places/places';
 import { js_operation } from '../../../js/plan/js_operation.js';
@@ -109,6 +111,30 @@ function FnRow(p_props) {
     );
 }
 
+/** one labelled field of the survey form: the label sits above it. */
+function FnCell(p_props) {
+    return (
+        <div className={`col-${p_props.col ?? 6}`} data-role={p_props.role}>
+            <label className="form-label smaller2 mb-0">{p_props.label}</label>
+            {p_props.children}
+        </div>
+    );
+}
+
+function fn_formatDistance(p_m) {
+    return p_m >= 1000 ? `${(p_m / 1000).toFixed(2)} km` : `${Math.round(p_m)} m`;
+}
+
+function fn_formatArea(p_m2) {
+    return p_m2 >= 10000 ? `${(p_m2 / 10000).toFixed(2)} ha` : `${Math.round(p_m2)} m²`;
+}
+
+function fn_formatDuration(p_s) {
+    const c_m = Math.floor(p_s / 60);
+    const c_s = Math.round(p_s % 60);
+    return c_m > 0 ? `${c_m} min ${c_s} s` : `${c_s} s`;
+}
+
 export function ClssPatternPanel() {
     const c_pat = usePatternStep();
     const [, setTick] = useState(0);
@@ -116,6 +142,22 @@ export function ClssPatternPanel() {
      * popup (lane mode: reached-only, max four, no signals section).
      * Hooks must stay above the early return below. */
     const [m_laneDialog, setLaneDialog] = useState(null);   // {end, focus}
+    const [m_refusal, setRefusal] = useState(null);         // a refused delete or move
+    /* a draft skips validation, so an old step can hold an overlap the
+     * expansion refuses: convert it, the lanes then draw again */
+    const c_fpNow = c_pat.selected?.step?.footprint;
+    useEffect(() => {
+        if (c_fpNow === undefined) return;
+        const c_fixed = { ...c_fpNow };
+        for (const c_key of ['side_overlap', 'front_overlap']) {
+            if (typeof c_fpNow[c_key] === 'number') c_fixed[c_key] = fn_patternOverlap(c_fpNow[c_key]);
+        }
+        if (c_fixed.side_overlap !== c_fpNow.side_overlap
+            || c_fixed.front_overlap !== c_fpNow.front_overlap) {
+            c_pat.patch({ footprint: c_fixed });
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [c_fpNow]);
     if (c_pat.selected === null || c_pat.draw === null) return null;
 
     const c_sel = c_pat.selected;
@@ -136,6 +178,7 @@ export function ClssPatternPanel() {
     const c_geoVal = c_step[c_geoKey];
     const c_geoLinked = fn_isPlaceRef(c_geoVal);
     const c_isLane = (c_kind === 'survey' || c_kind === 'corridor');
+    const c_isSurvey = (c_kind === 'survey');
     const c_usesCamera = c_step.footprint !== undefined;
 
     /* the role's capability registry for the lane-action pickers */
@@ -165,10 +208,10 @@ export function ClssPatternPanel() {
         }
     }
     for (const c_n of c_draw.notes) {
-        c_findings.push({ sev: c_n.sev ?? 'info', message: c_n.message });
+        c_findings.push({ sev: (c_n.level === 'warn') ? 'warning' : (c_n.level ?? 'info'), message: c_n.message });
     }
 
-    const fn_patch = (p_patch) => c_pat.patch(p_patch);
+    const fn_patch = (p_patch, p_group) => c_pat.patch(p_patch, p_group);
 
     /** persist the camera row as the next pattern's defaults. */
     const fn_saveCamera = (p_step) => {
@@ -186,7 +229,7 @@ export function ClssPatternPanel() {
     const fn_footprintPatch = (p_key, p_v) => {
         const c_fp = { ...(c_step.footprint ?? {}) };
         if (p_v === undefined) delete c_fp[p_key];
-        else c_fp[p_key] = p_v;
+        else c_fp[p_key] = p_key.endsWith('_overlap') ? fn_patternOverlap(p_v) : p_v;
         const c_next = { ...c_step, footprint: c_fp };
         fn_patch({ footprint: c_fp });
         fn_saveCamera(c_next);
@@ -294,6 +337,39 @@ export function ClssPatternPanel() {
             }, 'YES', 'bg-warning txt-theme-aware');
     };
 
+    const fn_showResult = (p_res) => setRefusal(p_res?.ok === true ? null
+        : (p_res?.errors ?? []).map((d) => d.message).join('; '));
+    const fn_delete = () => {
+        const c_res = js_opStore.fn_dispatch({
+            type: 'deleteStep', role: c_sel.role, mission: c_sel.mission, index: c_sel.index,
+        });
+        fn_showResult(c_res);
+        if (c_res?.ok === true) {
+            js_opStore.fn_dispatch({
+                type: 'select', selection: { role: c_sel.role, mission: c_sel.mission },
+            });
+        }
+    };
+    const fn_moveTo = (p_key) => {
+        const [c_role, c_mission] = p_key.split('/');
+        fn_showResult(js_opStore.fn_dispatch({
+            type: 'moveStepToMission', role: c_sel.role, mission: c_sel.mission,
+            index: c_sel.index, toRole: c_role, toMission: c_mission,
+        }));
+    };
+    // the missions a pattern can go into, drafts too
+    const c_snap = js_opStore.fn_getSnapshot();
+    const c_view = fn_opWithDetached(c_snap.op, c_snap.detached);
+    const c_targets = [];
+    for (const [c_role, c_lib] of Object.entries(c_view?.missions ?? {})) {
+        for (const c_mid of Object.keys(c_lib ?? {})) {
+            if ((c_role !== c_sel.role || c_mid !== c_sel.mission)
+                && fn_patternGate(c_view, { role: c_role, mission: c_mid }).ok === true) {
+                c_targets.push({ role: c_role, mission: c_mid });
+            }
+        }
+    }
+
     const c_ct = c_step.cam_trigger;
     const c_triggMode = (c_ct === undefined || c_ct === 'off') ? 'off'
         : (c_ct === 'auto') ? 'auto' : 'dist';
@@ -311,15 +387,218 @@ export function ClssPatternPanel() {
     const c_terrWarn = (c_step.frame === 'terrain' && c_pat.terrain !== null
         && c_pat.terrain.known === true && c_pat.terrain.enabled !== true);
 
+    /* the survey form: named start corners, by where the first waypoint lies */
+    const fn_cornerName = (p_n) => {
+        const c_mission = c_view?.missions?.[c_sel.role]?.[c_sel.mission];
+        const c_center = fn_patternAnchor(c_stepResolved);
+        if (c_mission === undefined || c_center === null) return null;
+        const c_steps = [...c_mission.steps];
+        c_steps[c_sel.index] = { ...c_step, start: p_n };
+        const c_first = fn_patternDraw({
+            ...c_view,
+            missions: { ...c_view.missions, [c_sel.role]: {
+                ...c_view.missions[c_sel.role], [c_sel.mission]: { ...c_mission, steps: c_steps },
+            } },
+        }, c_sel.role, c_sel.mission, c_sel.index)?.items?.[0]?.pos;
+        return c_first === undefined ? null : fn_compassName(c_center, c_first);
+    };
+    const c_missionSteps = c_view?.missions?.[c_sel.role]?.[c_sel.mission]?.steps ?? [];
+    const c_canReplace = c_missionSteps.some((s, i) => i !== c_sel.index
+        && s?.nav !== 'takeoff' && !(s?.nav === 'rtl' && i === c_missionSteps.length - 1));
+    const fn_replaceAll = () => {
+        fn_do_modal_confirmation(
+            fn_T('surveyGoesTo', 'Waypoints go to'),
+            fn_T('surveyReplaceAll', 'Replace ALL steps of the mission except takeoff and a final return'),
+            (p_ok) => {
+                if (p_ok !== true) return;
+                fn_showResult(js_opStore.fn_dispatch({
+                    type: 'replaceMissionSteps', role: c_sel.role, mission: c_sel.mission, index: c_sel.index,
+                }));
+            }, 'YES', 'bg-warning txt-theme-aware');
+    };
+    const c_fullW = '100%';
+    const fn_renderSurveyForm = () => (
+        <div className="row g-2">
+            <FnCell role="pat-alt-row" label={fn_T('surveyAltitude', 'Altitude (m)')}>
+                <FnNumField role="pat-alt" min={1} width={c_fullW} value={c_step.alt}
+                    onCommit={(v) => v !== undefined && fn_patch({ alt: v })} />
+            </FnCell>
+            <FnCell label={fn_T('surveyFrame', 'Altitude frame')}>
+                <select className={c_selectCls} data-role="pat-frame" value={c_step.frame ?? 'rel'}
+                    onChange={(e) => fn_patch({ frame: e.target.value })}>
+                    <option value="rel">{fn_T('surveyFrameRel', 'Relative to Home')}</option>
+                    <option value="abs">{fn_T('surveyFrameAbs', 'Absolute (MSL)')}</option>
+                    <option value="terrain">{fn_T('surveyFrameTerrain', 'Terrain')}</option>
+                </select>
+            </FnCell>
+            {c_terrWarn === true && (
+                <div className="col-12">
+                    <div className="alert alert-warning py-1 px-2 mb-0 smaller2" data-role="pat-terrain-warn">
+                        {fn_T('patTerrainWarn',
+                            'terrain frame but TERRAIN_ENABLE is off on {{unit}} — the firmware will fly this as relative',
+                            { unit: c_pat.terrain?.unit ?? '?' })}
+                    </div>
+                </div>)}
+            <FnCell role="pat-spacing-mode-row" label={fn_T('patSpacingMode', 'spacing by')}>
+                <select className={c_selectCls} data-role="pat-spacing-mode"
+                    value={c_usesCamera ? 'camera' : 'dist'}
+                    onChange={(e) => fn_spacingMode(e.target.value)}>
+                    <option value="dist">{fn_T('patSpacingDist', 'distance')}</option>
+                    <option value="camera">{fn_T('patSpacingCam', 'camera footprint')}</option>
+                </select>
+            </FnCell>
+            <FnCell label={fn_T('surveySpacing', 'Line spacing (m)')}>
+                {c_usesCamera
+                    ? (<input type="text" className={c_inputCls} readOnly disabled
+                        data-role="pat-spacing-resolved"
+                        title={fn_T('surveySpacingCamTip', 'calculated from the camera: select distance in spacing by to type a value')}
+                        value={c_draw.spacingM !== undefined ? c_draw.spacingM.toFixed(1) : ''} />)
+                    : (<FnNumField role="pat-spacing" min={2} width={c_fullW}
+                        title={fn_T('patSpacingTip', 'lane spacing, metres (>= 2)')}
+                        value={c_step.spacing}
+                        onCommit={(v) => v !== undefined && fn_patch({ spacing: v })} />)}
+            </FnCell>
+            {c_usesCamera === true && (<>
+                <FnCell role="pat-hfov-row" label={fn_T('patHfov', 'hfov deg')}>
+                    <FnNumField role="pat-hfov" min={1} max={179} width={c_fullW}
+                        value={c_step.footprint?.hfov_deg}
+                        onCommit={(v) => fn_footprintPatch('hfov_deg', v)} />
+                </FnCell>
+                <FnCell label={fn_T('patVfov', 'vfov deg (optional)')}>
+                    <FnNumField role="pat-vfov" min={1} max={179} width={c_fullW}
+                        value={c_step.footprint?.vfov_deg}
+                        onCommit={(v) => fn_footprintPatch('vfov_deg', v)} />
+                </FnCell>
+                <FnCell role="pat-ovl-row" label={fn_T('patSideOverlap', 'side overlap')}>
+                    <FnNumField role="pat-side-ov" min={0} max={0.9} step={0.05} width={c_fullW}
+                        value={c_step.footprint?.side_overlap}
+                        onCommit={(v) => fn_footprintPatch('side_overlap', v)} />
+                </FnCell>
+                <FnCell label={fn_T('patFrontOverlap', 'front overlap')}>
+                    <FnNumField role="pat-front-ov" min={0} max={0.9} step={0.05} width={c_fullW}
+                        value={c_step.footprint?.front_overlap}
+                        onCommit={(v) => fn_footprintPatch('front_overlap', v)} />
+                </FnCell></>)}
+            <FnCell col={12} role="pat-heading-row" label={fn_T('surveyAngle', 'Line direction (°)')}>
+                <div className="d-flex align-items-center gap-1">
+                    <FnNumField role="pat-heading" min={0} max={360} step={5} width="110px"
+                        value={c_step.heading}
+                        onCommit={(v) => fn_patch({ heading: v })} />
+                    <button type="button" className="btn btn-outline-light btn-sm"
+                        data-role="pat-heading-edge"
+                        title={fn_T('surveyAlignTip', 'Align lines with the longest border edge (fewest turns)')}
+                        disabled={c_step.heading === undefined}
+                        onClick={() => fn_patch({ heading: undefined })}>
+                        <i className="bi bi-magic"></i></button>
+                    {c_heading !== undefined && (
+                        <span className="text-muted smaller2" data-role="pat-heading-resolved">
+                            {`→ ${Math.round(c_heading)}°`}</span>)}
+                </div>
+                <input type="range" className="form-range" min={0} max={179} step={1}
+                    data-role="pat-heading-slider"
+                    aria-label={fn_T('surveyAngle', 'Line direction (°)')}
+                    value={Math.round(c_step.heading ?? c_heading ?? 0) % 180}
+                    onChange={(e) => fn_patch({ heading: Number(e.target.value) }, 'pat-heading')} />
+            </FnCell>
+            <FnCell role="pat-start-row" label={fn_T('surveyStart', 'Start corner')}>
+                <select className={c_selectCls} data-role="pat-start"
+                    value={c_step.start === undefined ? 'nearest' : String(c_step.start)}
+                    onChange={(e) => fn_patch({
+                        start: e.target.value === 'nearest' ? undefined : Number(e.target.value),
+                    })}>
+                    <option value="nearest">{fn_T('patStartNearest', 'nearest')}</option>
+                    {[0, 1, 2, 3].map((n) => (
+                        <option key={'st' + n} value={String(n)}>
+                            {`${fn_cornerName(n) ?? fn_T('patStartCorner', 'corner {{n}}', { n })} (${n % 2 === 0 ? '→' : '←'})`}
+                        </option>))}
+                </select>
+            </FnCell>
+            <FnCell role="pat-accept-row" label={(
+                <>
+                    <input type="checkbox" className="form-check-input me-1" data-role="pat-speed-on"
+                        checked={c_step.speed !== undefined}
+                        onChange={(e) => fn_patch({ speed: e.target.checked ? 5 : undefined })} />
+                    {fn_T('surveySpeed', 'Speed (m/s)')}
+                </>)}>
+                <FnNumField role="pat-speed" min={1} width={c_fullW} step={0.5}
+                    title={fn_T('patSpeedTip', 'cruise speed, m/s')}
+                    value={c_step.speed}
+                    onCommit={(v) => fn_patch({ speed: v })} />
+            </FnCell>
+            <FnCell role="pat-overshoot-row" label={fn_T('surveyInset', 'Inset from border (m)')}>
+                <FnNumField role="pat-inset" min={0} width={c_fullW}
+                    title={fn_T('patInsetTip', 'metres to stay inside the border at lane ends')}
+                    value={c_step.inset}
+                    onCommit={(v) => fn_patch({ inset: v })} />
+            </FnCell>
+            <FnCell label={fn_T('surveyOvershoot', 'Overshoot / turn (m)')}>
+                <FnNumField role="pat-overshoot" min={0} width={c_fullW}
+                    title={fn_T('patOvershootTip', 'metres to fly past the lane ends')}
+                    value={c_step.overshoot}
+                    onCommit={(v) => fn_patch({ overshoot: v })} />
+            </FnCell>
+            <FnCell label={fn_T('surveyAccept', 'Accept radius (m)')}>
+                <FnNumField role="pat-accept" min={1} width={c_fullW}
+                    title={fn_T('patAcceptTip', 'waypoint accept radius, metres')}
+                    value={c_step.accept_radius}
+                    onCommit={(v) => fn_patch({ accept_radius: v })} />
+            </FnCell>
+            <FnCell role="pat-trigg-row" label={fn_T('surveyTrigger', 'Camera trigger')}>
+                <div className="d-flex align-items-center gap-1">
+                    <select className={c_selectCls} data-role="pat-cam-trigg" value={c_triggMode}
+                        onChange={(e) => fn_triggMode(e.target.value)}>
+                        <option value="off">{fn_T('patTriggOff', 'off')}</option>
+                        <option value="auto">{fn_T('patTriggAuto', 'auto')}</option>
+                        <option value="dist">{fn_T('patTriggDist', 'distance')}</option>
+                    </select>
+                    {c_triggMode === 'dist' && (
+                        <FnNumField role="pat-trigg-dist" min={1} width="70px"
+                            value={typeof c_ct === 'object' ? c_ct?.dist_m : undefined}
+                            onCommit={(v) => v !== undefined && fn_patch({ cam_trigger: { dist_m: v } })} />)}
+                    {c_draw.triggDistM !== null && (
+                        <span className="text-muted smaller2 text-nowrap" data-role="pat-trigg-resolved">
+                            {`→ ${c_draw.triggDistM} m`}</span>)}
+                </div>
+            </FnCell>
+            <div className="col-12">
+                {fn_renderLaneActions('start')}
+                {fn_renderLaneActions('end')}
+            </div>
+            <FnCell col={12} label={fn_T('surveyGoesTo', 'Waypoints go to')}>
+                <div className="d-flex align-items-center gap-1">
+                    <select className={c_selectCls} data-role="pat-move" value=""
+                        title={fn_T('patMoveTip', 'move this pattern to another mission')}
+                        onChange={(e) => { if (e.target.value !== '') fn_moveTo(e.target.value); }}>
+                        <option value="">
+                            {`${c_sel.role === CONST_DETACHED_ROLE ? fn_T('mapMissionUnassigned', '(unattached)') : c_sel.role} › ${c_sel.mission} (${c_missionSteps.length})`}
+                        </option>
+                        {c_targets.map((t) => (
+                            <option key={`${t.role}/${t.mission}`} value={`${t.role}/${t.mission}`}>
+                                {`${t.role === CONST_DETACHED_ROLE ? fn_T('mapMissionUnassigned', '(unattached)') : t.role} › ${t.mission}`}
+                            </option>))}
+                    </select>
+                    {c_canReplace && (
+                        <button type="button" className="btn btn-outline-warning btn-sm text-nowrap"
+                            data-role="pat-replace-all"
+                            title={fn_T('surveyReplaceAll', 'Replace ALL steps of the mission except takeoff and a final return')}
+                            onClick={fn_replaceAll}>
+                            {fn_T('surveyReplaceShort', 'replace all')}</button>)}
+                </div>
+            </FnCell>
+        </div>
+    );
+
     return (
-        <div className="border border-info rounded p-1 mt-1" data-role="pattern-panel">
+        <div className={`border ${c_isSurvey ? 'border-warning' : 'border-info'} rounded p-1 mt-1`} data-role="pattern-panel">
             <EventBridge eventName={js_event.EE_opMapEditorChanged}
                 onEvent={() => setTick((v) => v + 1)} />
 
             {/* header: kind + id + map handles + focus */}
-            <div className="d-flex flex-wrap align-items-center gap-1 mb-1">
-                <span className="badge bg-info text-dark" data-role="pat-kind">{c_kind}</span>
-                <strong className="txt-theme-aware" data-role="pat-id">{c_step.id}</strong>
+            <div className={`d-flex flex-wrap align-items-center gap-1 mb-1${c_isSurvey ? ' bg-warning text-dark rounded p-1' : ''}`}
+                data-role="pat-header">
+                {c_isSurvey && <strong data-role="pat-survey-title">{fn_T('surveyTitle', 'Survey: Zigzag Waypoints')}</strong>}
+                <span className={`badge ${c_isSurvey ? 'bg-dark text-warning' : 'bg-info text-dark'}`} data-role="pat-kind">{c_kind}</span>
+                <strong className={c_isSurvey ? '' : 'txt-theme-aware'} data-role="pat-id">{c_step.id}</strong>
                 <span className="ms-auto d-flex align-items-center gap-1">
                     <label className="smaller2 margin_zero" data-role="pat-edit-map-wrap">
                         <input type="checkbox" className="form-check-input me-1"
@@ -328,11 +607,15 @@ export function ClssPatternPanel() {
                             onChange={(e) => c_pat.setHandlesOn(e.target.checked === true)} />
                         {fn_T('patEditMap', 'edit on map')}
                     </label>
-                    <button type="button" className="btn btn-outline-info btn-sm py-0"
+                    <button type="button" className={`btn ${c_isSurvey ? 'btn-outline-dark' : 'btn-outline-info'} btn-sm py-0`}
                         data-role="pat-focus" title={fn_T('patFocusTip', 'centre the map on this pattern')}
                         onClick={() => c_pat.focusPattern()}>⌖</button>
                 </span>
             </div>
+
+            {c_isSurvey && c_geoLinked !== true && (
+                <p className="smaller2 text-warning mb-1" data-role="pat-survey-hint">
+                    {fn_T('surveyHint', 'Preview is drawn on the map. Drag the border corners to reshape it.')}</p>)}
 
             {/* authored geometry metrics */}
             {c_geom !== null && (
@@ -407,6 +690,7 @@ export function ClssPatternPanel() {
                             + d / (CONST_M_PER_DEG * Math.cos(c_anchor[0] * Math.PI / 180)))} />
                 </FnRow>)}
 
+            {c_isSurvey ? fn_renderSurveyForm() : (
             <div className="row g-1">
                 <div className="col-xl-6">
 
@@ -505,13 +789,6 @@ export function ClssPatternPanel() {
                     <FnNumField role="pat-heading" min={0} max={360} width="70px"
                         value={c_step.heading}
                         onCommit={(v) => fn_patch({ heading: v })} />
-                    {c_kind === 'survey' && (
-                        <button type="button" className="btn btn-outline-secondary btn-sm py-0"
-                            data-role="pat-heading-edge"
-                            title={fn_T('patHeadingEdgeTip', 'align lanes to the longest polygon edge (auto)')}
-                            disabled={c_step.heading === undefined}
-                            onClick={() => fn_patch({ heading: undefined })}>
-                            {fn_T('patHeadingEdge', 'longest edge')}</button>)}
                     {c_heading !== undefined && (
                         <span className="text-muted smaller2" data-role="pat-heading-resolved">
                             {`→ ${Math.round(c_heading)}°`}</span>)}
@@ -524,9 +801,6 @@ export function ClssPatternPanel() {
                             start: e.target.value === 'nearest' ? undefined : Number(e.target.value),
                         })}>
                         <option value="nearest">{fn_T('patStartNearest', 'nearest')}</option>
-                        {c_kind === 'survey' && [0, 1, 2, 3].map((n) => (
-                            <option key={'st' + n} value={String(n)}>
-                                {fn_T('patStartCorner', 'corner {{n}}', { n })}</option>))}
                     </select>
                 </FnRow>
                 <FnRow role="pat-overshoot-row" label={fn_T('patOvershoot', 'over/inset m')}>
@@ -577,10 +851,29 @@ export function ClssPatternPanel() {
                 {fn_renderLaneActions('end')}
             </>)}
                 </div>
-            </div>
+            </div>)}
 
             {/* summary */}
-            {c_summary !== null && (
+            {c_summary !== null && c_isSurvey && (
+                <div className="smaller2 border-top border-secondary pt-1 mt-2" data-role="pat-summary">
+                    <div className="d-flex flex-wrap justify-content-between">
+                        <span><strong>{c_draw.lanes.reduce((n, l) => n + l.pts.length, 0)}</strong> {fn_T('surveyWaypoints', 'waypoints')}</span>
+                        <span><strong>{c_summary.lanes}</strong> {fn_T('surveyLines', 'lines')}</span>
+                        <span>{fn_formatDistance(c_summary.totalM)}</span>
+                        {c_geom !== null && <span>{fn_formatArea(c_geom.areaM2)}</span>}
+                    </div>
+                    <div className="text-muted">
+                        {c_summary.etaS !== null && c_summary.etaS > 0 && `≈ ${fn_formatDuration(c_summary.etaS)} @ ${Math.round(c_summary.totalM / c_summary.etaS)} m/s · `}
+                        {fn_T('surveyItems', '{{photos}} photos · {{items}}/{{limit}} items', {
+                            photos: c_summary.photos === null ? '—' : c_summary.photos,
+                            items: c_summary.items, limit: c_summary.limit,
+                        })}
+                    </div>
+                    {c_summary.items > c_summary.limit && (
+                        <div className="text-danger" data-role="pat-summary-over">
+                            {fn_T('patSummaryOver', 'over the item limit!')}</div>)}
+                </div>)}
+            {c_summary !== null && !c_isSurvey && (
                 <div className="smaller2 border-top border-secondary pt-1 mt-1" data-role="pat-summary">
                     {fn_T('patSummary',
                         '{{lanes}} lanes · {{cells}} cells · {{route}} m · ~{{eta}} · {{photos}} photos · {{items}}/{{limit}} items',
@@ -610,14 +903,35 @@ export function ClssPatternPanel() {
                             {c_f.message}</div>))}
                 </div>)}
 
-            {/* convert to waypoints */}
+            {/* convert to waypoints (a document mission only), move, delete */}
             <div className="d-flex align-items-center gap-1 mt-1 border-top border-secondary pt-1">
-                <button type="button" className="btn btn-outline-warning btn-sm py-0"
-                    data-role="pat-explode"
-                    title={fn_T('patExplodeTip', 'replace this pattern with its generated waypoints')}
-                    onClick={fn_explode}>
-                    {fn_T('patExplode', 'convert to waypoints')}</button>
+                {c_sel.role !== CONST_DETACHED_ROLE && (
+                    <button type="button" className={`btn ${c_isSurvey ? 'btn-success' : 'btn-outline-warning py-0'} btn-sm`}
+                        data-role="pat-explode"
+                        title={fn_T('patExplodeTip', 'replace this pattern with its generated waypoints')}
+                        onClick={fn_explode}>
+                        {c_isSurvey && <i className="bi bi-grid-3x3-gap me-1"></i>}
+                        {c_isSurvey ? fn_T('surveyGenerate', 'Generate Waypoints') : fn_T('patExplode', 'convert to waypoints')}</button>)}
+                {!c_isSurvey && c_targets.length > 0 && (
+                    <select className="form-select form-select-sm py-0" style={{ width: 'auto' }}
+                        data-role="pat-move" value=""
+                        title={fn_T('patMoveTip', 'move this pattern to another mission')}
+                        onChange={(e) => { if (e.target.value !== '') fn_moveTo(e.target.value); }}>
+                        <option value="">{fn_T('patMove', 'move to mission…')}</option>
+                        {c_targets.map((t) => (
+                            <option key={`${t.role}/${t.mission}`} value={`${t.role}/${t.mission}`}>
+                                {t.role === CONST_DETACHED_ROLE
+                                    ? fn_T('mapMissionUnassigned', '(unattached)') : t.role} · {t.mission}
+                            </option>))}
+                    </select>)}
+                <button type="button" className="btn btn-outline-danger btn-sm py-0 ms-auto"
+                    data-role="pat-delete"
+                    title={fn_T('patDeleteTip', 'remove this pattern from its mission')}
+                    onClick={fn_delete}>
+                    {fn_T('flowBtnDelete', 'Delete')}</button>
             </div>
+            {m_refusal !== null && (
+                <div className="text-danger smaller2 mt-1" data-role="pat-refusal">{m_refusal}</div>)}
 
             {/* lane start/end actions — the shared popup in lane mode */}
             {m_laneDialog !== null && (

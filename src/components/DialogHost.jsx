@@ -28,7 +28,6 @@ import ClssUnitInfoDialog from './dialogs/jsc_unitInfoDialog.jsx';
 import ClssAltitudeDialog from './dialogs/jsc_altitudeDialog.jsx';
 import ClssSpeedDialog from './dialogs/jsc_speedDialog.jsx';
 import ClssFpvDialog from './dialogs/jsc_fpvDialog.jsx';
-import ClssSurveyDialog from './planning/survey/jsc_survey_dialog.jsx';
 import ClssStreamDialog from './dialogs/jsc_streamDialogControl.jsx';
 import ClssCameraDialog from './dialogs/jsc_cameraDialogControl.jsx';
 import ClssViewLinkGimbal from './dialogs/jsc_viewLinkGimbalControl.jsx';
@@ -54,7 +53,6 @@ const DIALOG_COMPONENTS = {
     altitudeDialog:      ClssAltitudeDialog,
     speedDialog:         ClssSpeedDialog,
     fpvDialog:           ClssFpvDialog,
-    surveyDialog: ClssSurveyDialog,
     streamDialog:        ClssStreamDialog,
     cameraDialog:        ClssCameraDialog,
     viewLinkGimbal:      ClssViewLinkGimbal,

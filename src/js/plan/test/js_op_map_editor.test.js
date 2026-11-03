@@ -13,6 +13,7 @@ import L from 'leaflet';
 import { js_leafletmap } from '../../maps/js_leafletmap.js';
 import { js_opMapEditor } from '../js_op_map_editor.js';
 import { js_opStore } from '../../core/mission/workspace/opStore';
+import { js_patternLayer } from '../js_pattern_layer.js';
 import '../../i18n.js';
 
 jest.mock('../../maps/js_leafletmap.js', () => ({
@@ -573,3 +574,34 @@ describe('op map editor — a touch on the map opens the Map tab (MP-0395)', () 
     });
 });
 
+describe('draft missions on the map', () => {
+    test('the pattern layer gets the draft missions, so their lanes draw', () => {
+        js_opStore.fn_dispatch({ type: 'load', op: {
+            fileType: 'de_operation', schema: 'de.operation/2', op: 'draft_lanes',
+            roles: { solo: { count: 1, vehicle: 'copter' } },
+            missions: { solo: { m1: { trigger: 'op.start', end: 'hold',
+                steps: [{ id: 'w', nav: 'wp', pos: [30, 31, 40] }] } } },
+        } });
+        js_opStore.fn_dispatch({
+            type: 'addMission', role: '_detached', id: 'd1',
+            mission: { trigger: 'manual', end: 'rtl', steps: [
+                { id: 'survey_1', pattern: 'survey', alt: 50, spacing: 40,
+                    area: [[30, 31], [30.002, 31], [30.002, 31.002]] },
+            ] },
+        });
+        js_patternLayer.fn_refresh.mockClear();
+        const c_active = js_opMapEditor.m_active;
+        const c_attached = js_opMapEditor.m_attached;
+        js_opMapEditor.m_active = true;
+        js_opMapEditor.m_attached = true;
+        const c_spies = ['fn_syncMissions', 'fn_syncArea', 'fn_syncFences', 'fn_syncStatics',
+            'fn_syncFindings', 'fn_syncPreview'].map((n) => jest.spyOn(js_opMapEditor, n).mockImplementation(() => {}));
+        js_opMapEditor.fn_refresh();
+        c_spies.forEach((c_s) => c_s.mockRestore());
+        js_opMapEditor.m_active = c_active;
+        js_opMapEditor.m_attached = c_attached;
+        const c_op = js_patternLayer.fn_refresh.mock.calls[0][0];
+        expect(c_op.missions._detached.d1.steps[0].id).toBe('survey_1');
+        expect(js_opStore.fn_getSnapshot().op.missions._detached).toBeUndefined();
+    });
+});

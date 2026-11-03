@@ -23,6 +23,24 @@ export function fn_isPlaceRef(p_v: unknown): p_v is PlaceRef {
     return typeof p_v === 'string' && PLACE_REF_RE.test(p_v);
 }
 
+/** a place has no behaviour of its own: a keep-out area is a fence with
+ *  keep 'outside'. Old files stay valid; load and import drop the hint. */
+export const RETIRED_PLACE_HINT = 'keep_out';
+
+/** p_doc without retired hints (the same object when it has none). */
+export function fn_dropRetiredPlaceHints<T>(p_doc: T): T {
+    const c_places = (p_doc as { places?: Record<string, { hint?: string }> }).places;
+    if (c_places === null || typeof c_places !== 'object') return p_doc;
+    const c_names = Object.keys(c_places).filter((n) => c_places[n]?.hint === RETIRED_PLACE_HINT);
+    if (c_names.length === 0) return p_doc;
+    const c_next = { ...c_places };
+    for (const n of c_names) {
+        c_next[n] = { ...c_next[n] };
+        delete c_next[n].hint;
+    }
+    return { ...p_doc, places: c_next };
+}
+
 /** '@name' -> declaration name ('@home_pad' -> 'home_pad'). */
 export function fn_placeRefName(p_v: PlaceRef): string {
     return p_v.slice(1);

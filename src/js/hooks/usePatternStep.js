@@ -18,11 +18,14 @@ import {
     fn_patternGate, fn_patternExplodeOp, fn_patternExpandStep,
     fn_patternExplodeSteps,
 } from '../core/mission/workspace/patternProjection';
+import { fn_opWithDetached, CONST_DETACHED_ROLE } from '../core/mission/workspace/mapProjection';
 import { AIRFRAME_DEFAULTS } from '../core/mission/verify/estimate';
 
 export function usePatternStep() {
     const c_state = useOpStore();
-    const c_op = c_state.op;
+    // drafts hold patterns too — they read through the same op view
+    const c_op = useMemo(() => fn_opWithDetached(c_state.op, c_state.detached),
+        [c_state.op, c_state.detached]);
     const c_sel = c_state.selection;
 
     const c_selected = useMemo(
@@ -70,7 +73,8 @@ export function usePatternStep() {
      * Returns {ok, droppedTrigg, added} / the refusal.
      */
     const fn_explode = () => {
-        if (c_selected === null || c_op === null) return null;
+        if (c_selected === null || c_op === null
+            || c_selected.role === CONST_DETACHED_ROLE) return null;
         const c_res = fn_patternExplodeOp(c_op, c_selected.role,
             c_selected.mission, c_selected.index);
         if (c_res === null) return null;

@@ -21,6 +21,11 @@
  * armed kind disambiguates. 'locked' rides the place record
  * (additionalProperties:true) — a locked layer never gets pm:edit.
  *
+ * A place is only a name and a geometry: the links give the behaviour
+ * (a fence's keep, a survey, the op area). The row's "used by" line
+ * lists them; move or rename a place and they follow; a place in use
+ * cannot be deleted.
+ *
  * MP-0409 — a row action authors a pattern step linked to the place
  * ('@name' — move the place, the pattern follows) into the mission the
  * pattern gate resolves (same role/mission selection js_pattern_layer
@@ -39,12 +44,13 @@ import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { fn_parseSite, fn_serializeSite } from '../../../js/core/mission/places/siteFile';
 import { fn_siteSummary } from '../../../js/core/mission/places/siteSummary';
-import { fn_placeGeometry } from '../../../js/core/mission/places/places';
-import { fn_mapAnchorDefault } from '../../../js/core/mission/workspace/mapProjection';
+import { fn_placeGeometry, RETIRED_PLACE_HINT } from '../../../js/core/mission/places/places';
+import { fn_mapAnchorDefault, fn_opWithDetached } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_patternGate, fn_patternNewId } from '../../../js/core/mission/workspace/patternProjection';
 import * as js_helpers from '../../../js/helpers/js_helpers.js';
 import { js_patternLayer, fn_patternCameraDefaults } from '../../../js/plan/js_pattern_layer.js';
 import { fn_do_modal_alert, fn_do_modal_confirmation } from '../../../js/app/js_main.js';
+import { fn_placeUsage } from '../../../js/core/mission/places/usage';
 import schemaJson from '../../../js/core/mission/operation.v2.schema.json';
 import i18n from '../../../js/i18n.js';
 
@@ -55,7 +61,7 @@ function fn_T(p_key, p_default, p_params) {
 }
 
 /** placeHint enum + the name pattern, schema-sourced (same discipline). */
-const C_HINTS = schemaJson.$defs.placeHint.enum;
+const C_HINTS = schemaJson.$defs.placeHint.enum.filter((h) => h !== RETIRED_PLACE_HINT);
 const C_RE_NAME = new RegExp(schemaJson.$defs.stepId.pattern);
 const C_PLACE_COLOR = '#9c27b0';   // distinct from fences '#f57c00'
 const C_DRAW_TAG = 'place';
@@ -168,6 +174,28 @@ const m_map = {
 
 /** Read the live op; create a bare document first when none is open
  *  (same contract as the map editor's draw tools). */
+/** one link in the operator's words. */
+function fn_placeUseText(p_use) {
+    switch (p_use.kind) {
+        case 'fence':
+            return `${p_use.id}: ${p_use.keep === 'outside'
+                ? fn_T('mapFenceKeepOut', 'keep out')
+                : fn_T('mapFenceKeepIn', 'stay in')}`;
+        case 'area':
+            return fn_T('placeUsedArea', 'operation area');
+        case 'step':
+            return fn_T('placeUsedStep', '{{what}} in {{mission}}',
+                { what: p_use.what, mission: p_use.mission });
+        default:
+            return p_use.mission;
+    }
+}
+
+/** a place's links, one line. */
+function fn_placeUsesText(p_uses) {
+    return [...new Set(p_uses.map(fn_placeUseText))].join(' · ');
+}
+
 function fn_op() {
     if (js_opStore.fn_getSnapshot().op === null) {
         js_opStore.fn_dispatch({ type: 'newFromTemplate' });
@@ -499,23 +527,8 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
     // MP-0407 — the '@name' references anywhere in the doc (steps, gen
     // params, allocate, fences, op.area): the row marker shows whether a
     // place is actually used
-    const c_linked = useMemo(() => {
-        const c_out = new Set();
-        const fn_walk = (v) => {
-            if (typeof v === 'string' && v.startsWith('@')
-                && c_places[v.slice(1)] !== undefined) {
-                c_out.add(v.slice(1));
-            } else if (Array.isArray(v)) {
-                v.forEach(fn_walk);
-            } else if (v !== null && typeof v === 'object') {
-                Object.values(v).forEach(fn_walk);
-            }
-        };
-        fn_walk(c_state.op?.missions ?? {});
-        fn_walk(c_state.op?.fences ?? []);
-        fn_walk(c_state.op?.area ?? null);
-        return c_out;
-    }, [c_state.op, c_places]);
+    const c_usage = useMemo(() => fn_placeUsage(c_state.op, c_state.detached),
+        [c_state.op, c_state.detached]);
 
     /** MP-0303 — export the bound places as a de.site/1 file. */
     const fn_exportSite = () => {
@@ -644,15 +657,30 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
 
     /** Rename = re-key (the '@name' ref is the name itself). */
     const fn_rename = (p_name, p_new) => {
-        if (p_new === p_name || !C_RE_NAME.test(p_new)) return;
-        const c_places = { ...(fn_op()?.places ?? {}) };
-        if (c_places[p_name] === undefined || c_places[p_new] !== undefined) return;
-        c_places[p_new] = c_places[p_name];
-        delete c_places[p_name];
-        fn_commitPlaces(c_places);
+        if (p_new === p_name || p_new === '') return;
+        if (!C_RE_NAME.test(p_new)) {
+            setRefusal(fn_T('placeRenameBad',
+                "place name '{{name}}': use letters, digits and _ ; start with a letter", { name: p_new }));
+            return;
+        }
+        if (fn_op()?.places?.[p_new] !== undefined) {
+            setRefusal(fn_T('placeRenameTaken', "place '{{name}}' already exists", { name: p_new }));
+            return;
+        }
+        const c_res = js_opStore.fn_dispatch({ type: 'renamePlace', name: p_name, to: p_new });
+        setRefusal(c_res?.ok === true ? null : (c_res?.errors ?? []).map((d) => d.message).join('; '));
     };
 
     const fn_remove = (p_name) => {
+        const c_uses = c_usage[p_name] ?? [];
+        if (c_uses.length > 0) {
+            fn_do_modal_alert(
+                fn_T('placeDeleteTitle', 'Delete Place'),
+                fn_T('placeDeleteLinked',
+                    "Place '{{name}}' is in use: {{uses}}. Remove these links, then delete the place.",
+                    { name: p_name, uses: fn_placeUsesText(c_uses) }));
+            return;
+        }
         fn_do_modal_confirmation(
             fn_T('placeDeleteTitle', 'Delete Place'),
             fn_T('placeDeleteBody', "Remove place '{{name}}'?", { name: p_name }),
@@ -672,8 +700,8 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
     };
 
     /** MP-0408 — a fence that references the place (never baked
-     *  geometry): keep_out hints default keep 'outside', others 'inside'. */
-    const fn_makeFence = (p_name) => {
+     *  geometry); the operator picks its keep. */
+    const fn_makeFence = (p_name, p_keep) => {
         const c_op = fn_op();
         const c_place = c_places[p_name];
         if (c_op === null || c_place === undefined || c_place.type === 'point') return;
@@ -681,7 +709,7 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
             type: 'setFence',
             fence: {
                 id: fn_newFenceId(c_op.fences), place: `@${p_name}`,
-                keep: c_place.hint === 'keep_out' ? 'outside' : 'inside',
+                keep: p_keep,
                 hard: false,
             },
         });
@@ -703,14 +731,16 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
     const fn_addPlaceStep = (p_name, p_kind) => {
         const c_op = fn_op();
         if (c_op === null) return;
-        const c_gate = fn_patternGate(c_op, js_opStore.fn_getSnapshot().selection);
+        const c_snap = js_opStore.fn_getSnapshot();
+        const c_view = fn_opWithDetached(c_op, c_snap.detached);
+        const c_gate = fn_patternGate(c_view, c_snap.selection);
         if (c_gate.ok !== true) {
             setRefusal(fn_T(CONST_GATE_KEY[c_gate.reason] ?? 'patGateNoMission',
                 'select a flight mission first'));
             return;
         }
         const c_step = fn_placeStep(p_kind, p_name,
-            c_op.missions?.[c_gate.role]?.[c_gate.mission]);
+            c_view.missions?.[c_gate.role]?.[c_gate.mission]);
         const c_res = js_opStore.fn_dispatch({
             type: 'addStep', role: c_gate.role, mission: c_gate.mission,
             index: c_gate.index, step: c_step,
@@ -851,15 +881,18 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                                     style={{ width: '110px' }}
                                     data-role="place-name" defaultValue={c_name}
                                     title={fn_T('placeNameTip', 'the @name other fields reference')}
-                                    onBlur={(e) => fn_rename(c_name, e.target.value.trim().toLowerCase())}
+                                    onBlur={(e) => {
+                                        fn_rename(c_name, e.target.value.trim().toLowerCase());
+                                        e.target.value = c_name;
+                                    }}
                                     onKeyDown={(e) => {
                                         if (e.key === 'Enter') e.target.blur();
                                     }} />
-                                <i data-role="place-linked" data-linked={c_linked.has(c_name)}
-                                    className={'bi ms-1 ' + (c_linked.has(c_name)
+                                <i data-role="place-linked" data-linked={c_usage[c_name] !== undefined}
+                                    className={'bi ms-1 ' + (c_usage[c_name] !== undefined
                                         ? 'bi-link-45deg text-success'
                                         : 'bi-link text-muted')}
-                                    title={c_linked.has(c_name)
+                                    title={c_usage[c_name] !== undefined
                                         ? fn_T('placeLinkedTip', 'linked — a step or fence references @{{name}}', { name: c_name })
                                         : fn_T('placeUnlinkedTip', 'unused — nothing links to this place yet')}></i>
                             </div>
@@ -912,12 +945,16 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                                         onClick={() => fn_repick(c_name)}>
                                         <i className="bi bi-pin-map"></i></button>)}
                                 {c_place.type !== 'point' && (
-                                    <button type="button"
-                                        className="btn btn-outline-warning btn-sm"
-                                        data-role="place-fence"
-                                        title={fn_T('placeMakeFenceTip', "create a fence linked to this place — 'keep outside' when the hint is keep_out")}
-                                        onClick={() => fn_makeFence(c_name)}>
-                                        {fn_T('placeMakeFence', 'fence')}</button>)}
+                                    <select className="form-select form-select-sm d-inline-block"
+                                        style={{ width: 'auto' }} data-role="place-fence" value=""
+                                        title={fn_T('placeMakeFenceTip', 'create a fence linked to this place — select stay in or keep out')}
+                                        onChange={(e) => {
+                                            if (e.target.value !== '') fn_makeFence(c_name, e.target.value);
+                                        }}>
+                                        <option value="">{fn_T('placeMakeFence', 'fence')}…</option>
+                                        <option value="inside">{fn_T('mapFenceKeepIn', 'stay in')}</option>
+                                        <option value="outside">{fn_T('mapFenceKeepOut', 'keep out')}</option>
+                                    </select>)}
                                 {c_place.type === 'polygon' && (
                                     <button type="button"
                                         className="btn btn-outline-warning btn-sm"
@@ -958,6 +995,10 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                                     onClick={() => fn_remove(c_name)}>
                                     {'×'}</button>
                             </div>
+                            {c_usage[c_name] !== undefined && (
+                                <div className="ws-place-uses text-muted" data-role="place-uses">
+                                    {fn_T('placeUsedBy', 'used by')}: {fn_placeUsesText(c_usage[c_name])}
+                                </div>)}
                         </div>);
                 })}
             </div>

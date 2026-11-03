@@ -128,8 +128,9 @@ export function fn_patternGate(p_op: Operation | null,
         return { ok: false, reason: 'nomission' };
     }
     if (mission.gen !== undefined) return { ok: false, reason: 'template' };
-    if (fn_missionIsSensor(mission) === true) return { ok: false, reason: 'sensor' };
     const steps = mission.steps ?? [];
+    // an empty draft has no nav step yet — that does not make it a sensor
+    if (steps.length > 0 && fn_missionIsSensor(mission) === true) return { ok: false, reason: 'sensor' };
     let index = steps.length;
     if (typeof p_sel?.step === 'string') {
         const i = steps.findIndex((s) => s !== null && typeof s === 'object' && s.id === p_sel.step);
@@ -141,6 +142,21 @@ export function fn_patternGate(p_op: Operation | null,
 /* ------------------------------------------------------------------ *
  *  A drawn shape → the authored step                                  *
  * ------------------------------------------------------------------ */
+
+/** a camera overlap as the fraction the schema wants: 30 means 30 %, at most 0.9. */
+export function fn_patternOverlap(p_v: number): number {
+    return Math.max(0, Math.min(0.9, p_v > 1 ? p_v / 100 : p_v));
+}
+
+const C_COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+/** the compass name of p_to as seen from p_from. */
+export function fn_compassName(p_from: LatLng, p_to: LatLng): string {
+    const dx = (p_to[1] - p_from[1]) * Math.cos(p_from[0] * Math.PI / 180);
+    const dy = p_to[0] - p_from[0];
+    const deg = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+    return C_COMPASS[Math.round(deg / 45) % 8];
+}
 
 /** the first free `<kind>_<n>` step id inside a mission. */
 export function fn_patternNewId(p_mission: Mission | undefined, p_kind: PatternKind): string {
@@ -258,10 +274,15 @@ export function fn_patternFrom(p_op: Operation, p_role: string, p_mid: string, p
         if (s === null || typeof s !== 'object') continue;
         if ('pattern' in s && s.pattern !== undefined) {
             const skipped: Finding[] = [];
-            const expanded = fn_expandPatternStep(s as PatternStep, from, `${mpath}.steps[${i}]`, skipped);
-            for (const es of expanded) {
-                const p = fn_stepPos(es);
-                if (p !== null) from = p;
+            // a draft skips validation: a bad earlier pattern adds no position
+            try {
+                const expanded = fn_expandPatternStep(s as PatternStep, from, `${mpath}.steps[${i}]`, skipped);
+                for (const es of expanded) {
+                    const p = fn_stepPos(es);
+                    if (p !== null) from = p;
+                }
+            } catch (e) {
+                continue;
             }
         } else {
             const p = fn_stepPos(s as Step);
@@ -286,8 +307,15 @@ export function fn_patternExpandStep(p_op: Operation, p_role: string, p_mid: str
     const notes: Finding[] = [];
     // MP-0307 — bound '@name' geometry feeds the expansion read-side
     const patR = fn_stepPlaceResolved(pat, fn_placeGeoms(p_op)) as PatternStep;
-    const steps = fn_expandPatternStep(patR, from, `missions.${p_role}.${p_mid}.steps[${p_index}]`, notes);
-    return { steps, notes };
+    const c_path = `missions.${p_role}.${p_mid}.steps[${p_index}]`;
+    // a draft skips validation, so a bad value reaches here: report it,
+    // never break the panel or the map
+    try {
+        return { steps: fn_expandPatternStep(patR, from, c_path, notes), notes };
+    } catch (e) {
+        notes.push({ path: c_path, level: 'error', message: (e as Error).message });
+        return { steps: [], notes };
+    }
 }
 
 /* ------------------------------------------------------------------ *
@@ -382,7 +410,12 @@ export function fn_patternTriggDist(p_step: PatternStep): number | null {
 export function fn_patternSpacing(p_step: PatternStep): number | undefined {
     if (p_step.spacing !== undefined) return p_step.spacing;
     if (p_step.footprint !== undefined && typeof p_step.alt === 'number' && p_step.alt > 0) {
-        return fn_footprintSpacing(p_step.alt, p_step.footprint.hfov_deg, p_step.footprint.side_overlap);
+        // a draft skips validation: a bad value has no spacing, it never throws
+        try {
+            return fn_footprintSpacing(p_step.alt, p_step.footprint.hfov_deg, p_step.footprint.side_overlap);
+        } catch (e) {
+            return undefined;
+        }
     }
     return undefined;
 }

@@ -28,6 +28,7 @@ import {
     fn_spanM, fn_containsXySimple, type LatLng,
 } from './geo/geoCore';
 import { OP_EVENT_NAMES, SYS_EVENT_PAYLOADS, type Operation } from './types';
+import { fn_dropRetiredPlaceHints } from './places/places';
 import {
     fn_inputSlot, fn_scanInputRefs, INPUT_RESOURCE_PARAMS, RE_INPUT_KIND,
     RE_INPUT_NAME, type InputRefSite,
@@ -3600,7 +3601,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     const ok = errors.length === 0;
     const result: ValidationResult = { ok, errors, warnings };
     if (ok) {
-        result.operation = doc as unknown as Operation;
+        result.operation = fn_dropRetiredPlaceHints(doc) as unknown as Operation;
     }
     return result;
 }
