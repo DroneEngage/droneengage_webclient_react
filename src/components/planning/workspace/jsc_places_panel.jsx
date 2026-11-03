@@ -785,8 +785,9 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                             {fn_T(`placeDraw.${c_kind}`, c_kind)}</button>))}
                 </ClssToolMenu>
                 {/* MP-0405 — Home is a staging point per flying role, not a
-                    shape; its own toolbar button, out of the draw menu */}
-                <button type="button" className="btn btn-outline-info"
+                    shape; its own toolbar button, out of the draw menu
+                    (ms-1: the slot's siblings get no toolbar gap) */}
+                <button type="button" className="btn btn-outline-info ms-1"
                     data-role="place-add-homes"
                     title={fn_T('placeAddHomesTip', "add a draggable 'home_<role>' hint point for every flying role — the proposed drone staging (seeded at the op area / map centre)")}
                     onClick={fn_addHomes}>
