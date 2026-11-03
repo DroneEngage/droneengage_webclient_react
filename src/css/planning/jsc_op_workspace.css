@@ -54,6 +54,9 @@
 }
 .ws-toolbar { gap: 8px; }
 .ws-menu { position: relative; display: inline-block; }
+/* DE-0059 — a slot holds several siblings (places menu + home): flex it
+   with the toolbar's gap so every button sits equally spaced */
+.ws-menu-slot { display: inline-flex; align-items: center; gap: 8px; }
 .ws-menu-slot:empty { display: none; }
 .ws-menu-list { min-width: 240px; padding: 6px 0; z-index: 1000; }
 .ws-menu-end { right: 0; left: auto; }
