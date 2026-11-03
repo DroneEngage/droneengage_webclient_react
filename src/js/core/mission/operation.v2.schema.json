@@ -122,7 +122,7 @@
         },
         "placeKind": {
             "enum": ["point", "polygon", "polyline", "route", "circle"],
-            "description": "MP-0297 — place geometry kinds. point→pos, polygon/polyline/route→points, circle→center+radius_m. 'route' is a navigable ordered line (patrol paths), 'polyline' a passive line — distinct kinds so the LLM authors whatever the panel can draw."
+            "description": "MP-0297 — place geometry kinds. point→pos, polygon/polyline/route→points, circle→center+radius_m. MP-0406 — one Line kind: authored documents use 'polyline'; 'route' is a legacy alias old files carry — both resolve as the same line."
         },
         "placeHint": {
             "enum": ["home", "pad", "keep_out", "patrol", "search", "staging"],

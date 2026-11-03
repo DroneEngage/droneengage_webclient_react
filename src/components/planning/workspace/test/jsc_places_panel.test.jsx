@@ -230,3 +230,24 @@ test('a place row marks whether anything links to it, live (MP-0407)', () => {
     expect(fn_linked('spare_pt')).toBe('true');
     act(() => h.root.unmount());
 });
+
+test("the menu offers one 'line' draw and no route/polyline items (MP-0406)", () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    expect(h.el.querySelector('[data-role="place-draw-line"]')).not.toBeNull();
+    expect(h.el.querySelector('[data-role="place-draw-route"]')).toBeNull();
+    expect(h.el.querySelector('[data-role="place-draw-polyline"]')).toBeNull();
+    expect(h.el.querySelector('[data-role="place-draw-line"]').textContent).toContain('line');
+    act(() => h.root.unmount());
+});
+
+test("a 'route' place from an older file shows 'Line' on its row (MP-0406)", () => {
+    const c_op = JSON.parse(JSON.stringify(C_OP));
+    c_op.places.patrol = { type: 'route', hint: 'patrol', points: [[30.0, 31.19], [30.02, 31.19]] };
+    c_op.places.track = { type: 'polyline', points: [[30.0, 31.20], [30.02, 31.20]] };
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    expect(h.el.querySelector('[data-place="patrol"] [data-role="place-type"]').textContent).toBe('Line');
+    expect(h.el.querySelector('[data-place="track"] [data-role="place-type"]').textContent).toBe('Line');
+    act(() => h.root.unmount());
+});

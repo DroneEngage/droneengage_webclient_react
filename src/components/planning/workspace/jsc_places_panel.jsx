@@ -51,17 +51,27 @@ const C_RE_NAME = new RegExp(schemaJson.$defs.stepId.pattern);
 const C_PLACE_COLOR = '#9c27b0';   // distinct from fences '#f57c00'
 const C_DRAW_TAG = 'place';
 
-/** geoman draw shape per place kind ('point' picks, never draws). */
+/** geoman draw shape per UI kind ('point' picks, never draws). MP-0406 —
+ *  'line' is the one UI kind; it writes record type 'polyline' and an
+ *  old 'route' reads back as the same Line. */
 const C_DRAW_SHAPE = {
-    polygon: 'Polygon', circle: 'Circle',
-    polyline: 'Line', route: 'Line',
+    polygon: 'Polygon', circle: 'Circle', line: 'Line',
 };
+
+/** UI kind -> place record type. */
+const C_PLACE_TYPE = { line: 'polyline' };
 
 /** bootstrap-icon per draw kind (matches the map toolbar icons). */
 const C_DRAW_ICON = {
     polygon: 'bi-pentagon', circle: 'bi-circle',
-    polyline: 'bi-bezier2', route: 'bi-signpost-2', point: 'bi-geo-alt',
+    line: 'bi-bezier2', point: 'bi-geo-alt',
 };
+
+/** the row badge's display kind — route and polyline both read 'Line'. */
+function fn_placeTypeLabel(p_type) {
+    return (p_type === 'polyline' || p_type === 'route')
+        ? fn_T('placeTypeLine', 'Line') : p_type;
+}
 
 /** Proposed drone home — green (hint), never the blue real-home icon. */
 const C_HOME_SVG =
@@ -134,7 +144,7 @@ function fn_placeFromLayer(p_kind, p_layer) {
         ? (p_layer.getLatLngs()?.[0] ?? [])
         : p_layer.getLatLngs();
     return {
-        type: p_kind,
+        type: C_PLACE_TYPE[p_kind] ?? p_kind,
         points: c_lls.map((p) => [p.lat, p.lng]),
     };
 }
@@ -720,7 +730,7 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                             </div>
                             <div className="ws-place-cell">
                                 <span className="badge ws-place-type" style={{ background: C_PLACE_COLOR }}
-                                    data-role="place-type">{c_place.type}</span>
+                                    data-role="place-type">{fn_placeTypeLabel(c_place.type)}</span>
                             </div>
                             <div className="ws-place-cell">
                                 <select className="form-select form-select-sm d-inline-block"

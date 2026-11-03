@@ -8,7 +8,7 @@
   },
   "places": {
     "home_pad": { "type": "point", "hint": "pad" },
-    "patrol_route": { "type": "route", "hint": "patrol" }
+    "patrol_route": { "type": "polyline", "hint": "patrol" }
   },
   "roles": {
     "rover_scout": { "count": 1, "vehicle": "rover", "requires": ["camera", "perceive"] }

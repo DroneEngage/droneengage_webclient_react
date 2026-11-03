@@ -103,7 +103,7 @@ The output is four artifacts, in this order:
      `polygon` place; the resolve pass substitutes its plain points
      before compile). Place types are strict — a `point` where a
      polygon is expected is an error; there is no circle→point
-     coercion. `route` and `polyline` are distinct kinds.
+     coercion. write `polyline` for a line place — `route` is a legacy alias old files may carry; both read as the same Line.
    - `assumptions` lists `{id, text}` — one entry per unanswered
      default or guess. Each surfaces to the operator as an
      acknowledgement before deploy.
@@ -176,7 +176,7 @@ validation error when written differently (the full machine form is
   `max_launches`.
 - **A `pattern` step** carries `pattern: survey|corridor|orbit|
   expanding_square`; the kind picks its geometry key — `area`
-  (survey), `path` (corridor — the `@route` place goes there),
+  (survey), `path` (corridor — a `@name` line place like `@route` goes there),
   `center` (orbit/expanding_square), plus `r`/`step`/`max_r` where the
   kind takes them. `alt` is required; `spacing`, `start`, `overshoot`,
   `inset`, `cam_trigger`, `footprint`, `lane_actions` are the

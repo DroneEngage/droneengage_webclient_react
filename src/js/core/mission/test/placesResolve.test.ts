@@ -422,3 +422,17 @@ describe('DE-0001 resolve — op.area + allocate region/clip', () => {
             && e.message.includes('E_PLACE_UNBOUND'))).toBeTruthy();
     });
 });
+
+describe("MP-0406 — 'route' is the legacy alias of 'polyline'", () => {
+
+    it('a route place validates, resolves and compiles to the same doc as its polyline twin', () => {
+        const routeOp = clone(VALID_OP);
+        const lineOp = clone(VALID_OP);
+        lineOp.places.patrol_route = { ...lineOp.places.patrol_route, type: 'polyline' };
+        const r = fn_resolvePlaces(routeOp);
+        const l = fn_resolvePlaces(lineOp);
+        expect(r.errors).toEqual([]);
+        expect(l.errors).toEqual([]);
+        expect(r.op).toEqual(l.op);
+    });
+});

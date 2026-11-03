@@ -85,8 +85,8 @@ place may serve them, and the resolve pass substitutes its plain points
 — a named-place op compiles byte-identical to the inline-polygon one
 (an inline polygon array is accepted on `region`/`clip` too).
 `role.launch.area` is still deferred. Place kinds: `point` (`pos`),
-`polygon` / `polyline` /
-`route` (`points`), `circle` (`center` + `radius_m`); hints are
+`polygon` / `polyline` (`points`;
+`route` is a legacy alias of polyline — old files read the same), `circle` (`center` + `radius_m`); hints are
 advisory only (`home`, `pad`, `keep_out`, `patrol`, `search`,
 `staging`). A declaration marked `"placeholder": true` carries
 provisional geometry for editing — resolve refuses until it is bound.
