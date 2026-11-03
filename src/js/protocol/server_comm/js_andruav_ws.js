@@ -367,6 +367,13 @@ class CAndruavClientWS {
             js_eventEmitter.fn_dispatch(js_event.EE_AisStream_Push, msg.msgPayload);
             return;
         }
+
+        // GL-0111: relay pushes {tg_unit, act:'attempt'|'switched'|'state'|
+        // 'changed'} and the replies to our peer requests
+        if (msg.messageType === js_andruavMessages.CONST_TYPE_AndruavSystem_UdpProxyPeer) {
+            js_andruav_facade.AndruavClientFacade.fn_onUdpProxyPeer(msg.msgPayload);
+            return;
+        }
     };
 
     setSocketStatus(status) {

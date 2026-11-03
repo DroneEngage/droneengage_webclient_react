@@ -107,6 +107,9 @@ export let CONST_MAP_TILE_CACHE = {
 export let CONST_DONT_BROADCAST_TO_GCSs = false;
 export let CONST_DONT_BROADCAST_GCS_LOCATION = false;
 
+/** Seconds a 'reject longer' reject/kick blocks a GCS for (GL-0112/0113). */
+export let CONST_UDP_REJECT_LONGER_S = 600;
+
 export let CONST_MODULE_VERSIONS = {
     
     };
