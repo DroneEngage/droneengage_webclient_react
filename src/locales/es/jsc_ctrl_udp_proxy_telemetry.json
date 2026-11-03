@@ -8,5 +8,8 @@
   "increaseTitle": "Aumentar mensajes/seg",
   "levelLabel": "Nivel: {{level}}",
   "ip": "IP",
-  "port": "puerto"
+  "port": "puerto",
+  "gcsAttempt": "GCS {{ip}} solicita el control",
+  "gcsAttemptTitle": "Otra estación terrestre solicita este dron",
+  "gcsAttemptMore": "+{{count}} más"
 }

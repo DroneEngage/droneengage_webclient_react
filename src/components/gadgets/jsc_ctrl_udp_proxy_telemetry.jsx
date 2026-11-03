@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import * as js_session from '../../js/state/session.js';
 import { withTranslation } from 'react-i18next';
 import { EVENTS as js_event } from '../../js/events/js_eventList.js';
@@ -24,6 +24,27 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
   useUnitField(_partyId, 'm_Telemetry.m_udpProxy_paused');
   useUnitField(_partyId, 'm_Telemetry.m_telemetry_level');
   useUnitField(_partyId, 'm_Telemetry.m_telemetry_auto_level');
+  // GL-0111: a stranger's waiting request on the pair's GCS lock
+  const v_attempt = useUnitField(_partyId, 'm_Telemetry.m_udpProxy_gcs_attempt');
+
+  // while a request waits, tick so its countdown reaches zero even if
+  // nothing else re-renders this control
+  const [v_now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (v_attempt == null || !(v_attempt.until_ms > Date.now())) return undefined;
+    const v_timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(v_timer);
+  }, [v_attempt]);
+  const v_waiting =
+    v_attempt != null && (v_attempt.until_ms == null || v_attempt.until_ms === 0 || v_attempt.until_ms > v_now);
+
+  // ask once per unit: a webclient opened while a request already waits
+  // learns it from the pinned row in the reply
+  useEffect(() => {
+    if (p_unit == null) return;
+    js_session.fn_getAndruavFacade().API_udpProxyPeerRequest(p_unit, 'query');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [_partyId]);
 
   const fn_updateLanguage = useCallback(() => {
     setTick((tk) => tk + 1);
@@ -168,6 +189,26 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
             {t('udpProxyTelemetry:udpRefresh')}
           </p>
         </div>
+      </div>
+    );
+  }
+
+  // GL-0111: while a stranger's request waits, the control flickers with
+  // the asking source — no popup, just the badge
+  if (v_waiting === true) {
+    v_udp_data.push(
+      <div
+        key={v_andruavUnit.getPartyID() + 'gcs_attempt'}
+        className="col-12 margin_2px padding_zero css_user_select_text"
+      >
+        <p
+          id="udpproxy_gcs_attempt"
+          className="si-07x css_margin_zero blink_alert animate_iteration_3s user-select-none"
+          title={t('udpProxyTelemetry:gcsAttemptTitle')}
+        >
+          {t('udpProxyTelemetry:gcsAttempt', { ip: v_attempt.ip })}
+          {v_attempt.others > 0 && ' ' + t('udpProxyTelemetry:gcsAttemptMore', { count: v_attempt.others })}
+        </p>
       </div>
     );
   }

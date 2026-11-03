@@ -8,5 +8,8 @@
   "increaseTitle": "Увеличить сообщения/сек",
   "levelLabel": "Уровень: {{level}}",
   "ip": "IP",
-  "port": "порт"
+  "port": "порт",
+  "gcsAttempt": "НУП {{ip}} запрашивает управление",
+  "gcsAttemptTitle": "Другая наземная станция запрашивает этот дрон",
+  "gcsAttemptMore": "ещё +{{count}}"
 }

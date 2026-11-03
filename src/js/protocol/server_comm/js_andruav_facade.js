@@ -34,6 +34,7 @@ import { js_eventEmitter } from '../../events/js_eventEmitter.js'
 import { CCommandAPI } from '../messages/js_commands_api.js'
 import {CCommandAPI_ViewLink} from '../messages/js_commands_api_viewlinks.js'
 import * as js_andruav_ws from './js_andruav_ws.js';
+import { notifyUnitFieldChanged } from '../../store/unitStore.js';
 
 
 import { mavlink20 } from '../../js_mavlink_v2.js'
@@ -906,6 +907,74 @@ class CAndruavClientFacade {
 
         js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_RemoteExecute, msg);
 
+    }
+
+    /// GL-0111: 9021 UdpProxyPeer — {tg_unit, act, ...extra} on the system
+    /// channel (act query/allow/reset/switch/reject/kick/change_port).
+    API_udpProxyPeerRequest(p_andruavUnit, p_act, p_extra) {
+        if (p_andruavUnit == null || p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+        const ms = { tg_unit: p_andruavUnit.getPartyID(), act: p_act };
+        if (p_extra !== null && p_extra !== undefined) Object.assign(ms, p_extra);
+        js_andruav_ws.AndruavClientWS._API_sendSYSCMD(js_andruavMessages.CONST_TYPE_AndruavSystem_UdpProxyPeer, ms);
+    }
+
+    /// GL-0111: an incoming 9021 — relay pushes {tg_unit, act:'attempt'|
+    /// 'switched'|'state'|'changed'} or a reply to our own request (no
+    /// act, carries pinned). Maps the state onto m_Telemetry so
+    /// useUnitField subscribers re-render.
+    fn_onUdpProxyPeer(p_ms) {
+        if (p_ms === null || p_ms === undefined || p_ms.tg_unit == null) return;
+        const v_unit = js_session.fn_getAndruavUnitList().fn_getUnit(p_ms.tg_unit);
+        if (v_unit == null || v_unit.m_Telemetry == null) return;
+        const v_pid = v_unit.getPartyID();
+        const fn_sync = (v_gcs) => {
+            // a pinned.gcs row: the waiting attempt and the held pin
+            const v_att = v_gcs !== null && v_gcs !== undefined ? v_gcs.attempt : undefined;
+            v_unit.m_Telemetry.m_udpProxy_gcs_attempt = v_att
+                ? { ip: v_att.ip, port: v_att.port, others: v_att.others || 0, until_ms: v_att.until_ms || 0 }
+                : null;
+            v_unit.m_Telemetry.m_udpProxy_pinned = (v_gcs !== null && v_gcs !== undefined && v_gcs.ip != null)
+                ? { ip: v_gcs.ip, port: v_gcs.port }
+                : null;
+            notifyUnitFieldChanged(v_pid, 'm_Telemetry.m_udpProxy_gcs_attempt');
+            notifyUnitFieldChanged(v_pid, 'm_Telemetry.m_udpProxy_pinned');
+        };
+        switch (p_ms.act) {
+            case 'attempt':
+                v_unit.m_Telemetry.m_udpProxy_gcs_attempt = {
+                    ip: p_ms.from_ip, port: p_ms.from_port,
+                    others: p_ms.others || 0, until_ms: p_ms.until_ms || 0
+                };
+                notifyUnitFieldChanged(v_pid, 'm_Telemetry.m_udpProxy_gcs_attempt');
+                break;
+            case 'switched':
+                // the lock moved: a waiting request is answered, and the
+                // new holder is the current pin
+                v_unit.m_Telemetry.m_udpProxy_gcs_attempt = null;
+                v_unit.m_Telemetry.m_udpProxy_gcs_switched = {
+                    ip: p_ms.from_ip, port: p_ms.from_port, reason: p_ms.reason
+                };
+                v_unit.m_Telemetry.m_udpProxy_pinned = p_ms.from_ip != null
+                    ? { ip: p_ms.from_ip, port: p_ms.from_port }
+                    : null;
+                notifyUnitFieldChanged(v_pid, 'm_Telemetry.m_udpProxy_gcs_attempt');
+                notifyUnitFieldChanged(v_pid, 'm_Telemetry.m_udpProxy_gcs_switched');
+                notifyUnitFieldChanged(v_pid, 'm_Telemetry.m_udpProxy_pinned');
+                break;
+            case 'state':
+                fn_sync(p_ms.pinned !== null && p_ms.pinned !== undefined ? p_ms.pinned.gcs : undefined);
+                break;
+            case 'changed':
+                // after change_port the pair sits on a fresh socket2 port
+                v_unit.m_Telemetry.m_udpProxy_socket2 = p_ms.socket2 || null;
+                notifyUnitFieldChanged(v_pid, 'm_Telemetry.m_udpProxy_socket2');
+                break;
+            default:
+                // no act: a reply to our request carries the pinned row
+                if (p_ms.pinned !== undefined) {
+                    fn_sync(p_ms.pinned !== null && p_ms.pinned !== undefined ? p_ms.pinned.gcs : undefined);
+                }
+        }
     }
 
     API_setUdpProxyClientPort(p_andruavUnit, p_clientPort) {
