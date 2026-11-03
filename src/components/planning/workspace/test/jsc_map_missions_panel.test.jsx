@@ -17,12 +17,25 @@ import {
 
 window.IS_REACT_ACT_ENVIRONMENT = true;
 
+jest.mock('../../../../js/app/js_main.js', () => ({
+    ...jest.requireActual('../../../../js/app/js_main.js'),
+    // the row's delete auto-confirms — the modal itself is covered elsewhere
+    fn_do_modal_confirmation: (t, m, cb) => cb(true),
+}));
+
 jest.mock('../../../../js/plan/js_op_map_editor.js', () => {
     const { js_opStore: mockStore } = require('../../../../js/core/mission/workspace/opStore');
+    const { js_operation: mockOp } = require('../../../../js/plan/js_operation.js');
+    const { CONST_DETACHED_ROLE: DET } = require('../../../../js/core/mission/workspace/mapProjection');
     return {
         js_opMapEditor: {
             fn_dispatchOp: (a) => mockStore.fn_dispatch(a),
             fn_showStep: jest.fn(),
+            // the real one routes drafts to the store action and document
+            // missions to the classic js_operation.fn_deleteMission path
+            fn_deleteMission: (role, id) => (role === DET
+                ? mockStore.fn_dispatch({ type: 'deleteMission', role, id })
+                : mockOp.fn_deleteMission(role, id)),
         },
     };
 });
@@ -227,6 +240,32 @@ describe('detached drafts (+ and the role combo)', () => {
         fn_changeRole('solo.path_a', '_detached');
         expect(js_opStore.fn_getSnapshot().detached.path_a).toBeDefined();
         expect(js_opStore.fn_getSnapshot().op.missions.solo.path_a).toBeUndefined();
+    });
+});
+
+describe('mission delete (row trash button)', () => {
+    test('an attached mission leaves the role library and its row', () => {
+        fn_click(fn_in('solo.m2', 'mission-delete'));
+        const c_op = js_opStore.fn_getSnapshot().op;
+        expect(c_op.missions.solo.m2).toBeUndefined();
+        expect(c_op.missions.solo.m1).toBeDefined();
+        expect(fn_row('solo.m2')).toBeNull();
+    });
+
+    test('the role goes with its last mission', () => {
+        fn_click(fn_in('mast.listen', 'mission-delete'));
+        const c_op = js_opStore.fn_getSnapshot().op;
+        expect(c_op.missions.mast).toBeUndefined();
+        expect(c_op.roles.mast).toBeUndefined();
+        expect(fn_row('mast.listen')).toBeNull();
+    });
+
+    test('a detached draft drops out of the bucket and its row', () => {
+        fn_click(m_view.querySelector('[data-role="mission-add-detached"]'));
+        expect(fn_row('_detached.m1')).not.toBeNull();
+        fn_click(fn_in('_detached.m1', 'mission-delete'));
+        expect(js_opStore.fn_getSnapshot().detached.m1).toBeUndefined();
+        expect(fn_row('_detached.m1')).toBeNull();
     });
 });
 

@@ -13,8 +13,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 import i18n from '../../../js/i18n.js';
+import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
+import { js_operation } from '../../../js/plan/js_operation.js';
 import { fn_opMissionColor, fn_opWithDetached, CONST_DETACHED_ROLE }
     from '../../../js/core/mission/workspace/mapProjection';
 import { ClssMapStepPanel } from './jsc_map_step_panel.jsx';
@@ -58,6 +60,37 @@ function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_viewOp, p_roles, 
             type: 'updateMission', role: p_role, id: p_mission,
             changes: { name: c_v },
         });
+    };
+    // one delete for both kinds of row: a draft drops out of the detached
+    // bucket, a document mission detaches implicitly and goes through the
+    // classic delete (its role goes with it when it was the last mission) —
+    // refusals land in the panel's diag line via js_opMapEditor.
+    const fn_onDelete = () => {
+        if (p_role === CONST_DETACHED_ROLE) {
+            fn_do_modal_confirmation(
+                fn_T('mapMissionDeleteTitle', 'Delete mission'),
+                fn_T('mapMissionDeleteDraft', "Remove draft mission '{{mission}}'?",
+                    { mission: p_mission }),
+                (p_ok) => {
+                    if (p_ok === true) js_opMapEditor.fn_deleteMission(p_role, p_mission);
+                },
+                'YES', 'bg-warning txt-theme-aware');
+            return;
+        }
+        const c_dropsRole = js_operation.fn_missionList(p_role).length === 1
+            && js_operation.fn_roles().length > 1;
+        fn_do_modal_confirmation(
+            fn_T('mapMissionDeleteTitle', 'Delete mission'),
+            fn_T('mapMissionDeleteConfirm', "Delete mission '{{mission}}' from role '{{role}}'?",
+                { mission: p_mission, role: p_role })
+                + (c_dropsRole
+                    ? fn_T('mapMissionDeleteRole', " It is role '{{role}}'s only mission — the role is removed with it.",
+                        { role: p_role })
+                    : ''),
+            (p_ok) => {
+                if (p_ok === true) js_opMapEditor.fn_deleteMission(p_role, p_mission);
+            },
+            'YES', 'bg-warning txt-theme-aware');
     };
     return (
         <div data-role="map-mission" data-mission={`${p_role}.${p_mission}`}>
@@ -133,6 +166,11 @@ function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_viewOp, p_roles, 
                             group: `color:${p_role}.${p_mission}`,
                         })} />
                 </label>
+                <button type="button" className="btn btn-outline-danger btn-sm"
+                    data-role="mission-delete"
+                    title={fn_T('mapMissionDeleteTip', 'delete this mission — an attached mission is detached and removed')}
+                    onClick={(e) => { e.stopPropagation(); fn_onDelete(); }}>
+                    <i className="bi bi-trash"></i></button>
             </div>
             {c_showEditor && <ClssMapStepPanel p_state={p_state} p_embedded={true} />}
         </div>

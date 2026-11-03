@@ -335,7 +335,15 @@ export class ClssOpMapEditor {
      * refresh repaints the authoritative geometry.
      */
     fn_dispatchOp(p_action) {
-        const c_res = js_operation.fn_dispatchEdit(p_action);
+        return this.fn_recordResult(js_operation.fn_dispatchEdit(p_action));
+    }
+
+    /**
+     * Record an edit result (store action or classic-path edit) into
+     * m_diag, tell the panel, and repaint — the tail of fn_dispatchOp,
+     * shared by edits that cannot go through a store action.
+     */
+    fn_recordResult(c_res) {
         if (c_res !== null && typeof c_res === 'object' && c_res.ok === true) {
             this.m_diag = null;
         } else {
@@ -352,6 +360,19 @@ export class ClssOpMapEditor {
         js_eventEmitter.fn_dispatch(js_event.EE_opMapEditorChanged, { diag: this.m_diag });
         this.fn_refresh();
         return c_res;
+    }
+
+    /**
+     * Delete one mission from a row: a detached draft drops out of the
+     * bucket through the store action, a document mission takes the
+     * classic js_operation.fn_deleteMission path (it also drops the role
+     * when it was the role's last mission). Either refusal lands in m_diag.
+     */
+    fn_deleteMission(p_role, p_id) {
+        const c_res = (p_role === CONST_DETACHED_ROLE)
+            ? js_operation.fn_dispatchEdit({ type: 'deleteMission', role: p_role, id: p_id })
+            : js_operation.fn_deleteMission(p_role, p_id);
+        return this.fn_recordResult(c_res);
     }
 
     /** diagnostics of the last refused edit (null when clean). */
