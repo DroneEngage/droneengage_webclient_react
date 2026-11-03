@@ -39,6 +39,15 @@ jest.mock('../../../js/protocol/auth/js_andruav_auth.js', () => ({
     js_andruavAuth: { fn_do_canControl: () => mock_can_control },
 }));
 
+// the 'reject longer' duration comes from the global config — a getter
+// lets each test set its own value
+let mock_reject_longer = 600;
+jest.mock('../../../js/config/js_siteConfig.js', () => ({
+    get CONST_UDP_REJECT_LONGER_S() {
+        return mock_reject_longer;
+    },
+}));
+
 const UNIT = {
     getPartyID: () => 'unit1',
     m_Telemetry: {
@@ -65,8 +74,22 @@ beforeEach(() => {
     mock_fields = {};
     mock_sent.length = 0;
     mock_can_control = true;
+    mock_reject_longer = 600;
     document.body.innerHTML = '';
 });
+
+const ATTEMPT = { ip: '10.0.0.9', port: 50000, others: 0, until_ms: Date.now() + 15000 };
+
+function fn_with_attempt(p_fields) {
+    mock_fields['m_Telemetry.m_udpProxy_gcs_attempt'] = Object.assign({}, ATTEMPT, p_fields);
+    return fn_render();
+}
+
+function fn_click(p_el) {
+    act(() => {
+        p_el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+}
 
 test('a waiting attempt shows a flickering badge with the source IP', () => {
     mock_fields['m_Telemetry.m_udpProxy_gcs_attempt'] = {
@@ -116,4 +139,51 @@ test('a user without control permission sees no badge', () => {
     };
     const { container } = fn_render();
     expect(container.querySelector('#udpproxy_gcs_attempt')).toBeNull();
+});
+
+// --- GL-0112: Approve / Reject / 'reject longer' ----------------------
+
+test('Approve sends 9021 switch with the waiting ip and port', () => {
+    const { container } = fn_with_attempt();
+    fn_click(container.querySelector('#udpproxy_gcs_approve'));
+    const sw = mock_sent.find((s) => s.act === 'switch');
+    expect(sw).toBeTruthy();
+    expect(sw.extra).toEqual({ ip: '10.0.0.9', port: 50000 });
+});
+
+test('the Approve text says the current GCS will be disconnected', () => {
+    const { container } = fn_with_attempt();
+    expect(container.querySelector('#udpproxy_gcs_approve').textContent).toContain('disconnect');
+});
+
+test('Reject sends secs 10, and the configured value with reject longer ticked', () => {
+    const { container } = fn_with_attempt();
+    fn_click(container.querySelector('#udpproxy_gcs_reject'));
+    expect(mock_sent.find((s) => s.act === 'reject').extra).toEqual({ ip: '10.0.0.9', secs: 10 });
+
+    fn_click(container.querySelector('#udpproxy_gcs_reject_longer'));
+    fn_click(container.querySelector('#udpproxy_gcs_reject'));
+    expect(mock_sent.filter((s) => s.act === 'reject')[1].extra.secs).toBe(600);
+});
+
+test('changing the config value changes the seconds sent', () => {
+    mock_reject_longer = 300;
+    const { container } = fn_with_attempt();
+    fn_click(container.querySelector('#udpproxy_gcs_reject_longer'));
+    fn_click(container.querySelector('#udpproxy_gcs_reject'));
+    expect(mock_sent.find((s) => s.act === 'reject').extra.secs).toBe(300);
+});
+
+test('the countdown shows while a request waits, and no seconds next to the checkbox', () => {
+    const { container } = fn_with_attempt();
+    expect(container.querySelector('#udpproxy_gcs_countdown').textContent).toContain('15');
+    expect(container.querySelector('#udpproxy_gcs_reject_longer').parentElement.textContent).not.toMatch(/\d/);
+});
+
+test('a refused reply shows a visible message', () => {
+    mock_fields['m_Telemetry.m_udpProxy_peer_error'] = 'relay_unavailable';
+    const { container } = fn_render();
+    const err = container.querySelector('#udpproxy_gcs_error');
+    expect(err).not.toBeNull();
+    expect(err.textContent).toContain('relay_unavailable');
 });

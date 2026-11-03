@@ -11,5 +11,12 @@
   "port": "منفذ",
   "gcsAttempt": "محطة أرضية {{ip}} تطلب التحكم",
   "gcsAttemptTitle": "محطة أرضية أخرى تطلب هذه الطائرة",
-  "gcsAttemptMore": "+{{count}} أخرى"
+  "gcsAttemptMore": "+{{count}} أخرى",
+  "gcsApprove": "قبول (يفصل المحطة الحالية)",
+  "gcsApproveTitle": "انقل القفل إلى المصدر الطالب",
+  "gcsReject": "رفض",
+  "gcsRejectTitle": "احجب هذا المصدر",
+  "gcsRejectLonger": "أطول",
+  "gcsTimeLeft": "{{secs}}ث",
+  "gcsPeerError": "فشل الطلب: {{error}}"
 }

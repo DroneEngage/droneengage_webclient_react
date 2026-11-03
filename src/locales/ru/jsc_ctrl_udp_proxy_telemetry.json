@@ -11,5 +11,12 @@
   "port": "порт",
   "gcsAttempt": "НУП {{ip}} запрашивает управление",
   "gcsAttemptTitle": "Другая наземная станция запрашивает этот дрон",
-  "gcsAttemptMore": "ещё +{{count}}"
+  "gcsAttemptMore": "ещё +{{count}}",
+  "gcsApprove": "Принять (отключит текущую НУП)",
+  "gcsApproveTitle": "Перевести блокировку на запрашивающий источник",
+  "gcsReject": "Отклонить",
+  "gcsRejectTitle": "Заблокировать этот источник",
+  "gcsRejectLonger": "дольше",
+  "gcsTimeLeft": "{{secs}}с",
+  "gcsPeerError": "Запрос не выполнен: {{error}}"
 }

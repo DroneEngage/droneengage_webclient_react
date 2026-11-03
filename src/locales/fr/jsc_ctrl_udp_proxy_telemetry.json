@@ -11,5 +11,12 @@
   "port": "port",
   "gcsAttempt": "GCS {{ip}} demande le contrôle",
   "gcsAttemptTitle": "Une autre station sol demande ce drone",
-  "gcsAttemptMore": "+{{count}} autres"
+  "gcsAttemptMore": "+{{count}} autres",
+  "gcsApprove": "Approuver (déconnecte le GCS actuel)",
+  "gcsApproveTitle": "Déplacer le verrou vers la source demandeuse",
+  "gcsReject": "Rejeter",
+  "gcsRejectTitle": "Bloquer cette source",
+  "gcsRejectLonger": "plus long",
+  "gcsTimeLeft": "{{secs}}s",
+  "gcsPeerError": "Échec de la demande : {{error}}"
 }

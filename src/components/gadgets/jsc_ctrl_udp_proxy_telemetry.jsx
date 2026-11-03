@@ -5,6 +5,7 @@ import { EVENTS as js_event } from '../../js/events/js_eventList.js';
 import { useEventSubscription } from '../../js/hooks/useEventSubscription.js';
 import { useUnitField } from '../../js/hooks/useUnitField.js';
 import { js_andruavAuth } from '../../js/protocol/auth/js_andruav_auth';
+import { CONST_UDP_REJECT_LONGER_S } from '../../js/config/js_siteConfig.js';
 
 const telemetry_level = ["OFF", "1", "2", "3", "AUTO"];
 // Speed-line: success = OFF (full rate), info/warning/danger = 1/2/3.
@@ -26,6 +27,10 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
   useUnitField(_partyId, 'm_Telemetry.m_telemetry_auto_level');
   // GL-0111: a stranger's waiting request on the pair's GCS lock
   const v_attempt = useUnitField(_partyId, 'm_Telemetry.m_udpProxy_gcs_attempt');
+  // GL-0112: the last peer request's refusal, if any
+  const v_peer_error = useUnitField(_partyId, 'm_Telemetry.m_udpProxy_peer_error');
+  // 'reject longer' sends the configured block instead of the 10s default
+  const [v_reject_longer, setRejectLonger] = useState(false);
 
   // while a request waits, tick so its countdown reaches zero even if
   // nothing else re-renders this control
@@ -76,6 +81,23 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
     if (p_andruavUnit == null) return;
     js_session.fn_getAndruavFacade().API_resumeTelemetry(p_andruavUnit);
     js_session.fn_getAndruavFacade().API_requestUdpProxyStatus(p_andruavUnit);
+  };
+
+  // GL-0112: approve the waiting source (moves the lock to it) or reject
+  // it for 10s / the configured 'reject longer' duration
+  const fn_approveAttempt = (p_andruavUnit) => {
+    if (p_andruavUnit == null || v_attempt == null) return;
+    js_session
+      .fn_getAndruavFacade()
+      .API_udpProxyPeerRequest(p_andruavUnit, 'switch', { ip: v_attempt.ip, port: v_attempt.port });
+  };
+
+  const fn_rejectAttempt = (p_andruavUnit) => {
+    if (p_andruavUnit == null || v_attempt == null) return;
+    js_session.fn_getAndruavFacade().API_udpProxyPeerRequest(p_andruavUnit, 'reject', {
+      ip: v_attempt.ip,
+      secs: v_reject_longer ? CONST_UDP_REJECT_LONGER_S : 10,
+    });
   };
 
   if (!js_andruavAuth.fn_do_canControl()) {
@@ -196,6 +218,7 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
   // GL-0111: while a stranger's request waits, the control flickers with
   // the asking source — no popup, just the badge
   if (v_waiting === true) {
+    const v_secs_left = v_attempt.until_ms > 0 ? Math.max(0, Math.ceil((v_attempt.until_ms - v_now) / 1000)) : null;
     v_udp_data.push(
       <div
         key={v_andruavUnit.getPartyID() + 'gcs_attempt'}
@@ -208,6 +231,56 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
         >
           {t('udpProxyTelemetry:gcsAttempt', { ip: v_attempt.ip })}
           {v_attempt.others > 0 && ' ' + t('udpProxyTelemetry:gcsAttemptMore', { count: v_attempt.others })}
+        </p>
+        {/* GL-0112: Approve moves the lock to the asking source (the
+            current GCS is disconnected); Reject blocks it. The reject
+            duration itself is never shown. */}
+        <p className="si-07x css_margin_zero user-select-none">
+          {v_secs_left != null && (
+            <span id="udpproxy_gcs_countdown" className="txt-theme-aware">
+              {t('udpProxyTelemetry:gcsTimeLeft', { secs: v_secs_left })}
+              &nbsp;
+            </span>
+          )}
+          <span
+            id="udpproxy_gcs_approve"
+            className="bg-success cursor_hand rounded-3 textunit_att_btn user-select-none"
+            title={t('udpProxyTelemetry:gcsApproveTitle')}
+            onClick={() => fn_approveAttempt(v_andruavUnit)}
+          >
+            {t('udpProxyTelemetry:gcsApprove')}
+          </span>
+          &nbsp;
+          <span
+            id="udpproxy_gcs_reject"
+            className="bg-danger cursor_hand rounded-3 textunit_att_btn user-select-none"
+            title={t('udpProxyTelemetry:gcsRejectTitle')}
+            onClick={() => fn_rejectAttempt(v_andruavUnit)}
+          >
+            {t('udpProxyTelemetry:gcsReject')}
+          </span>
+          &nbsp;
+          <label className="txt-theme-aware css_user_select_text">
+            <input
+              id="udpproxy_gcs_reject_longer"
+              type="checkbox"
+              checked={v_reject_longer}
+              onChange={(e) => setRejectLonger(e.target.checked)}
+            />
+            {t('udpProxyTelemetry:gcsRejectLonger')}
+          </label>
+        </p>
+      </div>
+    );
+  }
+
+  // GL-0112: a refused or unavailable reply stays visible until the next
+  // peer message clears it
+  if (v_peer_error != null) {
+    v_udp_data.push(
+      <div key={v_andruavUnit.getPartyID() + 'gcs_err'} className="col-12 margin_2px padding_zero css_user_select_text">
+        <p id="udpproxy_gcs_error" className="si-07x css_margin_zero text-danger user-select-none">
+          {t('udpProxyTelemetry:gcsPeerError', { error: v_peer_error })}
         </p>
       </div>
     );

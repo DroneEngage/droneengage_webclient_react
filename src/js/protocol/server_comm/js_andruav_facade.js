@@ -927,6 +927,16 @@ class CAndruavClientFacade {
         const v_unit = js_session.fn_getAndruavUnitList().fn_getUnit(p_ms.tg_unit);
         if (v_unit == null || v_unit.m_Telemetry == null) return;
         const v_pid = v_unit.getPartyID();
+        // GL-0112: a refused/rejected request lands as ms.error (or an
+        // applied:false reply) — surface it on the control; anything else
+        // clears a previous error
+        if (p_ms.error != null || p_ms.applied === false) {
+            v_unit.m_Telemetry.m_udpProxy_peer_error = p_ms.error != null ? p_ms.error : 'not_applied';
+            notifyUnitFieldChanged(v_pid, 'm_Telemetry.m_udpProxy_peer_error');
+        } else if (v_unit.m_Telemetry.m_udpProxy_peer_error != null) {
+            v_unit.m_Telemetry.m_udpProxy_peer_error = null;
+            notifyUnitFieldChanged(v_pid, 'm_Telemetry.m_udpProxy_peer_error');
+        }
         const fn_sync = (v_gcs) => {
             // a pinned.gcs row: the waiting attempt and the held pin
             const v_att = v_gcs !== null && v_gcs !== undefined ? v_gcs.attempt : undefined;

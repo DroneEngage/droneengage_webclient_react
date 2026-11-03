@@ -11,5 +11,12 @@
   "port": "port",
   "gcsAttempt": "GCS {{ip}} wants control",
   "gcsAttemptTitle": "Another ground station is asking for this drone",
-  "gcsAttemptMore": "+{{count}} more"
+  "gcsAttemptMore": "+{{count}} more",
+  "gcsApprove": "Approve (disconnects current GCS)",
+  "gcsApproveTitle": "Move the lock to the asking source",
+  "gcsReject": "Reject",
+  "gcsRejectTitle": "Block this source",
+  "gcsRejectLonger": "longer",
+  "gcsTimeLeft": "{{secs}}s",
+  "gcsPeerError": "Request failed: {{error}}"
 }

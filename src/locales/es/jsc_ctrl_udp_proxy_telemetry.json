@@ -11,5 +11,12 @@
   "port": "puerto",
   "gcsAttempt": "GCS {{ip}} solicita el control",
   "gcsAttemptTitle": "Otra estación terrestre solicita este dron",
-  "gcsAttemptMore": "+{{count}} más"
+  "gcsAttemptMore": "+{{count}} más",
+  "gcsApprove": "Aprobar (desconecta el GCS actual)",
+  "gcsApproveTitle": "Mover el bloqueo a la fuente solicitante",
+  "gcsReject": "Rechazar",
+  "gcsRejectTitle": "Bloquear esta fuente",
+  "gcsRejectLonger": "más tiempo",
+  "gcsTimeLeft": "{{secs}}s",
+  "gcsPeerError": "Solicitud fallida: {{error}}"
 }
