@@ -542,7 +542,7 @@ function fn_validatePos(pos: unknown, path: string, err: Sink): void {
  *  MP-0298 — '@name' place references                                   *
  * ------------------------------------------------------------------ */
 
-type PlaceMap = ReadonlyMap<string, { type: string; bound: boolean; pos3: boolean }>;
+type PlaceMap = ReadonlyMap<string, { type: string; bound: boolean; pos3: boolean; alt?: number }>;
 
 /** Which place kinds a '@name' slot accepts (strict — no coercions). */
 const PLACE_SLOT_POINT: readonly string[] = ['point'];
@@ -604,7 +604,7 @@ function fn_isPlacePos(v: unknown): boolean {
  * is present and well-formed and `placeholder` is not set.
  */
 function fn_placeDeclBound(decl: Record<string, unknown>, kind: string,
-    path: string, err: Sink, warn: Sink): { bound: boolean; pos3: boolean } {
+    path: string, err: Sink, warn: Sink): { bound: boolean; pos3: boolean; alt?: number } {
     const warnForeign = (keys: readonly string[]): void => {
         for (const k of keys) {
             if (decl[k] !== undefined) {
@@ -620,7 +620,11 @@ function fn_placeDeclBound(decl: Record<string, unknown>, kind: string,
                 err(`${path}.pos`, 'a point place needs pos [lat,lng(,alt)] in range (E_PLACE_DECL)');
                 return { bound: false, pos3: false };
             }
-            return { bound: true, pos3: (decl.pos as unknown[]).length === 3 };
+            return {
+                bound: true,
+                pos3: (decl.pos as unknown[]).length === 3,
+                alt: (decl.pos as unknown[]).length === 3 ? (decl.pos as number[])[2] : undefined,
+            };
         }
         case 'circle': {
             warnForeign(['pos', 'points']);
@@ -704,12 +708,13 @@ interface EventCtx {
     /** P4B-09 — seconds before a pending approval is denied (params.approval_timeout_s, default 120). */
     approvalTimeoutS: number;
     /**
-     * MP-0298 — declared places (name → {type, bound, pos3}) the '@name'
+     * MP-0298 — declared places (name → {type, bound, pos3, alt}) the '@name'
      * slots resolve against. bound = confirmed geometry present and
-     * placeholder unset; pos3 = a point declaration's pos carries alt
-     * (the wp/loiter/guided needs-alt check applies through the ref).
+     * placeholder unset; pos3 = a point declaration's pos carries alt and
+     * alt is that value (the wp/loiter/guided needs-alt check applies
+     * through the ref — MP-0404 adds the >0 half).
      */
-    places?: ReadonlyMap<string, { type: string; bound: boolean; pos3: boolean }>;
+    places?: ReadonlyMap<string, { type: string; bound: boolean; pos3: boolean; alt?: number }>;
 }
 
 /**
@@ -999,8 +1004,14 @@ function fn_validateNavStep(step: Record<string, unknown>, path: string, ctx: St
             // the ref parsed — the wp/loiter/guided needs-alt rule applies
             // through it to a bound declaration's pos
             const decl = ctx.places?.get((step.pos as string).slice(1));
-            if (NAV_NEEDS_ALT.has(navName) && decl?.bound && !decl.pos3) {
-                err(`${path}.pos`, `nav:'${navName}' requires pos [lat,lng,alt] — place '${step.pos}' has no alt`);
+            if (NAV_NEEDS_ALT.has(navName) && decl?.bound) {
+                if (decl.pos3 !== true) {
+                    err(`${path}.pos`, `nav:'${navName}' requires pos [lat,lng,alt] — place '${step.pos}' has no alt`);
+                } else if (!(decl.alt !== undefined && decl.alt > 0)) {
+                    // MP-0404 — [lat,lng,0] is a ground pick, not a flight
+                    // altitude; the step would fly at ground level
+                    err(`${path}.pos`, `nav:'${navName}' requires pos [lat,lng,alt] — place '${step.pos}' is at altitude ${decl.alt} m — set the place's altitude above 0`);
+                }
             }
         } else {
             fn_validatePos(step.pos, `${path}.pos`, err);
@@ -3054,7 +3065,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     // its kind's geometry is present and well-formed and placeholder is
     // not set. References are checked at each '@name' slot; op.area's
     // ref (DE-0001) resolves against this map too, so it builds first.
-    const places = new Map<string, { type: string; bound: boolean; pos3: boolean }>();
+    const places = new Map<string, { type: string; bound: boolean; pos3: boolean; alt?: number }>();
     if (doc.places !== undefined) {
         if (!fn_isObject(doc.places)) {
             err('places', 'places must be an object {name: place declaration}');
@@ -3092,6 +3103,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     type: kind,
                     bound: geo.bound && decl.placeholder !== true,
                     pos3: geo.pos3,
+                    alt: geo.alt,
                 });
             }
         }

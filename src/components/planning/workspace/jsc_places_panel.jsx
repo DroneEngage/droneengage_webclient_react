@@ -151,9 +151,41 @@ function fn_onShapeCreated(p_layer) {
     fn_commitPlaces(c_places);
 }
 
+/** MP-0404 — true when a wp/loiter/guided step already references the
+ *  place: a bound pick at altitude 0 would be refused on commit, leaving
+ *  the placeholder with no way to gain alt from the panel. */
+function fn_placeLinkedNeedsAlt(p_op, p_name) {
+    const c_ref = `@${p_name}`;
+    for (const c_missions of Object.values(p_op?.missions ?? {})) {
+        for (const c_m of Object.values(c_missions ?? {})) {
+            for (const c_s of (c_m?.steps ?? [])) {
+                if (c_s?.pos === c_ref
+                    && (c_s.nav === 'wp' || c_s.nav === 'loiter' || c_s.nav === 'guided')) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+/** The op's first positive step altitude (the cruise the author meant),
+ *  else 30 — used to seed a linked point's picked altitude. */
+function fn_suggestedAlt(p_op) {
+    for (const c_missions of Object.values(p_op?.missions ?? {})) {
+        for (const c_m of Object.values(c_missions ?? {})) {
+            for (const c_s of (c_m?.steps ?? [])) {
+                if (typeof c_s?.alt === 'number' && c_s.alt > 0) return c_s.alt;
+            }
+        }
+    }
+    return 30;
+}
+
 /** Commit a point place at a picked map point (new or re-pick). */
 function fn_onPicked(p_ll) {
-    const c_places = { ...(fn_op()?.places ?? {}) };
+    const c_op = fn_op();
+    const c_places = { ...(c_op?.places ?? {}) };
     const c_name = (m_map.pickTarget === 'new' || m_map.pickTarget === null)
         ? fn_newPlaceName(c_places)
         : m_map.pickTarget;
@@ -163,9 +195,11 @@ function fn_onPicked(p_ll) {
         ...(c_old ?? { type: 'point' }),
         type: 'point',
         // DE-0014 — always 3-element: a map pick anchors a GROUND point so
-        // alt defaults to 0; a 2-element pos is refused wherever a nav
-        // step needs [lat,lng,alt] and there is no UI to add alt later
-        pos: [p_ll.lat, p_ll.lng, c_old?.pos?.[2] ?? 0],
+        // alt defaults to 0 (MP-0404: but a point already linked by a nav
+        // step would be refused at 0 — seed the op's cruise alt instead;
+        // the row's alt box is the follow-up either way)
+        pos: [p_ll.lat, p_ll.lng, c_old?.pos?.[2]
+            ?? (fn_placeLinkedNeedsAlt(c_op, c_name) ? fn_suggestedAlt(c_op) : 0)],
     };
     delete c_places[c_name].placeholder;   // a pick is the bind
     fn_commitPlaces(c_places);
@@ -485,6 +519,21 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
         setArmedPick(null);
     };
 
+    /** MP-0404 — a point's altitude: rewrite pos[2] through the same
+     *  commit path so a linked nav step gets a real altitude (a refusal —
+     *  e.g. lowering a linked point to 0 — lands in the refusal strip). */
+    const fn_setAlt = (p_name, p_raw) => {
+        const c_places = { ...(fn_op()?.places ?? {}) };
+        const c_place = c_places[p_name];
+        if (c_place === undefined || !Array.isArray(c_place.pos)) return;
+        const c_alt = parseFloat(p_raw);
+        c_places[p_name] = {
+            ...c_place,
+            pos: [c_place.pos[0], c_place.pos[1], Number.isFinite(c_alt) ? c_alt : 0],
+        };
+        fn_commitPlaces(c_places);
+    };
+
     const fn_patch = (p_name, p_changes) => {
         const c_places = { ...(fn_op()?.places ?? {}) };
         if (c_places[p_name] === undefined) return;
@@ -655,7 +704,20 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                                         onChange={(e) => fn_patch(c_name, { locked: e.target.checked })} />
                                     {fn_T('placeLock', 'lock')}</label>
                             </div>
-                            <div className="ws-place-cell">
+                            <div className="ws-place-cell gap-1">
+                                {c_place.type === 'point' && (
+                                    <label className="smaller2 margin_zero text-muted"
+                                        data-role="place-alt-label"
+                                        title={fn_T('placeAltTip', 'altitude in metres — a wp/loiter/guided step linked to this point flies at it')}>
+                                        {fn_T('placeAlt', 'alt')}
+                                        <input type="number" step="any"
+                                            className="form-control form-control-sm d-inline-block ms-1"
+                                            style={{ width: '64px' }}
+                                            data-role="place-alt"
+                                            disabled={!Array.isArray(c_place.pos)}
+                                            value={Array.isArray(c_place.pos) ? (c_place.pos[2] ?? 0) : ''}
+                                            onChange={(e) => fn_setAlt(c_name, e.target.value)} />
+                                        {' '}{fn_T('placeAltUnit', 'm')}</label>)}
                                 {c_place.type === 'point' && (
                                     <button type="button"
                                         className="btn btn-outline-info btn-sm"

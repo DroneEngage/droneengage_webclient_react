@@ -353,3 +353,67 @@ describe('MP-0298 place-reference validation', () => {
             && e.message.includes('inline polygon'))).toBeTruthy();
     });
 });
+
+describe('MP-0404 — a nav step linked to a point at altitude 0', () => {
+
+    it('wp @point at altitude 0 errors, naming the place and telling to set its altitude', () => {
+        const op = clone(VALID_OP);
+        op.places.home_pad.pos = [30.0444, 31.2357, 0];
+        const res = validateOperation(op);
+        expect(res.ok).toBe(false);
+        const hit = res.errors.find((e) => e.path === 'missions.drone.respond.steps[1].pos');
+        expect(hit !== undefined).toBeTruthy();
+        expect(hit?.message.includes('@home_pad')).toBeTruthy();
+        expect(hit?.message.includes('altitude')).toBeTruthy();
+        // the orbit centre and gate pos on the same point stay valid at 0
+        expect(res.errors.filter((e) => e.path.endsWith('.center'))).toEqual([]);
+        expect(res.errors.filter((e) => e.path.endsWith('steps[3].pos'))).toEqual([]);
+    });
+
+    it('loiter and guided linked to a point at altitude 0 error the same way', () => {
+        for (const nav of ['loiter', 'guided']) {
+            const op = clone(VALID_OP);
+            op.places.home_pad.pos = [30.0444, 31.2357, 0];
+            op.missions.drone.respond.steps[1] = nav === 'loiter'
+                ? { id: 'w1', nav, pos: '@home_pad', time: 30 }
+                : { id: 'w1', nav, pos: '@home_pad' };
+            const res = validateOperation(op);
+            expect(res.ok).toBe(false);
+            expect(res.errors.some((e) => e.path === 'missions.drone.respond.steps[1].pos'
+                && e.message.includes('@home_pad'))).toBeTruthy();
+        }
+    });
+
+    it('the same step linked to a point at altitude 30 passes', () => {
+        // home_pad keeps its […, 30] pos — VALID_OP already proves the
+        // pass; assert explicitly that no pos finding is raised
+        const res = validateOperation(clone(VALID_OP));
+        expect(res.errors.filter((e) => e.path === 'missions.drone.respond.steps[1].pos')).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('an expanding_square centre linked to a point at altitude 0 still passes', () => {
+        const op = clone(VALID_OP);
+        op.places.home_pad.pos = [30.0444, 31.2357, 0];
+        // the wp step trips its own rule — drop it so only the pattern
+        // centre link remains (orbit + expanding_square both allowed)
+        op.missions.drone.respond.steps = op.missions.drone.respond.steps
+            .filter((s: { id?: string }) => s.id !== 'w1');
+        op.missions.drone.respond.steps.push(
+            { id: 'e1', pattern: 'expanding_square', center: '@home_pad', step: 50, max_r: 400, alt: 30 });
+        const res = validateOperation(op);
+        expect(res.errors.filter((e) => e.path.endsWith('.center'))).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('a ground point NOT linked by a nav step stays valid at 0', () => {
+        const op = clone(VALID_OP);
+        op.missions.drone.respond.steps = op.missions.drone.respond.steps
+            .filter((s: { id?: string }) => s.id !== 'w1');
+        op.places.spare_pt = { type: 'point', pos: [30.001, 31.2, 0] };
+        op.places.home_pad.pos = [30.0444, 31.2357, 0];
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+});

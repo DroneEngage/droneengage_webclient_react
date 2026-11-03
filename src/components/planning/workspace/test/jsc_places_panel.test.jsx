@@ -45,7 +45,9 @@ const C_OP = {
     schema: 'de.operation/2',
     op: 'refusal_check',
     places: {
-        home_pad: { type: 'point', hint: 'home', pos: [30.0, 31.2, 0] },
+        // MP-0404 — a wp-linked point must sit above 0; the unlinked
+        // spare_pt stays a ground point at 0
+        home_pad: { type: 'point', hint: 'home', pos: [30.0, 31.2, 30] },
         spare_pt: { type: 'point', pos: [30.001, 31.2, 0] },
     },
     roles: { drone: { count: 1, vehicle: 'copter' } },
@@ -75,6 +77,14 @@ function fn_click(p_el) {
     p_el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 }
 
+// a controlled input reads the DOM value through its tracker — set it
+// through the native setter so React's onChange sees the new text
+const INPUT_SETTER = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+function fn_type(p_el, p_v) {
+    INPUT_SETTER.call(p_el, p_v);
+    p_el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 test('deleting a still-referenced place is refused and the refusal is shown', () => {
     act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
     const h = fn_mount();
@@ -98,7 +108,7 @@ test('deleting an unreferenced place commits and clears a shown refusal', () => 
     act(() => h.root.unmount());
 });
 
-test('picking a placeholder with no geometry writes a bound [lat,lng,0] point', () => {
+test('picking a placeholder with no geometry writes a bound point at the cruise alt', () => {
     const c_op = {
         ...C_OP,
         places: { home_pad: { type: 'point', hint: 'pad', placeholder: true } },
@@ -106,11 +116,12 @@ test('picking a placeholder with no geometry writes a bound [lat,lng,0] point', 
     act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op, file: { name: 't' }, dirty: false }); });
     const h = fn_mount();
     act(() => { fn_click(h.el.querySelector('[data-place="home_pad"] [data-role="place-repick"]')); });
-    // the AI-declared placeholder had no pos at all — the pick must still
-    // produce [lat,lng,alt] so nav:'wp' refs stay valid (alt defaults 0)
+    // the AI-declared placeholder had no pos at all — and it is already
+    // linked by nav:'wp', so a ground pick at 0 would be refused
+    // (MP-0404); the pick seeds the op's cruise alt (takeoff's 30)
     act(() => { globalThis.__picked({ lat: 30.5, lng: 31.6 }); });
     const c_place = js_opStore.fn_getSnapshot().op.places.home_pad;
-    expect(c_place.pos).toEqual([30.5, 31.6, 0]);
+    expect(c_place.pos).toEqual([30.5, 31.6, 30]);
     expect(c_place.placeholder).toBeUndefined();
     expect(h.el.querySelector('[data-role="places-refusal"]')).toBeNull();
     act(() => h.root.unmount());
@@ -128,6 +139,35 @@ test('re-pick arms the strip; the map pick commits the new pos and clears it', (
     // be refused), and the armed strip clears
     act(() => { globalThis.__picked({ lat: 30.5, lng: 31.6 }); });
     expect(h.el.querySelector('[data-role="places-pick-armed"]')).toBeNull();
-    expect(js_opStore.fn_getSnapshot().op.places.home_pad.pos).toEqual([30.5, 31.6, 0]);
+    expect(js_opStore.fn_getSnapshot().op.places.home_pad.pos).toEqual([30.5, 31.6, 30]);
+    act(() => h.root.unmount());
+});
+
+test('the altitude box on a point row writes pos[2] through the commit path', () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    // MP-0404 — a labelled metres input on every point row
+    const c_alt = h.el.querySelector('[data-place="home_pad"] [data-role="place-alt"]');
+    expect(c_alt).not.toBeNull();
+    expect(c_alt.value).toBe('30');
+    const c_label = h.el.querySelector('[data-place="home_pad"] [data-role="place-alt-label"]');
+    expect(c_label.textContent).toContain('m');
+    act(() => { fn_type(c_alt, '45'); });
+    expect(js_opStore.fn_getSnapshot().op.places.home_pad.pos).toEqual([30.0, 31.2, 45]);
+    expect(h.el.querySelector('[data-role="places-refusal"]')).toBeNull();
+    act(() => h.root.unmount());
+});
+
+test('lowering a linked point to altitude 0 is refused and shown', () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    const c_alt = h.el.querySelector('[data-place="home_pad"] [data-role="place-alt"]');
+    act(() => { fn_type(c_alt, '0'); });
+    // nav:'wp' @home_pad still links — the commit is refused, the pos
+    // keeps the old alt and the refusal names the place
+    expect(js_opStore.fn_getSnapshot().op.places.home_pad.pos).toEqual([30.0, 31.2, 30]);
+    const c_ref = h.el.querySelector('[data-role="places-refusal"]');
+    expect(c_ref).not.toBeNull();
+    expect(c_ref.textContent).toContain('home_pad');
     act(() => h.root.unmount());
 });
