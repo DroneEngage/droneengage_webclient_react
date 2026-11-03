@@ -18,7 +18,7 @@ import { EVENTS as js_event } from '../../js/events/js_eventList.js';
 
 import {
   fn_changeUnitInfo,
-  fn_gotoUnit_byPartyID,
+  fn_gotoUnit,
   toggleVideo,
   toggleRecrodingVideo,
   fn_changeUnitPathColor
@@ -433,14 +433,14 @@ class ClssCtrlUnitMainBar extends React.Component {
         </div>
       );
       rows.push(
-        <div key={id + 'fc2'} className="col-1 padding_zero d-flex align-items-center" onClick={() => fn_gotoUnit_byPartyID(v_andruavUnit)}></div>
+        <div key={id + 'fc2'} className="col-1 padding_zero d-flex align-items-center" onClick={() => fn_gotoUnit(v_andruavUnit)}></div>
       );
       rows.push(
         <div
           key={id + 'fc3'}
           className="col col-sm-4 padding_zero d-flex align-items-center justify-content-end text-end"
           style={{ minWidth: 0 }}
-          onClick={() => fn_gotoUnit_byPartyID(v_andruavUnit)}
+          onClick={() => fn_gotoUnit(v_andruavUnit)}
         >
           <p
             id="id"
@@ -480,14 +480,14 @@ class ClssCtrlUnitMainBar extends React.Component {
         );
       }
       rows.push(
-        <div key={id + 'fc4'} className="col-2 padding_zero d-flex align-items-center" onClick={() => fn_gotoUnit_byPartyID(v_andruavUnit)}></div>
+        <div key={id + 'fc4'} className="col-2 padding_zero d-flex align-items-center" onClick={() => fn_gotoUnit(v_andruavUnit)}></div>
       );
       rows.push(
         <div
           key={id + 'fc5'}
           className="col col-sm-4 padding_zero d-flex align-items-center justify-content-end text-end"
           style={{ minWidth: 0 }}
-          onClick={() => fn_gotoUnit_byPartyID(v_andruavUnit)}
+          onClick={() => fn_gotoUnit(v_andruavUnit)}
         >
           <p
             id="id"

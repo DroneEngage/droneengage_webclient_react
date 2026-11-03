@@ -1665,7 +1665,10 @@ export function fn_doStartMissionFrom(p_partyID, p_missionNumber) {
 **/
 
 export function fn_gotoUnit_byPartyID(p_partyID) {
-	const p_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(p_partyID);
+	// callers have repeatedly passed the unit object itself here —
+	// resolve it to a partyID so the lookup never silently no-ops
+	const c_partyID = (typeof p_partyID === 'string') ? p_partyID : p_partyID?.getPartyID?.();
+	const p_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(c_partyID);
 	if (p_andruavUnit === null || p_andruavUnit === undefined) return;
 
 	fn_gotoUnit(p_andruavUnit);
