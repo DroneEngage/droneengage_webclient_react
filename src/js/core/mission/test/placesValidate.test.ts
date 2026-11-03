@@ -417,3 +417,32 @@ describe('MP-0404 — a nav step linked to a point at altitude 0', () => {
         expect(res.ok).toBe(true);
     });
 });
+
+describe('MP-0405 — the home hint on a non-point place warns, never errors', () => {
+
+    it('a polygon place with hint home warns and the op still loads', () => {
+        const op = clone(VALID_OP);
+        op.places.yard.hint = 'home';
+        const res = validateOperation(op);
+        expect(res.ok).toBe(true);
+        expect(res.errors).toEqual([]);
+        const hit = res.warnings.find((w) => w.path === 'places.yard.hint');
+        expect(hit !== undefined).toBeTruthy();
+        expect(hit?.message.includes('home')).toBeTruthy();
+    });
+
+    it('a circle or line with hint home warns the same way', () => {
+        const op = clone(VALID_OP);
+        op.places.neighbor_lot.hint = 'home';
+        op.places.patrol_route.hint = 'home';
+        const res = validateOperation(op);
+        expect(res.ok).toBe(true);
+        expect(res.warnings.some((w) => w.path === 'places.neighbor_lot.hint')).toBeTruthy();
+        expect(res.warnings.some((w) => w.path === 'places.patrol_route.hint')).toBeTruthy();
+    });
+
+    it('a point place with hint home stays silent', () => {
+        const res = validateOperation(clone(VALID_OP));
+        expect(res.warnings.filter((w) => w.path.endsWith('.hint'))).toEqual([]);
+    });
+});

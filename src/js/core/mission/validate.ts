@@ -3091,6 +3091,11 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                     && (typeof decl.hint !== 'string' || !PLACE_HINTS.has(decl.hint))) {
                     err(`${ppath}.hint`, `place hint must be one of ${[...PLACE_HINTS].join('|')} (E_PLACE_DECL)`);
                 }
+                if (decl.hint === 'home' && kind !== '' && kind !== 'point') {
+                    // MP-0405 — fn_homePlacePos honours a point only; warn
+                    // (not error) so an older file still loads
+                    warn(`${ppath}.hint`, `hint 'home' on a ${kind} place is ignored — only a point may carry it`);
+                }
                 if (decl.placeholder !== undefined && typeof decl.placeholder !== 'boolean') {
                     err(`${ppath}.placeholder`, 'placeholder must be a boolean (E_PLACE_DECL)');
                 }

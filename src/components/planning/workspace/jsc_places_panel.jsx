@@ -603,7 +603,7 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
 
     return (
         <div className="ws-section" data-role="places-panel">
-            {fn_slot('place', (
+            {fn_slot('place', (<>
                 <ClssToolMenu p_role="map-menu-place" p_icon="bi-geo-alt"
                     p_label={fn_T('mapMenuPlace', 'Place')}>
                     {[...Object.keys(C_DRAW_SHAPE), 'point'].map((c_kind) => (
@@ -613,12 +613,15 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                             onClick={() => fn_draw(c_kind)}>
                             <i className={`bi ${C_DRAW_ICON[c_kind] ?? 'bi-vector-pen'} me-2`}></i>
                             {fn_T(`placeDraw.${c_kind}`, c_kind)}</button>))}
-                    <button type="button" className="dropdown-item"
-                        data-role="place-add-homes"
-                        title={fn_T('placeAddHomesTip', "add a draggable 'home_<role>' hint point for every flying role — the proposed drone staging (seeded at the op area / map centre)")}
-                        onClick={fn_addHomes}>
-                        <i className="bi bi-house-door me-2"></i>{fn_T('placeAddHomes', 'home')}</button>
-                </ClssToolMenu>))}
+                </ClssToolMenu>
+                {/* MP-0405 — Home is a staging point per flying role, not a
+                    shape; its own toolbar button, out of the draw menu */}
+                <button type="button" className="btn btn-outline-info"
+                    data-role="place-add-homes"
+                    title={fn_T('placeAddHomesTip', "add a draggable 'home_<role>' hint point for every flying role — the proposed drone staging (seeded at the op area / map centre)")}
+                    onClick={fn_addHomes}>
+                    <i className="bi bi-house-door me-1"></i>{fn_T('placeAddHomes', 'home')}</button>
+            </>))}
             {fn_slot('more', (<>
                 <button type="button" className="dropdown-item"
                     data-role="places-export"
@@ -693,7 +696,12 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                                     value={c_place.hint ?? ''}
                                     onChange={(e) => fn_patch(c_name, { hint: e.target.value })}>
                                     <option value="">{fn_T('placeHintNone', '—')}</option>
-                                    {C_HINTS.map((h) => <option key={h} value={h}>{h}</option>)}
+                                    {/* MP-0405 — 'home' honours only points; a
+                                        home value already on another kind keeps
+                                        its option so an old file still shows it */}
+                                    {C_HINTS.filter((h) => h !== 'home' || c_place.type === 'point'
+                                        || c_place.hint === 'home')
+                                        .map((h) => <option key={h} value={h}>{h}</option>)}
                                 </select>
                             </div>
                             <div className="ws-place-cell">

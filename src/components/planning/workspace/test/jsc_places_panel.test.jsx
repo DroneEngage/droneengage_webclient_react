@@ -49,6 +49,10 @@ const C_OP = {
         // spare_pt stays a ground point at 0
         home_pad: { type: 'point', hint: 'home', pos: [30.0, 31.2, 30] },
         spare_pt: { type: 'point', pos: [30.001, 31.2, 0] },
+        yard: {
+            type: 'polygon',
+            points: [[30.0, 31.2], [30.01, 31.2], [30.01, 31.21]],
+        },
     },
     roles: { drone: { count: 1, vehicle: 'copter' } },
     missions: {
@@ -169,5 +173,27 @@ test('lowering a linked point to altitude 0 is refused and shown', () => {
     const c_ref = h.el.querySelector('[data-role="places-refusal"]');
     expect(c_ref).not.toBeNull();
     expect(c_ref.textContent).toContain('home_pad');
+    act(() => h.root.unmount());
+});
+
+test('home is its own toolbar button outside the Place menu (MP-0405)', () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    const c_btn = h.el.querySelector('[data-role="place-add-homes"]');
+    expect(c_btn).not.toBeNull();
+    // not a dropdown item inside the Place menu list
+    expect(c_btn.closest('[data-role="map-menu-place-list"]')).toBeNull();
+    expect(h.el.querySelector('[data-role="map-menu-place-list"] [data-role="place-add-homes"]')).toBeNull();
+    act(() => h.root.unmount());
+});
+
+test("the hint dropdown offers 'home' on point rows only (MP-0405)", () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    const fn_hints = (p_name) => [...h.el.querySelectorAll(
+        `[data-place="${p_name}"] [data-role="place-hint"] option`)].map((o) => o.value);
+    expect(fn_hints('home_pad')).toContain('home');
+    expect(fn_hints('spare_pt')).toContain('home');
+    expect(fn_hints('yard')).not.toContain('home');
     act(() => h.root.unmount());
 });
