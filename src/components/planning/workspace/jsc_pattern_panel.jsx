@@ -28,7 +28,8 @@ import * as js_session from '../../../js/state/session.js';
 import {
     fn_registryFromStub, fn_registryFromUnitCaps,
 } from '../../../js/core/mission/capRegistry';
-import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
+import { ClssStepEventsDialog } from './jsc_step_events_dialog.jsx';
+import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import {
     fn_patternGeom, fn_patternHeading,
     fn_patternAnchor, fn_patternMoveCenterPatch,
@@ -111,6 +112,10 @@ function FnRow(p_props) {
 export function ClssPatternPanel() {
     const c_pat = usePatternStep();
     const [, setTick] = useState(0);
+    /* MP-0417 — lane start/end actions edit in the shared step-events
+     * popup (lane mode: reached-only, max four, no signals section).
+     * Hooks must stay above the early return below. */
+    const [m_laneDialog, setLaneDialog] = useState(null);   // {end, focus}
     if (c_pat.selected === null || c_pat.draw === null) return null;
 
     const c_sel = c_pat.selected;
@@ -239,58 +244,32 @@ export function ClssPatternPanel() {
         fn_patch({ lane_actions: Object.keys(c_next).length > 0 ? c_next : undefined });
     };
 
+    const fn_laneEndName = (p_end) => fn_T(
+        `patLane${p_end === 'start' ? 'Start' : 'End'}`,
+        p_end === 'start' ? 'lane start' : 'lane end');
+
     const fn_renderLaneActions = (p_end) => {
         const c_list = c_step.lane_actions?.[p_end] ?? [];
         return (
             <div data-role={`pat-lane-${p_end}`} className="mb-1">
-                <div className="d-flex align-items-center gap-1">
+                <div className="d-flex flex-wrap align-items-center gap-1">
                     <span className="text-muted" style={{ minWidth: '86px' }}>
-                        {fn_T(`patLane${p_end === 'start' ? 'Start' : 'End'}`,
-                            p_end === 'start' ? 'lane start' : 'lane end')}</span>
+                        {fn_laneEndName(p_end)}</span>
+                    {c_list.map((p_a, p_i) => (
+                        <button key={`la${p_end}${p_i}`} type="button"
+                            className="badge bg-dark border border-secondary"
+                            data-role={`pat-lane-${p_end}-chip-${p_i}`}
+                            title={fn_T('patLaneActionTip', 'fire a capability action on every lane')}
+                            onClick={() => setLaneDialog({ end: p_end, focus: p_i })}>
+                            {p_a.do}
+                        </button>))}
                     <button type="button" className="btn btn-outline-info btn-sm py-0"
-                        data-role={`pat-lane-${p_end}-add`}
-                        disabled={c_actions.length === 0 || c_list.length >= 4}
+                        data-role={`pat-lane-${p_end}-edit`}
+                        disabled={c_actions.length === 0}
                         title={fn_T('patLaneActionTip', 'fire a capability action on every lane')}
-                        onClick={() => fn_laneActionPatch(p_end,
-                            [...c_list, { on: 'reached', do: c_actions[0] ?? '' }])}>
-                        {fn_T('patLaneActionAdd', '+ action')}</button>
+                        onClick={() => setLaneDialog({ end: p_end, focus: null })}>
+                        {fn_T('patLaneActionEdit', 'actions…')}</button>
                 </div>
-                {c_list.map((p_a, p_i) => {
-                    const c_known = c_actions.includes(p_a.do);
-                    return (
-                        <div key={`la${p_end}${p_i}`}
-                            className="d-flex flex-wrap align-items-center gap-1 ms-3 mt-1">
-                            <select className={c_selectCls} style={{ width: '150px' }}
-                                data-role={`pat-lane-${p_end}-do-${p_i}`}
-                                value={p_a.do ?? ''}
-                                onChange={(e) => {
-                                    const c_l = c_list.slice();
-                                    c_l[p_i] = { ...p_a, do: e.target.value };
-                                    fn_laneActionPatch(p_end, c_l);
-                                }}>
-                                {!c_known && <option value={p_a.do ?? ''}>{p_a.do || '…'}</option>}
-                                {c_actions.map((a) => <option key={'o' + a} value={a}>{a}</option>)}
-                            </select>
-                            <ClssCapParamForm
-                                p_action={c_registry.action(p_a.do) ?? {}}
-                                p_value={p_a.with}
-                                p_onChange={(p_with) => {
-                                    const c_l = c_list.slice();
-                                    c_l[p_i] = { ...p_a, with: p_with };
-                                    fn_laneActionPatch(p_end, c_l);
-                                }} />
-                            <button type="button" className="btn btn-outline-danger btn-sm py-0"
-                                data-role={`pat-lane-${p_end}-del-${p_i}`}
-                                onClick={() => fn_do_modal_confirmation(
-                                    fn_T('patLaneDelTitle', 'Delete Action'),
-                                    fn_T('patLaneDelBody', "Remove action '{{do}}' from lane {{end}}?", { do: p_a.do, end: p_end }),
-                                    (p_ok) => {
-                                        if (p_ok === true) fn_laneActionPatch(p_end,
-                                            c_list.filter((_, i) => i !== p_i));
-                                    }, 'YES', 'bg-danger txt-theme-aware')}>✕</button>
-                        </div>
-                    );
-                })}
             </div>
         );
     };
@@ -639,6 +618,26 @@ export function ClssPatternPanel() {
                     onClick={fn_explode}>
                     {fn_T('patExplode', 'convert to waypoints')}</button>
             </div>
+
+            {/* lane start/end actions — the shared popup in lane mode */}
+            {m_laneDialog !== null && (
+                <ClssStepEventsDialog
+                    p_step={{
+                        id: `lane_${m_laneDialog.end}`,
+                        actions: c_step.lane_actions?.[m_laneDialog.end] ?? [],
+                    }}
+                    p_stepId={`lane_${m_laneDialog.end}`}
+                    p_role={c_sel.role}
+                    p_op={js_opStore.fn_getSnapshot().op}
+                    p_actions={c_actions}
+                    p_registry={c_registry}
+                    p_laneMode={true}
+                    p_maxActions={4}
+                    p_focus={m_laneDialog.focus}
+                    p_title={fn_T('patLaneDialogTitle', 'Lane {{end}} actions',
+                        { end: fn_laneEndName(m_laneDialog.end) })}
+                    p_onChange={(p_next) => fn_laneActionPatch(m_laneDialog.end, p_next ?? [])}
+                    p_onClose={() => setLaneDialog(null)} />)}
         </div>
     );
 }

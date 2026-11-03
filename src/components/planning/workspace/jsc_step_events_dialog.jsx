@@ -123,6 +123,11 @@ export function fn_sensorMissionForNs(p_op, p_role, p_ns) {
 export function ClssStepEventsDialog(p_props) {
     const c_actions = Array.isArray(p_props.p_step?.actions) ? p_props.p_step.actions : [];
     const c_allowReached = p_props.p_allowReached !== false;
+    /* MP-0417 — lane mode (survey/corridor start|end): every row is
+     * 'reached' (the when select is hidden) and the list is capped. */
+    const c_laneMode = p_props.p_laneMode === true;
+    const c_maxActions = c_laneMode ? (p_props.p_maxActions ?? 4)
+        : (p_props.p_maxActions ?? Infinity);
     const c_picker = p_props.p_actions ?? [];
     const c_registry = p_props.p_registry ?? fn_registryFromStub();
     const c_emits = p_props.p_emits;
@@ -165,7 +170,7 @@ export function ClssStepEventsDialog(p_props) {
         fn_row(p_i, { ...c_actions[p_i], do: p_do });
     };
     const fn_add = () => fn_change([...c_actions,
-        { on: c_allowReached ? 'reached' : 'start', do: c_picker[0] ?? '' }]);
+        { on: (c_allowReached || c_laneMode) ? 'reached' : 'start', do: c_picker[0] ?? '' }]);
     /** an emptied `with` drops the key instead of storing {}. */
     const fn_setWith = (p_i, p_w) => {
         const c_a = { ...c_actions[p_i] };
@@ -193,10 +198,11 @@ export function ClssStepEventsDialog(p_props) {
                 background: C_COLORS.card, color: C_COLORS.text, border: '1px solid ' + C_COLORS.line, fontSize: '13px' }}>
                 <div className="card-header" style={{ borderColor: C_COLORS.line }}
                     data-role="step-events-header">
-                    <strong>{fn_T('stepEventsTitle', 'At this waypoint')}</strong>
-                    <div style={{ color: C_COLORS.muted }}>
-                        {fn_T('stepEventsSub', 'what happens at step {{step}}', { step: p_props.p_stepId ?? '' })}
-                    </div>
+                    <strong>{p_props.p_title ?? fn_T('stepEventsTitle', 'At this waypoint')}</strong>
+                    {p_props.p_title === undefined && (
+                        <div style={{ color: C_COLORS.muted }}>
+                            {fn_T('stepEventsSub', 'what happens at step {{step}}', { step: p_props.p_stepId ?? '' })}
+                        </div>)}
                 </div>
 
                 <div className="card-body">
@@ -220,15 +226,19 @@ export function ClssStepEventsDialog(p_props) {
                                     className="mb-2 p-2 rounded"
                                     style={{ border: '1px solid ' + (c_focus ? C_COLORS.accent : C_COLORS.line) }}>
                                     <div className="d-flex flex-wrap align-items-center gap-1">
-                                        <select className="form-select form-select-sm" style={{ width: '150px' }}
-                                            data-role={`step-action-when-${p_i}`}
-                                            title={fn_T('stepActionWhenTip', 'when the action fires')}
-                                            value={p_a.on ?? 'reached'}
-                                            onChange={(e) => fn_row(p_i, { ...p_a, on: e.target.value })}>
-                                            <option value="start">{fn_T('stepWhenStart', 'on the way here')}</option>
-                                            {(c_allowReached || p_a.on === 'reached') && (
-                                                <option value="reached">{fn_T('stepWhenReached', 'on arrival')}</option>)}
-                                        </select>
+                                        {c_laneMode
+                                            ? <span data-role={`step-action-when-${p_i}`}
+                                                className="text-muted" style={{ minWidth: '90px' }}>
+                                                {fn_T('stepWhenReached', 'on arrival')}</span>
+                                            : <select className="form-select form-select-sm" style={{ width: '150px' }}
+                                                data-role={`step-action-when-${p_i}`}
+                                                title={fn_T('stepActionWhenTip', 'when the action fires')}
+                                                value={p_a.on ?? 'reached'}
+                                                onChange={(e) => fn_row(p_i, { ...p_a, on: e.target.value })}>
+                                                <option value="start">{fn_T('stepWhenStart', 'on the way here')}</option>
+                                                {(c_allowReached || p_a.on === 'reached') && (
+                                                    <option value="reached">{fn_T('stepWhenReached', 'on arrival')}</option>)}
+                                            </select>}
                                         <select className="form-select form-select-sm" style={{ width: '200px' }}
                                             data-role={`step-action-do-${p_i}`}
                                             title={fn_T('stepActionDoTip', 'what the drone does')}
@@ -270,7 +280,7 @@ export function ClssStepEventsDialog(p_props) {
                         })}
                         <button type="button" className="btn btn-outline-info btn-sm"
                             data-role="step-action-add"
-                            disabled={c_picker.length === 0}
+                            disabled={c_picker.length === 0 || c_actions.length >= c_maxActions}
                             onClick={fn_add}>
                             {fn_T('stepActionAdd', 'Add an action')}</button>
                     </div>

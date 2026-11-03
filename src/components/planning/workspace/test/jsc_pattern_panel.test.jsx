@@ -229,25 +229,65 @@ describe('ClssPatternPanel — control → step mapping', () => {
         expect(fn_step('sq_1').max_r).toBe(200);
     });
 
-    test('lane actions add/remove on start and end lists', () => {
+    test('lane actions edit through the shared popup (MP-0417)', () => {
         fn_load(SURVEY);
         const { view } = fn_render();
-        fn_click(view.querySelector('[data-role="pat-lane-start-add"]'));
+        // the edit button opens the popup in lane mode — no signals, no when select
+        fn_click(view.querySelector('[data-role="pat-lane-start-edit"]'));
+        expect(view.querySelector('[data-role="step-events-dialog"]')).not.toBeNull();
+        expect(view.querySelector('[data-role="step-signals-section"]')).toBeNull();
+        fn_click(view.querySelector('[data-role="step-action-add"]'));
         let s = fn_step('survey_1');
         expect(s.lane_actions.start).toHaveLength(1);
         expect(s.lane_actions.start[0].on).toBe('reached');
-        fn_click(view.querySelector('[data-role="pat-lane-end-add"]'));
+        // reached is fixed — a label, not a select
+        const c_when = view.querySelector('[data-role="step-action-when-0"]');
+        expect(c_when.tagName).toBe('SPAN');
+        // the other end edits independently
+        fn_click(view.querySelector('[data-role="step-events-done"]'));
+        fn_click(view.querySelector('[data-role="pat-lane-end-edit"]'));
+        fn_click(view.querySelector('[data-role="step-action-add"]'));
         s = fn_step('survey_1');
         expect(s.lane_actions.end).toHaveLength(1);
-        fn_click(view.querySelector('[data-role="pat-lane-start-del-0"]'));
-        // the delete asks first — confirm it
-        act(() => {
-            fn_do_modal_confirmation.mock.calls.at(-1)[2](true);
-        });
+        // removing the last start action drops the emptied end entirely
+        fn_click(view.querySelector('[data-role="step-events-done"]'));
+        fn_click(view.querySelector('[data-role="pat-lane-start-edit"]'));
+        fn_click(view.querySelector('[data-role="step-action-remove-0"]'));
         s = fn_step('survey_1');
-        // the validator refuses empty lists — the emptied end is omitted
         expect(s.lane_actions.start).toBeUndefined();
         expect(s.lane_actions.end).toHaveLength(1);
+    });
+
+    test('lane mode caps at four and a chip reopens on that action', () => {
+        const c_step = {
+            ...SURVEY,
+            lane_actions: {
+                start: [
+                    { on: 'reached', do: 'camera.capture' },
+                    { on: 'reached', do: 'camera.capture' },
+                    { on: 'reached', do: 'camera.capture' },
+                    { on: 'reached', do: 'camera.capture' },
+                ],
+            },
+        };
+        fn_load(c_step);
+        const { view } = fn_render();
+        fn_click(view.querySelector('[data-role="pat-lane-start-chip-2"]'));
+        expect(view.querySelector('[data-role="step-events-dialog"]')).not.toBeNull();
+        expect(view.querySelector('[data-role="step-action-row"][data-index="2"]')
+            .getAttribute('data-focus')).toBe('1');
+        expect(view.querySelector('[data-role="step-action-add"]').disabled).toBe(true);
+        fn_click(view.querySelector('[data-role="step-events-done"]'));
+        expect(view.querySelector('[data-role="step-events-dialog"]')).toBeNull();
+    });
+
+    test('opening and closing the popup unchanged keeps lane_actions identical', () => {
+        fn_load(SURVEY);
+        const { view } = fn_render();
+        fn_click(view.querySelector('[data-role="pat-lane-start-edit"]'));
+        const c_before = fn_step('survey_1');
+        fn_click(view.querySelector('[data-role="step-events-done"]'));
+        expect(fn_step('survey_1')).toBe(c_before);
     });
 });
 

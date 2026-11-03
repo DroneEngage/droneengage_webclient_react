@@ -243,6 +243,8 @@
     "patLaneEnd": "lane end",
     "patLaneActionTip": "fire a capability action on every lane",
     "patLaneActionAdd": "+ action",
+    "patLaneActionEdit": "actions…",
+    "patLaneDialogTitle": "Actions de {{end}} de la voie",
     "patSummary": "{{lanes}} lanes · {{cells}} cells · {{route}} m · ~{{eta}} · {{photos}} photos · {{items}}/{{limit}} items",
     "patSummaryOver": "over the item limit!",
     "patExplode": "convert to waypoints",
