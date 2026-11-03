@@ -232,6 +232,7 @@ export function ClssMapStepPanel({ p_state, p_embedded }) {
                 <ClssStepEventsDialog
                     p_step={c_step}
                     p_stepId={c_step.id}
+                    p_role={c_sel.role}
                     p_allowReached={c_allowReached}
                     p_actions={c_actionPicker}
                     p_registry={c_registry}

@@ -876,6 +876,8 @@
     "stepSignalNoListener": "⚠ rien n'attend ce signal",
     "stepSignalIsCommand": "une commande de module — elle s'exécute sur le drone lui-même",
     "stepSignalSelfTrigger": "cette barrière attend l'événement qui a lancé sa mission — elle ne se libère jamais",
+    "stepPayloadHold": "'{{action}}' requiert l'accord de l'opérateur — une action conditionnée ne peut aller que sur une attente temporisée (une étape loiter avec un temps).",
+    "stepNsSensorWarn": "'{{ns}}' est aussi utilisé par la mission capteur {{mission}} — l'action de vol gagne.",
     "mapMissionRoleTip": "le rôle avec lequel cette mission vole — '(non assignée)' la garde en brouillon hors du plan",
     "mapMissionNameTip": "nom de la mission — Entrée ou clic ailleurs la renomme",
     "mapMissionAddTip": "ajoute un trajet de mission attaché à rien — un brouillon hors du plan",

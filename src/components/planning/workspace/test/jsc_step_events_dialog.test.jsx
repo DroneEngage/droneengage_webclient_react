@@ -220,3 +220,54 @@ describe('ClssStepEventsDialog — signals section (MP-0414)', () => {
         });
     });
 });
+
+describe('ClssStepEventsDialog — guards (MP-0416)', () => {
+    const ACTIONS = [{ on: 'reached', do: 'camera.capture' }];
+    const SENSOR_OP = {
+        fileType: 'de_operation', schema: 'de.operation/2', op: 't',
+        roles: { solo: { count: 1, vehicle: 'copter' } },
+        missions: {
+            solo: {
+                fly: { trigger: 'op.start', end: 'hold', steps: [
+                    { id: 'to', nav: 'takeoff', alt: 20 }] },
+                watch: { trigger: { event: 'area.ss' }, end: 'hold', steps: [
+                    { id: 'd', do: 'camera.capture' }] },
+            },
+        },
+    };
+
+    test('a payload action on a plain waypoint explains and writes nothing', () => {
+        fn_render({ p_step: { id: 'w1', nav: 'wp', actions: ACTIONS } });
+        fn_change(m_view.querySelector('[data-role="step-action-do-0"]'), 'payload.release');
+        expect(m_changes).toHaveLength(0);
+        expect(m_view.querySelector('[data-role="step-action-payload-warn-0"]')).not.toBeNull();
+    });
+
+    test('a payload action on a timed loiter is written', () => {
+        fn_render({ p_step: { id: 'l', nav: 'loiter', pos: [30, 31, 40], time: 10, actions: ACTIONS } });
+        fn_change(m_view.querySelector('[data-role="step-action-do-0"]'), 'payload.release');
+        expect(m_changes.pop()).toEqual([{ on: 'reached', do: 'payload.release' }]);
+        expect(m_view.querySelector('[data-role="step-action-payload-warn-0"]')).toBeNull();
+    });
+
+    test('a sensor mission sharing the namespace is named, and the choice still writes', () => {
+        fn_render({
+            p_step: { id: 'w1', nav: 'wp', actions: ACTIONS },
+            p_op: SENSOR_OP, p_role: 'solo',
+        });
+        const c_warn = m_view.querySelector('[data-role="step-action-ns-warn-0"]');
+        expect(c_warn).not.toBeNull();
+        expect(c_warn.textContent).toContain('watch');
+        // warning only — the action stays
+        fn_change(m_view.querySelector('[data-role="step-action-do-0"]'), 'sound.say');
+        expect(m_changes.pop()).toEqual([{ on: 'reached', do: 'sound.say' }]);
+    });
+
+    test('no namespace warning when no sensor mission uses it', () => {
+        fn_render({
+            p_step: { id: 'w1', nav: 'wp', actions: [{ on: 'reached', do: 'sound.say' }] },
+            p_op: SENSOR_OP, p_role: 'solo',
+        });
+        expect(m_view.querySelector('[data-role="step-action-ns-warn-0"]')).toBeNull();
+    });
+});

@@ -876,6 +876,8 @@
     "stepSignalNoListener": "⚠ nada espera esta señal",
     "stepSignalIsCommand": "un comando de módulo — se ejecuta en el propio dron",
     "stepSignalSelfTrigger": "esta compuerta espera el evento que inició su misión — nunca se libera",
+    "stepPayloadHold": "'{{action}}' necesita aprobación del operador — una acción con aprobación solo puede ir en una espera temporizada (un paso loiter con tiempo).",
+    "stepNsSensorWarn": "'{{ns}}' también lo usa la misión de sensores {{mission}} — la acción de vuelo gana.",
     "mapMissionRoleTip": "el rol con el que vuela esta misión — '(sin asignar)' la mantiene como borrador fuera del plan",
     "mapMissionNameTip": "nombre de la misión — Enter o clic fuera la renombra",
     "mapMissionAddTip": "añade una trayectoria de misión no asignada a nada — un borrador fuera del plan",

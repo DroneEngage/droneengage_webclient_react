@@ -876,6 +876,8 @@
     "stepSignalNoListener": "⚠ nothing waits for this signal",
     "stepSignalIsCommand": "a module command — it runs on the drone itself",
     "stepSignalSelfTrigger": "this gate waits for the event that started its mission — it never releases",
+    "stepPayloadHold": "'{{action}}' needs operator approval — an approval-gated action can only sit on a timed hold (a loiter step with a time).",
+    "stepNsSensorWarn": "'{{ns}}' is also used by the sensor mission {{mission}} — the flight action wins.",
     "mapMissionRoleTip": "the role this mission flies with — '(unattached)' keeps it a draft path outside the plan",
     "mapMissionNameTip": "mission name — Enter or click away renames it",
     "mapMissionAddTip": "add a mission path attached to nothing — a draft outside the plan",

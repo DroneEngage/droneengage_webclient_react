@@ -426,5 +426,23 @@ describe('ClssMapStepPanel', () => {
                 fn_close();
             }
         });
+
+        test('a payload action on a timed loiter writes and validates (MP-0416)', () => {
+            const c_op = {
+                ...OP,
+                missions: { solo: { m1: { ...OP.missions.solo.m1, steps: [
+                    { id: 'to', nav: 'takeoff', alt: 20 },
+                    { id: 'l', nav: 'loiter', pos: [30, 31, 40], time: 10 },
+                ] } } },
+            };
+            act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op }); });
+            fn_select('l');
+            fn_open();
+            fn_addAction();
+            fn_change(m_view.querySelector('[data-role="step-action-do-0"]'), 'payload.release');
+            expect(fn_actions('l')).toEqual([{ on: 'reached', do: 'payload.release' }]);
+            const c_res = compileOperation(fn_op2(), { role: 'solo', vehicle: 'copter' });
+            expect(c_res.ok).toBe(true);
+        });
     });
 });

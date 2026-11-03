@@ -52,6 +52,7 @@ import { PHASE1_EVENT_NAMES } from '../../../js/core/mission/capabilities.stub';
 import {
     fn_opListeners, fn_opListenerSelfTrigger,
 } from '../../../js/core/mission/graph/opListeners';
+import { fn_missionIsSensor } from '../../../js/core/mission/validate';
 import { fn_capActionHidden } from '../../../js/config/js_siteConfig.js';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
 
@@ -98,6 +99,27 @@ export function fn_moduleReportEvent(p_name, p_registry) {
         || p_registry?.event?.(p_name) !== undefined;
 }
 
+/**
+ * MP-0416 — the role's sensor missions that use namespace p_ns in a
+ * `do` step or an on_exit entry (the validator's 'namespace used by
+ * flight and sensor missions' warning, mirrored so the popup can name
+ * the mission at pick time). Returns the mission ids, in doc order.
+ */
+export function fn_sensorMissionForNs(p_op, p_role, p_ns) {
+    const lib = p_op?.missions?.[p_role] ?? {};
+    const out = [];
+    for (const [mid, m] of Object.entries(lib)) {
+        if (m === null || typeof m !== 'object' || !Array.isArray(m.steps)) continue;
+        if (!fn_missionIsSensor(m)) continue;
+        const used = m.steps.some((s) => typeof s?.do === 'string'
+            && s.do.split('.')[0] === p_ns)
+            || (Array.isArray(m.on_exit) && m.on_exit.some((x) => typeof x?.do === 'string'
+                && x.do.split('.')[0] === p_ns));
+        if (used) out.push(mid);
+    }
+    return out;
+}
+
 export function ClssStepEventsDialog(p_props) {
     const c_actions = Array.isArray(p_props.p_step?.actions) ? p_props.p_step.actions : [];
     const c_allowReached = p_props.p_allowReached !== false;
@@ -128,6 +150,20 @@ export function ClssStepEventsDialog(p_props) {
     const fn_change = (p_next) => p_props.p_onChange?.(p_next.length > 0 ? p_next : undefined);
     const fn_row = (p_i, p_a) => fn_change(c_actions.map((x, i) => (i === p_i ? p_a : x)));
     const fn_remove = (p_i) => fn_change(c_actions.filter((_x, i) => i !== p_i));
+    /* MP-0416 — a payload.* action needs operator approval, and a gated
+     * action must sit on a timed hold (nav:'loiter' with `time`). On any
+     * other step explain instead of writing what the supervisor refuses. */
+    const c_holdAnchor = p_props.p_step?.nav === 'loiter'
+        && p_props.p_step?.time !== undefined;
+    const [m_guard, setGuard] = useState(null);   // {row, action}
+    const fn_setDo = (p_i, p_do) => {
+        if (p_do.split('.')[0] === 'payload' && !c_holdAnchor) {
+            setGuard({ row: p_i, action: p_do });
+            return;                              // the select snaps back — nothing written
+        }
+        setGuard(null);
+        fn_row(p_i, { ...c_actions[p_i], do: p_do });
+    };
     const fn_add = () => fn_change([...c_actions,
         { on: c_allowReached ? 'reached' : 'start', do: c_picker[0] ?? '' }]);
     /** an emptied `with` drops the key instead of storing {}. */
@@ -174,6 +210,10 @@ export function ClssStepEventsDialog(p_props) {
                             </div>)}
                         {c_actions.map((p_a, p_i) => {
                             const c_focus = p_props.p_focus === p_i;
+                            const c_ns = (p_a.do ?? '').split('.')[0];
+                            const c_sensorHits = fn_sensorMissionForNs(
+                                p_props.p_op, p_props.p_role, c_ns);
+                            const c_payloadHere = c_ns === 'payload' && !c_holdAnchor;
                             return (
                                 <div key={'sa' + p_i} data-role="step-action-row" data-index={p_i}
                                     data-focus={c_focus ? '1' : undefined}
@@ -193,7 +233,7 @@ export function ClssStepEventsDialog(p_props) {
                                             data-role={`step-action-do-${p_i}`}
                                             title={fn_T('stepActionDoTip', 'what the drone does')}
                                             value={p_a.do ?? ''}
-                                            onChange={(e) => fn_row(p_i, { ...p_a, do: e.target.value })}>
+                                            onChange={(e) => fn_setDo(p_i, e.target.value)}>
                                             {!c_picker.includes(p_a.do) && (
                                                 <option value={p_a.do ?? ''}>{p_a.do || '…'}</option>)}
                                             {c_picker.map((a) => <option key={'o' + a} value={a}>{a}</option>)}
@@ -210,6 +250,21 @@ export function ClssStepEventsDialog(p_props) {
                                             p_value={p_a.with}
                                             p_onChange={(p_w) => fn_setWith(p_i, p_w)} />
                                     </div>
+                                    {m_guard !== null && m_guard.row === p_i && (
+                                        <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
+                                            data-role={`step-action-payload-warn-${p_i}`}>
+                                            {fn_T('stepPayloadHold', "'{{action}}' needs operator approval — an approval-gated action can only sit on a timed hold (a loiter step with a time).", { action: m_guard.action })}
+                                        </div>)}
+                                    {c_payloadHere && m_guard === null && (
+                                        <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
+                                            data-role={`step-action-payload-note-${p_i}`}>
+                                            {fn_T('stepPayloadHold', "'{{action}}' needs operator approval — an approval-gated action can only sit on a timed hold (a loiter step with a time).", { action: p_a.do })}
+                                        </div>)}
+                                    {c_sensorHits.length > 0 && (
+                                        <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
+                                            data-role={`step-action-ns-warn-${p_i}`}>
+                                            {fn_T('stepNsSensorWarn', "'{{ns}}' is also used by the sensor mission {{mission}} — the flight action wins.", { ns: c_ns, mission: c_sensorHits.join(', ') })}
+                                        </div>)}
                                 </div>
                             );
                         })}
