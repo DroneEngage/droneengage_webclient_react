@@ -114,6 +114,7 @@ describe('ClssStepEventsDialog — actions section', () => {
     });
 
     test('p_focus marks the matching row; Done and Escape close', () => {
+
         fn_render({
             p_focus: 1,
             p_step: { id: 'w1', actions: [
@@ -130,5 +131,51 @@ describe('ClssStepEventsDialog — actions section', () => {
             window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
         });
         expect(m_closed).toBe(2);
+    });
+});
+
+describe('ClssStepEventsDialog — signals section (MP-0414)', () => {
+    const EMITS = [
+        { index: 2, event: 'area.scan_done' },
+        { index: 3, event: 'camera.captured' },
+    ];
+    const fn_sigProps = () => ({
+        p_step: { id: 'w1', actions: [] },
+        p_emits: EMITS,
+        p_declaredEvents: ['area.scan_done', 'wp2.go'],
+    });
+
+    test('without p_emits the section is hidden; with it, emit rows render', () => {
+        fn_render();
+        expect(m_view.querySelector('[data-role="step-signals-section"]')).toBeNull();
+        fn_render(fn_sigProps());
+        expect(m_view.querySelectorAll('[data-role="step-signal-row"]')).toHaveLength(2);
+        expect(m_view.querySelector('[data-role="step-signal-row"]').textContent).toContain('area.scan_done');
+    });
+
+    test('the picker add reports the declared event; an emit row remove reports its step index', () => {
+        let c_added = null; let c_removed = null;
+        fn_render({
+            ...fn_sigProps(),
+            p_onAddEmit: (e) => { c_added = e; },
+            p_onRemoveEmit: (i) => { c_removed = i; },
+        });
+        fn_change(m_view.querySelector('[data-role="step-signal-pick"]'), 'wp2.go');
+        fn_click(m_view.querySelector('[data-role="step-signal-add"]'));
+        expect(c_added).toBe('wp2.go');
+        fn_click(m_view.querySelector('[data-role="step-signal-remove-1"]'));
+        expect(c_removed).toBe(3);
+    });
+
+    test('the advanced field reports a command name and refuses a bad name', () => {
+        let c_added = null;
+        fn_render({ ...fn_sigProps(), p_onAddEmit: (e) => { c_added = e; } });
+        fn_type(m_view.querySelector('[data-role="step-signal-advanced"]'), 'gpio.strobe.on');
+        expect(m_view.querySelector('[data-role="step-signal-advanced-add"]').disabled).toBe(false);
+        fn_click(m_view.querySelector('[data-role="step-signal-advanced-add"]'));
+        expect(c_added).toBe('gpio.strobe.on');
+        fn_type(m_view.querySelector('[data-role="step-signal-advanced"]'), 'Not A Name');
+        expect(m_view.querySelector('[data-role="step-signal-advanced-add"]').disabled).toBe(true);
+        expect(m_view.querySelector('[data-role="step-signal-advanced-err"]')).not.toBeNull();
     });
 });

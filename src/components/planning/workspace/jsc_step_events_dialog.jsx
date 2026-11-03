@@ -15,6 +15,13 @@
  *
  * Modelled on jsc_condition_dialog.jsx (overlay + card chrome).
  *
+ * MP-0414 — the 'Tell other missions or drones' section (present when
+ * p_emits is given): the emit steps straight after the nav step shown
+ * as removable rows, a picker over the operation's declared events
+ * minus module report names (PHASE1_EVENTS + fact event_patterns —
+ * a sensor module emits those itself), and an advanced field for any
+ * valid dotted name so commands such as gpio.strobe.on still work.
+ *
  * p_step         — the nav step being edited (live: the parent
  *                  re-renders it from the store after each commit)
  * p_stepId       — step id for the subtitle
@@ -24,9 +31,16 @@
  * p_focus        — action index to highlight (a panel chip reopens here)
  * p_onChange     — fn(actions|undefined): the next actions[] — undefined
  *                  removes the key; the caller dispatches updateStep
+ * p_emits        — emit steps after the nav step [{index, event}]
+ *                  (undefined hides the whole signals section)
+ * p_declaredEvents — declared events offered in the signal picker
+ * p_signalFocus  — emit index to highlight (a panel chip reopens here)
+ * p_onAddEmit    — fn(eventName): insert an emit step after the nav
+ *                  step and declare the event once
+ * p_onRemoveEmit — fn(stepIndex): delete that emit step
  * p_onClose      — fn() closes the dialog
  */
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import i18n from '../../../js/i18n.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
@@ -34,6 +48,7 @@ import * as js_session from '../../../js/state/session.js';
 import {
     fn_registryFromStub, fn_registryFromUnitCaps,
 } from '../../../js/core/mission/capRegistry';
+import { PHASE1_EVENT_NAMES } from '../../../js/core/mission/capabilities.stub';
 import { fn_capActionHidden } from '../../../js/config/js_siteConfig.js';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
 
@@ -65,11 +80,31 @@ export function fn_stepActionList(p_registry) {
     return (p_registry.actions?.() ?? []).filter((a) => !fn_capActionHidden(a));
 }
 
+/** a valid event name (operation.v2.schema.json eventName). */
+const C_EVENT_RE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+
+/**
+ * True when p_name is a module report name — PHASE1_EVENTS such as
+ * camera.captured or a name the bound unit's kind:'fact' event
+ * patterns resolve (a module emits those; the picker must not offer
+ * them as signals). kind:'command' names (gpio.<pin>.<verb>) resolve
+ * through registry.command instead and stay offerable.
+ */
+export function fn_moduleReportEvent(p_name, p_registry) {
+    return PHASE1_EVENT_NAMES.has(p_name)
+        || p_registry?.event?.(p_name) !== undefined;
+}
+
 export function ClssStepEventsDialog(p_props) {
     const c_actions = Array.isArray(p_props.p_step?.actions) ? p_props.p_step.actions : [];
     const c_allowReached = p_props.p_allowReached !== false;
     const c_picker = p_props.p_actions ?? [];
     const c_registry = p_props.p_registry ?? fn_registryFromStub();
+    const c_emits = p_props.p_emits;
+    const c_declared = p_props.p_declaredEvents ?? [];
+    // the signal picker's chosen declared event and the advanced name draft
+    const [m_pick, setPick] = useState('');
+    const [m_adv, setAdv] = useState('');
 
     useEffect(() => {
         const fn_onKey = (e) => {
@@ -94,6 +129,17 @@ export function ClssStepEventsDialog(p_props) {
         if (p_w !== undefined && p_w !== null && Object.keys(p_w).length > 0) c_a.with = p_w;
         else delete c_a.with;
         fn_row(p_i, c_a);
+    };
+
+    /* signals — emits only render when the host passes p_emits */
+    const c_advTrim = m_adv.trim();
+    const c_advOk = c_advTrim !== '' && C_EVENT_RE.test(c_advTrim);
+    const fn_addEmit = (p_event) => {
+        const c_event = (p_event ?? '').trim();
+        if (c_event === '') return;
+        p_props.p_onAddEmit?.(c_event);
+        setPick('');
+        setAdv('');
     };
 
     return (
@@ -166,6 +212,66 @@ export function ClssStepEventsDialog(p_props) {
                             onClick={fn_add}>
                             {fn_T('stepActionAdd', 'Add an action')}</button>
                     </div>
+
+                    {c_emits !== undefined && (
+                    <div data-role="step-signals-section" className="mt-3">
+                        <div className="mb-2" style={{ color: C_COLORS.accent }}>
+                            {fn_T('stepTellSection', 'Tell other missions or drones')}
+                        </div>
+                        {c_emits.length === 0 && (
+                            <div className="mb-2" style={{ color: C_COLORS.muted }} data-role="step-signals-empty">
+                                {fn_T('stepTellEmpty', 'No signals yet — missions and drones react to events this step fires.')}
+                            </div>)}
+                        {c_emits.map((p_e, p_i) => {
+                            const c_focus = p_props.p_signalFocus === p_i;
+                            return (
+                                <div key={'sg' + p_i} data-role="step-signal-row" data-index={p_i}
+                                    data-focus={c_focus ? '1' : undefined}
+                                    className="d-flex align-items-center gap-1 mb-1 p-1 rounded"
+                                    style={{ border: '1px solid ' + (c_focus ? C_COLORS.accent : C_COLORS.line) }}>
+                                    <span style={{ fontFamily: 'monospace' }}>{p_e.event}</span>
+                                    <button type="button" className="btn btn-sm btn-outline-danger py-0 ms-auto"
+                                        data-role={`step-signal-remove-${p_i}`}
+                                        title={fn_T('stepSignalRemoveTip', 'stop emitting this event here')}
+                                        aria-label={fn_T('stepSignalRemoveTip', 'stop emitting this event here')}
+                                        onClick={() => p_props.p_onRemoveEmit?.(p_e.index)}>✕</button>
+                                </div>
+                            );
+                        })}
+                        <div className="d-flex align-items-center gap-1">
+                            <select className="form-select form-select-sm" style={{ width: '220px' }}
+                                data-role="step-signal-pick" value={m_pick}
+                                title={fn_T('stepSignalPickTip', 'events this operation already declares')}
+                                onChange={(e) => setPick(e.target.value)}>
+                                <option value="">{fn_T('stepSignalPick', 'pick a declared event…')}</option>
+                                {c_declared.map((n) => <option key={'ev' + n} value={n}>{n}</option>)}
+                            </select>
+                            <button type="button" className="btn btn-outline-info btn-sm"
+                                data-role="step-signal-add" disabled={m_pick === ''}
+                                onClick={() => fn_addEmit(m_pick)}>
+                                {fn_T('stepSignalAdd', 'Add')}</button>
+                        </div>
+                        <div className="d-flex align-items-center gap-1 mt-2">
+                            <span style={{ color: C_COLORS.muted, fontSize: '12px' }}>
+                                {fn_T('stepSignalAdvanced', 'advanced')}</span>
+                            <input type="text" className="form-control form-control-sm" style={{ width: '200px' }}
+                                data-role="step-signal-advanced"
+                                placeholder={fn_T('stepSignalAdvancedPh', 'any dotted name')}
+                                title={fn_T('stepSignalAdvancedTip', 'a declared event or a new dotted name such as gpio.strobe.on')}
+                                value={m_adv}
+                                onChange={(e) => setAdv(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === 'Enter' && c_advOk) fn_addEmit(c_advTrim); }} />
+                            <button type="button" className="btn btn-outline-info btn-sm"
+                                data-role="step-signal-advanced-add" disabled={!c_advOk}
+                                onClick={() => fn_addEmit(c_advTrim)}>
+                                {fn_T('stepSignalAdd', 'Add')}</button>
+                        </div>
+                        {c_advTrim !== '' && !c_advOk && (
+                            <div className="mt-1" style={{ color: '#ff6b6b', fontSize: '12px' }}
+                                data-role="step-signal-advanced-err">
+                                {fn_T('stepSignalNameErr', 'use a dotted name such as area.scan_done')}
+                            </div>)}
+                    </div>)}
                 </div>
 
                 <div className="card-footer d-flex gap-1" style={{ borderColor: C_COLORS.line }}>

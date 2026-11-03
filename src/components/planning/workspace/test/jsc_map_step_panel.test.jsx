@@ -156,34 +156,56 @@ describe('ClssMapStepPanel', () => {
         expect(fn_steps().map((s) => s.id)).toEqual(['to', 'w1', 'w2']);
     });
 
-    describe('emit on reached', () => {
-        const fn_typeEmit = (p_name) => act(() => {
-            const c_el = m_view.querySelector('[data-role="map-step-emit-name"]');
+    describe('signals in the popup (MP-0414)', () => {
+        const fn_open = () => act(() => {
+            m_view.querySelector('[data-role="map-step-events-btn"]').click();
+        });
+        const fn_typeSignal = (p_name) => act(() => {
+            const c_el = m_view.querySelector('[data-role="step-signal-advanced"]');
             INPUT_SETTER.call(c_el, p_name);
             c_el.dispatchEvent(new Event('input', { bubbles: true }));
         });
-        const fn_add = () => act(() => {
-            m_view.querySelector('[data-role="map-step-emit-add"]').click();
+        const fn_addSignal = () => act(() => {
+            m_view.querySelector('[data-role="step-signal-advanced-add"]').click();
+        });
+        const fn_pickSignal = (p_name) => act(() => {
+            const c_el = m_view.querySelector('[data-role="step-signal-pick"]');
+            c_el.value = p_name;
+            c_el.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        const fn_addPicked = () => act(() => {
+            m_view.querySelector('[data-role="step-signal-add"]').click();
         });
         const fn_op = () => js_opStore.fn_getSnapshot().op;
 
         test('declares the event and inserts the step after the waypoint in one undo', () => {
             fn_select('w1');
-            fn_typeEmit('wp1.reached');
-            fn_add();
+            fn_open();
+            fn_typeSignal('wp1.reached');
+            fn_addSignal();
             expect(fn_steps().map((s) => s.emit ?? s.id)).toEqual(['to', 'w1', 'wp1.reached', 'w2']);
             expect(fn_op().events['wp1.reached']).toBeDefined();
-            expect(m_view.querySelector('[data-role="map-step-emit"]').getAttribute('data-event'))
-                .toBe('wp1.reached');
             act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
             expect(fn_steps()).toHaveLength(3);
             expect(fn_op().events?.['wp1.reached']).toBeUndefined();
         });
 
+        test('a declared event is added through the picker without redeclaring', () => {
+            const c_op = { ...OP, events: { 'area.scan_done': {} } };
+            act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op }); });
+            fn_select('w1');
+            fn_open();
+            fn_pickSignal('area.scan_done');
+            fn_addPicked();
+            expect(fn_steps().map((s) => s.emit ?? s.id)).toEqual(['to', 'w1', 'area.scan_done', 'w2']);
+            expect(Object.keys(fn_op().events)).toEqual(['area.scan_done']);
+        });
+
         test('compiles with the emit anchored to that waypoint, reached', () => {
             fn_select('w1');
-            fn_typeEmit('wp1.reached');
-            fn_add();
+            fn_open();
+            fn_typeSignal('wp1.reached');
+            fn_addSignal();
             const c_res = compileOperation(fn_op(), { role: 'solo', vehicle: 'copter' });
             expect(c_res.ok).toBe(true);
             const c_manifest = c_res.package.manifest;
@@ -195,17 +217,88 @@ describe('ClssMapStepPanel', () => {
 
         test('remove deletes only the emit step', () => {
             fn_select('w1');
-            fn_typeEmit('wp1.reached');
-            fn_add();
-            act(() => { m_view.querySelector('[data-role="map-step-emit-remove"]').click(); });
+            fn_open();
+            fn_typeSignal('wp1.reached');
+            fn_addSignal();
+            act(() => { m_view.querySelector('[data-role="step-signal-remove-0"]').click(); });
             expect(fn_steps().map((s) => s.id)).toEqual(['to', 'w1', 'w2']);
+        });
+
+        test('the old emit box is gone and signals show as chips that reopen the popup', () => {
+            fn_select('w1');
+            expect(m_view.querySelector('[data-role="map-step-emits"]')).toBeNull();
+            fn_open();
+            fn_typeSignal('wp1.reached');
+            fn_addSignal();
+            act(() => { m_view.querySelector('[data-role="step-events-done"]').click(); });
+            const c_chip = m_view.querySelector('[data-role="map-step-signal-chip"]');
+            expect(c_chip).not.toBeNull();
+            expect(c_chip.textContent).toContain('wp1.reached');
+            act(() => { c_chip.click(); });
+            expect(m_view.querySelector('[data-role="step-events-dialog"]')).not.toBeNull();
+            expect(m_view.querySelector('[data-role="step-signal-row"]').getAttribute('data-focus')).toBe('1');
+        });
+
+        test('module report names are not offered, but an existing one shows and is removable', () => {
+            const c_op = {
+                ...OP,
+                events: { 'camera.captured': {}, 'area.scan_done': {} },
+                missions: { solo: { m1: { ...OP.missions.solo.m1, steps: [
+                    { id: 'to', nav: 'takeoff', alt: 20 },
+                    { id: 'w1', nav: 'wp', pos: [30, 31, 40] },
+                    { id: 'e1', emit: 'camera.captured' },
+                    { id: 'w2', nav: 'wp', pos: [30.1, 31.1, 40] },
+                ] } } },
+            };
+            act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op }); });
+            fn_select('w1');
+            // the chip is on the panel before the popup opens
+            const c_chip = m_view.querySelector('[data-role="map-step-signal-chip"]');
+            expect(c_chip).not.toBeNull();
+            expect(c_chip.textContent).toContain('camera.captured');
+            fn_open();
+            const c_options = [...m_view.querySelectorAll('[data-role="step-signal-pick"] option')]
+                .map((o) => o.value);
+            expect(c_options).toContain('area.scan_done');
+            expect(c_options).not.toContain('camera.captured');
+            // and the existing emit still removes
+            act(() => { m_view.querySelector('[data-role="step-signal-remove-0"]').click(); });
+            expect(fn_steps().map((s) => s.id)).toEqual(['to', 'w1', 'w2']);
+        });
+
+        test('the advanced field accepts a command name and refuses a bad name', () => {
+            fn_select('w1');
+            fn_open();
+            fn_typeSignal('gpio.strobe.on');
+            expect(m_view.querySelector('[data-role="step-signal-advanced-err"]')).toBeNull();
+            expect(m_view.querySelector('[data-role="step-signal-advanced-add"]').disabled).toBe(false);
+            fn_addSignal();
+            expect(fn_steps().map((s) => s.emit ?? s.id)).toEqual(['to', 'w1', 'gpio.strobe.on', 'w2']);
+            fn_typeSignal('Not A Name');
+            expect(m_view.querySelector('[data-role="step-signal-advanced-add"]').disabled).toBe(true);
+            expect(m_view.querySelector('[data-role="step-signal-advanced-err"]')).not.toBeNull();
+        });
+
+        test('opening and closing the popup unchanged keeps the package hash', () => {
+            fn_select('w1');
+            fn_open();
+            fn_typeSignal('wp1.reached');
+            fn_addSignal();
+            m_view.querySelector('[data-role="step-action-add"]').click();
+            const c_h1 = compileOperation(fn_op(), { role: 'solo', vehicle: 'copter' }).package.hash;
+            act(() => { m_view.querySelector('[data-role="step-events-done"]').click(); });
+            fn_open();
+            act(() => { m_view.querySelector('[data-role="step-events-done"]').click(); });
+            const c_h2 = compileOperation(fn_op(), { role: 'solo', vehicle: 'copter' }).package.hash;
+            expect(c_h2).toBe(c_h1);
         });
 
         test('a reserved name is refused and changes nothing', () => {
             fn_select('w1');
             const c_before = fn_op();
-            fn_typeEmit('op.start');
-            fn_add();
+            fn_open();
+            fn_typeSignal('op.start');
+            fn_addSignal();
             expect(fn_op()).toBe(c_before);
         });
     });
