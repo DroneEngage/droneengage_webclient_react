@@ -700,6 +700,7 @@
     "flowBtnUp": "Up",
     "flowBtnDown": "Down",
     "flowBtnSteps": "Steps",
+    "flowSideHsplitTip": "drag to resize the steps panel",
     "flowBtnSaveTpl": "Save as template",
     "flowBtnDelete": "Delete",
     "flowEvColPayload": "carries",

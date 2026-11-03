@@ -700,6 +700,7 @@
     "flowBtnUp": "أعلى",
     "flowBtnDown": "أسفل",
     "flowBtnSteps": "الخطوات",
+    "flowSideHsplitTip": "اسحب لتغيير ارتفاع لوحة الخطوات",
     "flowBtnSaveTpl": "حفظ كقالب",
     "flowBtnDelete": "حذف",
     "flowEvColPayload": "يحمل",

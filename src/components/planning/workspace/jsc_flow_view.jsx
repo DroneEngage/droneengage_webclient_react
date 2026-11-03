@@ -131,6 +131,29 @@ const C_APPROVALS = ['auto', 'operator'];
 const C_LANE_DETACH = '__detach__';
 const C_ROLE_CLASSES = ['copter', 'plane', 'rover', 'static'];
 
+/* the step side panel's bottom grip — dragged like the run timeline's
+ * hsplit (jsc_run_timeline.jsx), the px cap remembered per browser; unset
+ * means auto-height, the first drag pins the cap. */
+const C_SIDE_H_KEY = 'de.flowView.sideHeight';
+const C_SIDE_H_MIN = 160;
+const C_SIDE_H_MAX = 900;
+
+function fn_readSideH() {
+    try {
+        const v = parseFloat(window.localStorage.getItem(C_SIDE_H_KEY));
+        if (Number.isFinite(v)) {
+            return Math.min(C_SIDE_H_MAX, Math.max(C_SIDE_H_MIN, v));
+        }
+    } catch (e) { /* storage unavailable — the split simply isn't kept */ }
+    return null;
+}
+
+function fn_writeSideH(p_v) {
+    try {
+        window.localStorage.setItem(C_SIDE_H_KEY, String(p_v));
+    } catch (e) { /* storage unavailable — the split simply isn't kept */ }
+}
+
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
 }
@@ -427,6 +450,8 @@ export function ClssFlowView(p_props) {
     const [m_collPhases, setCollPhases] = useState(() => new Set());
     const [m_opOpen, setOpOpen] = useState(true);
     const [m_open, setOpen] = useState(null);           // {role, mission} — step side panel
+    const m_sideRef = useRef(null);
+    const [m_sideH, setSideH] = useState(() => fn_readSideH());   // px cap, null = auto-height
     const [m_palette, setPalette] = useState(null);     // role name with the "+ mission" palette open
     const [m_paletteName, setPaletteName] = useState('');
     const [m_wire, setWire] = useState(null);           // {event, fromRole, fromMission, toRole, toMission, x, y}
@@ -960,6 +985,28 @@ export function ClssFlowView(p_props) {
         if (m_open !== null) fn_select({ role: m_open.role, mission: m_open.mission });
         if (typeof p_props.p_onSwitchTab === 'function') p_props.p_onSwitchTab('map');
     }, [m_open, fn_select, p_props]);
+
+    /** side panel's bottom grip — drags its height cap like the run
+     *  timeline's hsplit; the settled px persists per browser. */
+    const fn_onSideSplitDown = (e) => {
+        e.preventDefault();
+        const c_el = m_sideRef.current;
+        if (c_el === null || c_el === undefined) return;
+        const c_y0 = e.clientY;
+        const c_h0 = c_el.getBoundingClientRect().height;
+        let c_h = c_h0;
+        const fn_move = (ev) => {
+            c_h = Math.min(C_SIDE_H_MAX,
+                Math.max(C_SIDE_H_MIN, c_h0 + (ev.clientY - c_y0)));
+            setSideH(c_h);
+        };
+        const fn_up = () => {
+            window.removeEventListener('pointermove', fn_move);
+            fn_writeSideH(c_h);
+        };
+        window.addEventListener('pointermove', fn_move);
+        window.addEventListener('pointerup', fn_up, { once: true });
+    };
 
     /** keyboard: arrows walk the grid, Enter opens the block. */
     const fn_onBlockKey = useCallback((p_e, p_block, p_laneIdx, p_rowIdx) => {
@@ -2107,10 +2154,16 @@ export function ClssFlowView(p_props) {
                 </div>
                 </div>
 
-                {/* step-list side panel */}
+                {/* step-list side panel — a dragged height caps the
+                    scrollable body; unset it hugs its content */}
                 {m_open !== null && (
-                    <div className="border border-secondary rounded p-1 ms-2"
-                        data-role="flow-side" style={{ minWidth: '260px', maxWidth: '420px', fontSize: '12px' }}>
+                    <div ref={m_sideRef}
+                        className="border border-secondary rounded p-1 ms-2 d-flex flex-column"
+                        data-role="flow-side" style={{
+                            minWidth: '260px', maxWidth: '420px', fontSize: '12px',
+                            alignSelf: 'flex-start',
+                            ...(m_sideH !== null ? { maxHeight: m_sideH } : {}),
+                        }}>
                         <div className="d-flex align-items-center gap-1 mb-1">
                             <strong className="txt-theme-aware">{m_open.role}.{m_open.mission}</strong>
                             <button type="button" className="btn btn-outline-info btn-sm py-0"
@@ -2121,6 +2174,8 @@ export function ClssFlowView(p_props) {
                                 data-role="side-close"
                                 onClick={() => setOpen(null)}>✕</button>
                         </div>
+                        <div data-role="flow-side-body"
+                            style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
                         {/* P6-03B — the pattern panel mounts only when the
                          *  shared selection names a step of THIS mission. */}
                         {c_overlay !== null && (
@@ -2132,6 +2187,11 @@ export function ClssFlowView(p_props) {
                             <ClssPatternPanel />)}
                         <ClssFlowSteps role={m_open.role} mission={m_open.mission} op={c_op}
                             p_ro={c_readOnly} />
+                        </div>
+                        <div className="flow-side-hsplit" data-role="flow-side-hsplit"
+                            role="separator" aria-orientation="horizontal"
+                            title={fn_T('flowSideHsplitTip', 'drag to resize the steps panel')}
+                            onPointerDown={fn_onSideSplitDown} />
                     </div>)}
 
                 {/* SG-08 — runtime nodes with no static match */}

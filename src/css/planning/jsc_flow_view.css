@@ -11,3 +11,26 @@
     column-gap: 8px;
     row-gap: 4px;
 }
+
+/* the step side panel's bottom grip — the same faint line that
+ * brightens on hover as the run timeline's .run-tl-hsplit
+ * (jsc_run_story.css); the margins reach into the panel's p-1 */
+.flow-side-hsplit {
+    flex: 0 0 8px;
+    margin: 2px -4px -4px;
+    cursor: row-resize;
+    touch-action: none;
+}
+
+.flow-side-hsplit::before {
+    content: '';
+    display: block;
+    height: 3px;
+    margin: 2px 0;
+    background: rgba(255, 255, 255, .14);
+    border-radius: 2px;
+}
+
+.flow-side-hsplit:hover::before {
+    background: rgba(255, 255, 255, .38);
+}

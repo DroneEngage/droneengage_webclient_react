@@ -700,6 +700,7 @@
     "flowBtnUp": "Subir",
     "flowBtnDown": "Bajar",
     "flowBtnSteps": "Pasos",
+    "flowSideHsplitTip": "arrastrar para cambiar la altura del panel de pasos",
     "flowBtnSaveTpl": "Guardar como plantilla",
     "flowBtnDelete": "Eliminar",
     "flowEvColPayload": "lleva",

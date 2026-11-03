@@ -700,6 +700,7 @@
     "flowBtnUp": "Monter",
     "flowBtnDown": "Descendre",
     "flowBtnSteps": "Étapes",
+    "flowSideHsplitTip": "glisser pour redimensionner le panneau des étapes",
     "flowBtnSaveTpl": "Enregistrer comme modèle",
     "flowBtnDelete": "Supprimer",
     "flowEvColPayload": "transporte",

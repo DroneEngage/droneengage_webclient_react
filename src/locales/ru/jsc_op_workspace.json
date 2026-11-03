@@ -700,6 +700,7 @@
     "flowBtnUp": "Вверх",
     "flowBtnDown": "Вниз",
     "flowBtnSteps": "Шаги",
+    "flowSideHsplitTip": "перетащите, чтобы изменить высоту панели шагов",
     "flowBtnSaveTpl": "Сохранить как шаблон",
     "flowBtnDelete": "Удалить",
     "flowEvColPayload": "передаёт",
