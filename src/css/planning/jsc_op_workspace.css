@@ -54,6 +54,11 @@
 }
 .ws-toolbar { gap: 8px; }
 .ws-menu { position: relative; display: inline-block; }
+/* DE-0060 — the places colour (#9c27b0) as a bootstrap-style outline btn */
+.btn-outline-place { color: #ce93d8; border-color: #9c27b0; }
+.btn-outline-place:hover, .btn-outline-place:focus, .btn-outline-place[aria-expanded="true"] {
+    color: #fff; background-color: #9c27b0; border-color: #9c27b0;
+}
 /* DE-0059 — a slot holds several siblings (places menu + home): flex it
    with the toolbar's gap so every button sits equally spaced */
 .ws-menu-slot { display: inline-flex; align-items: center; gap: 8px; }

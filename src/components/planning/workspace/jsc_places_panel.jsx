@@ -404,7 +404,7 @@ function fn_clearPlaces() {
  * their state and tests reach them. Closing listens on the DOM, not on React:
  * the Places items are portaled in, and their React events never bubble here.
  */
-export function ClssToolMenu({ p_role, p_label, p_icon, p_title, p_end, children }) {
+export function ClssToolMenu({ p_role, p_label, p_icon, p_title, p_end, p_cls, children }) {
     const [m_open, setOpen] = useState(false);
     const m_ref = useRef(null);
     const m_list = useRef(null);
@@ -430,7 +430,7 @@ export function ClssToolMenu({ p_role, p_label, p_icon, p_title, p_end, children
 
     return (
         <span className="ws-menu" ref={m_ref}>
-            <button type="button" className="btn btn-outline-info" data-role={p_role}
+            <button type="button" className={`btn ${p_cls ?? 'btn-outline-info'}`} data-role={p_role}
                 aria-expanded={m_open} aria-haspopup="menu" title={p_title}
                 onClick={() => setOpen(m_open !== true)}>
                 <i className={`bi ${p_icon} me-1`}></i>{p_label}<i className="bi bi-chevron-down ms-1"></i></button>
@@ -770,6 +770,7 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
         <div className="ws-section" data-role="places-panel">
             {fn_slot('place', (<>
                 <ClssToolMenu p_role="map-menu-place" p_icon="bi-geo-alt"
+                    p_cls="btn-outline-place"
                     p_label={fn_T('mapMenuPlace', 'Named places')}>
                     {/* MP-0407 — a named place is only a stored shape; say
                         so before the draw items (non-clickable) */}
@@ -786,7 +787,7 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                 </ClssToolMenu>
                 {/* MP-0405 — Home is a staging point per flying role, not a
                     shape; its own toolbar button, out of the draw menu */}
-                <button type="button" className="btn btn-outline-info"
+                <button type="button" className="btn btn-outline-success"
                     data-role="place-add-homes"
                     title={fn_T('placeAddHomesTip', "add a draggable 'home_<role>' hint point for every flying role — the proposed drone staging (seeded at the op area / map centre)")}
                     onClick={fn_addHomes}>

@@ -270,13 +270,13 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                     onClick={() => fn_arm(fn_T('mapGrpOperation', 'Operation'), fn_T('mapAreaShort', 'area'),
                         () => js_opMapEditor.fn_drawArea())}>
                     <i className="bi bi-bounding-box me-1"></i>{fn_T('mapAreaShort', 'area')}</button>
-                <button type="button" className="btn btn-outline-info"
+                <button type="button" className="btn btn-outline-warning"
                     data-role="map-draw-survey"
                     title={fn_T('mapDrawSurveyTip', 'draw a border and fill it with zigzag waypoints')}
                     onClick={() => fn_arm(fn_T('mapGrpOperation', 'Operation'), fn_T('mapSurveyShort', 'survey'),
                         () => js_surveyManager.fn_startDraw())}>
                     <i className="bi bi-grid-3x3-gap me-1"></i>{fn_T('mapSurveyShort', 'survey')}</button>
-                <ClssToolMenu p_role="map-menu-fence" p_icon="bi-pentagon" p_label={c_grpFence}>
+                <ClssToolMenu p_role="map-menu-fence" p_cls="btn-outline-danger" p_icon="bi-pentagon" p_label={c_grpFence}>
                     <button type="button" className="dropdown-item"
                         data-role="map-draw-fence-poly"
                         title={fn_T('mapDrawFencePolyTip', 'draw a polygon fence')}
@@ -296,7 +296,7 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                             () => js_opMapEditor.fn_drawFence('Line'))}>
                         <i className="bi bi-bezier2 me-2"></i>{fn_T('mapShapeLine', 'line')}</button>
                 </ClssToolMenu>
-                <ClssToolMenu p_role="map-menu-pattern" p_icon="bi-signpost-split" p_label={c_grpPattern}
+                <ClssToolMenu p_role="map-menu-pattern" p_cls="btn-outline-warning" p_icon="bi-signpost-split" p_label={c_grpPattern}
                     p_title={c_patGateTip}>
                     {c_patMissions.length > 0 && (
                         <div className="ws-menu-form">
@@ -338,12 +338,12 @@ export function ClssOpMapPanel({ p_active, p_onMapTouch }) {
                     title={c_hasArea
                         ? fn_T('mapGotoAreaTip', 'move the map to the operation area')
                         : fn_T('mapGotoAreaNone', 'draw an operation area first')}>
-                    <button type="button" className="btn btn-outline-info"
+                    <button type="button" className="btn btn-outline-success"
                         data-role="map-goto-area" disabled={!c_hasArea}
                         onClick={() => js_opMapEditor.fn_fitArea()}>
                         <i className="bi bi-crosshair me-1"></i>{fn_T('mapGotoArea', 'go to area')}</button>
                 </span>
-                <ClssToolMenu p_role="map-menu-more" p_icon="bi-three-dots" p_end={true}
+                <ClssToolMenu p_role="map-menu-more" p_cls="btn-outline-success" p_icon="bi-three-dots" p_end={true}
                     p_label={fn_T('mapMenuMore', 'More')}>
                     <ClssMapReadFc p_state={c_state} p_noteSlot={m_noteSlot} />
                     <div className="dropdown-divider" />
