@@ -2196,6 +2196,12 @@ function fn_validateMission(mission: unknown, path: string, missionId: string, r
     if (mission.priority !== undefined && !fn_isInt(mission.priority)) {
         err(`${path}.priority`, 'priority must be an integer');
     }
+    // DE-0056 — MP-0399's mission colour: display only, lowercase
+    // #rrggbb (operation.v2.schema.json and opStore refuse anything else)
+    if (mission.color !== undefined
+        && (typeof mission.color !== 'string' || !/^#[0-9a-f]{6}$/.test(mission.color))) {
+        err(`${path}.color`, `mission '${missionId}' color must be a lowercase #rrggbb string`);
+    }
     if (mission.params !== undefined) {
         fn_validateParams(mission.params, `${path}.params`, err);
     }

@@ -222,6 +222,22 @@ describe('valid documents', () => {
         expect(res.errors).toEqual([]);
         expectWarnAt(res, 'missions.r.m1.steps[2].branch.then');
     });
+
+    // DE-0056 — mission colour: lowercase #rrggbb or absent
+    it('accepts a valid #rrggbb colour, and no colour', () => {
+        const op = clone(TINY);
+        m1(op).color = '#a1b2c3';
+        expect(validateOperation(op).errors).toEqual([]);
+        expect(validateOperation(clone(TINY)).errors).toEqual([]);
+    });
+
+    it('rejects a colour that is not lowercase #rrggbb', () => {
+        for (const bad of ['red', '#fff', '#FFFFFF', '#12345g', '#aabbccd', 7, {}, null]) {
+            const op = clone(TINY);
+            m1(op).color = bad;
+            expectErrAt(validateOperation(op), 'missions.r.m1.color');
+        }
+    });
 });
 
 /* ------------------------------------------------------------------ *
