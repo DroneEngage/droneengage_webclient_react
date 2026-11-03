@@ -23,6 +23,7 @@ import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../../js/events/js_eventList.js';
 import { fn_opHash } from '../../../../js/core/mission/packageHash';
 import { fn_do_modal_confirmation, fn_do_modal_prompt } from '../../../../js/app/js_main.js';
+import { CONST_DETACHED_ROLE } from '../../../../js/core/mission/workspace/mapProjection';
 import sensor_sdr_mast from '../../../../js/core/mission/test/__golden__/sensor_sdr_mast.op.json';
 
 // the run-load test drives a facade through this mutable — the mock
@@ -232,6 +233,28 @@ describe('ClssFlowView', () => {
                 missions: { scout: OP_FLOW.missions.scout },
             });
             expect(fn_block(view, 'scan').querySelector('[data-role="block-move-role"]')).toBeNull();
+        });
+
+        test('one role still offers the list on an unattached draft', () => {
+            const { view } = renderFlow();
+            fn_loadExpanded(view, {
+                fileType: 'de_operation', schema: 'de.operation/2', op: 'solo',
+                roles: { scout: { count: 1, vehicle: 'copter' } },
+                events: OP_FLOW.events,
+                missions: { scout: OP_FLOW.missions.scout },
+            });
+            act(() => {
+                js_opStore.fn_dispatch({
+                    type: 'addMission', role: CONST_DETACHED_ROLE, id: 'draft',
+                    mission: { trigger: 'manual', end: 'rtl', steps: [{ id: 'w', nav: 'wp', pos: [30.3, 31.3, 40] }] },
+                });
+            });
+            expect([...fn_block(view, 'draft')
+                .querySelectorAll('[data-role="block-move-role"] option')].map((o) => o.value)).toEqual(['', 'scout']);
+
+            fn_move(view, 'draft', 'scout');
+            expect(js_opStore.fn_getSnapshot().op.missions.scout.draft).toBeDefined();
+            expect(js_opStore.fn_getSnapshot().detached.draft).toBeUndefined();
         });
     });
 
@@ -756,6 +779,26 @@ describe('ClssFlowView — role management on lane headers (MP-0369)', () => {
         expect(fn_op().roles.alpha.vehicle).toBe('plane');
         act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
         expect(fn_op().roles.alpha.vehicle).toBe('copter');
+    });
+
+    test('a role name converts to lowercase; only a fault case cannot fix is refused', () => {
+        const view = fn_view();
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb('R1'));
+        act(() => { view.querySelector('[data-role="flow-add-role"]').click(); });
+        expect(fn_op().roles.r1).toEqual({ count: 1 });
+        expect(fn_op().roles.R1).toBeUndefined();
+        expect(view.textContent).not.toContain('edit refused');
+
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb('Leader'));
+        act(() => { fn_head(view, 'alpha').querySelector('[data-role="lane-rename"]').click(); });
+        expect(fn_op().roles.leader).toBeDefined();
+
+        const c_before = fn_op().roles;
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb('R 2'));
+        act(() => { view.querySelector('[data-role="flow-add-role"]').click(); });
+        expect(fn_op().roles).toEqual(c_before);
+        expect(view.textContent).toContain("role name 'r 2': use letters");
+        expect(view.textContent).not.toContain('^[a-z]');
     });
 
     test('rename carries missions and fence scopes; undo restores', () => {

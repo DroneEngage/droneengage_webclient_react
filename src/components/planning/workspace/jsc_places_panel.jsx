@@ -851,7 +851,7 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                                     style={{ width: '110px' }}
                                     data-role="place-name" defaultValue={c_name}
                                     title={fn_T('placeNameTip', 'the @name other fields reference')}
-                                    onBlur={(e) => fn_rename(c_name, e.target.value.trim())}
+                                    onBlur={(e) => fn_rename(c_name, e.target.value.trim().toLowerCase())}
                                     onKeyDown={(e) => {
                                         if (e.key === 'Enter') e.target.blur();
                                     }} />

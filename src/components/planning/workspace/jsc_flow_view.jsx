@@ -130,6 +130,7 @@ const C_APPROVALS = ['auto', 'operator'];
 
 const C_LANE_DETACH = '__detach__';
 const C_ROLE_CLASSES = ['copter', 'plane', 'rover', 'static'];
+const C_RE_ROLE_NAME = /^[a-z][a-z0-9_]*$/;
 
 /* the step side panel's bottom grip — dragged like the run timeline's
  * hsplit (jsc_run_timeline.jsx), the px cap remembered per browser; unset
@@ -156,6 +157,12 @@ function fn_writeSideH(p_v) {
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
+}
+
+/** the plain-language refusal for a role name the schema would reject. */
+function fn_roleNameError(p_name) {
+    return { path: 'roles', message: fn_T('flowRoleBadName',
+        "role name '{{name}}': use letters, digits and _ ; start with a letter", { name: p_name }) };
 }
 
 /**
@@ -832,7 +839,7 @@ export function ClssFlowView(p_props) {
     }, [fn_dispatch]);
 
     const fn_addMission = useCallback((p_role, p_kind, p_first) => {
-        let c_name = m_paletteName.trim();
+        let c_name = m_paletteName.trim().toLowerCase();
         if (c_name === '') {
             const c_lib = c_op?.missions?.[p_role] ?? {};
             let c_n = 1;
@@ -882,10 +889,14 @@ export function ClssFlowView(p_props) {
     const fn_addRole = useCallback(() => {
         fn_do_modal_prompt(
             fn_T('flowAddRoleTitle', 'Add role'),
-            fn_T('flowRoleNamePrompt', 'role name:'), '',
+            fn_T('flowRoleNamePrompt', 'role name (use letters, digits and _ ; start with a letter):'), '',
             (p_in) => {
-                const c_name = (p_in ?? '').trim();
+                const c_name = (p_in ?? '').trim().toLowerCase();
                 if (c_name === '') return;
+                if (!C_RE_ROLE_NAME.test(c_name)) {
+                    setDiag([fn_roleNameError(c_name)]);
+                    return;
+                }
                 if (js_opStore.fn_getSnapshot().op?.roles?.[c_name] !== undefined) {
                     setDiag([{ path: 'roles', message: `role '${c_name}' already exists` }]);
                     return;
@@ -897,10 +908,14 @@ export function ClssFlowView(p_props) {
     const fn_renameRole = useCallback((p_role) => {
         fn_do_modal_prompt(
             fn_T('flowRenameRoleTitle', 'Rename role'),
-            fn_T('flowRoleNamePrompt', 'role name:'), p_role,
+            fn_T('flowRoleNamePrompt', 'role name (use letters, digits and _ ; start with a letter):'), p_role,
             (p_in) => {
-                const c_name = (p_in ?? '').trim();
+                const c_name = (p_in ?? '').trim().toLowerCase();
                 if (c_name === '' || c_name === p_role) return;
+                if (!C_RE_ROLE_NAME.test(c_name)) {
+                    setDiag([fn_roleNameError(c_name)]);
+                    return;
+                }
                 const c_res = js_operation.fn_renameRole(p_role, c_name);
                 setDiag(c_res.ok === true ? [] : (c_res.errors ?? []));
             });
@@ -1351,7 +1366,7 @@ export function ClssFlowView(p_props) {
                                 e.stopPropagation();
                                 fn_dispatch({ type: 'moveMission', role: p_block.role, id: p_block.mission, dir: 1 });
                             }}>↓ {fn_T('flowBtnDown', 'Down')}</button>
-                        {Object.keys(c_op?.roles ?? {}).length > 1 && (
+                        {Object.keys(c_op?.roles ?? {}).some((r) => r !== p_block.role) && (
                             <select className={c_selectCls} data-role="block-move-role"
                                 style={{ fontSize: '11px' }} disabled={c_readOnly} value=""
                                 title={fn_T('flowMoveToRoleTip', 'move this mission to another role')}
@@ -2267,7 +2282,7 @@ function OpEventAdder(p_props) {
                 onChange={(e) => setName(e.target.value)} />
             <button type="button" className="btn btn-outline-primary btn-sm"
                 data-role="op-event-add" disabled={m_name.trim() === ''}
-                onClick={() => { p_props.onAdd(m_name.trim()); setName(''); }}>
+                onClick={() => { p_props.onAdd(m_name.trim().toLowerCase()); setName(''); }}>
                 {fn_T('flowAdd', 'add')}</button>
         </div>
     );
@@ -2284,7 +2299,7 @@ function OpPhaseAdder(p_props) {
                 onChange={(e) => setName(e.target.value)} />
             <button type="button" className="btn btn-outline-primary btn-sm"
                 data-role="op-phase-add" disabled={m_name.trim() === ''}
-                onClick={() => { p_props.onAdd(m_name.trim()); setName(''); }}>
+                onClick={() => { p_props.onAdd(m_name.trim().toLowerCase()); setName(''); }}>
                 {fn_T('flowAdd', 'add')}</button>
         </div>
     );

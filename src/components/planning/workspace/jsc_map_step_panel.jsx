@@ -105,9 +105,13 @@ export function ClssMapStepPanel({ p_state, p_embedded }) {
         const c_event = (p_event ?? '').trim();
         if (c_event === '') return;
         if (c_sel.role === CONST_DETACHED_ROLE) {
-            // a draft mission: the step goes to the detached bucket —
-            // there is no document to declare an event in
+            // a draft mission: the step goes to the detached bucket, the
+            // event to the document so the picker offers it (two undos)
             const c_mission = js_opStore.fn_getSnapshot().detached?.[c_sel.mission];
+            if (p_state.op !== null && p_state.op.events?.[c_event] === undefined
+                && !/^v1\.\d+$/.test(c_event)) {
+                js_opMapEditor.fn_dispatchOp({ type: 'setEvent', name: c_event, changes: {} });
+            }
             js_opMapEditor.fn_dispatchOp({
                 type: 'addStep', role: c_sel.role, mission: c_sel.mission,
                 index: c_index + 1 + c_emits.length,

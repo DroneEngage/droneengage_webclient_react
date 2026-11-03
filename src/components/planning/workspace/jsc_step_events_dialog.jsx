@@ -136,8 +136,8 @@ export function ClssStepEventsDialog(p_props) {
      * when the op changes, so edits elsewhere update the lines). */
     const c_listeners = useMemo(
         () => fn_opListeners(p_props.p_op), [p_props.p_op]);
-    // the signal picker's chosen declared event and the advanced name draft
-    const [m_pick, setPick] = useState('');
+    // the new-event name field: open flag and draft
+    const [m_advOpen, setAdvOpen] = useState(false);
     const [m_adv, setAdv] = useState('');
 
     useEffect(() => {
@@ -180,14 +180,21 @@ export function ClssStepEventsDialog(p_props) {
     };
 
     /* signals — emits only render when the host passes p_emits */
-    const c_advTrim = m_adv.trim();
+    const c_advTrim = m_adv.trim().toLowerCase();
     const c_advOk = c_advTrim !== '' && C_EVENT_RE.test(c_advTrim);
     const fn_addEmit = (p_event) => {
         const c_event = (p_event ?? '').trim();
         if (c_event === '') return;
         p_props.p_onAddEmit?.(c_event);
-        setPick('');
         setAdv('');
+        setAdvOpen(false);
+    };
+    /** the one Add: opens the name field, then adds the typed event;
+     *  an empty open field folds away again. */
+    const fn_onAdd = () => {
+        if (!m_advOpen) setAdvOpen(true);
+        else if (c_advTrim === '') setAdvOpen(false);
+        else fn_addEmit(c_advTrim);
     };
 
     return (
@@ -338,33 +345,34 @@ export function ClssStepEventsDialog(p_props) {
                         })}
                         <div className="d-flex align-items-center gap-1">
                             <select className="form-select form-select-sm" style={{ width: '220px' }}
-                                data-role="step-signal-pick" value={m_pick}
+                                data-role="step-signal-pick" value=""
                                 title={fn_T('stepSignalPickTip', 'events this operation already declares')}
-                                onChange={(e) => setPick(e.target.value)}>
+                                onChange={(e) => fn_addEmit(e.target.value)}>
                                 <option value="">{fn_T('stepSignalPick', 'pick a declared event…')}</option>
                                 {c_declared.map((n) => <option key={'ev' + n} value={n}>{n}</option>)}
                             </select>
+                            {m_advOpen && (
+                                <input type="text" className="form-control form-control-sm" style={{ width: '200px' }}
+                                    data-role="step-signal-advanced" autoFocus
+                                    placeholder={fn_T('stepSignalAdvancedPh', 'any dotted name')}
+                                    title={fn_T('stepSignalAdvancedTip', 'a declared event or a new dotted name such as gpio.strobe.on')}
+                                    value={m_adv}
+                                    onChange={(e) => setAdv(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && c_advOk) fn_addEmit(c_advTrim);
+                                        else if (e.key === 'Escape') {
+                                            e.stopPropagation();
+                                            setAdv('');
+                                            setAdvOpen(false);
+                                        }
+                                    }} />)}
                             <button type="button" className="btn btn-outline-info btn-sm"
-                                data-role="step-signal-add" disabled={m_pick === ''}
-                                onClick={() => fn_addEmit(m_pick)}>
-                                {fn_T('stepSignalAdd', 'Add')}</button>
-                        </div>
-                        <div className="d-flex align-items-center gap-1 mt-2">
-                            <span style={{ color: C_COLORS.muted, fontSize: '12px' }}>
-                                {fn_T('stepSignalAdvanced', 'advanced')}</span>
-                            <input type="text" className="form-control form-control-sm" style={{ width: '200px' }}
-                                data-role="step-signal-advanced"
-                                placeholder={fn_T('stepSignalAdvancedPh', 'any dotted name')}
+                                data-role="step-signal-add" disabled={c_advTrim !== '' && !c_advOk}
                                 title={fn_T('stepSignalAdvancedTip', 'a declared event or a new dotted name such as gpio.strobe.on')}
-                                value={m_adv}
-                                onChange={(e) => setAdv(e.target.value)}
-                                onKeyDown={(e) => { if (e.key === 'Enter' && c_advOk) fn_addEmit(c_advTrim); }} />
-                            <button type="button" className="btn btn-outline-info btn-sm"
-                                data-role="step-signal-advanced-add" disabled={!c_advOk}
-                                onClick={() => fn_addEmit(c_advTrim)}>
+                                onClick={fn_onAdd}>
                                 {fn_T('stepSignalAdd', 'Add')}</button>
                         </div>
-                        {c_advTrim !== '' && !c_advOk && (
+                        {m_advOpen && c_advTrim !== '' && !c_advOk && (
                             <div className="mt-1" style={{ color: '#ff6b6b', fontSize: '12px' }}
                                 data-role="step-signal-advanced-err">
                                 {fn_T('stepSignalNameErr', 'use a dotted name such as area.scan_done')}

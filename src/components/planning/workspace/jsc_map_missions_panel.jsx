@@ -60,7 +60,7 @@ function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_viewOp, p_roles, 
     const c_showEditor = p_open && c_cur !== null;
     const c_color = fn_opMissionColor(p_viewOp, p_role, p_mission);
     const fn_commitName = (p_el) => {
-        const c_v = p_el.value.trim();
+        const c_v = p_el.value.trim().toLowerCase();
         p_el.value = p_mission;
         if (c_v === '' || c_v === p_mission) return;
         js_opMapEditor.fn_dispatchOp({

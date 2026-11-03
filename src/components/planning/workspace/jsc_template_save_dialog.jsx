@@ -108,7 +108,7 @@ export function ClssSaveTemplateDialog(p_props) {
     }, [p_props]);
 
     const fn_doSave = () => {
-        const c_id = m_id.trim();
+        const c_id = m_id.trim().toLowerCase();
         if (!C_RE_ID.test(c_id)) {
             setError(fn_T('tplIdBad', 'id must match [a-z][a-z0-9_]*'));
             return;

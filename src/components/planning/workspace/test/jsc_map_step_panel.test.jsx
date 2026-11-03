@@ -160,21 +160,25 @@ describe('ClssMapStepPanel', () => {
         const fn_open = () => act(() => {
             m_view.querySelector('[data-role="map-step-events-btn"]').click();
         });
-        const fn_typeSignal = (p_name) => act(() => {
-            const c_el = m_view.querySelector('[data-role="step-signal-advanced"]');
-            INPUT_SETTER.call(c_el, p_name);
-            c_el.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        const fn_typeSignal = (p_name) => {
+            act(() => {
+                if (m_view.querySelector('[data-role="step-signal-advanced"]') === null) {
+                    m_view.querySelector('[data-role="step-signal-add"]').click();
+                }
+            });
+            act(() => {
+                const c_el = m_view.querySelector('[data-role="step-signal-advanced"]');
+                INPUT_SETTER.call(c_el, p_name);
+                c_el.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+        };
         const fn_addSignal = () => act(() => {
-            m_view.querySelector('[data-role="step-signal-advanced-add"]').click();
+            m_view.querySelector('[data-role="step-signal-add"]').click();
         });
         const fn_pickSignal = (p_name) => act(() => {
             const c_el = m_view.querySelector('[data-role="step-signal-pick"]');
             c_el.value = p_name;
             c_el.dispatchEvent(new Event('change', { bubbles: true }));
-        });
-        const fn_addPicked = () => act(() => {
-            m_view.querySelector('[data-role="step-signal-add"]').click();
         });
         const fn_op = () => js_opStore.fn_getSnapshot().op;
 
@@ -196,7 +200,6 @@ describe('ClssMapStepPanel', () => {
             fn_select('w1');
             fn_open();
             fn_pickSignal('area.scan_done');
-            fn_addPicked();
             expect(fn_steps().map((s) => s.emit ?? s.id)).toEqual(['to', 'w1', 'area.scan_done', 'w2']);
             expect(Object.keys(fn_op().events)).toEqual(['area.scan_done']);
         });
@@ -271,12 +274,30 @@ describe('ClssMapStepPanel', () => {
             fn_open();
             fn_typeSignal('gpio.strobe.on');
             expect(m_view.querySelector('[data-role="step-signal-advanced-err"]')).toBeNull();
-            expect(m_view.querySelector('[data-role="step-signal-advanced-add"]').disabled).toBe(false);
+            expect(m_view.querySelector('[data-role="step-signal-add"]').disabled).toBe(false);
             fn_addSignal();
             expect(fn_steps().map((s) => s.emit ?? s.id)).toEqual(['to', 'w1', 'gpio.strobe.on', 'w2']);
             fn_typeSignal('Not A Name');
-            expect(m_view.querySelector('[data-role="step-signal-advanced-add"]').disabled).toBe(true);
+            expect(m_view.querySelector('[data-role="step-signal-add"]').disabled).toBe(true);
             expect(m_view.querySelector('[data-role="step-signal-advanced-err"]')).not.toBeNull();
+        });
+
+        test('a draft mission declares the new event, so the picker offers it', () => {
+            act(() => {
+                js_opStore.fn_dispatch({
+                    type: 'addMission', role: '_detached', id: 'draft',
+                    mission: { trigger: 'manual', end: 'rtl', steps: [{ id: 'wp1', nav: 'wp', pos: [30.3, 31.3, 40] }] },
+                });
+                js_opStore.fn_dispatch({ type: 'select', selection: { role: '_detached', mission: 'draft', step: 'wp1' } });
+            });
+            fn_open();
+            fn_typeSignal('event.wp1');
+            fn_addSignal();
+            const c_snap = js_opStore.fn_getSnapshot();
+            expect(c_snap.op.events['event.wp1']).toEqual({});
+            expect(c_snap.detached.draft.steps.map((s) => s.emit ?? s.id)).toEqual(['wp1', 'event.wp1']);
+            expect([...m_view.querySelectorAll('[data-role="step-signal-pick"] option')].map((o) => o.value))
+                .toContain('event.wp1');
         });
 
         test('opening and closing the popup unchanged keeps the package hash', () => {

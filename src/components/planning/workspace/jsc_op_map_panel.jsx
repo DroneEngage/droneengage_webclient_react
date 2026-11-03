@@ -127,7 +127,7 @@ export function ClssMapReadFc({ p_state, p_noteSlot }) {
             fn_T('mapReadFc', 'Read FC'),
             fn_T('mapReadFcName', 'mission name ({{n}} items):', { n: items.length }), 'fc_mission',
             (p_in) => {
-                const c_name = (p_in ?? '').trim();
+                const c_name = (p_in ?? '').trim().toLowerCase();
                 if (c_name === '') return;
                 const c_snap = js_opStore.fn_getSnapshot();
                 const c_target = fn_readFcRole(c_snap);

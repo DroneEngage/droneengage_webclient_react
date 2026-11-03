@@ -678,21 +678,22 @@ export function ClssLibraryView(p_props) {
 
     /** start a blank operation — roles and missions are added on the Map tab. */
     const fn_createCustom = () => {
-        if (!C_RE_OP_NAME.test(m_customName)) {
+        const c_name = m_customName.trim().toLowerCase();
+        if (!C_RE_OP_NAME.test(c_name)) {
             setError(fn_T('libCustomBadName',
-                'use lowercase letters, digits and _ ; start with a letter'));
+                'use letters, digits and _ ; start with a letter'));
             setNotice(null);
             return;
         }
         const fn_create = () => {
-            const c_r = js_opStore.fn_dispatch({ type: 'newFromTemplate', name: m_customName });
+            const c_r = js_opStore.fn_dispatch({ type: 'newFromTemplate', name: c_name });
             if (c_r.ok !== true) {
                 setError(c_r.errors.map((e) => e.message).join('\n'));
                 setNotice(null);
                 return;
             }
             setError(null);
-            setNotice(fn_T('tplCreated', "new operation '{{id}}' created", { id: m_customName }));
+            setNotice(fn_T('tplCreated', "new operation '{{id}}' created", { id: c_name }));
             p_props.p_onSwitchTab?.('map');
         };
         if (c_op !== null && c_state.dirty === true) {

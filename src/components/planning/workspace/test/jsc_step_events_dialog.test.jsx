@@ -161,22 +161,32 @@ describe('ClssStepEventsDialog — signals section (MP-0414)', () => {
             p_onRemoveEmit: (i) => { c_removed = i; },
         });
         fn_change(m_view.querySelector('[data-role="step-signal-pick"]'), 'wp2.go');
-        fn_click(m_view.querySelector('[data-role="step-signal-add"]'));
         expect(c_added).toBe('wp2.go');
         fn_click(m_view.querySelector('[data-role="step-signal-remove-1"]'));
         expect(c_removed).toBe(3);
     });
 
-    test('the advanced field reports a command name and refuses a bad name', () => {
+    test('the one Add opens the name field, adds the name, and refuses a bad name', () => {
         let c_added = null;
         fn_render({ ...fn_sigProps(), p_onAddEmit: (e) => { c_added = e; } });
-        fn_type(m_view.querySelector('[data-role="step-signal-advanced"]'), 'gpio.strobe.on');
-        expect(m_view.querySelector('[data-role="step-signal-advanced-add"]').disabled).toBe(false);
-        fn_click(m_view.querySelector('[data-role="step-signal-advanced-add"]'));
+        const fn_add = () => m_view.querySelector('[data-role="step-signal-add"]');
+        const fn_field = () => m_view.querySelector('[data-role="step-signal-advanced"]');
+        expect(fn_field()).toBeNull();
+        fn_click(fn_add());
+        expect(c_added).toBeNull();
+        fn_type(fn_field(), 'GPIO.Strobe.on');
+        expect(fn_add().disabled).toBe(false);
+        fn_click(fn_add());
         expect(c_added).toBe('gpio.strobe.on');
-        fn_type(m_view.querySelector('[data-role="step-signal-advanced"]'), 'Not A Name');
-        expect(m_view.querySelector('[data-role="step-signal-advanced-add"]').disabled).toBe(true);
+        expect(fn_field()).toBeNull();
+
+        fn_click(fn_add());
+        fn_type(fn_field(), 'Not A Name');
+        expect(fn_add().disabled).toBe(true);
         expect(m_view.querySelector('[data-role="step-signal-advanced-err"]')).not.toBeNull();
+        fn_type(fn_field(), '');
+        fn_click(fn_add());
+        expect(fn_field()).toBeNull();
     });
 
     describe('listener lines (MP-0415)', () => {
