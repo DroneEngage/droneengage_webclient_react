@@ -19,6 +19,8 @@ import { TextDecoder as NodeTextDecoder } from 'util';
 import '../../../../js/i18n.js';
 import { ClssPlacesPanel } from '../jsc_places_panel.jsx';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
+import { fn_resolvePlaces } from '../../../../js/core/mission/places/resolve';
+import { fn_expandPatterns } from '../../../../js/core/mission/patterns/expandPatterns';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.TextDecoder = globalThis.TextDecoder ?? NodeTextDecoder;
@@ -38,6 +40,16 @@ jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
 jest.mock('../../../../js/app/js_main.js', () => ({
     fn_do_modal_alert: () => {},
     fn_do_modal_confirmation: (_title, _body, cb) => cb(true),
+}));
+
+// MP-0409 — the panel imports js_pattern_layer for the shared step
+// defaults; its unit/deploy seams stay mocked like the pattern test's
+jest.mock('../../../../js/state/session.js', () => ({
+    fn_getAndruavUnitList: () => null,
+    fn_getAndruavFacade: () => null,
+}));
+jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
+    js_opDeploy: { fn_binding: () => ({}) },
 }));
 
 const C_OP = {
@@ -297,4 +309,115 @@ test('a place linked by a fence cannot be deleted — the refusal shows (MP-0408
     expect(c_ref).not.toBeNull();
     expect(c_ref.textContent).toContain('yard');
     act(() => h.root.unmount());
+});
+
+/* ------------------------------------------------------------------ *
+ *  MP-0409 — a place row authors a linked pattern step into the        *
+ *  selected mission (search around a point / corridor along a line /   *
+ *  survey a polygon); the camera trigger comes on for the search.      *
+ * ------------------------------------------------------------------ */
+
+test("a point row's 'search around' picker adds an orbit/expanding_square centered on @name with the trigger on (MP-0409)", () => {
+    try { window.localStorage.removeItem('de.pattern.camera'); } catch (e) { /* none */ }
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    act(() => {
+        js_opStore.fn_dispatch({
+            type: 'select', selection: { role: 'drone', mission: 'respond' },
+        });
+    });
+    const h = fn_mount();
+    const c_sel = h.el.querySelector('[data-place="spare_pt"] [data-role="place-search"]');
+    expect(c_sel).not.toBeNull();
+    expect([...c_sel.options].map((o) => o.value)).toEqual(['', 'orbit', 'expanding_square']);
+    // orbit — the step lands in the selected mission, linked and selected
+    act(() => { c_sel.value = 'orbit'; c_sel.dispatchEvent(new Event('change', { bubbles: true })); });
+    const c_orbit = js_opStore.fn_getSnapshot().op.missions.drone.respond.steps
+        .find((s) => s.pattern === 'orbit');
+    expect(c_orbit).not.toBeUndefined();
+    expect(c_orbit.center).toBe('@spare_pt');
+    expect(c_orbit.cam_trigger).toEqual({ dist_m: 20 });
+    expect(js_opStore.fn_getSnapshot().selection.step).toBe(c_orbit.id);
+    expect(h.el.querySelector('[data-place="spare_pt"] [data-role="place-linked"]')
+        .getAttribute('data-linked')).toBe('true');
+    // expanding square is the other search shape
+    act(() => { c_sel.value = 'expanding_square'; c_sel.dispatchEvent(new Event('change', { bubbles: true })); });
+    const c_sq = js_opStore.fn_getSnapshot().op.missions.drone.respond.steps
+        .find((s) => s.pattern === 'expanding_square');
+    expect(c_sq).not.toBeUndefined();
+    expect(c_sq.center).toBe('@spare_pt');
+    expect(c_sq.cam_trigger).toEqual({ dist_m: 20 });
+    act(() => h.root.unmount());
+});
+
+test("a line row's 'corridor' and a polygon row's 'survey' add linked pattern steps (MP-0409)", () => {
+    try { window.localStorage.removeItem('de.pattern.camera'); } catch (e) { /* none */ }
+    const c_op = JSON.parse(JSON.stringify(C_OP));
+    c_op.places.track = { type: 'polyline', points: [[30.0, 31.19], [30.02, 31.19]] };
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op, file: { name: 't' }, dirty: false }); });
+    act(() => {
+        js_opStore.fn_dispatch({
+            type: 'select', selection: { role: 'drone', mission: 'respond' },
+        });
+    });
+    const h = fn_mount();
+    act(() => { fn_click(h.el.querySelector('[data-place="track"] [data-role="place-corridor"]')); });
+    const c_corr = js_opStore.fn_getSnapshot().op.missions.drone.respond.steps
+        .find((s) => s.pattern === 'corridor');
+    expect(c_corr).not.toBeUndefined();
+    expect(c_corr.path).toBe('@track');
+    expect(c_corr.width).toBe(40);
+    expect(c_corr.spacing).toBe(40);
+    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-survey"]')); });
+    const c_surv = js_opStore.fn_getSnapshot().op.missions.drone.respond.steps
+        .find((s) => s.pattern === 'survey');
+    expect(c_surv).not.toBeUndefined();
+    expect(c_surv.area).toBe('@yard');
+    expect(c_surv.spacing).toBe(40);
+    // a point row offers neither lane action
+    expect(h.el.querySelector('[data-place="spare_pt"] [data-role="place-corridor"]')).toBeNull();
+    expect(h.el.querySelector('[data-place="spare_pt"] [data-role="place-survey"]')).toBeNull();
+    act(() => h.root.unmount());
+});
+
+test('with no flight mission selected the row action says what to do (MP-0409)', () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    act(() => { fn_click(h.el.querySelector('[data-place="yard"] [data-role="place-survey"]')); });
+    const c_ref = h.el.querySelector('[data-role="places-refusal"]');
+    expect(c_ref).not.toBeNull();
+    expect(c_ref.textContent).toContain('mission');
+    // nothing was added
+    expect(js_opStore.fn_getSnapshot().op.missions.drone.respond.steps
+        .some((s) => s.pattern === 'survey')).toBe(false);
+    act(() => h.root.unmount());
+});
+
+test('a linked orbit/expanding_square compiles to camera on/off sets around its items (MP-0409)', () => {
+    const c_op = JSON.parse(JSON.stringify(C_OP));
+    c_op.missions.drone.respond.steps.push(
+        {
+            id: 'orbit_1', pattern: 'orbit', center: '@spare_pt', r: 100, turns: 2,
+            alt: 50, cam_trigger: { dist_m: 15 },
+        },
+        {
+            id: 'sq_1', pattern: 'expanding_square', center: '@home_pad', step: 50,
+            max_r: 100, alt: 50, cam_trigger: { dist_m: 15 },
+        });
+    // the compile path: resolve '@name' refs, then expand the patterns
+    const c_res = fn_resolvePlaces(c_op);
+    expect(c_res.ok).toBe(true);
+    const c_out = fn_expandPatterns(c_res.op);
+    const c_steps = c_out.op.missions.drone.respond.steps;
+    for (const c_pid of ['orbit_1', 'sq_1']) {
+        const c_arms = c_steps.filter(
+            (s) => s.parent === c_pid && s.set === 'cam_trigg' && s.dist_m > 0);
+        const c_offs = c_steps.filter(
+            (s) => s.parent === c_pid && s.set === 'cam_trigg' && s.dist_m === 0);
+        // one arm + one disarm bracket the pattern's generated nav items
+        expect(c_arms).toHaveLength(1);
+        expect(c_offs).toHaveLength(1);
+        const c_items = c_steps.slice(
+            c_steps.indexOf(c_arms[0]) + 1, c_steps.indexOf(c_offs[0]) + 1);
+        expect(c_items.some((s) => s.parent === c_pid && s.nav !== undefined)).toBe(true);
+    }
 });

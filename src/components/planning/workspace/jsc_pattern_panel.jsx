@@ -204,11 +204,28 @@ export function ClssPatternPanel() {
     };
 
     const fn_triggMode = (p_mode) => {
-        let c_ct;
-        if (p_mode === 'auto') c_ct = 'auto';
-        else if (p_mode === 'dist') c_ct = { dist_m: 20 };
-        else c_ct = undefined;
-        fn_patch({ cam_trigger: c_ct });
+        const c_patch = {};
+        if (p_mode === 'auto') {
+            c_patch.cam_trigger = 'auto';
+            /* MP-0409 — 'auto' derives from the footprint; orbit/
+             * expanding_square carry one only to feed the trigger, so
+             * seed it from the saved camera values (the footprint rows
+             * then edit it). Lane kinds keep theirs — it sets spacing. */
+            if (c_isLane !== true && c_step.footprint === undefined) {
+                const c_saved = c_pat.cameraDefaults() ?? {};
+                c_patch.footprint = {
+                    hfov_deg: (typeof c_saved.hfov_deg === 'number') ? c_saved.hfov_deg : 60,
+                    vfov_deg: (typeof c_saved.vfov_deg === 'number') ? c_saved.vfov_deg : 45,
+                    side_overlap: (typeof c_saved.side_overlap === 'number') ? c_saved.side_overlap : 0.3,
+                    front_overlap: (typeof c_saved.front_overlap === 'number') ? c_saved.front_overlap : 0.6,
+                };
+            }
+        } else {
+            c_patch.cam_trigger = (p_mode === 'dist') ? { dist_m: 20 } : undefined;
+            /* MP-0409 — off a lane kind the footprint only fed 'auto'. */
+            if (c_isLane !== true) c_patch.footprint = undefined;
+        }
+        fn_patch(c_patch);
     };
 
     /** lane_actions.start|end[i] = {on:'reached', do, with?}. */
@@ -458,8 +475,11 @@ export function ClssPatternPanel() {
                         { unit: c_pat.terrain?.unit ?? '?' })}
                 </div>)}
 
-            {/* spacing | camera footprint */}
-            {c_isLane === true && (<>
+            {/* spacing | camera footprint — the 'spacing by' picker is
+                lane-only; the footprint rows show on every kind that
+                carries one (MP-0409: on orbit/expanding_square the
+                footprint feeds cam_trigger 'auto', not spacing) */}
+            {c_isLane === true && (
                 <FnRow role="pat-spacing-mode-row" label={fn_T('patSpacingMode', 'spacing by')}>
                     <select className={c_selectCls} style={{ width: '120px' }}
                         data-role="pat-spacing-mode"
@@ -474,30 +494,29 @@ export function ClssPatternPanel() {
                             value={c_step.spacing}
                             onCommit={(v) => v !== undefined && fn_patch({ spacing: v })} />
                         <span className="text-muted smaller2">m</span></>)}
+                </FnRow>)}
+            {c_usesCamera === true && (<>
+                <FnRow role="pat-hfov-row" label={fn_T('patHfov', 'hfov deg')}>
+                    <FnNumField role="pat-hfov" min={1} max={179}
+                        value={c_step.footprint?.hfov_deg}
+                        onCommit={(v) => fn_footprintPatch('hfov_deg', v)} />
+                    <FnNumField role="pat-vfov" min={1} max={179} width="64px"
+                        title={fn_T('patVfov', 'vfov deg (optional)')}
+                        value={c_step.footprint?.vfov_deg}
+                        onCommit={(v) => fn_footprintPatch('vfov_deg', v)} />
                 </FnRow>
-                {c_usesCamera === true && (<>
-                    <FnRow role="pat-hfov-row" label={fn_T('patHfov', 'hfov deg')}>
-                        <FnNumField role="pat-hfov" min={1} max={179}
-                            value={c_step.footprint?.hfov_deg}
-                            onCommit={(v) => fn_footprintPatch('hfov_deg', v)} />
-                        <FnNumField role="pat-vfov" min={1} max={179} width="64px"
-                            title={fn_T('patVfov', 'vfov deg (optional)')}
-                            value={c_step.footprint?.vfov_deg}
-                            onCommit={(v) => fn_footprintPatch('vfov_deg', v)} />
-                    </FnRow>
-                    <FnRow role="pat-ovl-row" label={fn_T('patOverlaps', 'side/front ov')}>
-                        <FnNumField role="pat-side-ov" min={0} max={0.9} step={0.05} width="64px"
-                            value={c_step.footprint?.side_overlap}
-                            onCommit={(v) => fn_footprintPatch('side_overlap', v)} />
-                        <FnNumField role="pat-front-ov" min={0} max={0.9} step={0.05} width="64px"
-                            value={c_step.footprint?.front_overlap}
-                            onCommit={(v) => fn_footprintPatch('front_overlap', v)} />
-                        {c_draw.spacingM !== undefined && (
-                            <span className="text-muted smaller2" data-role="pat-spacing-resolved"
-                                title={fn_T('patSpacingResTip', 'resolved lane spacing')}>
-                                {`→ ${c_draw.spacingM.toFixed(1)} m`}</span>)}
-                    </FnRow></>)}
-            </>)}
+                <FnRow role="pat-ovl-row" label={fn_T('patOverlaps', 'side/front ov')}>
+                    <FnNumField role="pat-side-ov" min={0} max={0.9} step={0.05} width="64px"
+                        value={c_step.footprint?.side_overlap}
+                        onCommit={(v) => fn_footprintPatch('side_overlap', v)} />
+                    <FnNumField role="pat-front-ov" min={0} max={0.9} step={0.05} width="64px"
+                        value={c_step.footprint?.front_overlap}
+                        onCommit={(v) => fn_footprintPatch('front_overlap', v)} />
+                    {c_draw.spacingM !== undefined && (
+                        <span className="text-muted smaller2" data-role="pat-spacing-resolved"
+                            title={fn_T('patSpacingResTip', 'resolved lane spacing')}>
+                            {`→ ${c_draw.spacingM.toFixed(1)} m`}</span>)}
+                </FnRow></>)}
                 </div>
                 <div className="col-xl-6">
 

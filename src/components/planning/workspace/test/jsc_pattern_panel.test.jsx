@@ -336,3 +336,44 @@ describe("ClssPatternPanel — 'use place' link on the geometry row", () => {
         expect(fn_step('orb_1').center).toEqual([30.001, 31.0005]);
     });
 });
+
+/* ------------------------------------------------------------------ *
+ *  MP-0409 — the camera trigger row works on orbit/expanding_square    *
+ *  too: 'auto' seeds the footprint it derives from (a footprint feeds  *
+ *  cam_trigger 'auto' on every kind), 'off'/'dist' drops it again.     *
+ * ------------------------------------------------------------------ */
+
+describe('ClssPatternPanel — camera trigger on orbit/expanding_square (MP-0409)', () => {
+    test('orbit: dist trigger writes {dist_m}; the row is not lane-only', () => {
+        fn_load(ORBIT);
+        const { view } = fn_render();
+        const c_trigg = view.querySelector('[data-role="pat-cam-trigg"]');
+        expect(c_trigg).not.toBeNull();
+        fn_change(c_trigg, 'dist');
+        expect(fn_step('orb_1').cam_trigger).toEqual({ dist_m: 20 });
+        fn_type(view.querySelector('[data-role="pat-trigg-dist"]'), 35);
+        expect(fn_step('orb_1').cam_trigger).toEqual({ dist_m: 35 });
+    });
+
+    test("expanding_square: 'auto' seeds a footprint; 'off' clears it", () => {
+        fn_load(EXPSQ);
+        const { view } = fn_render();
+        // no footprint rows until 'auto' needs them
+        expect(view.querySelector('[data-role="pat-hfov"]')).toBeNull();
+        fn_change(view.querySelector('[data-role="pat-cam-trigg"]'), 'auto');
+        let s = fn_step('sq_1');
+        expect(s.cam_trigger).toBe('auto');
+        expect(s.footprint).not.toBeUndefined();
+        expect(s.footprint.vfov_deg).not.toBeUndefined();
+        expect(s.footprint.front_overlap).not.toBeUndefined();
+        // the footprint rows now show and edit it
+        fn_type(view.querySelector('[data-role="pat-hfov"]'), 90);
+        expect(fn_step('sq_1').footprint.hfov_deg).toBe(90);
+        // off a lane kind the footprint only fed 'auto' — off drops it
+        fn_change(view.querySelector('[data-role="pat-cam-trigg"]'), 'off');
+        s = fn_step('sq_1');
+        expect(s.cam_trigger).toBeUndefined();
+        expect(s.footprint).toBeUndefined();
+        expect(view.querySelector('[data-role="pat-hfov"]')).toBeNull();
+    });
+});

@@ -20,6 +20,13 @@
  * layer here. 'route' vs 'polyline' draw as the same geoman Line; the
  * armed kind disambiguates. 'locked' rides the place record
  * (additionalProperties:true) — a locked layer never gets pm:edit.
+ *
+ * MP-0409 — a row action authors a pattern step linked to the place
+ * ('@name' — move the place, the pattern follows) into the mission the
+ * pattern gate resolves (same role/mission selection js_pattern_layer
+ * uses): point → 'search around' (orbit or expanding_square with the
+ * camera trigger on), line → corridor, polygon → survey. A refused
+ * gate lands in the refusal strip instead of failing silently.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -34,7 +41,9 @@ import { fn_parseSite, fn_serializeSite } from '../../../js/core/mission/places/
 import { fn_siteSummary } from '../../../js/core/mission/places/siteSummary';
 import { fn_placeGeometry } from '../../../js/core/mission/places/places';
 import { fn_mapAnchorDefault } from '../../../js/core/mission/workspace/mapProjection';
+import { fn_patternGate, fn_patternNewId } from '../../../js/core/mission/workspace/patternProjection';
 import * as js_helpers from '../../../js/helpers/js_helpers.js';
+import { js_patternLayer, fn_patternCameraDefaults } from '../../../js/plan/js_pattern_layer.js';
 import { fn_do_modal_alert, fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import schemaJson from '../../../js/core/mission/operation.v2.schema.json';
 import i18n from '../../../js/i18n.js';
@@ -71,6 +80,66 @@ const C_DRAW_ICON = {
 function fn_placeTypeLabel(p_type) {
     return (p_type === 'polyline' || p_type === 'route')
         ? fn_T('placeTypeLine', 'Line') : p_type;
+}
+
+/** MP-0409 — an add-step gate refusal -> the same text key the map's
+ *  pattern menu shows for it. */
+const CONST_GATE_KEY = {
+    noop: 'patGateNoop', nomission: 'patGateNoMission', static: 'patGateStatic',
+    template: 'patGateTemplate', sensor: 'patGateSensor',
+};
+
+/** MP-0409 — the 'search around' camera: a saved full footprint feeds
+ *  'auto'; else the saved trigger distance; else 20 m (the pattern
+ *  panel's distance default). The trigger is always ON. */
+function fn_searchCamera() {
+    const c_cam = fn_patternCameraDefaults();
+    if (c_cam !== null && typeof c_cam === 'object'
+        && typeof c_cam.hfov_deg === 'number' && c_cam.hfov_deg > 0
+        && typeof c_cam.side_overlap === 'number'
+        && typeof c_cam.vfov_deg === 'number'
+        && typeof c_cam.front_overlap === 'number'
+        && c_cam.trigg === 'auto') {
+        return {
+            footprint: {
+                hfov_deg: c_cam.hfov_deg, vfov_deg: c_cam.vfov_deg,
+                side_overlap: c_cam.side_overlap, front_overlap: c_cam.front_overlap,
+            },
+            cam_trigger: 'auto',
+        };
+    }
+    const c_dist = (typeof c_cam?.trigg_dist === 'number' && c_cam.trigg_dist > 0)
+        ? c_cam.trigg_dist : 20;
+    return { cam_trigger: { dist_m: c_dist } };
+}
+
+/** MP-0409 — the linked pattern step a place row authors: '@name' keeps
+ *  the geometry bound (move the place, the pattern follows). Lane kinds
+ *  inherit the draw flow's camera defaults; point kinds get the search
+ *  camera (trigger on). */
+function fn_placeStep(p_kind, p_name, p_mission) {
+    const c_step = {
+        id: fn_patternNewId(p_mission, p_kind), pattern: p_kind, alt: 50,
+    };
+    if (p_kind === 'survey' || p_kind === 'corridor') {
+        c_step[(p_kind === 'survey') ? 'area' : 'path'] = `@${p_name}`;
+        if (p_kind === 'corridor') c_step.width = 40;
+        Object.assign(c_step, js_patternLayer.fn_newStepDefaults(p_kind));
+        if (c_step.footprint === undefined && c_step.spacing === undefined) {
+            c_step.spacing = 40;
+        }
+    } else {
+        c_step.center = `@${p_name}`;
+        if (p_kind === 'orbit') {
+            c_step.r = 100;
+            c_step.turns = 2;
+        } else {
+            c_step.step = 50;
+            c_step.max_r = 100;
+        }
+        Object.assign(c_step, fn_searchCamera());
+    }
+    return c_step;
 }
 
 /** Proposed drone home — green (hint), never the blue real-home icon. */
@@ -626,6 +695,40 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
         js_opStore.fn_dispatch({ type: 'commit', op: { ...c_op, area: `@${p_name}` } });
     };
 
+    /** MP-0409 — add a linked pattern step to the mission the pattern
+     *  gate resolves (after the selected step, else at its end). A
+     *  refused gate or commit lands in the refusal strip — the row
+     *  action never fails silently. The new step is selected so its
+     *  panel opens for tuning. */
+    const fn_addPlaceStep = (p_name, p_kind) => {
+        const c_op = fn_op();
+        if (c_op === null) return;
+        const c_gate = fn_patternGate(c_op, js_opStore.fn_getSnapshot().selection);
+        if (c_gate.ok !== true) {
+            setRefusal(fn_T(CONST_GATE_KEY[c_gate.reason] ?? 'patGateNoMission',
+                'select a flight mission first'));
+            return;
+        }
+        const c_step = fn_placeStep(p_kind, p_name,
+            c_op.missions?.[c_gate.role]?.[c_gate.mission]);
+        const c_res = js_opStore.fn_dispatch({
+            type: 'addStep', role: c_gate.role, mission: c_gate.mission,
+            index: c_gate.index, step: c_step,
+        });
+        if (c_res?.ok !== true) {
+            const c_msg = (c_res?.errors ?? []).map(
+                (d) => (d.path !== '' ? `${d.path} — ` : '') + d.message).join('; ');
+            setRefusal(c_msg !== '' ? c_msg
+                : fn_T('patGateNoMission', 'select a flight mission first'));
+            return;
+        }
+        setRefusal(null);
+        js_opStore.fn_dispatch({
+            type: 'select',
+            selection: { role: c_gate.role, mission: c_gate.mission, step: c_step.id },
+        });
+    };
+
     const fn_repick = (p_name) => {
         m_map.pickTarget = p_name;
         setArmedPick(p_name);   // DE-0014 — show the armed strip
@@ -821,6 +924,31 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                                         title={fn_T('placeUseAreaTip', 'use this polygon as the operation area')}
                                         onClick={() => fn_useAsArea(c_name)}>
                                         {fn_T('placeUseArea', 'op area')}</button>)}
+                                {c_place.type === 'point' && (
+                                    <select className="form-select form-select-sm d-inline-block"
+                                        style={{ width: 'auto' }} data-role="place-search" value=""
+                                        title={fn_T('placeSearchTip', 'add a camera search step around this point to the selected mission — the camera trigger is on')}
+                                        onChange={(e) => {
+                                            if (e.target.value !== '') fn_addPlaceStep(c_name, e.target.value);
+                                        }}>
+                                        <option value="">{fn_T('placeSearch', 'search around…')}</option>
+                                        <option value="orbit">{fn_T('patKindOrbit', 'orbit')}</option>
+                                        <option value="expanding_square">{fn_T('patKindSq', 'expanding square')}</option>
+                                    </select>)}
+                                {(c_place.type === 'polyline' || c_place.type === 'route') && (
+                                    <button type="button"
+                                        className="btn btn-outline-warning btn-sm"
+                                        data-role="place-corridor"
+                                        title={fn_T('placeCorridorTip', 'add a corridor step along this line to the selected mission')}
+                                        onClick={() => fn_addPlaceStep(c_name, 'corridor')}>
+                                        {fn_T('patKindCorridor', 'corridor')}</button>)}
+                                {c_place.type === 'polygon' && (
+                                    <button type="button"
+                                        className="btn btn-outline-warning btn-sm"
+                                        data-role="place-survey"
+                                        title={fn_T('placeSurveyTip', 'add a survey step over this polygon to the selected mission')}
+                                        onClick={() => fn_addPlaceStep(c_name, 'survey')}>
+                                        {fn_T('patKindSurvey', 'survey')}</button>)}
                             </div>
                             <div className="ws-place-cell">
                                 <button type="button" className="btn btn-outline-danger btn-sm"
