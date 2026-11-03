@@ -6,12 +6,12 @@
     "depot": {
       "type": "point",
       "hint": "home",
-      "pos": [-35.2810, 149.1230, 0]
+      "pos": [-35.2810, 149.1230, 40]
     },
     "drop_zone": {
       "type": "point",
       "hint": "pad",
-      "pos": [-35.2862, 149.1310, 0]
+      "pos": [-35.2862, 149.1310, 40]
     },
     "service_area": {
       "type": "polygon",

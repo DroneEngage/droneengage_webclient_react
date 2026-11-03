@@ -6,7 +6,7 @@
     "strip": {
       "type": "point",
       "hint": "home",
-      "pos": [-35.474, 148.905, 0]
+      "pos": [-35.474, 148.905, 90]
     },
     "relay_pad": {
       "type": "point",
@@ -16,7 +16,7 @@
     "search_entry": {
       "type": "point",
       "hint": "staging",
-      "pos": [-35.4455, 148.8955, 0]
+      "pos": [-35.4455, 148.8955, 90]
     },
     "search_area": {
       "type": "polygon",
