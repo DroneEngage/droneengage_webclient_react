@@ -197,3 +197,36 @@ test("the hint dropdown offers 'home' on point rows only (MP-0405)", () => {
     expect(fn_hints('yard')).not.toContain('home');
     act(() => h.root.unmount());
 });
+
+test("the menu reads 'Named places' and opens with the link note (MP-0407)", () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    const c_menu = h.el.querySelector('[data-role="map-menu-place"]');
+    expect(c_menu.textContent).toContain('Named places');
+    const c_note = h.el.querySelector('[data-role="map-menu-place-list"] [data-role="place-menu-note"]');
+    expect(c_note).not.toBeNull();
+    // a non-clickable line, not a button
+    expect(c_note.tagName).not.toBe('BUTTON');
+    expect(c_note.textContent).toContain('nothing until');
+    act(() => h.root.unmount());
+});
+
+test('a place row marks whether anything links to it, live (MP-0407)', () => {
+    act(() => { js_opStore.fn_dispatch({ type: 'load', op: C_OP, file: { name: 't' }, dirty: false }); });
+    const h = fn_mount();
+    const fn_linked = (p_name) => h.el.querySelector(
+        `[data-place="${p_name}"] [data-role="place-linked"]`)?.getAttribute('data-linked');
+    // wp pos:'@home_pad' links home_pad; spare_pt and yard are unused
+    expect(fn_linked('home_pad')).toBe('true');
+    expect(fn_linked('spare_pt')).toBe('false');
+    expect(fn_linked('yard')).toBe('false');
+    // re-point the wp step at spare_pt — both markers flip (spare_pt
+    // needs alt>0 first, else the MP-0404 rule refuses the commit)
+    const c_op2 = JSON.parse(JSON.stringify(C_OP));
+    c_op2.places.spare_pt.pos = [30.001, 31.2, 30];
+    c_op2.missions.drone.respond.steps[1].pos = '@spare_pt';
+    act(() => { js_opStore.fn_dispatch({ type: 'commit', op: c_op2 }); });
+    expect(fn_linked('home_pad')).toBe('false');
+    expect(fn_linked('spare_pt')).toBe('true');
+    act(() => h.root.unmount());
+});

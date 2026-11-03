@@ -417,6 +417,27 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
     const c_names = useMemo(() => Object.keys(c_places).sort(), [c_places]);
     const m_siteFileRef = useRef(null);
 
+    // MP-0407 — the '@name' references anywhere in the doc (steps, gen
+    // params, allocate, fences, op.area): the row marker shows whether a
+    // place is actually used
+    const c_linked = useMemo(() => {
+        const c_out = new Set();
+        const fn_walk = (v) => {
+            if (typeof v === 'string' && v.startsWith('@')
+                && c_places[v.slice(1)] !== undefined) {
+                c_out.add(v.slice(1));
+            } else if (Array.isArray(v)) {
+                v.forEach(fn_walk);
+            } else if (v !== null && typeof v === 'object') {
+                Object.values(v).forEach(fn_walk);
+            }
+        };
+        fn_walk(c_state.op?.missions ?? {});
+        fn_walk(c_state.op?.fences ?? []);
+        fn_walk(c_state.op?.area ?? null);
+        return c_out;
+    }, [c_state.op, c_places]);
+
     /** MP-0303 — export the bound places as a de.site/1 file. */
     const fn_exportSite = () => {
         const c_site = { places: {} };
@@ -503,7 +524,7 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
             return;
         }
         m_map.pendingKind = p_kind;
-        p_onNameDraw?.(`${fn_T('mapMenuPlace', 'Place')} · ${fn_T(`placeDraw.${p_kind}`, p_kind)}`);
+        p_onNameDraw?.(`${fn_T('mapMenuPlace', 'Named places')} · ${fn_T(`placeDraw.${p_kind}`, p_kind)}`);
         c_map.pm.enableDraw(C_DRAW_SHAPE[p_kind], {
             tooltips: true,
             pathOptions: { deOpMapEdit: C_DRAW_TAG, color: C_PLACE_COLOR },
@@ -605,7 +626,12 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
         <div className="ws-section" data-role="places-panel">
             {fn_slot('place', (<>
                 <ClssToolMenu p_role="map-menu-place" p_icon="bi-geo-alt"
-                    p_label={fn_T('mapMenuPlace', 'Place')}>
+                    p_label={fn_T('mapMenuPlace', 'Named places')}>
+                    {/* MP-0407 — a named place is only a stored shape; say
+                        so before the draw items (non-clickable) */}
+                    <div className="dropdown-item-text text-muted smaller2"
+                        data-role="place-menu-note">
+                        {fn_T('placeMenuNote', 'a named place does nothing until a step or fence links to it')}</div>
                     {[...Object.keys(C_DRAW_SHAPE), 'point'].map((c_kind) => (
                         <button key={`pl-draw-${c_kind}`} type="button" className="dropdown-item"
                             data-role={`place-draw-${c_kind}`}
@@ -684,6 +710,13 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                                     onKeyDown={(e) => {
                                         if (e.key === 'Enter') e.target.blur();
                                     }} />
+                                <i data-role="place-linked" data-linked={c_linked.has(c_name)}
+                                    className={'bi ms-1 ' + (c_linked.has(c_name)
+                                        ? 'bi-link-45deg text-success'
+                                        : 'bi-link text-muted')}
+                                    title={c_linked.has(c_name)
+                                        ? fn_T('placeLinkedTip', 'linked — a step or fence references @{{name}}', { name: c_name })
+                                        : fn_T('placeUnlinkedTip', 'unused — nothing links to this place yet')}></i>
                             </div>
                             <div className="ws-place-cell">
                                 <span className="badge ws-place-type" style={{ background: C_PLACE_COLOR }}
