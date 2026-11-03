@@ -502,6 +502,49 @@ class IconsOnlyControl {
     }
 }
 
+/**
+ * Custom Mapbox GL control: a single button that reloads the current
+ * style and tiles in place (fn_refreshStyle) - the same recovery the
+ * Settings "Refresh Map" button performs - for when tile/style loading
+ * stalls. Mounted top-left of the 3D map, under the model-size pills.
+ */
+class MapRefreshControl {
+    constructor(map3d) {
+        this._map3d = map3d;
+        this._container = null;
+        this._btn = null;
+    }
+
+    onAdd() {
+        this._container = document.createElement('div');
+        this._container.className = 'mapboxgl-ctrl mapboxgl-ctrl-group css_map3d_refresh_ctrl';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'css_map3d_refresh_btn';
+        btn.title = 'Refresh map (reload style and tiles)';
+        btn.setAttribute('aria-label', 'Refresh map (reload style and tiles)');
+        btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i>';
+        btn.addEventListener('click', () => {
+            // setStyle() re-fetches the style and every tile; resize()
+            // covers a canvas left blank by an unnoticed container resize.
+            this._map3d.fn_refreshStyle();
+            this._map3d.fn_resize();
+        });
+        this._container.appendChild(btn);
+        this._btn = btn;
+        return this._container;
+    }
+
+    onRemove() {
+        this._btn = null;
+        if (this._container?.parentNode) {
+            this._container.parentNode.removeChild(this._container);
+        }
+        this._container = null;
+    }
+}
+
 class CAndruavMap3D {
     constructor() {
         this.m_map = null;
@@ -987,6 +1030,9 @@ class CAndruavMap3D {
         // Icons-only toggle (force flat icons, disable GLB models) — placed
         // bottom-left, above the follow button.
         this.m_map.addControl(new IconsOnlyControl(this), 'bottom-left');
+        // Refresh button — reloads style + tiles in place when loading
+        // stalls. Top-left, under the model-size pills.
+        this.m_map.addControl(new MapRefreshControl(this), 'top-left');
 
         // While follow mode is on, user drag/rotate/zoom/pitch gestures
         // pause the per-tick camera tracking and re-capture the frozen

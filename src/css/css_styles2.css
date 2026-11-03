@@ -1303,6 +1303,39 @@ div#displays {
 	opacity: 1.0;
 }
 
+/* Map refresh button (under the wind toggle, topleft). Rebuilds the
+   basemap tile layer in place when tile loading stalls. Grouped with the
+   toggle buttons above as a single visual bar — no margin between them,
+   square top corners. */
+.leaflet-map-refresh-control {
+	margin-top: 0 !important;
+	border-top-left-radius: 0;
+	border-top-right-radius: 0;
+}
+
+.leaflet-map-refresh-control a.leaflet-map-refresh-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	line-height: 1;
+}
+
+.leaflet-map-refresh-control a.leaflet-map-refresh-btn:hover {
+	opacity: 1.0;
+}
+
+/* Brief spin while the basemap layer is being swapped. */
+.leaflet-map-refresh-control a.leaflet-map-refresh-busy i {
+	animation: leaflet-map-refresh-spin 0.7s linear;
+}
+
+@keyframes leaflet-map-refresh-spin {
+	from { transform: rotate(0deg); }
+	to { transform: rotate(360deg); }
+}
+
 
 #css_video_ctrl_panel {
 	display: flex;

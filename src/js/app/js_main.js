@@ -28,6 +28,7 @@ import * as js_andruav_ws from '../protocol/server_comm/js_andruav_ws.js'
 import * as js_andruav_parser from '../protocol/server_comm/js_andruav_parser.js'
 import * as js_andruav_facade from '../protocol/server_comm/js_andruav_facade.js'
 import { js_operation } from '../plan/js_operation.js'
+import { js_opStore } from '../core/mission/workspace/opStore'
 import { js_andruavAuth } from '../protocol/auth/js_andruav_auth'
 import { js_leafletmap } from '../maps/js_leafletmap.js'
 import { js_map3d } from '../maps/js_map3d.js'
@@ -3909,6 +3910,20 @@ export function fn_on_ready() {
 	}
 
 
+
+	// Warn before a page refresh/close tears the session down: a reload
+	// drops the websocket login, the connected-unit list, and any unsaved
+	// workspace edits. The browser shows its own native confirm dialog
+	// (custom text is ignored by modern browsers) and only when the user
+	// has interacted with the page first. Guarded on a live socket session
+	// or a dirty op document so the login screen refreshes without a nag.
+	window.addEventListener('beforeunload', (p_event) => {
+		const c_ws = js_session.fn_getAndruavWS();
+		if ((c_ws === null || c_ws === undefined)
+			&& js_opStore.fn_getSnapshot().dirty !== true) return;
+		p_event.preventDefault();
+		p_event.returnValue = '';
+	});
 
 	enableDragging();
 

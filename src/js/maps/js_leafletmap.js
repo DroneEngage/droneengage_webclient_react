@@ -180,7 +180,6 @@ const CAdsbToggleControl = L.Control.extend({
         const container = L.DomUtil.create('div', 'leaflet-bar leaflet-adsb-toggle-control');
         // Prevent map drag/click from bleeding through the button.
         L.DomEvent.disableClickPropagation(container);
-        L.DomEvent.disableScrollPropagation(container);
 
         const link = L.DomUtil.create('a', 'leaflet-adsb-toggle-btn', container);
         link.href = '#';
@@ -279,7 +278,6 @@ const CWindToggleControl = L.Control.extend({
         const container = L.DomUtil.create('div', 'leaflet-bar leaflet-wind-toggle-control');
         // Prevent map drag/click from bleeding through the button.
         L.DomEvent.disableClickPropagation(container);
-        L.DomEvent.disableScrollPropagation(container);
 
         const link = L.DomUtil.create('a', 'leaflet-wind-toggle-btn', container);
         link.href = '#';
@@ -329,6 +327,58 @@ const CWindToggleControl = L.Control.extend({
             this._link.classList.add('leaflet-wind-toggle-inactive');
             this._link.classList.remove('leaflet-wind-toggle-active');
         }
+    }
+});
+
+/**
+ * Custom Leaflet control: a refresh button placed under the other topleft
+ * buttons. Rebuilds the basemap tile layer and forces a relayout so stalled
+ * tile loading (or a grey map after an unnoticed container resize) recovers
+ * without reloading the whole page - a page reload would also drop the
+ * websocket session. Runs the same basemap swap as the Settings "Refresh
+ * Map" button (fn_refreshBasemap).
+ */
+const CMapRefreshControl = L.Control.extend({
+    options: {
+        position: 'topleft'
+    },
+
+    onAdd(map) {
+        const container = L.DomUtil.create('div', 'leaflet-bar leaflet-map-refresh-control');
+        // Prevent map drag/click from bleeding through the button.
+        L.DomEvent.disableClickPropagation(container);
+        
+
+        const link = L.DomUtil.create('a', 'leaflet-map-refresh-btn', container);
+        link.href = '#';
+        link.title = 'Refresh map tiles';
+        link.role = 'button';
+        link.setAttribute('aria-label', 'Refresh map tiles');
+
+        const icon = L.DomUtil.create('i', 'bi bi-arrow-clockwise', link);
+        icon.style.fontSize = '16px';
+        icon.style.lineHeight = '1';
+
+        this._link = link;
+
+        L.DomEvent.on(link, 'click', (ev) => {
+            L.DomEvent.stop(ev);
+            // Swap in a fresh tile layer - this clears Leaflet's tile queue
+            // and re-requests the visible tiles - then invalidateSize so a
+            // map left half-grey by an unnoticed container resize repaints.
+            js_leafletmap.fn_refreshBasemap();
+            map.invalidateSize();
+            this._link.classList.add('leaflet-map-refresh-busy');
+            setTimeout(() => {
+                if (this._link) this._link.classList.remove('leaflet-map-refresh-busy');
+            }, 700);
+        });
+
+        return container;
+    },
+
+    onRemove() {
+        this._link = null;
     }
 });
 
@@ -570,6 +620,12 @@ class CLeafLetAndruavMap {
         this.m_tileLayer = this.fn_createBasemapTileLayer(tileUrl, v_site_copyright);
         this.m_tileLayer.addTo(this.m_Map);
 
+        // Refresh-map button under the wind toggle (topleft) - reloads the
+        // basemap tiles in place when tile loading stalls. Always present.
+        this.m_mapRefreshControl = new CMapRefreshControl();
+        this.m_mapRefreshControl.addTo(this.m_Map);
+
+
         // ADSB toggle button under the +/- zoom controls (topleft).
         // Skipped when the site feature flag disables ADSB entirely.
         if (!(js_siteConfig.CONST_FEATURE && js_siteConfig.CONST_FEATURE.DISABLE_ADSB === true)) {
@@ -584,8 +640,6 @@ class CLeafLetAndruavMap {
             this.m_windToggleControl.addTo(this.m_Map);
         }
 
-
-        
         if (js_preferences.fn_getMapEditor() === true) {
             // Check if Geoman plugin is available
             if (this.m_Map.pm == null) {
