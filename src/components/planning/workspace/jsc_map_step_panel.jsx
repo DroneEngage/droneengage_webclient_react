@@ -11,6 +11,10 @@ import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { fn_mapNewStepId, fn_mapStepEmits, fn_opWithDetached, CONST_DETACHED_ROLE } from '../../../js/core/mission/workspace/mapProjection';
 import { ClssMicroNudge } from '../../micro_gadgets/jsc_mctrl_nudge.jsx';
+import { fn_capActionHidden } from '../../../js/config/js_siteConfig.js';
+import {
+    ClssStepEventsDialog, fn_stepActionList, fn_stepActionRegistry,
+} from './jsc_step_events_dialog.jsx';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
@@ -120,6 +124,9 @@ function ClssStepEmits({ p_op, p_role, p_mission, p_index, p_steps }) {
 }
 
 export function ClssMapStepPanel({ p_state, p_embedded }) {
+    // null | {focus: number|null} — the "At this waypoint…" popup and the
+    // action row a chip asked it to highlight (MP-0413)
+    const [m_dialog, setDialog] = useState(null);
     const c_sel = p_state.selection ?? {};
     // the merged view only reads — dispatches below still write through
     // the store, so a detached step never lands in the document
@@ -158,6 +165,14 @@ export function ClssMapStepPanel({ p_state, p_embedded }) {
     const c_altEditable = c_isTakeoff
         || (c_pos !== null && c_step.nav !== 'land' && c_step.nav !== 'rtl');
     const c_alt = c_isTakeoff ? c_step.alt : c_pos?.[2];
+
+    /* MP-0413 — step actions: 'on arrival' is a validator error on rtl
+     * and on an unlimited loiter, so the popup hides the option there. */
+    const c_allowReached = !(c_step.nav === 'rtl'
+        || (c_step.nav === 'loiter' && c_step.unlim === true));
+    const c_stepActions = Array.isArray(c_step.actions) ? c_step.actions : [];
+    const c_registry = fn_stepActionRegistry(c_sel.role);
+    const c_actionPicker = fn_stepActionList(c_registry);
 
     return (
         <div className={p_embedded === true ? 'ws-mission-editor' : 'ws-section'} data-role="map-step-panel">
@@ -216,10 +231,42 @@ export function ClssMapStepPanel({ p_state, p_embedded }) {
                             {C_FRAMES.map((f) => <option key={'fr' + f} value={f}>{f}</option>)}
                         </select>
                     </div>)}
+                <div className="ws-field">
+                    <span className="ws-flabel"
+                        title={fn_T('stepEventsFieldTip', 'what happens at this flight step')}>
+                        {fn_T('stepEventsField', 'at this step')}</span>
+                    <div className="d-flex flex-wrap align-items-center gap-1">
+                        <button type="button" className="btn btn-outline-info btn-sm"
+                            data-role="map-step-events-btn"
+                            title={fn_T('stepEventsBtnTip', 'choose what happens at this step')}
+                            onClick={() => setDialog({ focus: null })}>
+                            {fn_T('stepEventsBtn', 'At this waypoint…')}</button>
+                        {c_stepActions.map((a, i) => (
+                            <button key={'ac' + i} type="button" data-index={i}
+                                className="badge bg-dark border border-secondary"
+                                data-role="map-step-action-chip"
+                                title={fn_T('stepChipTip', 'edit this action')}
+                                onClick={() => setDialog({ focus: i })}>
+                                {a?.on === 'reached'
+                                    ? fn_T('stepChipReached', 'On arrival: {{do}}', { do: a?.do ?? '' })
+                                    : fn_T('stepChipStart', 'On the way: {{do}}', { do: a?.do ?? '' })}
+                            </button>))}
+                    </div>
+                </div>
             </div>
             <ClssStepEmits key={`${c_sel.role}.${c_sel.mission}.${c_step.id}`}
                 p_op={p_state.op} p_role={c_sel.role} p_mission={c_sel.mission}
                 p_index={c_index} p_steps={c_steps} />
+            {m_dialog !== null && (
+                <ClssStepEventsDialog
+                    p_step={c_step}
+                    p_stepId={c_step.id}
+                    p_allowReached={c_allowReached}
+                    p_actions={c_actionPicker}
+                    p_registry={c_registry}
+                    p_focus={m_dialog.focus}
+                    p_onChange={(p_next) => fn_patch({ actions: p_next })}
+                    p_onClose={() => setDialog(null)} />)}
         </div>
     );
 }

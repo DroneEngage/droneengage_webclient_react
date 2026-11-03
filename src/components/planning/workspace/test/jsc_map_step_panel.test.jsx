@@ -16,6 +16,17 @@ jest.mock('../../../../js/plan/js_op_map_editor.js', () => {
     const { js_opStore: mockStore } = require('../../../../js/core/mission/workspace/opStore');
     return { js_opMapEditor: { fn_dispatchOp: (a) => mockStore.fn_dispatch(a) } };
 });
+jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
+    js_leafletmap: { m_Map: null },
+}));
+jest.mock('../../../../js/state/session.js', () => ({
+    // plain fns, not jest.fn(() => v) — resetMocks strips implementations
+    fn_getAndruavUnitList: () => null,
+    fn_getAndruavFacade: () => null,
+}));
+jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
+    js_opDeploy: { fn_binding: () => ({}) },
+}));
 
 const OP = {
     fileType: 'de_operation', schema: 'de.operation/2', op: 't',
@@ -196,6 +207,102 @@ describe('ClssMapStepPanel', () => {
             fn_typeEmit('op.start');
             fn_add();
             expect(fn_op()).toBe(c_before);
+        });
+    });
+
+    describe('at this step popup (MP-0413)', () => {
+        const fn_open = () => act(() => {
+            m_view.querySelector('[data-role="map-step-events-btn"]').click();
+        });
+        const fn_dialog = () => m_view.querySelector('[data-role="step-events-dialog"]');
+        const fn_addAction = () => act(() => {
+            m_view.querySelector('[data-role="step-action-add"]').click();
+        });
+        const fn_close = () => act(() => {
+            m_view.querySelector('[data-role="step-events-done"]').click();
+        });
+        const fn_actions = (p_id) => fn_steps().find((s) => s.id === p_id).actions;
+        const fn_op2 = () => js_opStore.fn_getSnapshot().op;
+        const fn_change = (p_el, p_v) => act(() => {
+            p_el.value = p_v;
+            p_el.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+
+        test('the At this waypoint button opens the popup', () => {
+            fn_select('w1');
+            expect(m_view.querySelector('[data-role="map-step-events-btn"]')).not.toBeNull();
+            expect(fn_dialog()).toBeNull();
+            fn_open();
+            expect(fn_dialog()).not.toBeNull();
+        });
+
+        test('adding an action writes step.actions and the op still compiles', () => {
+            fn_select('w1');
+            fn_open();
+            fn_addAction();
+            expect(fn_actions('w1')).toEqual([{ on: 'reached', do: 'camera.capture' }]);
+            const c_res = compileOperation(fn_op2(), { role: 'solo', vehicle: 'copter' });
+            expect(c_res.ok).toBe(true);
+            const c_row = c_res.package.manifest.find((r) => r.kind === 'action');
+            const c_wp = c_res.package.manifest.find((r) => r.step === 'w1');
+            expect(c_row).toMatchObject({ at_seq: c_wp.seq, on: 'reached', do: 'camera.capture' });
+        });
+
+        test('picking a param writes it into with', () => {
+            fn_select('w1');
+            fn_open();
+            fn_addAction();
+            fn_change(m_view.querySelector('[data-role="step-action-do-0"]'), 'sound.say');
+            const c_el = m_view.querySelector('[data-role="param-text"]');
+            act(() => {
+                INPUT_SETTER.call(c_el, 'hello');
+                c_el.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            expect(fn_actions('w1')).toEqual([{ on: 'reached', do: 'sound.say', with: { text: 'hello' } }]);
+        });
+
+        test('after closing, a chip shows and reopens the popup on that action', () => {
+            fn_select('w1');
+            fn_open();
+            fn_addAction();
+            fn_close();
+            expect(fn_dialog()).toBeNull();
+            const c_chip = m_view.querySelector('[data-role="map-step-action-chip"]');
+            expect(c_chip).not.toBeNull();
+            expect(c_chip.textContent).toContain('camera.capture');
+            expect(c_chip.textContent).toContain('On arrival');
+            act(() => { c_chip.click(); });
+            expect(fn_dialog()).not.toBeNull();
+            expect(m_view.querySelector('[data-role="step-action-row"]').getAttribute('data-focus')).toBe('1');
+        });
+
+        test('removing the last action leaves no actions key on the step', () => {
+            fn_select('w1');
+            fn_open();
+            fn_addAction();
+            act(() => { m_view.querySelector('[data-role="step-action-remove-0"]').click(); });
+            expect(fn_actions('w1')).toBeUndefined();
+        });
+
+        test("'on arrival' is not offered on rtl or an unlimited loiter", () => {
+            const c_op = {
+                ...OP,
+                missions: { solo: { m1: { ...OP.missions.solo.m1, steps: [
+                    { id: 'to', nav: 'takeoff', alt: 20 },
+                    { id: 'r', nav: 'rtl' },
+                    { id: 'l', nav: 'loiter', pos: [30, 31, 40], unlim: true },
+                ] } } },
+            };
+            act(() => { js_opStore.fn_dispatch({ type: 'load', op: c_op }); });
+            for (const c_id of ['r', 'l']) {
+                fn_select(c_id);
+                fn_open();
+                fn_addAction();
+                const c_when = m_view.querySelector('[data-role="step-action-when-0"]');
+                expect([...c_when.options].map((o) => o.value)).toEqual(['start']);
+                expect(fn_actions(c_id)).toEqual([{ on: 'start', do: 'camera.capture' }]);
+                fn_close();
+            }
         });
     });
 });

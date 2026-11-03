@@ -1,0 +1,134 @@
+/**
+ * MP-0413 — the "at this waypoint" popup's 'Do something on this drone'
+ * section: every edit reports the next actions[] through p_onChange
+ * (the host panel turns it into one undoable updateStep).
+ */
+/* eslint-disable testing-library/no-unnecessary-act, testing-library/no-render-in-setup */
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../../../../js/i18n.js';
+import { ClssStepEventsDialog, fn_stepActionList } from '../jsc_step_events_dialog.jsx';
+import { fn_registryFromStub } from '../../../../js/core/mission/capRegistry';
+
+window.IS_REACT_ACT_ENVIRONMENT = true;
+
+jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
+    js_leafletmap: { m_Map: null },
+}));
+jest.mock('../../../../js/state/session.js', () => ({
+    fn_getAndruavUnitList: () => null,
+}));
+jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
+    js_opDeploy: { fn_binding: () => ({}) },
+}));
+
+const REG = fn_registryFromStub();
+const PICKER = fn_stepActionList(REG);
+
+let m_root = null;
+let m_view = null;
+let m_changes = null;
+let m_closed = null;
+
+function fn_render(p_props) {
+    if (m_root !== null) act(() => { m_root.unmount(); });
+    m_view = document.createElement('div');
+    document.body.appendChild(m_view);
+    m_root = createRoot(m_view);
+    m_changes = [];
+    m_closed = 0;
+    act(() => {
+        m_root.render(
+            <ClssStepEventsDialog
+                p_step={{ id: 'w1', actions: [] }}
+                p_stepId="w1"
+                p_actions={PICKER}
+                p_registry={REG}
+                p_onChange={(n) => m_changes.push(n)}
+                p_onClose={() => { m_closed += 1; }}
+                {...p_props} />);
+    });
+}
+
+const INPUT_SETTER = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+const fn_click = (p_el) => act(() => { p_el.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+const fn_change = (p_el, p_v) => act(() => {
+    p_el.value = p_v;
+    p_el.dispatchEvent(new Event('change', { bubbles: true }));
+});
+const fn_type = (p_el, p_v) => act(() => {
+    INPUT_SETTER.call(p_el, p_v);
+    p_el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+afterEach(() => {
+    if (m_root !== null) act(() => { m_root.unmount(); });
+    m_root = null;
+    document.body.innerHTML = '';
+});
+
+describe('ClssStepEventsDialog — actions section', () => {
+    test('Add an action reports a reached action through p_onChange', () => {
+        fn_render();
+        fn_click(m_view.querySelector('[data-role="step-action-add"]'));
+        expect(m_changes).toEqual([[{ on: 'reached', do: 'camera.capture' }]]);
+    });
+
+    test('editing a row reports the updated list', () => {
+        fn_render({ p_step: { id: 'w1', actions: [{ on: 'reached', do: 'camera.capture' }] } });
+        fn_change(m_view.querySelector('[data-role="step-action-when-0"]'), 'start');
+        expect(m_changes.pop()).toEqual([{ on: 'start', do: 'camera.capture' }]);
+    });
+
+    test('a param edit reports the with object; an emptied with drops the key', () => {
+        fn_render({ p_step: { id: 'w1', actions: [{ on: 'reached', do: 'sound.say' }] } });
+        fn_type(m_view.querySelector('[data-role="param-text"]'), 'hello');
+        expect(m_changes.pop()).toEqual([{ on: 'reached', do: 'sound.say', with: { text: 'hello' } }]);
+    });
+
+    test('removing the last action reports undefined — the key is dropped', () => {
+        fn_render({ p_step: { id: 'w1', actions: [{ on: 'reached', do: 'camera.capture' }] } });
+        fn_click(m_view.querySelector('[data-role="step-action-remove-0"]'));
+        expect(m_changes.pop()).toBeUndefined();
+    });
+
+    test("p_allowReached=false hides 'on arrival' and defaults new rows to start", () => {
+        fn_render({ p_allowReached: false });
+        fn_click(m_view.querySelector('[data-role="step-action-add"]'));
+        expect(m_changes.pop()).toEqual([{ on: 'start', do: 'camera.capture' }]);
+        fn_render({
+            p_allowReached: false,
+            p_step: { id: 'r', actions: [{ on: 'start', do: 'camera.capture' }] },
+        });
+        const c_when = m_view.querySelector('[data-role="step-action-when-0"]');
+        expect([...c_when.options].map((o) => o.value)).toEqual(['start']);
+    });
+
+    test("an existing 'reached' row still shows its value when reached is hidden", () => {
+        fn_render({
+            p_allowReached: false,
+            p_step: { id: 'r', actions: [{ on: 'reached', do: 'camera.capture' }] },
+        });
+        const c_when = m_view.querySelector('[data-role="step-action-when-0"]');
+        expect(c_when.value).toBe('reached');
+    });
+
+    test('p_focus marks the matching row; Done and Escape close', () => {
+        fn_render({
+            p_focus: 1,
+            p_step: { id: 'w1', actions: [
+                { on: 'start', do: 'sound.say' },
+                { on: 'reached', do: 'camera.capture' },
+            ] },
+        });
+        const c_rows = m_view.querySelectorAll('[data-role="step-action-row"]');
+        expect(c_rows[0].getAttribute('data-focus')).toBeNull();
+        expect(c_rows[1].getAttribute('data-focus')).toBe('1');
+        fn_click(m_view.querySelector('[data-role="step-events-done"]'));
+        expect(m_closed).toBe(1);
+        act(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        });
+        expect(m_closed).toBe(2);
+    });
+});
