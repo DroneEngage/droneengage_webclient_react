@@ -122,6 +122,21 @@
 .ws-fence-cell:last-child { padding-right: 0; }
 .ws-row-field { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: #adb5bd; font-size: 14px; }
 
+/* one grid across all place rows, so every column lines up whatever a
+   row holds — the re-pick cell stays empty on non-point places */
+.ws-place-grid { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto auto; }
+.ws-place-row { display: contents; }
+.ws-place-cell {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 6px 8px 6px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.ws-place-cell:last-child { padding-right: 0; justify-content: flex-end; }
+/* the kind badge is one width for every row — sized for 'polyline' */
+.ws-place-type { width: 76px; text-align: center; }
+
 .ws-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
 .ws-field { min-width: 0; }
 .ws-field-row { display: flex; align-items: center; gap: 4px; }

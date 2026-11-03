@@ -616,50 +616,64 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                 <div className="text-muted smaller2 mt-1" data-role="places-empty">
                     {fn_T('placesEmpty', 'no places — draw one to reference it by @name')}</div>)}
 
-            {c_names.map((c_name) => {
-                const c_place = c_places[c_name];
-                return (
-                    <div key={`pl-${c_name}`}
-                        className="ws-row"
-                        data-role="place-row" data-place={c_name}>
-                        <input type="text" className="form-control form-control-sm"
-                            style={{ width: '110px' }}
-                            data-role="place-name" defaultValue={c_name}
-                            title={fn_T('placeNameTip', 'the @name other fields reference')}
-                            onBlur={(e) => fn_rename(c_name, e.target.value.trim())}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter') e.target.blur();
-                            }} />
-                        <span className="badge" style={{ background: C_PLACE_COLOR }}
-                            data-role="place-type">{c_place.type}</span>
-                        <select className="form-select form-select-sm d-inline-block"
-                            style={{ width: 'auto' }} data-role="place-hint"
-                            title={fn_T('placeHintTip', 'advisory hint (guides the AI summary)')}
-                            value={c_place.hint ?? ''}
-                            onChange={(e) => fn_patch(c_name, { hint: e.target.value })}>
-                            <option value="">{fn_T('placeHintNone', '—')}</option>
-                            {C_HINTS.map((h) => <option key={h} value={h}>{h}</option>)}
-                        </select>
-                        <label className="smaller2 margin_zero" data-role="place-locked"
-                            title={fn_T('placeLockTip', 'locked places cannot be moved on the map')}>
-                            <input type="checkbox" className="me-1"
-                                checked={c_place.locked === true}
-                                onChange={(e) => fn_patch(c_name, { locked: e.target.checked })} />
-                            {fn_T('placeLock', 'lock')}</label>
-                        {c_place.type === 'point' && (
-                            <button type="button"
-                                className="btn btn-outline-secondary btn-sm"
-                                data-role="place-repick"
-                                title={fn_T('placeRepickTip', 'click the map to move this point')}
-                                onClick={() => fn_repick(c_name)}>
-                                {fn_T('placeRepick', 're-pick')}</button>)}
-                        <button type="button" className="btn btn-outline-danger btn-sm ms-auto"
-                            data-role="place-delete"
-                            title={fn_T('placeDeleteTip', 'remove this place')}
-                            onClick={() => fn_remove(c_name)}>
-                            {'×'}</button>
-                    </div>);
-            })}
+            <div className="ws-place-grid">
+                {c_names.map((c_name) => {
+                    const c_place = c_places[c_name];
+                    return (
+                        <div key={`pl-${c_name}`}
+                            className="ws-place-row"
+                            data-role="place-row" data-place={c_name}>
+                            <div className="ws-place-cell">
+                                <input type="text" className="form-control form-control-sm"
+                                    style={{ width: '110px' }}
+                                    data-role="place-name" defaultValue={c_name}
+                                    title={fn_T('placeNameTip', 'the @name other fields reference')}
+                                    onBlur={(e) => fn_rename(c_name, e.target.value.trim())}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') e.target.blur();
+                                    }} />
+                            </div>
+                            <div className="ws-place-cell">
+                                <span className="badge ws-place-type" style={{ background: C_PLACE_COLOR }}
+                                    data-role="place-type">{c_place.type}</span>
+                            </div>
+                            <div className="ws-place-cell">
+                                <select className="form-select form-select-sm d-inline-block"
+                                    style={{ width: 'auto' }} data-role="place-hint"
+                                    title={fn_T('placeHintTip', 'advisory hint (guides the AI summary)')}
+                                    value={c_place.hint ?? ''}
+                                    onChange={(e) => fn_patch(c_name, { hint: e.target.value })}>
+                                    <option value="">{fn_T('placeHintNone', '—')}</option>
+                                    {C_HINTS.map((h) => <option key={h} value={h}>{h}</option>)}
+                                </select>
+                            </div>
+                            <div className="ws-place-cell">
+                                <label className="smaller2 margin_zero" data-role="place-locked"
+                                    title={fn_T('placeLockTip', 'locked places cannot be moved on the map')}>
+                                    <input type="checkbox" className="me-1"
+                                        checked={c_place.locked === true}
+                                        onChange={(e) => fn_patch(c_name, { locked: e.target.checked })} />
+                                    {fn_T('placeLock', 'lock')}</label>
+                            </div>
+                            <div className="ws-place-cell">
+                                {c_place.type === 'point' && (
+                                    <button type="button"
+                                        className="btn btn-outline-info btn-sm"
+                                        data-role="place-repick"
+                                        title={fn_T('placeRepickTip', 'click the map to move this point')}
+                                        onClick={() => fn_repick(c_name)}>
+                                        <i className="bi bi-pin-map"></i></button>)}
+                            </div>
+                            <div className="ws-place-cell">
+                                <button type="button" className="btn btn-outline-danger btn-sm"
+                                    data-role="place-delete"
+                                    title={fn_T('placeDeleteTip', 'remove this place')}
+                                    onClick={() => fn_remove(c_name)}>
+                                    {'×'}</button>
+                            </div>
+                        </div>);
+                })}
+            </div>
         </div>
     );
 }
