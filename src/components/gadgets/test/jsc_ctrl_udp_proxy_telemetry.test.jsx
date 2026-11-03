@@ -187,3 +187,73 @@ test('a refused reply shows a visible message', () => {
     expect(err).not.toBeNull();
     expect(err.textContent).toContain('relay_unavailable');
 });
+
+// --- GL-0113: auto-switch notice, Kick, Change port -------------------
+
+test('an idle takeover shows a badge naming the new source and a Kick button', () => {
+    mock_fields['m_Telemetry.m_udpProxy_gcs_switched'] = { ip: '10.5.5.5', port: 14550, reason: 'idle' };
+    const { container } = fn_render();
+    const badge = container.querySelector('#udpproxy_gcs_idle_badge');
+    expect(badge).not.toBeNull();
+    expect(badge.textContent).toContain('10.5.5.5');
+    expect(badge.textContent).toContain('14550');
+    expect(container.querySelector('#udpproxy_gcs_kick')).not.toBeNull();
+});
+
+test('a same_ip switch shows only in the details, without a flicker', () => {
+    mock_fields['m_Telemetry.m_udpProxy_gcs_switched'] = { ip: '10.5.5.5', port: 14551, reason: 'same_ip' };
+    const { container } = fn_render();
+    const detail = container.querySelector('#udpproxy_gcs_sameip');
+    expect(detail).not.toBeNull();
+    expect(detail.className).not.toContain('blink');
+    expect(container.querySelector('#udpproxy_gcs_idle_badge')).toBeNull();
+});
+
+test('Kick sends 9021 kick, and a following gcs_switched updates the control', () => {
+    mock_fields['m_Telemetry.m_udpProxy_gcs_switched'] = { ip: '10.5.5.5', port: 14550, reason: 'idle' };
+    const { container, root } = fn_render();
+    fn_click(container.querySelector('#udpproxy_gcs_kick'));
+    const kick = mock_sent.find((s) => s.act === 'kick');
+    expect(kick).toBeTruthy();
+    expect(kick.extra).toEqual({ secs: 10 });
+
+    // the relay answers with gcs_switched 'kicked': the loud badge is
+    // replaced by the details line
+    act(() => {
+        mock_fields['m_Telemetry.m_udpProxy_gcs_switched'] = { ip: '10.5.5.5', port: 14550, reason: 'kicked' };
+        root.render(<ClssCtrlUDPPoxyTelemetry p_unit={UNIT} />);
+    });
+    expect(container.querySelector('#udpproxy_gcs_idle_badge')).toBeNull();
+});
+
+test('Kick sends the configured value with reject longer ticked', () => {
+    mock_fields['m_Telemetry.m_udpProxy_gcs_switched'] = { ip: '10.5.5.5', port: 14550, reason: 'idle' };
+    const { container } = fn_render();
+    fn_click(container.querySelector('#udpproxy_gcs_kick_longer'));
+    fn_click(container.querySelector('#udpproxy_gcs_kick'));
+    expect(mock_sent.find((s) => s.act === 'kick').extra.secs).toBe(600);
+});
+
+test('the control shows the current GCS ip and port', () => {
+    mock_fields['m_Telemetry.m_udpProxy_pinned'] = { ip: '10.6.6.6', port: 14550 };
+    const { container } = fn_render();
+    expect(container.querySelector('#udpproxy_gcs_pinned').textContent).toContain('10.6.6.6');
+    expect(container.querySelector('#udpproxy_gcs_pinned').textContent).toContain('14550');
+});
+
+test('Change port asks for confirmation, sends change_port, and shows the new port', () => {
+    const confirm_mock = jest.fn(() => true);
+    globalThis.confirm = confirm_mock;
+    mock_fields['m_Telemetry.m_udpProxy_socket2'] = { address: 'relay.test', port: 48001 };
+    const { container } = fn_render();
+    fn_click(container.querySelector('#udpproxy_gcs_change_port'));
+    expect(confirm_mock).toHaveBeenCalled();
+    expect(mock_sent.some((s) => s.act === 'change_port')).toBe(true);
+    expect(container.querySelector('#udpproxy_socket2_port').textContent).toContain('48001');
+
+    // declining the confirm sends nothing
+    mock_sent.length = 0;
+    confirm_mock.mockReturnValue(false);
+    fn_click(container.querySelector('#udpproxy_gcs_change_port'));
+    expect(mock_sent.some((s) => s.act === 'change_port')).toBe(false);
+});

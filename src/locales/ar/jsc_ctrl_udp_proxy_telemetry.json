@@ -18,5 +18,15 @@
   "gcsRejectTitle": "احجب هذا المصدر",
   "gcsRejectLonger": "أطول",
   "gcsTimeLeft": "{{secs}}ث",
-  "gcsPeerError": "فشل الطلب: {{error}}"
+  "gcsPeerError": "فشل الطلب: {{error}}",
+  "gcsIdleSwitch": "انتقلت المحطة إلى {{ip}}:{{port}}",
+  "gcsIdleSwitchTitle": "انتقل القفل بعد صمت المحطة السابقة",
+  "gcsKick": "طرد",
+  "gcsKickTitle": "أفصِل المحطة الحالية وحرر القفل",
+  "gcsSameIpSwitch": "انتقل القفل إلى {{ip}}:{{port}}",
+  "gcsCurrent": "المحطة: {{ip}}:{{port}}",
+  "gcsSocketPort": "منفذ {{port}}",
+  "gcsChangePort": "منفذ",
+  "gcsChangePortTitle": "انقل الزوج إلى منفذ جديد",
+  "gcsChangePortConfirm": "تغيير منفذ المرحّل الآن؟ وجّه QGC إلى المنفذ الجديد الظاهر بعد التغيير."
 }

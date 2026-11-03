@@ -18,5 +18,15 @@
   "gcsRejectTitle": "Bloquear esta fuente",
   "gcsRejectLonger": "más tiempo",
   "gcsTimeLeft": "{{secs}}s",
-  "gcsPeerError": "Solicitud fallida: {{error}}"
+  "gcsPeerError": "Solicitud fallida: {{error}}",
+  "gcsIdleSwitch": "GCS cambió a {{ip}}:{{port}}",
+  "gcsIdleSwitchTitle": "El bloqueo se movió tras el silencio del GCS anterior",
+  "gcsKick": "Expulsar",
+  "gcsKickTitle": "Soltar el GCS actual y liberar el bloqueo",
+  "gcsSameIpSwitch": "bloqueo movido a {{ip}}:{{port}}",
+  "gcsCurrent": "GCS: {{ip}}:{{port}}",
+  "gcsSocketPort": "puerto {{port}}",
+  "gcsChangePort": "Puerto",
+  "gcsChangePortTitle": "Mover el par a un puerto nuevo",
+  "gcsChangePortConfirm": "¿Cambiar el puerto del relay ahora? Apunte su QGC al nuevo puerto mostrado tras el cambio."
 }

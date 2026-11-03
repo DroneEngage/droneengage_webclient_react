@@ -29,6 +29,11 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
   const v_attempt = useUnitField(_partyId, 'm_Telemetry.m_udpProxy_gcs_attempt');
   // GL-0112: the last peer request's refusal, if any
   const v_peer_error = useUnitField(_partyId, 'm_Telemetry.m_udpProxy_peer_error');
+  // GL-0113: the lock's current holder, the last switch, and the pair's
+  // live socket2 (for the new port after change_port)
+  const v_pinned = useUnitField(_partyId, 'm_Telemetry.m_udpProxy_pinned');
+  const v_switched = useUnitField(_partyId, 'm_Telemetry.m_udpProxy_gcs_switched');
+  const v_socket2 = useUnitField(_partyId, 'm_Telemetry.m_udpProxy_socket2');
   // 'reject longer' sends the configured block instead of the 10s default
   const [v_reject_longer, setRejectLonger] = useState(false);
 
@@ -98,6 +103,23 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
       ip: v_attempt.ip,
       secs: v_reject_longer ? CONST_UDP_REJECT_LONGER_S : 10,
     });
+  };
+
+  // GL-0113: drop the current GCS for 10s / the configured duration and
+  // free the lock; move the pair to a fresh port after a confirm
+  const fn_kickGcs = (p_andruavUnit) => {
+    if (p_andruavUnit == null) return;
+    js_session.fn_getAndruavFacade().API_udpProxyPeerRequest(p_andruavUnit, 'kick', {
+      secs: v_reject_longer ? CONST_UDP_REJECT_LONGER_S : 10,
+    });
+  };
+
+  const fn_changePort = (p_andruavUnit) => {
+    if (p_andruavUnit == null) return;
+    if (typeof window.confirm === 'function' && !window.confirm(t('udpProxyTelemetry:gcsChangePortConfirm'))) {
+      return;
+    }
+    js_session.fn_getAndruavFacade().API_udpProxyPeerRequest(p_andruavUnit, 'change_port');
   };
 
   if (!js_andruavAuth.fn_do_canControl()) {
@@ -269,6 +291,79 @@ function ClssCtrlUDPPoxyTelemetry({ p_unit, i18n, t }) {
             />
             {t('udpProxyTelemetry:gcsRejectLonger')}
           </label>
+        </p>
+      </div>
+    );
+  }
+
+  // GL-0113: an idle takeover must be loud — the new source names itself
+  // and Kick frees the lock again. A same-IP return (usually your own
+  // QGC restarting) only shows in the details, without a flicker.
+  if (v_switched != null && v_switched.reason === 'idle') {
+    v_udp_data.push(
+      <div
+        key={v_andruavUnit.getPartyID() + 'gcs_idle'}
+        className="col-12 margin_2px padding_zero css_user_select_text"
+      >
+        <p
+          id="udpproxy_gcs_idle_badge"
+          className="si-07x css_margin_zero bg-warning rounded-3 user-select-none"
+          title={t('udpProxyTelemetry:gcsIdleSwitchTitle')}
+        >
+          {t('udpProxyTelemetry:gcsIdleSwitch', { ip: v_switched.ip, port: v_switched.port })}
+          &nbsp;
+          <span
+            id="udpproxy_gcs_kick"
+            className="bg-danger cursor_hand rounded-3 textunit_att_btn user-select-none"
+            title={t('udpProxyTelemetry:gcsKickTitle')}
+            onClick={() => fn_kickGcs(v_andruavUnit)}
+          >
+            {t('udpProxyTelemetry:gcsKick')}
+          </span>
+          &nbsp;
+          <label className="txt-theme-aware css_user_select_text">
+            <input
+              id="udpproxy_gcs_kick_longer"
+              type="checkbox"
+              checked={v_reject_longer}
+              onChange={(e) => setRejectLonger(e.target.checked)}
+            />
+            {t('udpProxyTelemetry:gcsRejectLonger')}
+          </label>
+        </p>
+      </div>
+    );
+  } else if (v_switched != null && v_switched.reason === 'same_ip') {
+    v_udp_data.push(
+      <div key={v_andruavUnit.getPartyID() + 'gcs_sameip'} className="col-12 margin_2px padding_zero css_user_select_text">
+        <p id="udpproxy_gcs_sameip" className="si-07x css_margin_zero txt-theme-aware user-select-none">
+          {t('udpProxyTelemetry:gcsSameIpSwitch', { ip: v_switched.ip, port: v_switched.port })}
+        </p>
+      </div>
+    );
+  }
+
+  // GL-0113: the current lock holder, the live socket2 port (updates
+  // after change_port) and the Change port action
+  if (v_pinned != null || v_socket2 != null) {
+    v_udp_data.push(
+      <div key={v_andruavUnit.getPartyID() + 'gcs_holder'} className="col-12 margin_2px padding_zero css_user_select_text">
+        <p className="si-07x css_margin_zero user-select-none txt-theme-aware">
+          {v_pinned != null && (
+            <span id="udpproxy_gcs_pinned">{t('udpProxyTelemetry:gcsCurrent', { ip: v_pinned.ip, port: v_pinned.port })}</span>
+          )}
+          {v_socket2 != null && (
+            <span id="udpproxy_socket2_port">&nbsp;{t('udpProxyTelemetry:gcsSocketPort', { port: v_socket2.port })}</span>
+          )}
+          &nbsp;
+          <span
+            id="udpproxy_gcs_change_port"
+            className="bg-warning cursor_hand rounded-3 textunit_att_btn user-select-none"
+            title={t('udpProxyTelemetry:gcsChangePortTitle')}
+            onClick={() => fn_changePort(v_andruavUnit)}
+          >
+            {t('udpProxyTelemetry:gcsChangePort')}
+          </span>
         </p>
       </div>
     );

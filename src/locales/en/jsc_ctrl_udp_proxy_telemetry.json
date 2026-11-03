@@ -18,5 +18,15 @@
   "gcsRejectTitle": "Block this source",
   "gcsRejectLonger": "longer",
   "gcsTimeLeft": "{{secs}}s",
-  "gcsPeerError": "Request failed: {{error}}"
+  "gcsPeerError": "Request failed: {{error}}",
+  "gcsIdleSwitch": "GCS switched to {{ip}}:{{port}}",
+  "gcsIdleSwitchTitle": "The lock moved after the old GCS went silent",
+  "gcsKick": "Kick",
+  "gcsKickTitle": "Drop the current GCS and free the lock",
+  "gcsSameIpSwitch": "lock moved to {{ip}}:{{port}}",
+  "gcsCurrent": "GCS: {{ip}}:{{port}}",
+  "gcsSocketPort": "port {{port}}",
+  "gcsChangePort": "Port",
+  "gcsChangePortTitle": "Move the pair to a fresh port",
+  "gcsChangePortConfirm": "Change the relay port now? Point your QGC at the new port shown after the change."
 }
