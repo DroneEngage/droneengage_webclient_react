@@ -70,6 +70,36 @@ export function fn_mapColorComplement(p_color: string): string {
 }
 
 /**
+ * A lighter tint of '#rrggbb': each channel blended toward white by
+ * p_factor. The home map draws a unit's mission line as the lighter
+ * solid tint of its dashed flight path so plan and trail read as
+ * related but distinct.
+ */
+export function fn_mapColorLighter(p_color: string, p_factor = 0.45): string {
+    const c_rgb = parseInt(p_color.slice(1), 16);
+    const c_blend = (p_shift: number) => {
+        const c_ch = (c_rgb >> p_shift) & 0xff;
+        return Math.round(c_ch + (255 - c_ch) * p_factor).toString(16).padStart(2, '0');
+    };
+    return `#${c_blend(16)}${c_blend(8)}${c_blend(0)}`;
+}
+
+/**
+ * MP-0399 — a waypoint pin data-url in the RGB complement of its
+ * mission's line colour, with the line colour kept as the centre dot
+ * so pin and path read as one set. Shared by the op map editor and the
+ * home map's mission renderer (the unit's flightPath colour stands in
+ * as its mission colour there).
+ */
+export function fn_navIconUrl(p_lineColor: string): string {
+    const c_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+        + `<path fill="${fn_mapColorComplement(p_lineColor)}" stroke="#000" stroke-opacity=".4"`
+        + ' d="M16 1C9.4 1 4 6.4 4 13c0 8.6 12 18 12 18s12-9.4 12-18C28 6.4 22.6 1 16 1z"/>'
+        + `<circle cx="16" cy="13" r="6" fill="#fff"/><circle cx="16" cy="13" r="3.5" fill="${p_lineColor}"/></svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(c_svg)}`;
+}
+
+/**
  * The pseudo-role key of the store's detached-mission bucket — a mission
  * "attached to nothing". '_detached' fails RE_ID (`^[a-z][a-z0-9_]*$`) on
  * purpose: no declared role can ever collide with it, and it must never

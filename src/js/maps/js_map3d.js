@@ -8,6 +8,7 @@ import * as js_andruavMessages from '../protocol/messages/js_andruavMessages.js'
 import * as js_andruavUnit from '../model/js_andruavUnit.js';
 import * as js_mapboxVendor from './js_mapboxVendor.js';
 import { fn_isStaticUnit } from '../core/mission/vehicleClass';
+import { fn_mapColorComplement } from '../core/mission/workspace/mapProjection';
 import { ModelHitTester } from './js_modelHitTester.js';
 import '../../css/css_map3d.css';
 
@@ -3286,8 +3287,7 @@ class CAndruavMap3D {
             paint: {
                 'line-color': color,
                 'line-width': CONST_MAP3D_TRAIL_WIDTH,
-                'line-opacity': 0.7,
-                'line-dasharray': [2, 1]
+                'line-opacity': 0.9
             }
         });
 
@@ -3472,18 +3472,22 @@ class CAndruavMap3D {
     }
 
     /**
-     * Creates a small DOM marker for a mission waypoint (colored dot),
-     * elevated to the waypoint's planned altitude above terrain.
+     * Creates a small DOM marker for a mission waypoint, elevated to the
+     * waypoint's planned altitude above terrain.  Drawn as the planner's
+     * waypoint pin in miniature: the path colour as the centre dot, a
+     * white ring, and the complement colour as the body — so the marker
+     * reads as the same combined scheme as the 2D map's nav pins.
      */
-    fn_createMissionWaypointMarker(lng, lat, altRelative, color, label) {
+    fn_createMissionWaypointMarker(lng, lat, altRelative, color, label, bodyColor) {
+        const c_body = bodyColor || color;
         const el = document.createElement('div');
         el.className = 'css_map3d_mission_marker';
         el.title = label || '';
         el.style.width = '14px';
         el.style.height = '14px';
         el.style.borderRadius = '50%';
-        el.style.background = color;
-        el.style.border = '2px solid #fff';
+        el.style.background = `radial-gradient(circle, ${color} 0%, ${color} 28%, #ffffff 32%, #ffffff 44%, ${c_body} 48%, ${c_body} 100%)`;
+        el.style.border = '1px solid rgba(0,0,0,0.4)';
         el.style.boxShadow = '0 0 2px rgba(0,0,0,0.6)';
 
         const marker = js_mapboxVendor.fn_createMarker({
@@ -3573,9 +3577,15 @@ class CAndruavMap3D {
      * @param {*} unit
      * @param {Array} wayPointArray - array of wayPointStep objects (Latitude/
      *        Longitude/Altitude/waypointType/m_Radius/m_Sequence/m_label)
-     * @param {string} [color] - path/marker color; defaults to the unit's tether color
+     * @param {string} [color] - mission line/drop/loiter color (the
+     *        lighter tint of the unit's path color); defaults to the
+     *        unit's tether color
+     * @param {string} [waypointColor] - the unit's path color; waypoint
+     *        marks (gate hoops, ground rings, endpoint pins) are drawn in
+     *        it and its complement — the planner's pin scheme. Defaults
+     *        to `color` (single-colour drawing).
      */
-    fn_syncMissionWaypoints(unit, wayPointArray, color) {
+    fn_syncMissionWaypoints(unit, wayPointArray, color, waypointColor) {
         const id = unit?.getPartyID?.();
         if (!id) return;
 
@@ -3589,13 +3599,13 @@ class CAndruavMap3D {
             this.fn_clearMissionWaypoints(unit);
             return;
         }
-        this.m_missionData.set(id, { wayPointArray, color });
+        this.m_missionData.set(id, { wayPointArray, color, waypointColor });
 
         // If the map isn't ready yet (still loading, or 3D never opened),
         // just store — fn_show() / the 'load' handler will replay it.
         if (!this.m_map || !this.m_isReady) return;
 
-        this.fn_drawMission(unit, wayPointArray, color);
+        this.fn_drawMission(unit, wayPointArray, color, waypointColor);
     }
 
     /**
@@ -3612,15 +3622,36 @@ class CAndruavMap3D {
      *     vertex's absolute height = terrainElev(at that point) + relativeAlt,
      *     matching the drone's `droneAlt = terrainElev + altRelative` pattern.
      */
-    fn_drawMission(unit, wayPointArray, color) {
+    fn_drawMission(unit, wayPointArray, color, waypointColor) {
         const id = unit.getPartyID();
         const pathColor = color || this.fn_getTetherColor(unit);
+        // waypoint marks key off the unit's path colour (the 2D planner
+        // scheme); without it they fall back to the line colour
+        // waypoint marks use the planner's pin scheme — the pin body is
+        // the path colour's complement, the dot the path colour itself —
+        // so the rings (the WP marks) take the complement like the pins do
+        const wpColor = waypointColor || pathColor;
+        const wpBodyColor = fn_mapColorComplement(wpColor);
 
         this.fn_clearMissionWaypoints(unit);
         this.fn_ensureMissionLineLayer(unit, pathColor);
         this.fn_ensureMissionDropLayer(unit, pathColor);
-        this.fn_ensureMissionGateLayer(unit, pathColor);
-        this.fn_ensureMissionGroundCircleLayer(unit, pathColor);
+        this.fn_ensureMissionGateLayer(unit, wpBodyColor);
+        this.fn_ensureMissionGroundCircleLayer(unit, wpBodyColor);
+        // the ensure* helpers keep existing layers (fn_clearMissionWaypoints
+        // only resets their geometry) — restyle in place so a path-colour
+        // change re-tints an already-drawn mission
+        for (const [c_layers, c_color] of [
+            [this.m_missionLineLayers, pathColor],
+            [this.m_missionDropLayers, pathColor],
+            [this.m_missionGateLayers, wpBodyColor],
+            [this.m_missionGroundLayers, wpBodyColor],
+        ]) {
+            const c_layerId = c_layers.get(id);
+            if (c_layerId && this.m_map.getLayer(c_layerId)) {
+                this.m_map.setPaintProperty(c_layerId, 'line-color', c_color);
+            }
+        }
 
         // Only keep steps with a valid position — markers[] stays index-aligned
         // with validSteps[] so fn_applyMissionElevation can re-run later.
@@ -3636,7 +3667,7 @@ class CAndruavMap3D {
             if (i !== 0 && i !== lastIdx) return null;
             const label = `${unit.m_unitName || id} - ${wayPointStep.m_label || 'WP'} #${wayPointStep.m_Sequence ?? ''}`;
             const relAlt = (i === 0) ? 0 : (Number.isFinite(wayPointStep.Altitude) ? wayPointStep.Altitude : 0);
-            return this.fn_createMissionWaypointMarker(wayPointStep.Longitude, wayPointStep.Latitude, relAlt, pathColor, label);
+            return this.fn_createMissionWaypointMarker(wayPointStep.Longitude, wayPointStep.Latitude, relAlt, wpColor, label, wpBodyColor);
         });
         this.m_missionMarkers.set(id, markers);
 
@@ -3718,11 +3749,11 @@ class CAndruavMap3D {
      */
     fn_replayMissions() {
         if (!this.m_map || !this.m_isReady) return;
-        this.m_missionData.forEach(({ wayPointArray, color }, id) => {
+        this.m_missionData.forEach(({ wayPointArray, color, waypointColor }, id) => {
             // Need the unit object — look it up from the global unit list.
             const unit = js_session.fn_getAndruavUnitList()?.fn_getUnit(id);
             if (unit) {
-                this.fn_drawMission(unit, wayPointArray, color);
+                this.fn_drawMission(unit, wayPointArray, color, waypointColor);
             }
         });
     }

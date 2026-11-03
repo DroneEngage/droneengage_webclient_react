@@ -29,6 +29,7 @@ import * as js_andruav_parser from '../protocol/server_comm/js_andruav_parser.js
 import * as js_andruav_facade from '../protocol/server_comm/js_andruav_facade.js'
 import { js_operation } from '../plan/js_operation.js'
 import { js_opStore } from '../core/mission/workspace/opStore'
+import { fn_navIconUrl, fn_mapColorLighter } from '../core/mission/workspace/mapProjection'
 import { js_andruavAuth } from '../protocol/auth/js_andruav_auth'
 import { js_leafletmap } from '../maps/js_leafletmap.js'
 import { js_map3d } from '../maps/js_map3d.js'
@@ -1898,6 +1899,38 @@ export function fn_changeUnitPathColor(p_andruavUnit, p_color) {
 
 	// Update the 3D map trail layer color in place.
 	js_map3d.fn_setPathTrailColor(p_andruavUnit, p_color);
+
+	// The mission drawings key off the path colour too — the mission
+	// line is its lighter solid tint, the waypoint pins its complement —
+	// so restyle whatever is already drawn with the new colour.
+	const c_missionColor = fn_mapColorLighter(p_color);
+	const c_waypointIcon = fn_navIconUrl(p_color);
+
+	const v_polylines = p_andruavUnit.m_wayPoint?.polylines;
+	if (v_polylines !== null && v_polylines !== undefined
+		&& typeof v_polylines.setStyle === 'function') {
+		v_polylines.setStyle({ color: c_missionColor });
+	}
+	for (const v_polygon of layers.m_wayPoint_polygons ?? []) {
+		v_polygon?.setStyle?.({ color: c_missionColor, fillColor: c_missionColor });
+	}
+	for (const v_marker of layers.m_wayPoint_markers ?? []) {
+		// camera sub-icons and pins already showing a nav status keep
+		// their state colour; only idle pins are re-tinted
+		const v_type = v_marker?.wayPointStep?.waypointType;
+		if (v_type === js_andruavMessages.CONST_WayPoint_TYPE_CAMERA_TRIGGER
+			|| v_type === js_andruavMessages.CONST_WayPoint_TYPE_CAMERA_CONTROL) continue;
+		if (v_marker.waypoint_status === js_andruavMessages.CONST_Report_NAV_ItemReached
+			|| v_marker.waypoint_status === js_andruavMessages.CONST_Report_NAV_ItemExecuting) continue;
+		js_leafletmap.fn_setVehicleIcon(v_marker, c_waypointIcon, null, [16, 32], false, false, null, [32, 32]);
+	}
+
+	// redraw the 3D mission layer in the lighter mission colour, with
+	// waypoint marks in the path colour's complement scheme
+	const v_wps = p_andruavUnit.m_wayPoint?.wayPointPath;
+	if (Array.isArray(v_wps) === true && v_wps.length > 0) {
+		js_map3d.fn_syncMissionWaypoints(p_andruavUnit, v_wps, c_missionColor, p_color);
+	}
 }
 
 
@@ -2448,7 +2481,7 @@ var EVT_msgFromUnit_WayPointsUpdated = function (me, data) {
 						js_leafletmap.fn_setVehicleIcon(v_marker, '/images/location_gy_32x32.png', null, [16, 24], false, false, null, [32, 32]);
 						break;
 					case js_andruavMessages.CONST_Report_NAV_ItemUnknown:
-						js_leafletmap.fn_setVehicleIcon(v_marker, '/images/location_bb_32x32.png', null, [16, 24], false, false, null, [32, 32]);
+						js_leafletmap.fn_setVehicleIcon(v_marker, fn_navIconUrl(p_andruavUnit.m_pathColor || flightPath_colors[p_andruavUnit.m_index % 4]), null, [16, 32], false, false, null, [32, 32]);
 						break;
 					case js_andruavMessages.CONST_Report_NAV_ItemExecuting:
 						js_leafletmap.fn_setVehicleIcon(v_marker, '/images/location_bg_32x32.png', null, [16, 24], false, false, null, [32, 32]);
@@ -2472,6 +2505,13 @@ var EVT_msgFromUnit_WayPoints = function (me, data) {
 	const p_andruavUnit = data.unit;
 	const wayPointArray = data.wps;
 
+	// the unit's path colour (user-picked, else the palette default):
+	// the mission line is its lighter solid tint, and the waypoint pins
+	// carry the path colour as the dot inside its complement — the
+	// planner's pin scheme — so trail, line and waypoints read as one set.
+	const c_pathColor = p_andruavUnit.m_pathColor || flightPath_colors[p_andruavUnit.m_index % 4];
+	const c_missionColor = fn_mapColorLighter(c_pathColor);
+	const c_waypointIcon = fn_navIconUrl(c_pathColor);
 
 	// TODO HERE >>> DELETE OLD WAYPOINTS AND HIDE THEM FROM MAP
 	var LngLatPoints = [];
@@ -2490,16 +2530,16 @@ var EVT_msgFromUnit_WayPoints = function (me, data) {
 	for (let i = 0; i < wayPointArray.length; ++i) {
 		let subIcon = false;
 		let wayPointStep = wayPointArray[i];
-		let icon_img = '/images/location_bb_32x32.png';
+		let icon_img = c_waypointIcon;
 		switch (wayPointStep.waypointType) {
 			case js_andruavMessages.CONST_WayPoint_TYPE_WAYPOINTSTEP:
 				latlng = js_leafletmap.fn_getLocationObjectBy_latlng(wayPointStep.Latitude, wayPointStep.Longitude);
-				icon_img = '/images/location_bb_32x32.png';
+				icon_img = c_waypointIcon;
 				wayPointStep.m_label = "WP";
 				break;
 			case js_andruavMessages.CONST_WayPoint_TYPE_SPLINE:
 				latlng = js_leafletmap.fn_getLocationObjectBy_latlng(wayPointStep.Latitude, wayPointStep.Longitude);
-				icon_img = '/images/location_bb_32x32.png';
+				icon_img = c_waypointIcon;
 				wayPointStep.m_label = "Spline";
 				break;
 			case js_andruavMessages.CONST_WayPoint_TYPE_TAKEOFF:
@@ -2528,9 +2568,9 @@ var EVT_msgFromUnit_WayPoints = function (me, data) {
 				break;
 			case js_andruavMessages.CONST_WayPoint_TYPE_CIRCLE:
 				latlng = js_leafletmap.fn_getLocationObjectBy_latlng(wayPointStep.Latitude, wayPointStep.Longitude);
-				icon_img = '/images/location_bb_32x32.png';
+				icon_img = c_waypointIcon;
 				wayPointStep.m_label = "Loiter in Circles";
-				var v_circleMission = js_leafletmap.fn_drawMissionCircle(latlng, wayPointStep.m_Radius);
+				var v_circleMission = js_leafletmap.fn_drawMissionCircle(latlng, wayPointStep.m_Radius, c_missionColor);
 				if (v_preview === true) js_leafletmap.fn_setLayerPmIgnore(v_circleMission);
 				// var circleMission = new google.maps.Circle({
 				// 	fillColor: '#3232CD',
@@ -2555,7 +2595,9 @@ var EVT_msgFromUnit_WayPoints = function (me, data) {
 			if (subIcon === true) {
 				v_iconsize = [16, 16];
 			}
-			let v_mark = js_leafletmap.fn_CreateMarker(icon_img, p_andruavUnit.m_unitName + "  step: " + wayPointStep.m_Sequence, [16, 24], false, false, null, v_iconsize);
+			// the nav pin's tip is its bottom edge ([16,32]); the camera
+			// sub-icon keeps the PNG pin's anchor
+			let v_mark = js_leafletmap.fn_CreateMarker(icon_img, p_andruavUnit.m_unitName + "  step: " + wayPointStep.m_Sequence, (subIcon === true) ? [16, 24] : [16, 32], false, false, null, v_iconsize);
 			if (v_preview === true) js_leafletmap.fn_setLayerPmIgnore(v_mark);
 			js_leafletmap.fn_setPosition(v_mark, latlng);
 			layers.m_wayPoint_markers.push(v_mark);
@@ -2596,12 +2638,12 @@ var EVT_msgFromUnit_WayPoints = function (me, data) {
 	}
 
 	if (LngLatPoints.length > 0) {
-		p_andruavUnit.m_wayPoint.polylines = js_leafletmap.fn_drawMissionPolyline(LngLatPoints, flightPath_colors[p_andruavUnit.m_index % 4]);
+		p_andruavUnit.m_wayPoint.polylines = js_leafletmap.fn_drawMissionPolyline(LngLatPoints, c_missionColor);
 		if (v_preview === true) js_leafletmap.fn_setLayerPmIgnore(p_andruavUnit.m_wayPoint.polylines);
 	}
 
 	// Mirror the mission on the 3D map (markers + elevated path + loiter rings).
-	js_map3d.fn_syncMissionWaypoints(p_andruavUnit, wayPointArray, flightPath_colors[p_andruavUnit.m_index % 4]);
+	js_map3d.fn_syncMissionWaypoints(p_andruavUnit, wayPointArray, c_missionColor, c_pathColor);
 }
 
 
