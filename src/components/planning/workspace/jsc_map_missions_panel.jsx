@@ -25,6 +25,13 @@ function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
 }
 
+/** DE-0058 — nav kind -> bootstrap icon; the takeoff/land pair matches
+ *  the flight-control buttons. */
+const C_NAV_ICON = {
+    takeoff: 'bi-arrow-bar-up', wp: 'bi-geo-alt-fill', loiter: 'bi-arrow-clockwise',
+    land: 'bi-arrow-bar-down', rtl: 'bi-arrow-90deg-left', guided: 'bi-dpad',
+};
+
 /** the steps a mission can be walked through: nav steps, with their place in the mission. */
 function fn_navSteps(p_mission) {
     const c_steps = Array.isArray(p_mission?.steps) ? p_mission.steps : [];
@@ -133,7 +140,9 @@ function ClssMissionRow({ p_role, p_mission, p_doc, p_state, p_viewOp, p_roles, 
                         ? `${c_cur.index + 1}. ${c_cur.id}`
                         : fn_T('mapMissionSteps', '{{n}} steps', { n: c_nav.length })}
                 </span>
-                {c_cur !== null && <span className="text-muted">{c_cur.nav}</span>}
+                {c_cur !== null && (
+                    <i data-role="mission-step-nav" title={c_cur.nav}
+                        className={'bi text-muted ' + (C_NAV_ICON[c_cur.nav] ?? 'bi-question')}></i>)}
                 <select className="form-select form-select-sm ws-mission-role ms-auto"
                     data-role="mission-role"
                     title={fn_T('mapMissionRoleTip',

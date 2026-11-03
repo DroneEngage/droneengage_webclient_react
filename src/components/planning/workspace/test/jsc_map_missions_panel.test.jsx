@@ -278,3 +278,12 @@ test('DE-0058 — prev and next sit adjacent before the step label', () => {
     expect(c_prev.nextElementSibling).toBe(c_next);
     expect(c_next.nextElementSibling).toBe(c_label);
 });
+
+test('DE-0058 — the step nav kind shows its icon, not the word', () => {
+    fn_pick('m1', 'to');
+    const c_icon = fn_in('solo.m1', 'mission-step-nav');
+    expect(c_icon).not.toBeNull();
+    expect(c_icon.tagName).toBe('I');
+    expect(c_icon.getAttribute('title')).toBe('takeoff');
+    expect(c_icon.className).toContain('bi-arrow-bar-up');
+});
