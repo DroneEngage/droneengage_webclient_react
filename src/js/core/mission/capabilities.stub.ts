@@ -26,6 +26,18 @@ export const PHASE1_ACTIONS: Record<string, { params?: string[] }> = {
     'gpio.write':            { params: ['pin', 'value'] },
     'payload.release':       {},
     'sound.say':             { params: ['text'] },
+    // AN-0122 — the phone namespace (andruav_phone PhoneProvider, AN-0043;
+    // PROTOCOL.md "Android unit namespaces"). The three default 'out'-
+    // class resources are per-resource actions ({on, pulse_ms?}, exactly
+    // like the advert); 'write'/'pulse' are the advert's reserved generic
+    // actions. Other per-resource names a unit configures (torch_strobe,
+    // …) and the AN-0128 sms surface resolve through the bound unit's
+    // advert, not this stub.
+    'phone.screen':          { params: ['on', 'pulse_ms'] },
+    'phone.torch':           { params: ['on', 'pulse_ms'] },
+    'phone.vibrate':         { params: ['on', 'pulse_ms'] },
+    'phone.write':           { params: ['pin', 'value'] },
+    'phone.pulse':           { params: ['pin', 'length_ms'] },
     // v1 module commands carried by legacy de_plan files (TASK-07 importer).
     // Namespaces follow the module that actually serves the wire message —
     // none of these are served by a p2p module.
@@ -61,6 +73,12 @@ export const PHASE1_EVENTS: Record<string, { payload?: string[] }> = {
     'sdr.signal':        { payload: ['pos', 'rssi_dbm'] },
     'camera.captured':   { payload: ['file'] },
     'payload.released':  {},
+    // AN-0122 — andruav_phone health facts (edge-only, thresholds live in
+    // the phone's config; payload fields mirror the advert).
+    'phone.battery_low': { payload: ['v'] },
+    'phone.overheat':    { payload: ['temp_c'] },
+    'phone.net_lost':    {},
+    'phone.net_back':    {},
 };
 
 /** Module event names known to the stub. */
@@ -96,5 +114,21 @@ export const PHASE1_EVENT_PATTERNS: Record<string, Record<string, {
                         payload: { ms: { type: 'int', optional: true, min: 1, max: 4000 } } },
         '*.set':      { kind: 'command', res: ['pwm'],
                         payload: { v: { type: 'int', min: 0, max: 1024 } } },
+    },
+    // AN-0122 — andruav_phone's output surface (PhoneProvider advert):
+    // 'out'-class commands on/off/toggle/pulse {ms? 1..4000} plus the edge
+    // facts went_on/went_off {v, src}. Output keys are unit-configured
+    // (screen/torch/vibrate by default), so no `resources` map is stubbed
+    // — every key resolves here and the bound unit's advert does the
+    // strict class check, the same rule as gpio pins. The AN-0128 sms
+    // fact surface (*.received) is not stubbed.
+    phone: {
+        '*.on':       { kind: 'command', res: ['out'] },
+        '*.off':      { kind: 'command', res: ['out'] },
+        '*.toggle':   { kind: 'command', res: ['out'] },
+        '*.pulse':    { kind: 'command', res: ['out'],
+                        payload: { ms: { type: 'int', optional: true, min: 1, max: 4000 } } },
+        '*.went_on':  { kind: 'fact', payload: { v: { type: 'int' }, src: { type: 'string' } } },
+        '*.went_off': { kind: 'fact', payload: { v: { type: 'int' }, src: { type: 'string' } } },
     },
 };

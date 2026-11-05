@@ -103,6 +103,51 @@ compiler accept.
 - **ask:**
   - No inputs — the supervisor emits it on pass end/abort.
 
+### phone.pulse
+
+- **what:** Pulse a named phone output for 'length_ms' ms (1..4000) — the advert's reserved generic pulse.
+- **needs:** a bound unit advertising 'phone'
+- **ask:**
+  - Which configured output ('pin'), and for how long ('length_ms')?
+- **safety:**
+  - never invent a resource name — outputs are per-unit; read the unit advert
+
+### phone.screen
+
+- **what:** Switch or strobe the phone's screen output — a full-screen flash that works on a locked screen (strobe_hz/color live in the unit config). The same surface is reachable as emit commands phone.<key>.on|off|toggle|pulse and the facts phone.<key>.went_on|went_off.
+- **needs:** a bound unit advertising 'phone' (the Andruav app, andruav_phone) with a 'screen' resource
+- **ask:**
+  - Which bound phone drives its screen?
+  - Hold it ('on': true/false) or pulse it ('pulse_ms', 1..4000)?
+- **safety:**
+  - 'phone' is served by the app's own advert only — an old Andruav unit cannot fill it
+
+### phone.torch
+
+- **what:** Switch or blink the phone torch (camera flash LED).
+- **needs:** a bound unit advertising 'phone' with a 'torch' resource
+- **ask:**
+  - Which bound phone drives its torch?
+  - Hold it ('on') or pulse it ('pulse_ms', 1..4000)?
+
+### phone.vibrate
+
+- **what:** Buzz the phone vibrator.
+- **needs:** a bound unit advertising 'phone' with a 'vibrate' resource
+- **ask:**
+  - Which bound phone vibrates?
+  - Hold it ('on') or pulse it ('pulse_ms', 1..4000)?
+
+### phone.write
+
+- **what:** Set a named phone output — the advert's reserved generic write; the configured resource name goes in 'pin'.
+- **needs:** a bound unit advertising 'phone'
+- **ask:**
+  - Which configured output ('pin' — a resource NAME from the phone advert)?
+  - What level ('value')?
+- **safety:**
+  - never invent a resource name — outputs are per-unit; read the unit advert
+
 ### sdr.scan
 
 - **what:** Sweep a frequency range on the unit SDR and report signals.
@@ -218,6 +263,34 @@ compiler accept.
   - Is the mission reacting to its own release action or to an external release?
 - **safety:**
   - physical event — usually follows a payload.release the operator approved
+
+### phone.battery_low
+
+- **what:** Module event: the phone battery crossed the configured low threshold (payload v = charge %). Edge-only, with hysteresis.
+- **needs:** a bound unit advertising 'phone' (andruav_phone)
+- **ask:**
+  - Which bound phone reports the battery edge (role binding / from on gates)?
+
+### phone.net_back
+
+- **what:** Module event: the phone regained network connectivity — the net_lost recovery edge.
+- **needs:** a bound unit advertising 'phone' (andruav_phone)
+- **ask:**
+  - Which bound phone reports the recovery?
+
+### phone.net_lost
+
+- **what:** Module event: the phone lost network connectivity. Edge-only.
+- **needs:** a bound unit advertising 'phone' (andruav_phone)
+- **ask:**
+  - Which bound phone reports the net loss?
+
+### phone.overheat
+
+- **what:** Module event: the phone crossed the configured overheat threshold (payload temp_c). Edge-only.
+- **needs:** a bound unit advertising 'phone' (andruav_phone)
+- **ask:**
+  - Which bound phone reports the overheat edge?
 
 ### sdr.signal
 

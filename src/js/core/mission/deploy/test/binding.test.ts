@@ -148,6 +148,25 @@ describe('fn_vehicleFitsRole - capabilities', () => {
         expect(fn_vehicleFitsRole(scoped, 'scout', dropped, {}).fit).toBe(false);
     });
 
+    it("AN-0122 — a role requiring 'phone' fails a unit with no phone advert", () => {
+        const op = mkOp(
+            { ph: { count: 1, vehicle: 'static', requires: ['phone'] } },
+            { ph: { m: { trigger: 'op.start', steps: [{ do: 'phone.screen' }], end: 'hold' } } },
+        ) as Operation;
+        const noPhone = mkV('U1', { isStatic: true, vehicleClass: 'static', caps: {} });
+        const f = fn_vehicleFitsRole(op, 'ph', noPhone, {});
+        expect(f.fit).toBe(false);
+        expect(f.reasons.some((r) => r.code === 'caps' && !r.ok
+            && r.text === "missing 'phone'")).toBe(true);
+        const check = fn_validateBinding(op, { ph: ['U1'] }, [noPhone]);
+        expect(check.ok).toBe(false);
+        expect(check.errors.some((e) => e.message.includes("missing 'phone'"))).toBe(true);
+        // the same role fits a unit that advertises 'phone'
+        const phone = mkV('P1', { isStatic: true, vehicleClass: 'static',
+            caps: { phone: capEntry('andruav_phone') } });
+        expect(fn_validateBinding(op, { ph: ['P1'] }, [phone]).ok).toBe(true);
+    });
+
     it('a busy unit (running another op) does not fit; same op is rebindable', () => {
         const v = mkV('U1', { caps: { camera: capEntry('m'), payload: capEntry('g') },
                               busyOp: 'other-op', busyState: 'RUNNING' });

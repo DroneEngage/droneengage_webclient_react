@@ -18,7 +18,9 @@ import {
 import { validateOperation } from '../validate';
 import { compileOperation } from '../compile';
 import { PHASE1_ACTIONS, PHASE1_NAMESPACES } from '../capabilities.stub';
+import { fn_verifyOperation } from '../verify/index';
 import type { CapAction, UnitCapabilities } from '../capTypes';
+import type { Finding } from '../verify/types';
 import minimalOp from './__golden__/minimal.op.json';
 
 /* eslint-disable no-unused-vars -- declaration signatures only */
@@ -430,5 +432,178 @@ describe('compileOperation — registry injection', () => {
         expect(r.registry_source).toBe('stub');
         const row = (r.package as any).manifest.find((m: any) => m.kind === 'action');
         expect(row.with).toEqual({ count: 500 });   // no defaults, no checks
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  AN-0122 — the phone namespace                                      *
+ * ------------------------------------------------------------------ */
+
+describe('capRegistry — the phone namespace (AN-0122)', () => {
+    /**
+     * The andruav_phone advert shape (PhoneProvider.java): 'out'-class
+     * resources + per-resource actions, the reserved write/pulse
+     * actions, command/fact event_patterns and the health events. This
+     * advert deliberately lacks the 'vibrate' resource.
+     */
+    const fn_phoneCaps = (): UnitCapabilities => ({
+        caps: {
+            phone: {
+                ch: 'p1', module: 'andruav_phone', ver: '1.0.0',
+                advert: {
+                    schema: 'de.cap/1', ns: 'phone', module: 'andruav_phone', ver: '1.0.0',
+                    actions: {
+                        screen: {
+                            claim: 'action',
+                            params: {
+                                on: { type: 'bool' },
+                                pulse_ms: { type: 'int', min: 1, max: 4000, optional: true },
+                            },
+                        },
+                        torch: {
+                            claim: 'action',
+                            params: {
+                                on: { type: 'bool' },
+                                pulse_ms: { type: 'int', min: 1, max: 4000, optional: true },
+                            },
+                        },
+                        write: { params: { pin: { type: ['string', 'int'] }, value: { type: 'bool' } } },
+                        pulse: {
+                            params: {
+                                pin: { type: ['string', 'int'] },
+                                length_ms: { type: 'int', min: 1, max: 4000 },
+                            },
+                        },
+                    },
+                    resources: { screen: 'out', torch: 'out' },
+                    event_patterns: {
+                        '*.on':     { kind: 'command', res: ['out'] },
+                        '*.off':    { kind: 'command', res: ['out'] },
+                        '*.toggle': { kind: 'command', res: ['out'] },
+                        '*.pulse':  {
+                            kind: 'command', res: ['out'],
+                            payload: { ms: { type: 'int', optional: true, min: 1, max: 4000 } },
+                        },
+                        '*.went_on':  { kind: 'fact', payload: { v: { type: 'int' }, src: { type: 'string' } } },
+                        '*.went_off': { kind: 'fact', payload: { v: { type: 'int' }, src: { type: 'string' } } },
+                    },
+                    events: {
+                        battery_low: { payload: { v: { type: 'int' } } },
+                        overheat:    { payload: { temp_c: { type: 'number' } } },
+                        net_lost:    {},
+                        net_back:    {},
+                    },
+                },
+            },
+        },
+        state: {}, t: 1,
+    } as UnitCapabilities);
+
+    /**
+     * A static-role sensor op driving the phone surface: a do on
+     * phone.screen, an emit of the phone.screen.on command and declared
+     * wait events for the fact surface. trigger is swappable per test.
+     */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const fn_phoneOp = (): any => ({
+        fileType: 'de_operation', schema: 'de.operation/2', op: 'phone_test',
+        roles: { handset: { count: 1, vehicle: 'static', requires: ['phone'] } },
+        events: {
+            'phone.screen.on': {},
+            'phone.screen.went_on': { payload: { v: 'number', src: 'string' } },
+            'phone.battery_low': {},
+            'phone.overheat': {},
+            'phone.net_lost': {},
+            'phone.net_back': {},
+        },
+        missions: {
+            handset: {
+                alert: {
+                    trigger: 'op.start',
+                    steps: [
+                        { id: 'flash', do: 'phone.screen', with: { on: true } },
+                        { id: 'buzz', emit: 'phone.screen.on' },
+                    ],
+                    end: 'hold',
+                },
+            },
+        },
+    });
+
+    it('the stub resolves the phone action/command/fact surface', () => {
+        const stub = fn_registryFromStub();
+        for (const act of ['phone.screen', 'phone.torch', 'phone.vibrate',
+            'phone.write', 'phone.pulse']) {
+            expect(stub.action(act)).not.toBeUndefined();
+        }
+        expect(stub.namespaces().has('phone')).toBe(true);
+        expect(stub.command?.('phone.screen.on')?.kind).toBe('command');
+        expect(stub.command?.('phone.torch.pulse')?.payload?.ms?.max).toBe(4000);
+        expect(stub.event('phone.screen.went_on')?.payload?.v?.type).toBe('int');
+        expect(stub.event('phone.vibrate.went_off')).not.toBeUndefined();
+        // a command name is not a fact and a fact name is not a command
+        expect(stub.event('phone.screen.on')).toBeUndefined();
+        expect(stub.command?.('phone.screen.went_on')).toBeUndefined();
+    });
+
+    it('a do phone.screen {on:true} passes capability validation with no bound unit', () => {
+        const v = validateOperation(fn_phoneOp());
+        expect(v.errors).toEqual([]);
+    });
+
+    it('an emit phone.screen.on + a trigger on phone.screen.went_on pass with no bound unit', () => {
+        const op = fn_phoneOp();
+        op.missions.handset.alert.trigger = 'phone.screen.went_on';
+        const v = validateOperation(op);
+        expect(v.errors).toEqual([]);
+    });
+
+    it('the phone health facts pass as triggers with no bound unit', () => {
+        for (const ev of ['phone.battery_low', 'phone.overheat',
+            'phone.net_lost', 'phone.net_back']) {
+            const op = fn_phoneOp();
+            op.missions.handset.alert.trigger = ev;
+            expect(validateOperation(op).errors).toEqual([]);
+        }
+    });
+
+    it('a bound unit whose phone advert lacks vibrate rejects phone.vibrate', () => {
+        const reg = fn_registryFromUnitCaps(fn_phoneCaps(), 'ph1');
+        const op = fn_phoneOp();
+        op.missions.handset.alert.steps = [
+            { id: 'buzz', do: 'phone.vibrate', with: { on: true } },
+        ];
+        const v = validateOperation(op, { registry: reg });
+        expect(v.errors).toEqual([
+            { path: 'missions.handset.alert.steps[0].do',
+                message: "unknown action 'phone.vibrate' on unit ph1" },
+        ]);
+        // the resource surface rejects the key too: no vibrate resource
+        expect(reg.command?.('phone.vibrate.on')).toBeUndefined();
+        expect(reg.event('phone.vibrate.went_on')).toBeUndefined();
+        // the advertised resources still resolve both ways
+        expect(reg.action('phone.screen')).not.toBeUndefined();
+        expect(reg.command?.('phone.screen.on')).not.toBeUndefined();
+        expect(reg.event('phone.screen.went_on')).not.toBeUndefined();
+        expect(reg.event('phone.battery_low')?.payload?.v?.type).toBe('int');
+    });
+
+    it('CAP-001 gates the advert: unbound passes on the stub, a bound unit without phone errors', () => {
+        const errs = (f: Finding[]): Finding[] =>
+            f.filter((x) => x.sev === 'error' && x.rule === 'CAP-001');
+        // no binding — the stub answers for the phone surface
+        expect(errs(fn_verifyOperation(fn_phoneOp()))).toEqual([]);
+        // a bound unit with no phone advert fails the requires claim
+        const bound = fn_verifyOperation(fn_phoneOp(), {
+            binding: { handset: ['cam1'] },
+            registries: { cam1: fn_unitCaps() },
+        });
+        expect(errs(bound).some((x) => x.path === 'roles.handset.requires')).toBe(true);
+        // a bound unit whose advert owns 'phone' passes
+        const phoneBound = fn_verifyOperation(fn_phoneOp(), {
+            binding: { handset: ['ph1'] },
+            registries: { ph1: fn_phoneCaps() },
+        });
+        expect(errs(phoneBound)).toEqual([]);
     });
 });
