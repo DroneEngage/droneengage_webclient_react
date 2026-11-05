@@ -156,6 +156,24 @@ describe('op map editor — live path during a waypoint drag (MP-0380)', () => {
         expect(c_pts.map(fn_xy)).toEqual([[30, 31], [30.2, 31.2]]);
         expect(c_other.setLatLngs).not.toHaveBeenCalled();
     });
+
+    test('DE-0055: two steps at identical coordinates - only the dragged one moves', () => {
+        const c_track = {
+            m_opGrp: { draw: {
+                marks: [{ index: 0, pos: [30, 31] },
+                        { index: 1, pos: [30.1, 31.1] },
+                        { index: 2, pos: [30.1, 31.1] }],
+                tracks: [[[30, 31], [30.1, 31.1], [30.1, 31.1]]],
+            } },
+            setLatLngs: jest.fn(),
+        };
+        js_opMapEditor.m_tracks.set('trk:solo.m1.0', c_track);
+        js_opMapEditor.fn_previewStepDrag('solo.m1', 1, [30.5, 31.5]);
+        js_opMapEditor.m_tracks.clear();
+        const c_pts = c_track.setLatLngs.mock.calls[0][0];
+        const fn_xy = (p) => [p.lat ?? p[0], p.lng ?? p[1]];
+        expect(c_pts.map(fn_xy)).toEqual([[30, 31], [30.5, 31.5], [30.1, 31.1]]);
+    });
 });
 
 describe('op map editor — refresh during a waypoint drag', () => {

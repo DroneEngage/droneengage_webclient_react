@@ -663,15 +663,32 @@ export class ClssOpMapEditor {
     /** the mission's path follows a dragged marker; dragend commits it to the store. */
     fn_previewStepDrag(p_mKey, p_index, p_ll) {
         const c_prefix = `trk:${p_mKey}.`;
-        for (const [c_key, c_track] of this.m_tracks) {
-            if (!c_key.startsWith(c_prefix)) continue;
-            const c_draw = c_track.m_opGrp?.draw;
-            const c_old = c_draw?.marks?.find((m) => m.index === p_index)?.pos;
-            const c_run = c_draw?.tracks?.[Number(c_key.slice(c_prefix.length))];
-            if (!Array.isArray(c_old) || !Array.isArray(c_run)) continue;
-            c_track.setLatLngs(c_run.map((p) => fn_ll(
-                (p[0] === c_old[0] && p[1] === c_old[1]) ? p_ll : p)));
+        const c_entry = [...this.m_tracks.entries()]
+            .find(([k]) => k.startsWith(c_prefix));
+        const c_draw = c_entry?.[1]?.m_opGrp?.draw;
+        if (!Array.isArray(c_draw?.marks)) return;
+        /* DE-0055 — locate the dragged step's vertex by index, not by
+         * coordinates: two steps can sit at identical positions and only
+         * the dragged one may move. The builder pushes one vertex per
+         * mark in order, closes a run before a breakBefore mark, and
+         * drops 1-vertex runs — replay that to find the run and offset. */
+        let c_seen = -1, c_len = 0, c_hitRun = -1, c_off = -1;
+        for (const c_m of c_draw.marks) {
+            if (c_m.breakBefore === true && c_len > 0) {
+                if (c_len > 1) c_seen++;
+                c_len = 0;
+            }
+            if (c_m.index === p_index && c_hitRun < 0) {
+                c_hitRun = c_seen + 1;
+                c_off = c_len;
+            }
+            c_len++;
         }
+        const c_track = this.m_tracks.get(`${c_prefix}${c_hitRun}`);
+        const c_run = c_draw.tracks?.[c_hitRun];
+        if (c_track === undefined || !Array.isArray(c_run)
+            || c_off < 0 || c_off >= c_run.length) return;
+        c_track.setLatLngs(c_run.map((p, i) => fn_ll(i === c_off ? p_ll : p)));
     }
 
     /** mission doc by address — '_detached' resolves in the store's draft bucket. */
