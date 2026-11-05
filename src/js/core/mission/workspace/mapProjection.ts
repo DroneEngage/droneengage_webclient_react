@@ -22,7 +22,7 @@ import {
     fn_centroid, fn_dist, fn_project, fn_roundDeg,
     type LatLng,
 } from '../geo/geoCore';
-import { fn_missionItems } from '../verify/geometry';
+import { fn_itemRuns, fn_missionItems } from '../verify/geometry';
 import { fn_missionIsSensor } from '../validate';
 import {
     fn_isPlaceRef, fn_placeGeometry, fn_placeRefName,
@@ -369,8 +369,6 @@ export function fn_mapMissionDraw(p_op: Operation, p_role: string, p_mid: string
     const c_items = (c_mDraw !== null && typeof c_mDraw === 'object')
         ? fn_missionItems(c_mDraw as Mission, c_mpath) : [];
     const c_marks: MapMark[] = [];
-    const c_tracks: LatLng[][] = [];
-    let c_run: LatLng[] = [];
     for (const it of c_items) {
         const c_idx = fn_stepIndexOfPath(it.path);
         if (c_idx < 0) continue;
@@ -393,17 +391,13 @@ export function fn_mapMissionDraw(p_op: Operation, p_role: string, p_mid: string
                 ? fn_holdLabel(c_step) : undefined,
             breakBefore: it.breakBefore, ground: it.ground, radius: it.radius,
         });
-        if (it.breakBefore === true && c_run.length > 0) {
-            // a lone point paints no segment — the step mark already
-            // shows it; a 1-vertex polyline crashes leaflet-pm's snap
-            // scan (_calcLayerDistances n[0] on undefined) and kills
-            // every draw on the map while the layer exists
-            if (c_run.length > 1) c_tracks.push(c_run);
-            c_run = [];
-        }
-        c_run.push(it.pos);
     }
-    if (c_run.length > 1) c_tracks.push(c_run);
+    /* DE-0078 — the runs come from the shared builder (breakBefore closes
+     * a run, 1-vertex runs drop): a lone point paints no segment — the
+     * step mark already shows it, and a 1-vertex polyline crashes
+     * leaflet-pm's snap scan while the layer exists. */
+    const c_tracks: LatLng[][] = fn_itemRuns(c_marks)
+        .map((run) => run.map((m) => m.pos));
 
     const c_patterns: MapPatternMark[] = [];
     if (Array.isArray((c_mDraw as Mission | undefined)?.steps)) {

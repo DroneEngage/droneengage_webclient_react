@@ -36,6 +36,7 @@ import * as js_session from '../state/session.js';
 import { js_dialogs } from '../app/dialogService.js';
 import { fn_isStaticUnit } from '../core/mission/vehicleClass';
 import { fn_missionIsSensor } from '../core/mission/validate';
+import { fn_itemRuns } from '../core/mission/verify/geometry';
 import { fn_roleVehicle, fn_rolePackage } from '../core/mission/verify/estimate';
 import {
     fn_anchorPreview, ANCHOR_PREVIEW_DEFAULT_SPEED_MPS,
@@ -669,20 +670,15 @@ export class ClssOpMapEditor {
         if (!Array.isArray(c_draw?.marks)) return;
         /* DE-0055 — locate the dragged step's vertex by index, not by
          * coordinates: two steps can sit at identical positions and only
-         * the dragged one may move. The builder pushes one vertex per
-         * mark in order, closes a run before a breakBefore mark, and
-         * drops 1-vertex runs — replay that to find the run and offset. */
-        let c_seen = -1, c_len = 0, c_hitRun = -1, c_off = -1;
-        for (const c_m of c_draw.marks) {
-            if (c_m.breakBefore === true && c_len > 0) {
-                if (c_len > 1) c_seen++;
-                c_len = 0;
-            }
-            if (c_m.index === p_index && c_hitRun < 0) {
-                c_hitRun = c_seen + 1;
-                c_off = c_len;
-            }
-            c_len++;
+         * the dragged one may move. DE-0078 — the shared run builder
+         * (breakBefore closes a run, 1-vertex runs drop) gives the mark's
+         * run and its offset inside it; a mark in a dropped run has no
+         * track vertex and moves nothing. */
+        let c_hitRun = -1, c_off = -1;
+        const c_runs = fn_itemRuns(c_draw.marks);
+        for (let i = 0; i < c_runs.length && c_hitRun < 0; ++i) {
+            const c_j = c_runs[i].findIndex((m) => m.index === p_index);
+            if (c_j >= 0) { c_hitRun = i; c_off = c_j; }
         }
         const c_track = this.m_tracks.get(`${c_prefix}${c_hitRun}`);
         const c_run = c_draw.tracks?.[c_hitRun];

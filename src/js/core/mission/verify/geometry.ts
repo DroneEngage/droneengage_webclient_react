@@ -276,6 +276,28 @@ export function fn_missionItems(p_m: Mission, p_path: string,
     return out;
 }
 
+/**
+ * DE-0078 — the contiguous track runs of one item list: a `breakBefore`
+ * item starts a new run, and a run of a single vertex is dropped (a lone
+ * point paints no segment — the map shows its mark instead, and a
+ * 1-vertex polyline crashes leaflet-pm's snap scan). Shared by the leg
+ * checks below, the map projection and the map editor's drag preview so
+ * the rules cannot drift apart.
+ */
+export function fn_itemRuns<T extends { breakBefore: boolean }>(p_items: T[]): T[][] {
+    const runs: T[][] = [];
+    let run: T[] = [];
+    for (const it of p_items) {
+        if (it.breakBefore === true && run.length > 0) {
+            if (run.length > 1) runs.push(run);
+            run = [];
+        }
+        run.push(it);
+    }
+    if (run.length > 1) runs.push(run);
+    return runs;
+}
+
 /** role -> its missions' item tracks (empty track missions are dropped). */
 export interface RoleTrack {
     role: string;
@@ -529,32 +551,33 @@ fn_registerRule({
         for (const track of fn_opTracks(op)) {
             if (!fn_roleFlies(op, track.role)) continue;
             const fences = fn_roleFences(op, ctx, track.role);
-            for (let i = 0; i + 1 < track.items.length; ++i) {
-                const a = track.items[i];
-                const b = track.items[i + 1];
-                if (b.breakBefore) continue;
-                if (area !== null) {
-                    const bad = fn_sampleLeg(a.pos, b.pos, LEG_SAMPLE_M)
-                        .some((s) => !fn_containsXySimple(area.pts, area.proj.toEnu(s.p)));
-                    if (bad) {
+            for (const run of fn_itemRuns(track.items)) {
+                for (let i = 0; i + 1 < run.length; ++i) {
+                    const a = run[i];
+                    const b = run[i + 1];
+                    if (area !== null) {
+                        const bad = fn_sampleLeg(a.pos, b.pos, LEG_SAMPLE_M)
+                            .some((s) => !fn_containsXySimple(area.pts, area.proj.toEnu(s.p)));
+                        if (bad) {
+                            emit({
+                                sev: 'error', path: fn_itemPath(a, 'pos'),
+                                where: { role: track.role, mission: track.mission, step: a.step },
+                                related: [fn_itemPath(b, 'pos')],
+                                msg: `leg '${a.step}' -> '${b.step}' leaves op.area`,
+                            });
+                        }
+                    }
+                    for (const f of fences) {
+                        const ok = fn_fenceSegOk(f, a.pos, b.pos);
+                        if (ok === null || ok) continue;
                         emit({
                             sev: 'error', path: fn_itemPath(a, 'pos'),
                             where: { role: track.role, mission: track.mission, step: a.step },
                             related: [fn_itemPath(b, 'pos')],
-                            msg: `leg '${a.step}' -> '${b.step}' leaves op.area`,
+                            msg: `leg '${a.step}' -> '${b.step}' crosses ${f.keep === 'inside'
+                                ? 'keep-inside' : 'keep-outside'} fence '${f.id}'`,
                         });
                     }
-                }
-                for (const f of fences) {
-                    const ok = fn_fenceSegOk(f, a.pos, b.pos);
-                    if (ok === null || ok) continue;
-                    emit({
-                        sev: 'error', path: fn_itemPath(a, 'pos'),
-                        where: { role: track.role, mission: track.mission, step: a.step },
-                        related: [fn_itemPath(b, 'pos')],
-                        msg: `leg '${a.step}' -> '${b.step}' crosses ${f.keep === 'inside'
-                            ? 'keep-inside' : 'keep-outside'} fence '${f.id}'`,
-                    });
                 }
             }
         }
@@ -669,30 +692,32 @@ fn_registerRule({
                 if (agl < minAgl) report('error', agl, fn_itemPath(item, 'pos'), item.step, {});
                 else if (agl < 2 * minAgl) report('warning', agl, fn_itemPath(item, 'pos'), item.step, {});
             }
-            for (let i = 0; i + 1 < track.items.length; ++i) {
-                const a = track.items[i];
-                const b = track.items[i + 1];
-                // a descent that ends on a land item is meant to reach
-                // the ground — the approach profile is not modelled
-                if (b.breakBefore || b.ground === true) continue;
-                const aAmsl = altAmsl(a);
-                const bAmsl = altAmsl(b);
-                if (aAmsl === undefined || bAmsl === undefined) continue;
-                let min: { agl: number; p: LatLng } | null = null;
-                for (const s of fn_sampleLeg(a.pos, b.pos, AGL_SAMPLE_M)) {
-                    const agl = aglAt(s.p, aAmsl + (bAmsl - aAmsl) * s.t);
-                    if (agl !== null && (min === null || agl < min.agl)) {
-                        min = { agl, p: s.p };
+            for (const run of fn_itemRuns(track.items)) {
+                for (let i = 0; i + 1 < run.length; ++i) {
+                    const a = run[i];
+                    const b = run[i + 1];
+                    // a descent that ends on a land item is meant to reach
+                    // the ground — the approach profile is not modelled
+                    if (b.ground === true) continue;
+                    const aAmsl = altAmsl(a);
+                    const bAmsl = altAmsl(b);
+                    if (aAmsl === undefined || bAmsl === undefined) continue;
+                    let min: { agl: number; p: LatLng } | null = null;
+                    for (const s of fn_sampleLeg(a.pos, b.pos, AGL_SAMPLE_M)) {
+                        const agl = aglAt(s.p, aAmsl + (bAmsl - aAmsl) * s.t);
+                        if (agl !== null && (min === null || agl < min.agl)) {
+                            min = { agl, p: s.p };
+                        }
                     }
-                }
-                if (min === null) continue;
-                const leg = `'${a.step}' -> '${b.step}'`;
-                if (min.agl < minAgl) {
-                    report('error', min.agl, fn_itemPath(a, 'pos'), a.step,
-                        { leg, related: [fn_itemPath(b, 'pos')] });
-                } else if (min.agl < 2 * minAgl) {
-                    report('warning', min.agl, fn_itemPath(a, 'pos'), a.step,
-                        { leg, related: [fn_itemPath(b, 'pos')] });
+                    if (min === null) continue;
+                    const leg = `'${a.step}' -> '${b.step}'`;
+                    if (min.agl < minAgl) {
+                        report('error', min.agl, fn_itemPath(a, 'pos'), a.step,
+                            { leg, related: [fn_itemPath(b, 'pos')] });
+                    } else if (min.agl < 2 * minAgl) {
+                        report('warning', min.agl, fn_itemPath(a, 'pos'), a.step,
+                            { leg, related: [fn_itemPath(b, 'pos')] });
+                    }
                 }
             }
             if (uncovered > 0) {
@@ -727,9 +752,9 @@ fn_registerRule({
         for (const track of fn_opTracks(op)) {
             if (!fn_roleFlies(op, track.role)) continue;
             const legs = legsByRole.get(track.role) ?? [];
-            for (let i = 0; i + 1 < track.items.length; ++i) {
-                if (!track.items[i + 1].breakBefore) {
-                    legs.push({ track, a: track.items[i], b: track.items[i + 1] });
+            for (const run of fn_itemRuns(track.items)) {
+                for (let i = 0; i + 1 < run.length; ++i) {
+                    legs.push({ track, a: run[i], b: run[i + 1] });
                 }
             }
             legsByRole.set(track.role, legs);
