@@ -1230,7 +1230,15 @@ class C_Modules {
           break;
 
         case js_andruavMessages.TYPE_MODULE_CLASS_GENERIC:
-          module.z = 0;
+          // AN-0124: andruav_phone carries the APK BuildConfig.VERSION_NAME -
+          // same update check as the other classes so the card can warn.
+          if (module.k === 'andruav_phone') {
+            module.z = js_siteConfig.CONST_MODULE_VERSIONS.andruav ? this.compareVersions(module.v, js_siteConfig.CONST_MODULE_VERSIONS.andruav.version) : 0;
+            module.version_info = js_siteConfig.CONST_MODULE_VERSIONS.andruav;
+            old_module = old_module || (module.z == -1);
+          } else {
+            module.z = 0;
+          }
           break;
 
         default:

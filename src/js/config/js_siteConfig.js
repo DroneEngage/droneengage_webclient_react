@@ -110,6 +110,17 @@ export let CONST_DONT_BROADCAST_GCS_LOCATION = false;
 /** Seconds a 'reject longer' reject/kick blocks a GCS for (GL-0112/0113). */
 export let CONST_UDP_REJECT_LONGER_S = 600;
 
+/**
+ * Latest known module versions, populated at runtime from public/config.json.
+ * Kept empty here; last committed values (public/config.json, ded2cf50 2026-07-17):
+ *   de:      3.10.0  url: https://cloud.ardupilot.org/downloads/RPI_Full_Images/droneengage_rpi/
+ *                    help: https://cloud.ardupilot.org/de-rpi-image-module-updater.html
+ *   fcb:     5.5.3   url/help same as "de"
+ *   andruav: 7.2.0   url: https://cloud.ardupilot.org/andruav-how-to-compile.html#apk-download
+ *                    help: https://cloud.ardupilot.org/de-rpi-image-module-updater.html
+ *   camera:  3.12.0  url/help same as "de"
+ * Code also reads keys comm, ir, snd, p2p, sdr, gpio (js_andruavUnit.js) — never committed.
+ */
 export let CONST_MODULE_VERSIONS = {
     
     };
