@@ -60,7 +60,7 @@ interface VectorCase {
     /** optional: serves marks (payload tid anchors like tid_ref) */
     serves?: WmServesMark[];
     expect: { targets: { tid: string; cls: string; pos: [number, number];
-        unc_m: number; conf: number; st: WmState;
+        unc_m: number; coarse?: boolean; conf: number; st: WmState;
         state_by?: string; veto_clock?: string;
         members: string[];
         srcs: string[] }[]; digest_input: string; digest: string };
@@ -119,6 +119,7 @@ function fn_expectTargetsEqual(actual: WmTarget[], expected: VectorCase['expect'
         expect(a.conf).toBeCloseTo(e.conf, 4);
         expect([...a.members].sort()).toEqual([...e.members].sort());
         expect([...a.srcs].sort()).toEqual([...e.srcs].sort());
+        if (e.coarse !== undefined) expect(a.coarse).toBe(e.coarse);
         if (e.state_by !== undefined) expect(a.state_by).toBe(e.state_by);
         if (e.veto_clock !== undefined) expect(a.veto_clock).toBe(e.veto_clock);
     }
@@ -172,7 +173,9 @@ describe('P4A-08 world model — hand-checked maths', () => {
             { id: 'a', cls: 'fire', t: 1, pos: [31, 35], unc_m: 10, conf: 0.5, src: 'u1' },
             { id: 'b', cls: 'fire', t: 2, pos: [31, 35.0001], unc_m: 10, conf: 0.5, src: 'u2' },
         ];
-        const [t] = fn_wmCompute(dets, []);
+        // hand-checked fusion maths wants the raw fused unc - the
+        // default config floors coarse clusters at 300 (GL-0102)
+        const [t] = fn_wmCompute(dets, [], { coarse_unc_m: 0 });
         expect(t.pos[1]).toBeCloseTo(35.00005, 6);
         expect(t.unc_m).toBeCloseTo(10 / Math.SQRT2, 2);
         expect(t.conf).toBeCloseTo(0.75, 6);

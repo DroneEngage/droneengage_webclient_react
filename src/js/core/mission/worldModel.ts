@@ -34,6 +34,13 @@ export const WM_MAX_DETECTIONS = 20000;
 export const WM_MAX_TOMBSTONES = 50000;
 /** Fused confidence cap. */
 export const WM_CONF_MAX = 0.999;
+
+/** GL-0102 (DE-0006 twin): a cluster converges with >= this many
+ *  members spanning >= this many seconds of fleet time; until then it
+ *  is coarse and its reported unc_m is floored at WM_COARSE_UNC_M. */
+export const WM_CONVERGE_MIN_MEMBERS = 3;
+export const WM_CONVERGE_MIN_SPAN_S = 30;
+export const WM_COARSE_UNC_M = 300;
 /** A cluster reports target_update when its fused position moved by more
  *  than unc_m/2 (or its membership changed). */
 export const WM_UPDATE_FACTOR = 0.5;
@@ -192,8 +199,15 @@ export interface WmTarget {
     cls: string;
     /** fused position [lat, lng] (inverse-variance weighted, ENU). */
     pos: [number, number];
-    /** fused uncertainty, metres (>= WM_MIN_UNC_M). */
+    /** fused uncertainty, metres (>= WM_MIN_UNC_M; floored at
+     *  cfg.coarse_unc_m while `coarse`). */
     unc_m: number;
+    /** GL-0102 (DE-0006 twin): the cluster has not converged yet —
+     *  fewer than cfg.converge_min_members members, or its fleet-time
+     *  span is under cfg.converge_min_span_s. While true the reported
+     *  unc_m is floored so consumers sizing a region by it do not
+     *  trust an early fused centre. */
+    coarse: boolean;
     /** fused confidence (<= WM_CONF_MAX). */
     conf: number;
     st: WmState;
@@ -215,11 +229,20 @@ export interface WmTarget {
 export interface WmConfig {
     merge_min_m: number;
     min_unc_m: number;
+    /** GL-0102 (DE-0006 twin): a cluster converges when it has at least
+     *  this many members spanning converge_min_span_s of fleet time. */
+    converge_min_members: number;
+    converge_min_span_s: number;
+    /** unc_m floor while coarse (0 disables the floor). */
+    coarse_unc_m: number;
 }
 
 export const WM_DEFAULT_CONFIG: WmConfig = {
     merge_min_m: WM_MERGE_MIN_M,
     min_unc_m: WM_MIN_UNC_M,
+    converge_min_members: WM_CONVERGE_MIN_MEMBERS,
+    converge_min_span_s: WM_CONVERGE_MIN_SPAN_S,
+    coarse_unc_m: WM_COARSE_UNC_M,
 };
 
 /** The diff two consecutive tables produce (P4A-08 outputs). Clusters are
@@ -421,6 +444,8 @@ interface WmCluster {
     pos: [number, number];
     unc_m: number;
     conf: number;
+    /** GL-0102 (DE-0006 twin): not converged yet - see WmTarget.coarse. */
+    coarse: boolean;
 }
 
 /** Fuse one cluster: ENU around the id member, weights 1/unc^2. */
@@ -441,7 +466,22 @@ function fn_fuseCluster(cls: string, members: WmDetection[], cfg: WmConfig): WmC
     const fx = sx / sw, fy = sy / sw;
     const lat = lat0 + (fy / WM_EARTH_R_M) * 180 / Math.PI;
     const lng = lng0 + (fx / (WM_EARTH_R_M * cos0)) * 180 / Math.PI;
-    const unc = Math.max(cfg.min_unc_m, Math.sqrt(1 / sw));
+    let unc = Math.max(cfg.min_unc_m, Math.sqrt(1 / sw));
+    /* GL-0102 (DE-0006 twin): converged = enough members over enough
+     *  fleet time. Until then the fused centre can sit far off truth
+     *  while the inverse-variance unc already looks small, so the
+     *  cluster is coarse and its reported unc floored (0 disables).
+     *  Members without fleet time (t 0) give a 0 span - they can never
+     *  prove convergence on their own. */
+    let coarse = members.length < cfg.converge_min_members;
+    if (!coarse) {
+        let tLo = Infinity, tHi = 0;
+        for (const m of members) {
+            if (m.t > 0) { tLo = Math.min(tLo, m.t); tHi = Math.max(tHi, m.t); }
+        }
+        coarse = (tHi - tLo) < cfg.converge_min_span_s * 1000;
+    }
+    if (coarse && cfg.coarse_unc_m > 0) unc = Math.max(unc, cfg.coarse_unc_m);
     return {
         cls: cls,
         members: members,
@@ -449,6 +489,7 @@ function fn_fuseCluster(cls: string, members: WmDetection[], cfg: WmConfig): WmC
         pos: [fn_round(lat, WM_POS_DIGITS), fn_round(lng, WM_POS_DIGITS)],
         unc_m: fn_round(unc, WM_M_DIGITS),
         conf: fn_round(Math.min(WM_CONF_MAX, 1 - prod), WM_CONF_DIGITS),
+        coarse: coarse,
     };
 }
 
@@ -620,6 +661,7 @@ export function fn_wmCompute(p_detections: WmDetection[],
             cls: c.cls,
             pos: c.pos,
             unc_m: c.unc_m,
+            coarse: c.coarse,
             conf: c.conf,
             st: st,
             state_by: state_by,
@@ -665,7 +707,11 @@ export function fn_wmDiff(p_prev: WmTarget[], p_next: WmTarget[]): WmDiff {
         const moved = fn_wmDistM(p.pos, t.pos) > t.unc_m * WM_UPDATE_FACTOR;
         const membersChanged = p.members.length !== t.members.length ||
             p.members.some((m, i) => t.members[i] !== m);
-        if (moved || membersChanged || prevTids.length > 0) diff.updated.push(t);
+        /* GL-0102 (DE-0006 twin): the reported unc moves on its own when
+         *  the coarse floor lifts or engages - consumers read a new
+         *  region size even if the centre did not move */
+        const uncChanged = p.coarse !== t.coarse || p.unc_m !== t.unc_m;
+        if (moved || membersChanged || prevTids.length > 0 || uncChanged) diff.updated.push(t);
         if (prevTids.length > 0) diff.prev_tids[t.tid] = prevTids;
         if (p.st !== t.st) diff.stateChanged.push({ target: t, from: p.st, to: t.st });
     }

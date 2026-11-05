@@ -3,7 +3,10 @@
   "comment": "P4A-08 world-model conformance vectors. Expected values are produced by the TS reference (worldModel.ts); the C++ twin must agree. digest = sha256(digest_input)[0:16].",
   "config": {
     "merge_min_m": 25,
-    "min_unc_m": 3
+    "min_unc_m": 3,
+    "converge_min_members": 3,
+    "converge_min_span_s": 30,
+    "coarse_unc_m": 300
   },
   "cases": [
     {
@@ -32,7 +35,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.8,
             "st": "candidate",
             "members": [
@@ -40,7 +43,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:1",
@@ -85,7 +90,7 @@
               31,
               35.00005
             ],
-            "unc_m": 7.07,
+            "unc_m": 300,
             "conf": 0.88,
             "st": "candidate",
             "members": [
@@ -95,7 +100,9 @@
             "srcs": [
               "u1",
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:2",
@@ -140,7 +147,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.7,
             "st": "candidate",
             "members": [
@@ -148,7 +155,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           },
           {
             "tid": "d2",
@@ -157,7 +166,7 @@
               31,
               35.01
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.6,
             "st": "candidate",
             "members": [
@@ -165,7 +174,9 @@
             ],
             "srcs": [
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:1;d2:candidate:1",
@@ -222,7 +233,7 @@
               31,
               35.0002
             ],
-            "unc_m": 5.77,
+            "unc_m": 300,
             "conf": 0.875,
             "st": "candidate",
             "members": [
@@ -233,7 +244,9 @@
             "srcs": [
               "u1",
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:3",
@@ -278,7 +291,7 @@
               31,
               35.0003
             ],
-            "unc_m": 28.28,
+            "unc_m": 300,
             "conf": 0.75,
             "st": "candidate",
             "members": [
@@ -288,7 +301,9 @@
             "srcs": [
               "u1",
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:2",
@@ -333,7 +348,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.8,
             "st": "candidate",
             "members": [
@@ -341,7 +356,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           },
           {
             "tid": "d2",
@@ -350,7 +367,7 @@
               31,
               35.00002
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.9,
             "st": "candidate",
             "members": [
@@ -358,7 +375,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:1;d2:candidate:1",
@@ -398,7 +417,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.8,
             "st": "confirmed",
             "members": [
@@ -406,7 +425,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator"
           }
         ],
         "digest_input": "d1:confirmed:1",
@@ -458,7 +479,7 @@
               31,
               35.00005
             ],
-            "unc_m": 7.07,
+            "unc_m": 300,
             "conf": 0.88,
             "st": "dismissed",
             "members": [
@@ -468,7 +489,9 @@
             "srcs": [
               "u1",
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator"
           }
         ],
         "digest_input": "d1:dismissed:2",
@@ -514,7 +537,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.8,
             "st": "dismissed",
             "members": [
@@ -522,7 +545,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator"
           }
         ],
         "digest_input": "d1:dismissed:1",
@@ -568,7 +593,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.8,
             "st": "confirmed",
             "members": [
@@ -576,7 +601,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator"
           }
         ],
         "digest_input": "d1:confirmed:1",
@@ -622,7 +649,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.8,
             "st": "candidate",
             "members": [
@@ -630,7 +657,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator"
           }
         ],
         "digest_input": "d1:candidate:1",
@@ -687,7 +716,7 @@
               31,
               35.0000267
             ],
-            "unc_m": 3,
+            "unc_m": 300,
             "conf": 0.999,
             "st": "candidate",
             "members": [
@@ -698,7 +727,9 @@
             "srcs": [
               "u1",
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:3",
@@ -743,7 +774,7 @@
               31,
               35.000025
             ],
-            "unc_m": 7.07,
+            "unc_m": 300,
             "conf": 0.999,
             "st": "candidate",
             "members": [
@@ -753,7 +784,9 @@
             "srcs": [
               "u1",
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:2",
@@ -798,7 +831,7 @@
               31,
               35.00005
             ],
-            "unc_m": 7.07,
+            "unc_m": 300,
             "conf": 0.75,
             "st": "candidate",
             "members": [
@@ -808,7 +841,9 @@
             "srcs": [
               "u1",
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d9:candidate:2",
@@ -884,7 +919,7 @@
               31,
               35.00005
             ],
-            "unc_m": 7.07,
+            "unc_m": 300,
             "conf": 0.88,
             "st": "candidate",
             "members": [
@@ -894,7 +929,9 @@
             "srcs": [
               "u1",
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           },
           {
             "tid": "d3",
@@ -903,7 +940,7 @@
               31,
               35.00005
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.9,
             "st": "candidate",
             "members": [
@@ -911,7 +948,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           },
           {
             "tid": "d4",
@@ -920,7 +959,7 @@
               31,
               35.02
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.4,
             "st": "confirmed",
             "members": [
@@ -928,7 +967,9 @@
             ],
             "srcs": [
               "u3"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator"
           }
         ],
         "digest_input": "d1:candidate:2;d3:candidate:1;d4:confirmed:1",
@@ -985,7 +1026,7 @@
               31,
               35.00005
             ],
-            "unc_m": 5.77,
+            "unc_m": 300,
             "conf": 0.936,
             "st": "candidate",
             "members": [
@@ -997,7 +1038,9 @@
               "u1",
               "u2",
               "u3"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "m5:candidate:3",
@@ -1063,7 +1106,7 @@
               31,
               35.00003
             ],
-            "unc_m": 7.07,
+            "unc_m": 300,
             "conf": 0.84,
             "st": "dismissed",
             "members": [
@@ -1073,7 +1116,9 @@
             "srcs": [
               "u1",
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator"
           }
         ],
         "digest_input": "n1:dismissed:2",
@@ -1128,7 +1173,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.6,
             "st": "confirmed",
             "members": [
@@ -1136,7 +1181,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator"
           }
         ],
         "digest_input": "a:confirmed:1",
@@ -1177,7 +1224,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.6,
             "st": "candidate",
             "members": [
@@ -1185,7 +1232,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "a:candidate:1",
@@ -1233,7 +1282,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.6,
             "st": "dismissed",
             "members": [
@@ -1241,7 +1290,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator"
           }
         ],
         "digest_input": "a:dismissed:1",
@@ -1289,7 +1340,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.6,
             "st": "dismissed",
             "members": [
@@ -1297,7 +1348,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator"
           }
         ],
         "digest_input": "a:dismissed:1",
@@ -1335,7 +1388,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.2,
             "st": "confirmed",
             "state_by": "auto",
@@ -1345,7 +1398,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:confirmed:1",
@@ -1396,7 +1450,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.3,
             "st": "candidate",
             "state_by": "auto",
@@ -1406,7 +1460,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           },
           {
             "tid": "d2",
@@ -1415,7 +1470,7 @@
               32,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.8,
             "st": "confirmed",
             "state_by": "auto",
@@ -1425,7 +1480,8 @@
             ],
             "srcs": [
               "u2"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:candidate:1;d2:confirmed:1",
@@ -1463,7 +1519,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.95,
             "st": "candidate",
             "state_by": "operator_confirm",
@@ -1473,7 +1529,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:candidate:1",
@@ -1525,7 +1582,7 @@
               31,
               35.0002
             ],
-            "unc_m": 21.21,
+            "unc_m": 300,
             "conf": 0.75,
             "st": "confirmed",
             "state_by": "k_sources_within",
@@ -1537,7 +1594,8 @@
             "srcs": [
               "copter1",
               "static1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:confirmed:2",
@@ -1589,7 +1647,7 @@
               31,
               35.0002
             ],
-            "unc_m": 21.21,
+            "unc_m": 300,
             "conf": 0.75,
             "st": "candidate",
             "state_by": "k_sources_within",
@@ -1600,7 +1658,8 @@
             ],
             "srcs": [
               "copter1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:candidate:2",
@@ -1652,7 +1711,7 @@
               31,
               35.0002
             ],
-            "unc_m": 21.21,
+            "unc_m": 300,
             "conf": 0.75,
             "st": "candidate",
             "state_by": "k_sources_within",
@@ -1664,7 +1723,8 @@
             "srcs": [
               "copter1",
               "static1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:candidate:2",
@@ -1708,7 +1768,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "candidate",
             "state_by": "auto_with_veto",
@@ -1718,7 +1778,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:candidate:1",
@@ -1762,7 +1823,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "confirmed",
             "state_by": "auto_with_veto",
@@ -1772,7 +1833,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:confirmed:1",
@@ -1816,7 +1878,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "candidate",
             "state_by": "auto_with_veto",
@@ -1826,7 +1888,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:candidate:1",
@@ -1870,7 +1933,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "confirmed",
             "state_by": "auto_with_veto",
@@ -1880,7 +1943,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:confirmed:1",
@@ -1924,7 +1988,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "confirmed",
             "state_by": "auto_with_veto",
@@ -1934,7 +1998,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:confirmed:1",
@@ -1979,7 +2044,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.9,
             "st": "dismissed",
             "state_by": "operator",
@@ -1989,7 +2054,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:dismissed:1",
@@ -2038,7 +2104,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "served",
             "state_by": "serves",
@@ -2048,7 +2114,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:served:1",
@@ -2097,7 +2164,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "dismissed",
             "state_by": "operator",
@@ -2107,7 +2174,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:dismissed:1",
@@ -2156,7 +2224,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "served",
             "state_by": "serves",
@@ -2166,7 +2234,8 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true
           }
         ],
         "digest_input": "d1:served:1",
@@ -2223,7 +2292,7 @@
               31.00009,
               35
             ],
-            "unc_m": 8,
+            "unc_m": 300,
             "conf": 0.8,
             "st": "candidate",
             "members": [
@@ -2231,7 +2300,9 @@
             ],
             "srcs": [
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d2:candidate:1",
@@ -2278,7 +2349,7 @@
               31,
               35
             ],
-            "unc_m": 50,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "candidate",
             "members": [
@@ -2286,7 +2357,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           },
           {
             "tid": "d2",
@@ -2295,7 +2368,7 @@
               31.001,
               35
             ],
-            "unc_m": 50,
+            "unc_m": 300,
             "conf": 0.7,
             "st": "candidate",
             "members": [
@@ -2303,7 +2376,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:1;d2:candidate:1",
@@ -2339,7 +2414,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.9,
             "st": "candidate",
             "members": [
@@ -2347,7 +2422,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:1",
@@ -2385,7 +2462,7 @@
               31,
               35
             ],
-            "unc_m": 50,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "candidate",
             "members": [
@@ -2393,7 +2470,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:1",
@@ -2457,7 +2536,7 @@
               31,
               35
             ],
-            "unc_m": 50,
+            "unc_m": 300,
             "conf": 0.5,
             "st": "candidate",
             "members": [
@@ -2465,7 +2544,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:1",
@@ -2512,7 +2593,7 @@
               31,
               35.00016
             ],
-            "unc_m": 7.07,
+            "unc_m": 300,
             "conf": 0.88,
             "st": "candidate",
             "members": [
@@ -2521,7 +2602,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:2",
@@ -2568,7 +2651,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.7,
             "st": "candidate",
             "members": [
@@ -2576,7 +2659,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           },
           {
             "tid": "d2",
@@ -2585,7 +2670,7 @@
               31,
               35.00002
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.8,
             "st": "candidate",
             "members": [
@@ -2593,7 +2678,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:1;d2:candidate:1",
@@ -2640,7 +2727,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.7,
             "st": "candidate",
             "members": [
@@ -2648,7 +2735,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           },
           {
             "tid": "d2",
@@ -2657,7 +2746,7 @@
               31,
               35.0001
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.6,
             "st": "candidate",
             "members": [
@@ -2665,7 +2754,9 @@
             ],
             "srcs": [
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:1;d2:candidate:1",
@@ -2711,7 +2802,7 @@
               31,
               35.00005
             ],
-            "unc_m": 7.07,
+            "unc_m": 300,
             "conf": 0.88,
             "st": "candidate",
             "members": [
@@ -2721,7 +2812,9 @@
             "srcs": [
               "u1",
               "u2"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:2",
@@ -2776,7 +2869,7 @@
               31,
               35.00016
             ],
-            "unc_m": 7.07,
+            "unc_m": 300,
             "conf": 0.92,
             "st": "candidate",
             "members": [
@@ -2785,7 +2878,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:2",
@@ -2832,7 +2927,7 @@
               31,
               35
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.7,
             "st": "candidate",
             "members": [
@@ -2840,7 +2935,9 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           },
           {
             "tid": "d2",
@@ -2849,7 +2946,7 @@
               31,
               35.00032
             ],
-            "unc_m": 10,
+            "unc_m": 300,
             "conf": 0.6,
             "st": "candidate",
             "members": [
@@ -2857,11 +2954,155 @@
             ],
             "srcs": [
               "u1"
-            ]
+            ],
+            "coarse": true,
+            "state_by": "operator_confirm"
           }
         ],
         "digest_input": "d1:candidate:1;d2:candidate:1",
         "digest": "a306274c9266a44e"
+      }
+    },
+    {
+      "name": "GL-0102: three members over 39s converge - raw unc, not floored",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 20000,
+          "pos": [
+            31,
+            35.0001
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u2"
+        },
+        {
+          "id": "d3",
+          "cls": "fire",
+          "t": 40000,
+          "pos": [
+            31,
+            35.0002
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u3"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.0001
+            ],
+            "unc_m": 5.77,
+            "coarse": false,
+            "conf": 0.992,
+            "st": "candidate",
+            "state_by": "operator_confirm",
+            "members": [
+              "d1",
+              "d2",
+              "d3"
+            ],
+            "srcs": [
+              "u1",
+              "u2",
+              "u3"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:3",
+        "digest": "b0a4863f5e37a73e"
+      }
+    },
+    {
+      "name": "GL-0102: three members inside 30s stay coarse - floored",
+      "detections": [
+        {
+          "id": "d1",
+          "cls": "fire",
+          "t": 1000,
+          "pos": [
+            31,
+            35
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u1"
+        },
+        {
+          "id": "d2",
+          "cls": "fire",
+          "t": 20000,
+          "pos": [
+            31,
+            35.0001
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u2"
+        },
+        {
+          "id": "d3",
+          "cls": "fire",
+          "t": 29000,
+          "pos": [
+            31,
+            35.0002
+          ],
+          "unc_m": 10,
+          "conf": 0.8,
+          "src": "u3"
+        }
+      ],
+      "decisions": [],
+      "expect": {
+        "targets": [
+          {
+            "tid": "d1",
+            "cls": "fire",
+            "pos": [
+              31,
+              35.0001
+            ],
+            "unc_m": 300,
+            "coarse": true,
+            "conf": 0.992,
+            "st": "candidate",
+            "state_by": "operator_confirm",
+            "members": [
+              "d1",
+              "d2",
+              "d3"
+            ],
+            "srcs": [
+              "u1",
+              "u2",
+              "u3"
+            ]
+          }
+        ],
+        "digest_input": "d1:candidate:3",
+        "digest": "b0a4863f5e37a73e"
       }
     }
   ]

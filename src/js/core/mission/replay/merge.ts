@@ -1071,6 +1071,9 @@ export function fn_replayRun(p_model: ReplayModel, p_t_ms: number): RunState {
             cls: t.cls,
             pos: pos ?? [0, 0],
             unc_m: 50,
+            // replay-synthesised row: convergence is unknown - report
+            // coarse so readers do not trust the synthetic unc
+            coarse: true,
             conf: 0.5,
             st: (st !== null ? st.st : 'candidate') as WmTarget['st'],
             state_by: st !== null ? st.by : '',
