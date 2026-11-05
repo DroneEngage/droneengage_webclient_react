@@ -864,3 +864,48 @@ describe('ClssFlowActions — action inspector on flight missions (MP-0375)', ()
         expect(fn_with()).toEqual({ count: 1 });
     });
 });
+
+describe('ClssFlowView — hidden roles stay in sync with the document (MP-0402)', () => {
+    /* a role with no phase/fence references so deleteRole validates */
+    const DOC_PRUNE = {
+        fileType: 'de_operation', schema: 'de.operation/2', op: 'prune',
+        roles: { solo: { count: 1, vehicle: 'copter' }, spare: { count: 1, vehicle: 'copter' } },
+        events: { 'mark.hit': {} },
+        missions: {
+            solo: { m1: { trigger: 'op.start', end: 'hold',
+                    steps: [{ id: 'w', nav: 'wp', pos: [30, 31, 40] }] } },
+            spare: { m2: { trigger: { event: 'mark.hit' }, end: 'hold',
+                    steps: [{ id: 'w', nav: 'wp', pos: [30, 31, 40] }] } },
+        },
+    };
+    const fn_hide = (view, role) => act(() => {
+        view.querySelector(`[data-role="lane-header"][data-lane-role="${role}"] [data-role="lane-hide"]`)
+            .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    const fn_restored = (view, role) =>
+        view.querySelector(`[data-role="lane-restore"][data-lane-role="${role}"]`);
+
+    test('a deleted-then-recreated role does not start hidden', () => {
+        const { view } = renderFlow();
+        fn_loadExpanded(view, DOC_PRUNE);
+        fn_hide(view, 'spare');
+        expect(fn_restored(view, 'spare')).not.toBeNull();
+        act(() => { js_opStore.fn_dispatch({ type: 'deleteRole', role: 'spare' }); });
+        expect(js_opStore.fn_getSnapshot().op.roles.spare).toBeUndefined();
+        expect(fn_restored(view, 'spare')).toBeNull();
+        act(() => {
+            js_opStore.fn_dispatch({ type: 'setRoleField', role: 'spare', field: 'count', value: 1 });
+        });
+        expect(fn_restored(view, 'spare')).toBeNull();
+    });
+
+    test('a renamed hidden role stays hidden under the new name', () => {
+        const { view } = renderFlow();
+        fn_loadExpanded(view, DOC_PRUNE);
+        fn_hide(view, 'spare');
+        expect(fn_restored(view, 'spare')).not.toBeNull();
+        act(() => { js_operation.fn_renameRole('spare', 'recon'); });
+        expect(fn_restored(view, 'spare')).toBeNull();
+        expect(fn_restored(view, 'recon')).not.toBeNull();
+    });
+});

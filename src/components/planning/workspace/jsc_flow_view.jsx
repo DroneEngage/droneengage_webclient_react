@@ -488,6 +488,35 @@ export function ClssFlowView(p_props) {
     }, [c_op, c_state.history]);
     const m_gridRef = useRef(null);
 
+    /* MP-0402 — the hidden set is keyed by role name; a role deleted or
+     * renamed off the lane header (undo/redo, another editor) would leave
+     * a stale name that hides a later same-named role. Prune names that
+     * are no longer roles, and carry a one-for-one rename to the new
+     * name. */
+    const m_roleNamesRef = useRef(new Set(Object.keys(c_op?.roles ?? {})));
+    useLayoutEffect(() => {
+        const c_now = new Set(Object.keys(c_op?.roles ?? {}));
+        const c_prev = m_roleNamesRef.current;
+        m_roleNamesRef.current = c_now;
+        const c_dropped = [...c_prev].filter((r) => !c_now.has(r));
+        const c_added = [...c_now].filter((r) => !c_prev.has(r));
+        if (c_dropped.length === 0 && c_added.length === 0) return;
+        setHiddenRoles((p) => {
+            let c_next = null;
+            const fn_mut = () => (c_next = c_next ?? new Set(p));
+            for (const r of c_dropped) {
+                if (p.has(r)) {
+                    fn_mut().delete(r);
+                    if (c_dropped.length === 1 && c_added.length === 1) {
+                        // rename through any route — keep it hidden
+                        c_next.add(c_added[0]);
+                    }
+                }
+            }
+            return c_next ?? p;
+        });
+    }, [c_op]);
+
     /* ---------------- TASK-SG-03 — the running-plan offer ---------------- */
 
     const c_runTick = useRunStore();   // SG-08 — each flush re-folds the overlay
