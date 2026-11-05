@@ -11,6 +11,7 @@ import { subscribeUnitField } from '../../../js/store/unitStore.js';
 import * as js_andruavMessages from '../../../js/protocol/messages/js_andruavMessages'
 
 import {ClssCtrlGPIO_Port} from './jsc_ctrl_gpio_port.jsx'
+import {ClssCtrlGPIO_WellKnown} from './jsc_ctrl_gpio_wellknown.jsx'
 
 export class ClssCtrlGPIO extends React.Component {
     constructor(props)
@@ -143,8 +144,10 @@ export class ClssCtrlGPIO extends React.Component {
 
         return (
             <div key={v_andruavUnit.getPartyID() + "_ctl_gpio"} className={this.props.className}>
-                
-                
+
+
+                <ClssCtrlGPIO_WellKnown p_unit={v_andruavUnit} />
+
                 {gpios_buttons}
 
                 <div key={v_andruavUnit.getPartyID() + 'gpio_3'} className='row css_margin_zero padding_zero '>

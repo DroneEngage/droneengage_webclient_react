@@ -816,8 +816,21 @@ export const  CONST_DEPILOT_OP_MISSION_HOLD = 5;    // a mission-plan pinned hol
 export const  CONST_DEPILOT_OP_IDLE = 999;          // IDLE
 
 
-// GPIO Reserved Names
+// GPIO Reserved Names — mission_planner/PROTOCOL.md "GPIO well-known names" registry
 export const GPIO_CAMERA_FLASH_NAME = 'camera_flash';
+export const GPIO_FLASH_STROBE_NAME = 'flash_strobe';
+export const GPIO_SCREEN_FLASH_NAME = 'screen_flash';
+export const GPIO_VIBRATE_NAME = 'vibrate';
+
+// GPIO pin modes — the PIN_MODE list in C_GPIO.addGPIO (js_andruavUnit.js)
+export const CONST_GPIO_PIN_MODE_OUTPUT = 1;
+export const CONST_GPIO_PIN_MODE_PWM_OUTPUT = 2;
+// GPIO types — a SYSTEM pin is module-owned: no status event, no operator write surface
+export const CONST_GPIO_TYPE_SYSTEM = 1;
+// GPIO PWM write — "v" is the frequency in Hz, "d" the duty 0..1024.
+// The module parser drops a PWM PORT_WRITE that has no "d" (gpio_parser.cpp).
+export const CONST_GPIO_PWM_FULL_DUTY = 1024;
+export const CONST_GPIO_PWM_DEFAULT_FREQ = 100; // Hz, used when the pin reports no frequency yet
 
 export const message_names = {
   1002: "GPS - 1002",

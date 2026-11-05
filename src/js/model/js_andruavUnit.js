@@ -959,9 +959,11 @@ class C_GPIO {
   }
 
   /**
-   * 
+   *
    * @param {*} name gpio name
    * @returns {Array} - An array of GPIO objects with the specified name.
+   * Well-known pin names are lowercase (mission_planner/PROTOCOL.md):
+   * the compare is done in lowercase on both sides, never an error.
    */
   getGPIOByName(name) {
     if (typeof name !== 'string') {
@@ -969,14 +971,53 @@ class C_GPIO {
       return []; // Return an empty array for invalid input
     }
 
+    const wanted_name = name.toLowerCase();
     const foundGpios = [];
     for (const key in this.m_gpios) {
-      if (this.m_gpios.hasOwnProperty(key) && this.m_gpios[key].pin_name === name) {
+      const pin_name = this.m_gpios[key].pin_name;
+      if (this.m_gpios.hasOwnProperty(key) && (typeof pin_name === 'string') && (pin_name.toLowerCase() === wanted_name)) {
         foundGpios.push(this.m_gpios[key]);
       }
     }
 
     return foundGpios; // Return an array of all GPIO objects with the given name
+  }
+
+  /**
+   * The "on" state of one reported pin. A digital output is on at
+   * pin_value 1; a PWM pin is on while its duty width is nonzero
+   * (pwm_width, wire field "d" of the 6520 status).
+   */
+  isGPIOOn(gpio_obj) {
+    if ((gpio_obj === null) || (gpio_obj === undefined)) return false;
+    if (gpio_obj.pin_mode === js_andruavMessages.CONST_GPIO_PIN_MODE_PWM_OUTPUT) {
+      return (gpio_obj.pwm_width > 0);
+    }
+    return (gpio_obj.pin_value === 1);
+  }
+
+  /**
+   * Operator on/off write to one reported pin. A PWM pin needs "d" in
+   * the wire message - the module parser drops a PWM write that has no
+   * "d" (gpio_parser.cpp). "on" reuses the pin's live frequency and duty
+   * when set, else full duty at the default frequency; "off" is v:0,
+   * which every implementation reads as "off" (rpi_gpio writePWM, the
+   * phone's hz > 0 check).
+   */
+  writeGPIOOnOff(gpio_obj, p_on) {
+    const c_facade = js_session.fn_getAndruavFacade();
+    if (gpio_obj.pin_mode === js_andruavMessages.CONST_GPIO_PIN_MODE_PWM_OUTPUT) {
+      const freq = (p_on === true)
+        ? ((gpio_obj.pin_value > 0) ? gpio_obj.pin_value : js_andruavMessages.CONST_GPIO_PWM_DEFAULT_FREQ)
+        : 0;
+      const duty = (p_on === true)
+        ? ((gpio_obj.pwm_width > 0) ? gpio_obj.pwm_width : js_andruavMessages.CONST_GPIO_PWM_FULL_DUTY)
+        : 0;
+      c_facade.API_writeGPIO_PWM(this.m_parent, gpio_obj.pin_module_key, gpio_obj.pin_number, freq, duty);
+    }
+    else {
+      c_facade.API_writeGPIO(this.m_parent, gpio_obj.pin_module_key, gpio_obj.pin_number, (p_on === true) ? 1 : 0);
+    }
   }
 }
 

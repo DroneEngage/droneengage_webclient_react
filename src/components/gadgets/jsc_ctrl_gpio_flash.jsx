@@ -1,15 +1,23 @@
 import React, { useState } from 'react';
-import * as js_session from '../../js/state/session.js';
 
 import { useUnitField } from '../../js/hooks/useUnitField.js'
 import * as js_andruavMessages from '../../js/protocol/messages/js_andruavMessages'
+import { fn_isWritablePin } from '../modules/gpio/jsc_ctrl_gpio_wellknown.jsx'
 
 
-function fn_isGPIOFlashAllON(gpio_flash) {
+/**
+ * Writable pins of one name: digital and PWM outputs, never SYSTEM pins
+ * (module-owned, no operator write surface).
+ */
+function fn_writablePins(p_unit, p_pin_name) {
+    return p_unit.m_GPIOs.getGPIOByName(p_pin_name).filter(element => fn_isWritablePin(element));
+}
+
+function fn_isGPIOFlashAllON(p_unit, gpio_flash) {
     let count = 0;
 
     gpio_flash.forEach(element => {
-        if (element.pin_value === 1) {
+        if (p_unit.m_GPIOs.isGPIOOn(element) === true) {
             count++;
         }
     });
@@ -30,12 +38,14 @@ export default function ClssCtrlGPIO_Flash({ id, className, title, p_unit }) {
     useUnitField(p_unit?.getPartyID(), 'm_GPIOs.m_gpios');
 
     const fnl_gpioFlashOnOff = (e) => {
-        const gpio_flash = p_unit.m_GPIOs.getGPIOByName(js_andruavMessages.GPIO_CAMERA_FLASH_NAME);
+        const gpio_flash = fn_writablePins(p_unit, js_andruavMessages.GPIO_CAMERA_FLASH_NAME);
         if (gpio_flash.length === 0) return; // matches original: only enabled once at least one GPIO exists
 
-        const target_status = fn_isGPIOFlashAllON(gpio_flash) ? 0 : 1;
+        const target_on = !fn_isGPIOFlashAllON(p_unit, gpio_flash);
         gpio_flash.forEach(element => {
-            js_session.fn_getAndruavFacade().API_writeGPIO(p_unit, element.pin_module_key, element.pin_number, target_status);
+            // PWM-mode pins need "d" in the wire message - the parser
+            // drops a PWM write with no "d" (gpio_parser.cpp).
+            p_unit.m_GPIOs.writeGPIOOnOff(element, target_on);
         });
     };
 
@@ -45,10 +55,10 @@ export default function ClssCtrlGPIO_Flash({ id, className, title, p_unit }) {
 
     let css_flashGPIO = ' bi bi-sun ';
 
-    const gpio_flash = p_unit.m_GPIOs.getGPIOByName(js_andruavMessages.GPIO_CAMERA_FLASH_NAME);
+    const gpio_flash = fn_writablePins(p_unit, js_andruavMessages.GPIO_CAMERA_FLASH_NAME);
 
     if (gpio_flash.length > 0) {
-        if (fn_isGPIOFlashAllON(gpio_flash) === true) {
+        if (fn_isGPIOFlashAllON(p_unit, gpio_flash) === true) {
             css_flashGPIO = " bi bi-sun-fill text-danger cursor_hand ";
         }
         else {
