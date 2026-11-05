@@ -18,6 +18,14 @@ import ClssCtrlDroneIMU from '../jsc_unit_control_imu.jsx';
 import * as js_preferences from '../../../js/state/preferences.js';
 import { js_localStorage } from '../../../js/state/js_localStorage.js';
 
+/* WC-0038 — the udp proxy telemetry gadget (GL-0111) queries the
+ * facade from a mount effect; this suite has no live facade, so give
+ * it a stub instead of the null the unconnected session returns. */
+jest.mock('../../../js/state/session.js', () => ({
+    ...jest.requireActual('../../../js/state/session.js'),
+    fn_getAndruavFacade: () => ({ API_udpProxyPeerRequest: () => {} }),
+}));
+
 function makeUnit(sv) {
     const u = new CAndruavUnitObject();
     u.init();
