@@ -244,12 +244,22 @@ test('the control shows the current GCS ip and port', () => {
 test('Change port asks for confirmation, sends change_port, and shows the new port', () => {
     const confirm_mock = jest.fn(() => true);
     globalThis.confirm = confirm_mock;
-    mock_fields['m_Telemetry.m_udpProxy_socket2'] = { address: 'relay.test', port: 48001 };
-    const { container } = fn_render();
+    // the control still shows the pre-move port - the new one only
+    // arrives with the 'changed' message after the click
+    mock_fields['m_Telemetry.m_udpProxy_socket2'] = { address: 'relay.test', port: 47000 };
+    const { container, root } = fn_render();
+    expect(container.querySelector('#udpproxy_socket2_port').textContent).toContain('47000');
     fn_click(container.querySelector('#udpproxy_gcs_change_port'));
     expect(confirm_mock).toHaveBeenCalled();
     expect(mock_sent.some((s) => s.act === 'change_port')).toBe(true);
+
+    // the relay answers with 'changed': socket2 now carries the new port
+    act(() => {
+        mock_fields['m_Telemetry.m_udpProxy_socket2'] = { address: 'relay.test', port: 48001 };
+        root.render(<ClssCtrlUDPPoxyTelemetry p_unit={UNIT} />);
+    });
     expect(container.querySelector('#udpproxy_socket2_port').textContent).toContain('48001');
+    expect(container.querySelector('#udpproxy_socket2_port').textContent).not.toContain('47000');
 
     // declining the confirm sends nothing
     mock_sent.length = 0;
