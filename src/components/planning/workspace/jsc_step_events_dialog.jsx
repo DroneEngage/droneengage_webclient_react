@@ -169,8 +169,19 @@ export function ClssStepEventsDialog(p_props) {
         setGuard(null);
         fn_row(p_i, { ...c_actions[p_i], do: p_do });
     };
-    const fn_add = () => fn_change([...c_actions,
-        { on: (c_allowReached || c_laneMode) ? 'reached' : 'start', do: c_picker[0] ?? '' }]);
+    /* DE-0076 — the Add button gets the same payload guard as the
+     * select: a payload.* first choice on a non-hold step explains
+     * instead of writing what the supervisor refuses. */
+    const fn_add = () => {
+        const c_do = c_picker[0] ?? '';
+        if (c_do.split('.')[0] === 'payload' && !c_holdAnchor) {
+            setGuard({ row: 'add', action: c_do });
+            return;
+        }
+        setGuard(null);
+        fn_change([...c_actions,
+            { on: (c_allowReached || c_laneMode) ? 'reached' : 'start', do: c_do }]);
+    };
     /** an emptied `with` drops the key instead of storing {}. */
     const fn_setWith = (p_i, p_w) => {
         const c_a = { ...c_actions[p_i] };
@@ -290,6 +301,11 @@ export function ClssStepEventsDialog(p_props) {
                             disabled={c_picker.length === 0 || c_actions.length >= c_maxActions}
                             onClick={fn_add}>
                             {fn_T('stepActionAdd', 'Add an action')}</button>
+                        {m_guard !== null && m_guard.row === 'add' && (
+                            <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
+                                data-role="step-action-payload-warn-add">
+                                {fn_T('stepPayloadHold', "'{{action}}' needs operator approval — an approval-gated action can only sit on a timed hold (a loiter step with a time).", { action: m_guard.action })}
+                            </div>)}
                     </div>
 
                     {c_emits !== undefined && (

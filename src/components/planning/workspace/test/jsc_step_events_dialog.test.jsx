@@ -260,6 +260,28 @@ describe('ClssStepEventsDialog — guards (MP-0416)', () => {
         expect(m_view.querySelector('[data-role="step-action-payload-warn-0"]')).toBeNull();
     });
 
+    test('DE-0076: Add with payload first in the picker explains and writes nothing', () => {
+        fn_render({
+            p_step: { id: 'w1', nav: 'wp', actions: [] },
+            p_actions: ['payload.release', 'camera.capture'],
+        });
+        fn_click(m_view.querySelector('[data-role="step-action-add"]'));
+        expect(m_changes).toHaveLength(0);
+        const c_warn = m_view.querySelector('[data-role="step-action-payload-warn-add"]');
+        expect(c_warn).not.toBeNull();
+        expect(c_warn.textContent).toContain('payload.release');
+    });
+
+    test('DE-0076: Add with payload first on a timed loiter still adds it', () => {
+        fn_render({
+            p_step: { id: 'l', nav: 'loiter', pos: [30, 31, 40], time: 10, actions: [] },
+            p_actions: ['payload.release', 'camera.capture'],
+        });
+        fn_click(m_view.querySelector('[data-role="step-action-add"]'));
+        expect(m_changes.pop()).toEqual([{ on: 'reached', do: 'payload.release' }]);
+        expect(m_view.querySelector('[data-role="step-action-payload-warn-add"]')).toBeNull();
+    });
+
     test('a sensor mission sharing the namespace is named, and the choice still writes', () => {
         fn_render({
             p_step: { id: 'w1', nav: 'wp', actions: ACTIONS },
