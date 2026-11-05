@@ -33,7 +33,6 @@ import { ClssCtrlArdupilotFlightController } from '../flight_controllers/jsc_ctr
 import { ClssCtrlPx4FlightControl } from '../flight_controllers/jsc_ctrl_px4_flightControl.jsx'
 import { ClssCtrlAUDIO } from '../gadgets/jsc_ctrl_audio.jsx'
 import { ClssCtrlTelnet } from '../modules/telnet/jsc_ctrl_telnet.jsx'
-import { ClssCtrlAndruavCtrl } from '../modules/andruav/jsc_ctrl_andruav_ctrl.jsx'
 import ClssCtrlDroneIMU from './jsc_unit_control_imu.jsx'
 import { ClssAndruavUnitBase } from './jsc_unit_control_base.jsx'
 import ClssCtrlUnitMainBar from './jsc_ctrl_unit_main_bar.jsx'
@@ -337,12 +336,6 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
             </li>);
         }
 
-        if (v_andruavUnit.fn_isAndruav() === true) {
-            container_tabs.push(<li key={v_andruavUnit.getPartyID() + 'li6ctrl'} className="nav-item">
-                <a className="nav-link user-select-none bi bi-sliders txt-theme-aware " data-bs-toggle="tab" href={"#andruavctrl" + v_andruavUnit.getPartyID()} title='Andruav Ctrl'></a>
-            </li>);
-        }
-
         // TASK-P2-12: Supervisor panel — v2 engine only; a v1 unit never
         // reports m_Supervisor so the tab stays hidden (not module-gated:
         // the supervisor lives in de_comm, not in the module list).
@@ -436,12 +429,6 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
             </div>);
         }
 
-        if (v_andruavUnit.fn_isAndruav() === true) {
-            container_controls.push(<div key={v_andruavUnit.getPartyID() + 'myTabClssCtrlAndruavCtrl'} className="tab-pane fade pt-2" id={"andruavctrl" + v_andruavUnit.getPartyID()}>
-                <ClssCtrlAndruavCtrl p_unit={v_andruavUnit} />
-            </div>);
-        }
-
         // TASK-P2-12: Supervisor panel (v2 only — see the tab gate above).
         if (v_andruavUnit.m_Supervisor !== null && v_andruavUnit.m_Supervisor !== undefined
             && v_andruavUnit.m_Supervisor.eng === 'v2'
@@ -507,25 +494,12 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
     }
 
 
-    fn_connectToFCB (p_andruavUnit)
-    {
-        if (p_andruavUnit === null || p_andruavUnit === undefined) return;
-        if (js_session.fn_getAndruavFacade() === null || js_session.fn_getAndruavFacade() === undefined) return;
-        js_session.fn_getAndruavFacade().API_connectToFCB(p_andruavUnit);
-    }
-
-
     renderControl(p_andruavUnit) {
 
         if (p_andruavUnit.m_useFCBIMU !== true) {
-            const isAndruav = p_andruavUnit.fn_isAndruav();
             return (
                 <div id='ctrl_k' className='text-center'>
-                    <p
-                        className={"text-warning bg-black user-select-none bi bi-exclamation-diamond" + (isAndruav ? " cursor_hand" : "")}
-                        title={isAndruav ? "Click to connect to FCB if not active" : ""}
-                        onClick={isAndruav ? () => this.fn_connectToFCB(p_andruavUnit) : undefined}
-                    >
+                    <p className="text-warning bg-black user-select-none bi bi-exclamation-diamond">
                         &nbsp;Flight Control Board is not Connected
                     </p>
                 </div>

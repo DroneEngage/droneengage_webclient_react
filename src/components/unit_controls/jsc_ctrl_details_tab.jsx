@@ -48,7 +48,11 @@ class ClssCtrlUnitDetails extends React.Component {
         // subscription covers all three displayed message-accounting fields.
         const partyId = this.props.p_unit?.getPartyID();
         if (partyId) {
-            const fields = ['m_Messages.m_received_msg', 'm_modules.m_list', 'm_Video.m_total_transfer_bytes', 'm_Capabilities', 'm_cpu'];
+            // 'm_SignalStatus.m_mobile' mounts the phone-signal block
+            // (ClssAndruavExtraData) the first time a CommSignalsStatus
+            // message arrives; the block itself subscribes to the level/
+            // type/operator fields it renders.
+            const fields = ['m_Messages.m_received_msg', 'm_modules.m_list', 'm_Video.m_total_transfer_bytes', 'm_Capabilities', 'm_cpu', 'm_SignalStatus.m_mobile'];
             for (const fp of fields) {
                 this.m_unsubs.push(subscribeUnitField(partyId, fp, () => this.fn_refresh()));
             }
@@ -239,8 +243,10 @@ class ClssCtrlUnitDetails extends React.Component {
         let module_version = [];
 
         //module_version.push(<span key={this.key + 'set_andruav'}>Andruav</span>);
+        // AN-0124: the label follows the andruav_phone module in the 1004
+        // m1 list — a native phone registers it, a Pi/other DE unit does not.
         const mainModule = {
-            i: (v_andruavUnit.fn_getIsDE() === false) ? 'Andruav' : 'Drone Engage',  // e.g., "Andruav Core" – add 'main_module' to your i18n keys
+            i: (v_andruavUnit.m_modules.getModuleByKey('andruav_phone') !== null) ? 'Andruav' : 'Drone Engage',  // e.g., "Andruav Core" – add 'main_module' to your i18n keys
             v: v_andruavUnit.fn_getVersion(),
             d: false,  // Assume m_isConnected exists; fallback: Date.now() - new Date(v_andruavUnit.m_Messages.m_lastActiveTime) > 30000
             z: 0,
@@ -428,7 +434,10 @@ class ClssCtrlUnitDetails extends React.Component {
                         </p>
                     </div>
                 </div>
-                {v_andruavUnit.fn_isAndruav() && (
+                {/* AN-0124: gate on the signal data itself — reduce.ts sets
+                    m_SignalStatus.m_mobile when a CommSignalsStatus message
+                    arrives, so a phone shows the block and other units do not. */}
+                {v_andruavUnit.m_SignalStatus.m_mobile === true && (
                     <ClssAndruavExtraData key={this.key + 'extra_data'} p_unit={v_andruavUnit} t={t} />
                 )}
                 {typeof v_andruavUnit.m_cpu?.usage === 'number' && (

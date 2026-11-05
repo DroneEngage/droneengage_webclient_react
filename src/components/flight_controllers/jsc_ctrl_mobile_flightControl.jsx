@@ -105,13 +105,6 @@ export class ClssCtrlMobileFlightControl extends React.Component {
         return this.hlp_canConnect() && !this.hlp_isBlocked() && js_andruavAuth.fn_do_canControlModes();
     }
 
-    fn_connectToFCB (p_andruavUnit)
-    {
-        if (p_andruavUnit === null || p_andruavUnit === undefined) return;
-        if (js_session.fn_getAndruavFacade() === null || js_session.fn_getAndruavFacade() === undefined) return;
-        js_session.fn_getAndruavFacade().API_connectToFCB(p_andruavUnit);
-    }
-
     hlp_getMobileButtonStyles (p_andruavUnit)
 	{
 	    let res = {};
@@ -359,14 +352,9 @@ export class ClssCtrlMobileFlightControl extends React.Component {
         if (p_andruavUnit === null || p_andruavUnit === undefined) return null;
 
         if (p_andruavUnit.m_useFCBIMU !== true) {
-            const isAndruav = p_andruavUnit.fn_isAndruav();
             return (
                 <div className="mobile-actions">
-                    <p
-                        className={"mobile-fcb-not-connected" + (isAndruav ? " cursor_hand" : "")}
-                        title={isAndruav ? "Click to connect to FCB if not active" : ""}
-                        onClick={isAndruav ? () => this.fn_connectToFCB(p_andruavUnit) : undefined}
-                    >
+                    <p className="mobile-fcb-not-connected">
                         <i className="bi bi-exclamation-diamond" /> Flight Control Board is not Connected
                     </p>
                 </div>

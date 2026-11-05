@@ -81,8 +81,9 @@ const ClssMobileModuleDetailsPanel = ({ p_unit, p_isOpen, p_onClose }) => {
 
   // Build the main module entry (Andruav / DroneEngage core) - same logic as
   // jsc_ctrl_details_tab.jsx so the mobile sheet matches the desktop tab.
+  // AN-0124: the label follows the andruav_phone module in the 1004 m1 list.
   const mainModule = {
-    i: (v_andruavUnit.fn_getIsDE() === false) ? 'Andruav' : 'Drone Engage',
+    i: (v_andruavUnit.m_modules.getModuleByKey('andruav_phone') !== null) ? 'Andruav' : 'Drone Engage',
     v: v_andruavUnit.fn_getVersion(),
     d: false,
     z: 0,
