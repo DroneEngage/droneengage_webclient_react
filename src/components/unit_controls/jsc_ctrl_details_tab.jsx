@@ -57,8 +57,11 @@ class ClssCtrlUnitDetails extends React.Component {
                 this.m_unsubs.push(subscribeUnitField(partyId, fp, () => this.fn_refresh()));
             }
             // TASK-P3-02: pull the registry snapshot; units without 1089
-            // support ignore the request.
-            js_andruav_facade.API_requestCapabilities(this.props.p_unit);
+            // support ignore the request. Skipped when the Capabilities
+            // section is disabled with mission planning.
+            if (js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING !== true) {
+                js_andruav_facade.API_requestCapabilities(this.props.p_unit);
+            }
         }
     }
 
@@ -108,6 +111,28 @@ class ClssCtrlUnitDetails extends React.Component {
     fn_renderModuleRow(t, module, index, p_pu, p_isBusy) {
         const isExpanded = this.state.expandedModule === module.i;
         const needsUpgrade = module.z === -1;
+        // Built-in andruav_* modules share the APK version - no standalone
+        // version, so a flat label with no card and no expand. The
+        // Andruav-APK row (is_apk_row) is the exception: it expands to the
+        // Andruav card (CONST_MODULE_VERSIONS.andruav).
+        const moduleKey = module.k ?? module.i ?? '';
+        const isBuiltin = module.is_apk_row !== true && moduleKey.startsWith('andruav_');
+        if (isBuiltin === true) {
+            return (
+                <div key={this.key + 'module_' + index} className='row'>
+                    <div style={{ width: '100%' }}>
+                        <span>
+                            &nbsp;&nbsp;
+                            <span className={module.d === true ? 'text-danger' : (needsUpgrade ? 'text-warning' : 'text-success')}>
+                                {module.i}&nbsp;{module.v}
+                            </span>
+                            {module.d === true && <span className='blink_alert animate_iteration_5s'>&nbsp;{t('offline')}</span>}
+                            {p_isBusy === true && <span className='badge bg-warning text-dark ms-1'>{t('busy')}</span>}
+                        </span>
+                    </div>
+                </div>
+            );
+        }
         return (
             <div key={this.key + 'module_' + index} className='row'>
                 <div id={this.key + module.i} key={this.key + module.i} onClick={() => this.fn_toggleModuleExpansion(module.i)} style={{ width: '100%' }}>
@@ -115,12 +140,20 @@ class ClssCtrlUnitDetails extends React.Component {
                         {isExpanded ? '\u00a0-\u00a0' : '\u00a0+\u00a0'}
                         {module.d === true ? (
                             <span className='text-danger'>{module.i}&nbsp;{module.v}</span>
+                        ) : module.is_apk_row === true ? (
+                            <span
+                                className={needsUpgrade ? 'text-warning' : 'text-white'}
+                                title={needsUpgrade ? t('module_needs_upgrade') : t('version_ok')}
+                            >
+                                {module.i}({module.v})
+                                {needsUpgrade && <>&nbsp;<i className="bi-exclamation-circle-fill"></i></>}
+                            </span>
                         ) : (
                             <span
                                 className={needsUpgrade ? 'text-warning' : 'text-success'}
                                 title={needsUpgrade ? t('module_needs_upgrade') : t('version_ok')}
                             >
-                                {module.i}&nbsp;{module.v}
+                                {module.i}&nbsp;{module.version_prefix}{module.v}
                                 {needsUpgrade && <>&nbsp;<i className="bi-exclamation-circle-fill"></i></>}
                             </span>
                         )}
@@ -245,13 +278,23 @@ class ClssCtrlUnitDetails extends React.Component {
         //module_version.push(<span key={this.key + 'set_andruav'}>Andruav</span>);
         // AN-0124: the label follows the andruav_phone module in the 1004
         // m1 list — a native phone registers it, a Pi/other DE unit does not.
+        const phoneModule = v_andruavUnit.m_modules.getModuleByKey('andruav_phone');
         const mainModule = {
-            i: (v_andruavUnit.m_modules.getModuleByKey('andruav_phone') !== null) ? 'Andruav' : 'Drone Engage',  // e.g., "Andruav Core" – add 'main_module' to your i18n keys
+            i: (phoneModule !== null) ? 'Andruav' : 'Drone Engage',  // e.g., "Andruav Core" – add 'main_module' to your i18n keys
             v: v_andruavUnit.fn_getVersion(),
             d: false,  // Assume m_isConnected exists; fallback: Date.now() - new Date(v_andruavUnit.m_Messages.m_lastActiveTime) > 30000
             z: 0,
+            // "DE - " marks the comm-core (de_comm dv) version; a classic
+            // Andruav unit (av only) shows the plain version.
+            version_prefix: (phoneModule !== null && v_andruavUnit.fn_getIsDE() === true) ? 'DE - ' : '',
             version_info: v_andruavUnit.m_module_version_info
         };
+        // The APK row: the andruav_phone entry re-labeled. Its v is the APK
+        // BuildConfig.VERSION_NAME and z/version_info already compare
+        // against CONST_MODULE_VERSIONS.andruav (AN-0124). First row.
+        const apkModule = (phoneModule !== null)
+            ? { ...phoneModule, i: 'Andruav-APK', is_apk_row: true }
+            : null;
         const expected_main_version = mainModule.version_info?.version;
         if (expected_main_version && mainModule.v != null && mainModule.v !== 'unknown') {
             mainModule.z = v_andruavUnit.m_modules.compareVersions(mainModule.v, expected_main_version);
@@ -286,7 +329,7 @@ class ClssCtrlUnitDetails extends React.Component {
                     if (b.busy === true && top !== null) busyModuleKeys.add(top[0]);
                 });
                 const unmapped = [];
-                for (const m of [mainModule, ...v_andruavUnit.m_modules.m_list]) {
+                for (const m of [...(apkModule !== null ? [apkModule] : []), mainModule, ...v_andruavUnit.m_modules.m_list]) {
                     const mem = boardByModuleKey.get(fn_keyOf(m));
                     if (mem) mem.group.modules.push({ module: m, pu: mem.pu });
                     else unmapped.push({ module: m, pu: null });
@@ -337,6 +380,9 @@ class ClssCtrlUnitDetails extends React.Component {
                         if (top === null || e[1] > top[1]) top = e;
                     }
                     if (boards[0].busy === true && top !== null) busyModuleKeys.add(top[0]);
+                }
+                if (apkModule !== null) {
+                    module_version.push(this.fn_renderModuleRow(t, apkModule, 'apk', puByModuleKey.get('andruav_phone') ?? null, busyModuleKeys.has('andruav_phone')));
                 }
                 module_version.push(this.fn_renderModuleRow(t, mainModule, 'main', puByModuleKey.get('comm') ?? null, busyModuleKeys.has('comm')));
                 if (v_andruavUnit.m_modules.m_list.length === 0) {
@@ -467,7 +513,7 @@ class ClssCtrlUnitDetails extends React.Component {
                         </div>
                     </div>
                 </div>
-                {this.fn_renderCapabilities(v_andruavUnit, t)}
+                {js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING !== true && this.fn_renderCapabilities(v_andruavUnit, t)}
                 <div key={v_andruavUnit.getPartyID() + 'settings_3'} className='row css_margin_zero padding_zero '>
                     <div key={v_andruavUnit.getPartyID() + 'settings_31'} className="col-12">
                         <p key={v_andruavUnit.getPartyID() + 'settings_311'} className="textunit user-select-all m-0">

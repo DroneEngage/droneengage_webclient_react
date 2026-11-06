@@ -82,22 +82,31 @@ const ClssMobileModuleDetailsPanel = ({ p_unit, p_isOpen, p_onClose }) => {
   // Build the main module entry (Andruav / DroneEngage core) - same logic as
   // jsc_ctrl_details_tab.jsx so the mobile sheet matches the desktop tab.
   // AN-0124: the label follows the andruav_phone module in the 1004 m1 list.
+  const phoneModule = v_andruavUnit.m_modules.getModuleByKey('andruav_phone');
   const mainModule = {
-    i: (v_andruavUnit.m_modules.getModuleByKey('andruav_phone') !== null) ? 'Andruav' : 'Drone Engage',
+    i: (phoneModule !== null) ? 'Andruav' : 'Drone Engage',
     v: v_andruavUnit.fn_getVersion(),
     d: false,
     z: 0,
     k: null,
     c: null,
+    // "DE - " marks the comm-core (de_comm dv) version; a classic Andruav
+    // unit (av only) shows the plain version.
+    version_prefix: (phoneModule !== null && v_andruavUnit.fn_getIsDE() === true) ? 'DE - ' : '',
     version_info: v_andruavUnit.m_module_version_info
   };
+  // The APK row: the andruav_phone entry re-labeled - first row, expands to
+  // the Andruav card (CONST_MODULE_VERSIONS.andruav).
+  const apkModule = (phoneModule !== null)
+    ? { ...phoneModule, i: 'Andruav-APK', is_apk_row: true }
+    : null;
   const expected_main_version = mainModule.version_info?.version;
   if (expected_main_version && mainModule.v != null && mainModule.v !== 'unknown') {
     mainModule.z = v_andruavUnit.m_modules.compareVersions(mainModule.v, expected_main_version);
   }
 
   const subModules = Array.isArray(v_andruavUnit.m_modules.m_list) ? v_andruavUnit.m_modules.m_list : [];
-  const modules = [mainModule, ...subModules];
+  const modules = [...(apkModule !== null ? [apkModule] : []), mainModule, ...subModules];
 
   // Busy modules = the highest-pu module on each board the CPU summary
   // reports as busy. Keys are module keys ('comm' for the de_comm core).
@@ -145,22 +154,29 @@ const ClssMobileModuleDetailsPanel = ({ p_unit, p_isOpen, p_onClose }) => {
               const healthStatusColor = health ? (health.status === 2 ? 'text-danger' : health.status === 1 ? 'text-warning' : 'text-success') : null;
               const healthStatusText = health ? (health.status === 2 ? t('critical') : health.status === 1 ? t('warning') : t('ok')) : null;
               const isBusyModule = busyModuleKeys.has(healthKey);
+              // Built-in andruav_* modules share the APK version - flat
+              // label, no expand. The Andruav-APK row (is_apk_row) still
+              // expands to the Andruav card.
+              const moduleKey = module.k ?? module.i ?? '';
+              const isBuiltin = module.is_apk_row !== true && moduleKey.startsWith('andruav_');
+              const isApkRow = module.is_apk_row === true;
+              const versionColor = (isApkRow === true && needsUpgrade !== true) ? 'text-white' : statusColor;
 
               return (
                 <div key={rowId} className={`mobile-module-row${isBusyModule ? ' bg-warning bg-opacity-25' : ''}`}>
-                  <div className="mobile-module-row-header" onClick={() => fn_toggleExpand(rowId)}>
+                  <div className="mobile-module-row-header" onClick={isBuiltin ? undefined : () => fn_toggleExpand(rowId)}>
                     <span className={`mobile-module-status-dot ${isOffline ? 'offline' : 'online'}`} />
                     <span className="mobile-module-name">{module.i}</span>
-                    <span className={`mobile-module-version ${statusColor}`}>{module.v}</span>
+                    <span className={`mobile-module-version ${versionColor}`}>{isApkRow ? `(${module.v})` : `${module.version_prefix ?? ''}${module.v}`}</span>
                     {health && health.rss != null && (
                       <span className="mobile-module-memory text-muted small ms-1">{`${health.rss.toFixed(1)} MB`}</span>
                     )}
                     {isBusyModule && <span className="badge bg-warning text-dark ms-1">{t('busy', { defaultValue: 'busy' })}</span>}
                     {isOffline && <span className="mobile-module-offline-badge">{t('offline')}</span>}
                     {needsUpgrade && !isOffline && <i className="bi bi-exclamation-circle-fill text-warning" title={t('module_needs_upgrade')} />}
-                    <i className={`bi ${isExpanded ? 'bi-chevron-up' : 'bi-chevron-down'} mobile-module-chevron`} />
+                    {isBuiltin !== true && <i className={`bi ${isExpanded ? 'bi-chevron-up' : 'bi-chevron-down'} mobile-module-chevron`} />}
                   </div>
-                  {isExpanded && (
+                  {isExpanded && isBuiltin !== true && (
                     <div className="mobile-module-details">
                       <div className="mobile-module-detail-row">
                         <span className="mobile-sheet-label">{t('version_colon')}</span>
