@@ -25,6 +25,15 @@ const C_WELL_KNOWN_BUTTONS = [
 ];
 
 /**
+ * True when pin_name is a registered well-known name. Such pins are
+ * driven by the buttons above the port list, so ClssCtrlGPIO_Port does
+ * not offer the generic on/off checkbox for them.
+ */
+export function fn_isWellKnownPinName(pin_name) {
+    return C_WELL_KNOWN_BUTTONS.some(button_def => button_def.pin_name === pin_name);
+}
+
+/**
  * A button can write only digital outputs and PWM outputs - the module
  * parser ignores writes to every other mode, and SYSTEM pins are
  * module-owned with no operator write surface. Shared with
@@ -54,7 +63,7 @@ export function ClssCtrlGPIO_WellKnown({ p_unit }) {
 
         buttons.push(
             <i key={button_def.pin_name}
-                className={css_icon + ' cursor_hand css_large_icon'}
+                className={css_icon + ' cursor_hand css_large_icon mx-2'}
                 title={button_def.pin_name}
                 onClick={() => {
                     const target_on = !all_on;
@@ -68,7 +77,7 @@ export function ClssCtrlGPIO_WellKnown({ p_unit }) {
     }
 
     return (
-        <div className='row css_margin_zero padding_zero mb-1 al_c d-flex'>
+        <div className='css_margin_zero padding_zero mb-1 al_c d-flex'>
             {buttons}
         </div>
     );

@@ -136,12 +136,14 @@ describe('ClssCtrlGPIO_WellKnown', () => {
     });
 
     test('a PWM-mode pin gets a write with "d"', () => {
+        // v:0 is the "off" every module reads; the phone keeps its last
+        // duty in 'd', and a turn-on reuses it (with the default 100 Hz)
         const unit = fn_makeUnit();
-        unit.m_GPIOs.addGPIO([{ i: 0, b: 18, m: 2, t: 0, v: 100, d: 0, n: 'camera_flash' }]);
+        unit.m_GPIOs.addGPIO([{ i: 0, b: 18, m: 2, t: 0, v: 0, d: 512, n: 'camera_flash' }]);
         const { container } = fn_render(unit, <ClssCtrlGPIO_WellKnown p_unit={unit} />);
 
         fn_click(container.querySelector('i[title="camera_flash"]'));
-        expect(mock_writes).toEqual([{ kind: 'pwm', module_key: 0, pin_number: 18, freq: 100, duty: 1024 }]);
+        expect(mock_writes).toEqual([{ kind: 'pwm', module_key: 0, pin_number: 18, freq: 100, duty: 512 }]);
     });
 });
 
@@ -188,7 +190,7 @@ describe('ClssCtrlGPIO_Flash sun button', () => {
     test('it turns on a PWM-mode pin named camera_flash - the write carries "d"', () => {
         const unit = fn_makeUnit();
         unit.fn_setIsDE(true); // the sun gadget shows only on a DroneEngage unit
-        unit.m_GPIOs.addGPIO([{ i: 0, b: 18, m: 2, t: 0, v: 100, d: 0, n: 'camera_flash' }]);
+        unit.m_GPIOs.addGPIO([{ i: 0, b: 18, m: 2, t: 0, v: 0, d: 0, n: 'camera_flash' }]);
         const { container } = fn_render(unit, <ClssCtrlGPIO_Flash p_unit={unit} />);
 
         fn_click(container.querySelector('i'));

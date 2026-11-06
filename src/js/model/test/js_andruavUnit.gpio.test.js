@@ -68,13 +68,22 @@ describe('C_GPIO.isGPIOOn', () => {
         expect(unit.m_GPIOs.isGPIOOn(pin)).toBe(false);
     });
 
-    test('a PWM pin is on while its duty width is nonzero', () => {
+    test('a PWM pin is on while its frequency is nonzero - v:0 is off', () => {
         const unit = fn_makeUnit();
         unit.m_GPIOs.addGPIO([{ i: 0, b: 18, m: 2, t: 0, v: 100, d: 1024, n: 'camera_flash' }]);
         const pin = unit.m_GPIOs.getGPIOByName('camera_flash')[0];
 
         expect(unit.m_GPIOs.isGPIOOn(pin)).toBe(true);
-        pin.pwm_width = 0;
+        pin.pin_value = 0;
+        expect(unit.m_GPIOs.isGPIOOn(pin)).toBe(false);
+    });
+
+    test('a PWM pin reporting v:0 is off even with a stale duty width', () => {
+        // the phone keeps its last duty in 'd' after an off write
+        const unit = fn_makeUnit();
+        unit.m_GPIOs.addGPIO([{ i: 0, b: 4, m: 2, t: 0, v: 0, d: 512, n: 'flash_strobe' }]);
+        const pin = unit.m_GPIOs.getGPIOByName('flash_strobe')[0];
+
         expect(unit.m_GPIOs.isGPIOOn(pin)).toBe(false);
     });
 });

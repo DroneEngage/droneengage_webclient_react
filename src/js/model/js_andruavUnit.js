@@ -985,13 +985,15 @@ class C_GPIO {
 
   /**
    * The "on" state of one reported pin. A digital output is on at
-   * pin_value 1; a PWM pin is on while its duty width is nonzero
-   * (pwm_width, wire field "d" of the 6520 status).
+   * pin_value 1; a PWM pin is on while its frequency is nonzero -
+   * v:0 is the "off" every implementation reads (rpi_gpio writePWM,
+   * the phone's hz > 0 check), and a module may keep reporting its
+   * last duty width after the pin goes off.
    */
   isGPIOOn(gpio_obj) {
     if ((gpio_obj === null) || (gpio_obj === undefined)) return false;
     if (gpio_obj.pin_mode === js_andruavMessages.CONST_GPIO_PIN_MODE_PWM_OUTPUT) {
-      return (gpio_obj.pwm_width > 0);
+      return (gpio_obj.pin_value > 0);
     }
     return (gpio_obj.pin_value === 1);
   }

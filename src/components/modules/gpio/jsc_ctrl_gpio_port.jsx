@@ -1,5 +1,6 @@
 import React from 'react';
 import * as js_session from '../../../js/state/session.js';
+import { fn_isWellKnownPinName } from './jsc_ctrl_gpio_wellknown.jsx';
 
 export class ClssCtrlGPIO_Port extends React.Component {
     constructor(props) {
@@ -8,7 +9,7 @@ export class ClssCtrlGPIO_Port extends React.Component {
         this.state = {
             gpio_obj: props.gpio_obj,
             m_update: 0,
-            pwm_freq_input: props.gpio_obj.pin_value || '' // Track frequency input value
+            pwm_freq_input: props.gpio_obj.pin_value || 5 // Track frequency input value
         };
 
         this.m_pwm_update = false;
@@ -52,7 +53,7 @@ export class ClssCtrlGPIO_Port extends React.Component {
             this.m_pwm_duty_cycleRef.current.value = this.state.gpio_obj.pwm_width;
         }
         if (this.m_pwm_freqRef.current) {
-            this.m_pwm_freqRef.current.value = this.state.gpio_obj.pin_value;
+            this.m_pwm_freqRef.current.value = this.state.gpio_obj.pin_value || 5;
         }
 
         this.m_pwm_update = false;
@@ -89,8 +90,11 @@ export class ClssCtrlGPIO_Port extends React.Component {
     }
 
     fn_onApplyFrequency = () => {
-        const newGpioObj = { ...this.state.gpio_obj, pin_value: parseInt(this.state.pwm_freq_input) }; // Create a copy!
-        this.setState({ gpio_obj: newGpioObj }, () => {
+        // frequency is never negative - clamp it to 0, and 0 means off
+        // on every PWM implementation.
+        const freq = Math.max(0, parseInt(this.state.pwm_freq_input) || 0);
+        const newGpioObj = { ...this.state.gpio_obj, pin_value: freq }; // Create a copy!
+        this.setState({ gpio_obj: newGpioObj, pwm_freq_input: freq }, () => {
             js_session.fn_getAndruavFacade().API_writeGPIO_PWM(this.props.p_unit, newGpioObj.pin_module_key, newGpioObj.pin_number, newGpioObj.pin_value, newGpioObj.pwm_width);
         });
     }
@@ -119,8 +123,10 @@ export class ClssCtrlGPIO_Port extends React.Component {
                     )}
                 </div>
     
-                {/* Input/Output Mode Checkbox */}
-                {pin_mode < 2 && gpio_type !== 1 && (
+                {/* Input/Output Mode Checkbox - well-known named pins are
+                    toggled by the icon buttons above, not by this generic
+                    checkbox. */}
+                {pin_mode < 2 && gpio_type !== 1 && !fn_isWellKnownPinName(pin_name) && (
                     <div className="col-3">
                         <div className="form-check">
                             <input
