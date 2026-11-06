@@ -12,7 +12,7 @@
 
 import React from 'react';
 
-import { useUnitField } from '../../../js/hooks/useUnitField.js'
+import { subscribeUnitField } from '../../../js/store/unitStore.js'
 import * as js_andruavMessages from '../../../js/protocol/messages/js_andruavMessages'
 
 
@@ -45,40 +45,69 @@ export function fn_isWritablePin(gpio) {
             || (gpio.pin_mode === js_andruavMessages.CONST_GPIO_PIN_MODE_PWM_OUTPUT));
 }
 
-export function ClssCtrlGPIO_WellKnown({ p_unit }) {
-    // re-render only when this unit's m_GPIOs.m_gpios changes - the pin
-    // objects themselves are read fresh from the unit at render time
-    // (same pattern as ClssCtrlGPIO_Flash).
-    useUnitField(p_unit?.getPartyID(), 'm_GPIOs.m_gpios');
+export class ClssCtrlGPIO_WellKnown extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
+        };
+        this.m_flag_mounted = false;
+        this.m_unsubs = [];
+    }
 
-    const buttons = [];
-    for (const button_def of C_WELL_KNOWN_BUTTONS) {
-        const named_pins = p_unit.m_GPIOs.getGPIOByName(button_def.pin_name).filter(gpio => fn_isWritablePin(gpio));
-        if (named_pins.length === 0) continue;
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        // re-render only when this unit's m_GPIOs.m_gpios changes - the pin
+        // objects themselves are read fresh from the unit at render time
+        // (same pattern as ClssCtrlGPIO_Flash).
+        const partyId = this.props.p_unit?.getPartyID();
+        if (partyId) {
+            const me = this;
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_GPIOs.m_gpios', () => {
+                if (me.m_flag_mounted === false) return;
+                me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+            }));
+        }
+    }
 
-        const all_on = named_pins.every(gpio => p_unit.m_GPIOs.isGPIOOn(gpio));
-        const css_icon = (all_on === true)
-            ? 'bi ' + button_def.icon_on + ' text-danger'
-            : 'bi ' + button_def.icon_off + ' text-success';
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        for (const fn of this.m_unsubs) fn();
+        this.m_unsubs = [];
+    }
 
-        buttons.push(
-            <i key={button_def.pin_name}
-                className={css_icon + ' cursor_hand css_large_icon mx-2'}
-                title={button_def.pin_name}
-                onClick={() => {
-                    const target_on = !all_on;
-                    named_pins.forEach(gpio => p_unit.m_GPIOs.writeGPIOOnOff(gpio, target_on));
-                }} />
+    render() {
+        const { p_unit } = this.props;
+
+        const buttons = [];
+        for (const button_def of C_WELL_KNOWN_BUTTONS) {
+            const named_pins = p_unit.m_GPIOs.getGPIOByName(button_def.pin_name).filter(gpio => fn_isWritablePin(gpio));
+            if (named_pins.length === 0) continue;
+
+            const all_on = named_pins.every(gpio => p_unit.m_GPIOs.isGPIOOn(gpio));
+            const css_icon = (all_on === true)
+                ? 'bi ' + button_def.icon_on + ' text-danger'
+                : 'bi ' + button_def.icon_off + ' text-success';
+
+            buttons.push(
+                <i key={button_def.pin_name}
+                    className={css_icon + ' cursor_hand css_large_icon mx-2'}
+                    title={button_def.pin_name}
+                    onClick={() => {
+                        const target_on = !all_on;
+                        named_pins.forEach(gpio => p_unit.m_GPIOs.writeGPIOOnOff(gpio, target_on));
+                    }} />
+            );
+        }
+
+        if (buttons.length === 0) {
+            return null;
+        }
+
+        return (
+            <div className='css_margin_zero padding_zero mb-1 al_c d-flex'>
+                {buttons}
+            </div>
         );
     }
-
-    if (buttons.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className='css_margin_zero padding_zero mb-1 al_c d-flex'>
-            {buttons}
-        </div>
-    );
 }

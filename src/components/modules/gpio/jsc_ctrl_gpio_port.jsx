@@ -1,6 +1,9 @@
 import React from 'react';
 import * as js_session from '../../../js/state/session.js';
+import * as js_andruavMessages from '../../../js/protocol/messages/js_andruavMessages';
 import { fn_isWellKnownPinName } from './jsc_ctrl_gpio_wellknown.jsx';
+
+const CONST_DUTY_HALF = js_andruavMessages.CONST_GPIO_PWM_FULL_DUTY / 2;
 
 export class ClssCtrlGPIO_Port extends React.Component {
     constructor(props) {
@@ -16,7 +19,6 @@ export class ClssCtrlGPIO_Port extends React.Component {
         this.key = Math.random().toString();
         //this.key = `${props.gpio_obj.pin_module_key}-${props.gpio_obj.pin_number}`; // Unique key
         this.m_onoff_checkRef = React.createRef();
-        this.m_pwm_freqRef = React.createRef();
         this.m_pwm_duty_cycleRef = React.createRef();
     }
 
@@ -50,10 +52,7 @@ export class ClssCtrlGPIO_Port extends React.Component {
             this.m_onoff_checkRef.current.checked = this.state.gpio_obj.pin_value;
         }
         if (this.m_pwm_duty_cycleRef.current) {
-            this.m_pwm_duty_cycleRef.current.value = this.state.gpio_obj.pwm_width;
-        }
-        if (this.m_pwm_freqRef.current) {
-            this.m_pwm_freqRef.current.value = this.state.gpio_obj.pin_value || 5;
+            this.m_pwm_duty_cycleRef.current.value = (this.state.gpio_obj.pwm_width > 0) ? this.state.gpio_obj.pwm_width : CONST_DUTY_HALF;
         }
 
         this.m_pwm_update = false;
@@ -91,11 +90,13 @@ export class ClssCtrlGPIO_Port extends React.Component {
 
     fn_onApplyFrequency = () => {
         // frequency is never negative - clamp it to 0, and 0 means off
-        // on every PWM implementation.
+        // on every PWM implementation. A 0-duty pin gets the half-duty
+        // default so a nonzero frequency actually lights it.
         const freq = Math.max(0, parseInt(this.state.pwm_freq_input) || 0);
+        const duty = (this.state.gpio_obj.pwm_width > 0) ? this.state.gpio_obj.pwm_width : CONST_DUTY_HALF;
         const newGpioObj = { ...this.state.gpio_obj, pin_value: freq }; // Create a copy!
         this.setState({ gpio_obj: newGpioObj, pwm_freq_input: freq }, () => {
-            js_session.fn_getAndruavFacade().API_writeGPIO_PWM(this.props.p_unit, newGpioObj.pin_module_key, newGpioObj.pin_number, newGpioObj.pin_value, newGpioObj.pwm_width);
+            js_session.fn_getAndruavFacade().API_writeGPIO_PWM(this.props.p_unit, newGpioObj.pin_module_key, newGpioObj.pin_number, freq, duty);
         });
     }
 
@@ -107,7 +108,10 @@ export class ClssCtrlGPIO_Port extends React.Component {
     };
 
     render() {
-        const { pin_number, pin_name, pin_mode, gpio_type, pin_value, pwm_width } = this.state.gpio_obj;
+        const { pin_number, pin_name, pin_mode, gpio_type, pwm_width } = this.state.gpio_obj;
+        // a pin with no reported duty shows the half-duty default - a bare
+        // 0 would render the range input at an indeterminate midpoint
+        const duty_shown = (pwm_width > 0) ? pwm_width : CONST_DUTY_HALF;
     
         return (
             <div key={'gpio_row_' + this.key} className="row mb-3 ps-3 align-items-center">
@@ -156,7 +160,7 @@ export class ClssCtrlGPIO_Port extends React.Component {
                                     id={"frq_" + this.key}
                                     name="frq"
                                     ref={this.m_pwm_duty_cycleRef}
-                                    value={pwm_width || ''}
+                                    value={duty_shown}
                                     min={0}
                                     max={1024}
                                     onChange={(e) => this.fn_onPWMWidthChange(e)}
@@ -170,7 +174,6 @@ export class ClssCtrlGPIO_Port extends React.Component {
                                     className="form-control input-xs input-sm"
                                     id={"duty_" + this.key}
                                     name="duty"
-                                    ref={this.m_pwm_freqRef}
                                     value={this.state.pwm_freq_input}
                                     onChange={(e) => this.fn_onPWMFrequencyChange(e)}
                                 />
