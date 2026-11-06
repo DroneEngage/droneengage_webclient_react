@@ -1,11 +1,11 @@
-import React, { useState, useCallback } from 'react';
+import React from 'react';
 import { withTranslation } from 'react-i18next';
 
 import * as js_siteConfig from '../../js/config/js_siteConfig.js'
 import {EVENTS as js_event} from '../../js/events/js_eventList.js'
 import { js_eventEmitter } from '../../js/events/js_eventEmitter'
 import { js_operatorActions } from '../../js/fleet/js_operatorActions.js'
-import { useUnitField } from '../../js/hooks/useUnitField.js'
+import { subscribeUnitField } from '../../js/store/unitStore.js'
 
 
 /**
@@ -17,9 +17,10 @@ import { useUnitField } from '../../js/hooks/useUnitField.js'
  * onRequestToFollow
  *
  * Migrated from the class + shouldComponentUpdate(m_update counter) +
- * manual fn_subscribe/fn_unsubscribe pattern to useUnitField, which
- * re-renders only when the specific tracker-AI fields change — not on
- * every coarse EE_onTrackingAIStatusChanged for unrelated units/fields.
+ * manual fn_subscribe/fn_unsubscribe pattern to field-granular
+ * subscriptions, which re-render only when the specific tracker-AI fields
+ * change — not on every coarse EE_onTrackingAIStatusChanged for unrelated
+ * units/fields.
  *
  * The selectable class list is read from the unit's 'perceive' capability
  * advert (m_Capabilities, de.cap/1) — the MP-0214 replacement for the
@@ -31,8 +32,8 @@ import { useUnitField } from '../../js/hooks/useUnitField.js'
  * index-based 1076 enable/select path is gone. An empty selection pauses
  * reporting (classes:[]); the restore command returns the unit default.
  *
- * Local UI state (m_selectedUnits) stays as ordinary useState — it is
- * genuinely local to this component and is not shared unit telemetry.
+ * Local UI state (m_selected_by_ns) stays as ordinary component state — it
+ * is genuinely local to this component and is not shared unit telemetry.
  */
 
 /** the perceive members this panel lists — one entry per cam-scoped
@@ -83,25 +84,49 @@ export function fn_perceiveTargets(caps) {
     return targets;
 }
 
-function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
-    const partyId = p_unit && p_unit.getPartyID ? p_unit.getPartyID() : undefined;
-    const trackerAiActive = useUnitField(partyId, 'm_tracker_ai.m_active');
-    const trackerAiDetected = useUnitField(partyId, 'm_tracker_ai.m_detected');
-    const capabilities = useUnitField(partyId, 'm_Capabilities');
+class ClssCtrlObjectTrackerAIList extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
+            // Local UI state: which class labels are selected, per perceive
+            // member namespace (each perceiver owns its own selection).
+            m_selected_by_ns: {},
+        };
+        this.key = Math.random().toString();
+        this.m_flag_mounted = false;
+        this.m_unsubs = [];
+    }
 
-    // Local UI state: which class labels are selected, per perceive
-    // member namespace (each perceiver owns its own selection).
-    const [selectedByNs, setSelectedByNs] = useState({});
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        const p_unit = this.props.p_unit;
+        const partyId = p_unit && p_unit.getPartyID ? p_unit.getPartyID() : undefined;
+        if (partyId) {
+            const me = this;
+            const fn_onField = () => {
+                if (me.m_flag_mounted === false) return;
+                me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+            };
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_tracker_ai.m_active', fn_onField));
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_tracker_ai.m_detected', fn_onField));
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Capabilities', fn_onField));
+        }
+    }
 
-    const key = useState(() => Math.random().toString())[0];
-
-    const perceiveTargets = fn_perceiveTargets(capabilities);
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        for (const fn of this.m_unsubs) fn();
+        this.m_unsubs = [];
+    }
 
     /** the perceive-config send: 1086 'fire' -> Sync_EventFire to the
      *  perceive namespace owner; journals on the unit's active run. A
      *  cam-scoped perceiver is pinned through the payload's cam so
      *  de_comm resolves perceive_<cam>. */
-    const fnl_perceiveSend = useCallback((target, event, payload) => {
+    fn_perceiveSend(target, event, payload) {
+        const p_unit = this.props.p_unit;
+        const partyId = p_unit && p_unit.getPartyID ? p_unit.getPartyID() : undefined;
         if (typeof partyId !== 'string' || partyId === '') return;
         const run = (typeof p_unit?.m_Supervisor?.run === 'string')
             ? p_unit.m_Supervisor.run : '';
@@ -109,61 +134,64 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
             ? { ...payload, cam: target.cam } : payload;
         js_operatorActions.fn_fireEvent(run, event, full, partyId);
         js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
-    }, [partyId, p_unit]);
+    }
 
-    const fnl_trackerAIOff = useCallback(() => {
+    fn_trackerAIOff() {
         // perceive nothing — the override explicitly selects no classes
         // on every perceiver of the unit
-        for (const target of perceiveTargets)
+        for (const target of fn_perceiveTargets(this.props.p_unit?.m_Capabilities))
         {
-            fnl_perceiveSend(target, 'perceive.configure', { classes: [] });
+            this.fn_perceiveSend(target, 'perceive.configure', { classes: [] });
         }
-    }, [perceiveTargets, fnl_perceiveSend]);
+    }
 
-    const fnl_trackerAIOnOff = useCallback((e) => {
+    fn_trackerAIOnOff(e) {
+        const p_unit = this.props.p_unit;
         if (p_unit.m_tracker_ai.m_active === true)
         {
-            fnl_trackerAIOff();
+            this.fn_trackerAIOff();
         }
         else
         {
-            for (const target of perceiveTargets)
+            for (const target of fn_perceiveTargets(p_unit.m_Capabilities))
             {
-                const staged = selectedByNs[target.ns] ?? [];
+                const staged = this.state.m_selected_by_ns[target.ns] ?? [];
                 if (staged.length > 0)
                 {
-                    fnl_perceiveSend(target, 'perceive.configure', { classes: staged });
+                    this.fn_perceiveSend(target, 'perceive.configure', { classes: staged });
                 }
                 else
                 {
                     // no staged selection — the unit default (all classes)
-                    fnl_perceiveSend(target, 'perceive.restore', {});
+                    this.fn_perceiveSend(target, 'perceive.restore', {});
                 }
             }
         }
-    }, [p_unit, perceiveTargets, selectedByNs, fnl_trackerAIOff, fnl_perceiveSend]);
+    }
 
-    const fnl_unSelectAll = useCallback((e) => {
-        setSelectedByNs({});
-        fnl_trackerAIOff();
-    }, [fnl_trackerAIOff]);
+    fn_unSelectAll(e) {
+        this.setState({ m_selected_by_ns: {} });
+        this.fn_trackerAIOff();
+    }
 
-    const fnl_selectAll = useCallback((e) => {
+    fn_selectAll(e) {
+        const p_unit = this.props.p_unit;
         const next = {};
-        for (const target of perceiveTargets)
+        for (const target of fn_perceiveTargets(p_unit.m_Capabilities))
         {
             if (target.classes.length === 0) continue;
             next[target.ns] = target.classes;
-            if (trackerAiActive === true)
+            if (p_unit.m_tracker_ai.m_active === true)
             {
-                fnl_perceiveSend(target, 'perceive.configure', { classes: target.classes });
+                this.fn_perceiveSend(target, 'perceive.configure', { classes: target.classes });
             }
         }
-        setSelectedByNs(next);
-    }, [perceiveTargets, trackerAiActive, fnl_perceiveSend]);
+        this.setState({ m_selected_by_ns: next });
+    }
 
-    const fnl_handleCheckboxChange = useCallback((target, event, classLabel) => {
-        const current = selectedByNs[target.ns] ?? [];
+    fn_handleCheckboxChange(target, event, classLabel) {
+        const p_unit = this.props.p_unit;
+        const current = this.state.m_selected_by_ns[target.ns] ?? [];
         let newSelectedClasses;
 
         if (event.target.checked) {
@@ -175,114 +203,123 @@ function ClssCtrlObjectTrackerAIList({ p_unit, title, className, t }) {
         // Update the selection and then immediately re-configure a live
         // perceiver. An inactive one keeps the staged selection for the
         // next enable.
-        setSelectedByNs({ ...selectedByNs, [target.ns]: newSelectedClasses });
+        this.setState({ m_selected_by_ns: { ...this.state.m_selected_by_ns, [target.ns]: newSelectedClasses } });
         if (p_unit.m_tracker_ai.m_active === true)
         {
-            fnl_perceiveSend(target, 'perceive.configure', { classes: newSelectedClasses });
+            this.fn_perceiveSend(target, 'perceive.configure', { classes: newSelectedClasses });
         }
         js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
-    }, [p_unit, selectedByNs, fnl_perceiveSend]);
-
-
-    if ((js_siteConfig.CONST_FEATURE.DISABLE_TRACKING_AI === false)
-           && (!p_unit.m_modules.has_ai_recognition))
-    {
-        return (
-                    <div className="disabled hidden"/>
-                );
     }
-    if (p_unit === null || p_unit === undefined) return;
 
-    //CODEBLOCK_START
-    const c_items = [];
+    render() {
+        const { p_unit, title, className, t } = this.props;
+        const key = this.key;
+        const selectedByNs = this.state.m_selected_by_ns;
 
-    let v_follower_class = "bg-secondry";
-
-    let css_Track = '';
-    let css_Track_title = title ? title : 'object tracker';
-    if (trackerAiActive === true)
-    {
-        if (trackerAiDetected)
+        if ((js_siteConfig.CONST_FEATURE.DISABLE_TRACKING_AI === false)
+               && (!p_unit.m_modules.has_ai_recognition))
         {
-            css_Track = ' text-danger ';
-            css_Track_title += ' disable tracking ';
+            return (
+                        <div className="disabled hidden"/>
+                    );
+        }
+        if (p_unit === null || p_unit === undefined) return null;
+
+        const trackerAiActive = p_unit.m_tracker_ai.m_active;
+        const trackerAiDetected = p_unit.m_tracker_ai.m_detected;
+        const perceiveTargets = fn_perceiveTargets(p_unit.m_Capabilities);
+
+        //CODEBLOCK_START
+        const c_items = [];
+
+        let v_follower_class = "bg-secondry";
+
+        let css_Track = '';
+        let css_Track_title = title ? title : 'object tracker';
+        if (trackerAiActive === true)
+        {
+            if (trackerAiDetected)
+            {
+                css_Track = ' text-danger ';
+                css_Track_title += ' disable tracking ';
+            }
+            else
+            {
+                css_Track = ' text-warning ';
+                css_Track_title += ' disable tracking ';
+            }
+
         }
         else
         {
-            css_Track = ' text-warning ';
-            css_Track_title += ' disable tracking ';
+            css_Track = ' txt-theme-aware ';
+            css_Track_title += ' enable tracking ';
         }
 
-    }
-    else
-    {
-        css_Track = ' txt-theme-aware ';
-        css_Track_title += ' enable tracking ';
-    }
 
+        // one class list per perceive member of the unit (MP-0269): a group
+        // header names the perceiver (its cam_id, else the namespace) and a
+        // checkbox change configures that member only
+        for (const target of perceiveTargets) {
+            const selectedClasses = selectedByNs[target.ns] ?? [];
+            const v_label = target.cam ?? target.ns;
+            if (perceiveTargets.length > 1)
+            {
+                c_items.push(
+                            <h6 key={'hdr-' + target.ns + key} className="dropdown-header">{v_label}</h6>
+                        );
+            }
+            for (const v_unit of target.classes) {
+                c_items.push(
+                            <div key={target.ns + '-' + v_unit + key} className="dropdown-item">
+                                <div className="form-check">
+                                    <input
+                                        className="form-check-input"
+                                        type="checkbox"
+                                        value={v_unit}
+                                        id={`checkbox-${target.ns}-${v_unit}`}
+                                        checked={selectedClasses.includes(v_unit)}
+                                        onChange={(e) => this.fn_handleCheckboxChange(target, e, v_unit)}
+                                    />
+                                    <label className="form-check-label" htmlFor={`checkbox-${target.ns}-${v_unit}`}>
+                                        {v_unit}
+                                    </label>
+                                </div>
+                            </div>
+                        );
+                }
+            }
 
-    // one class list per perceive member of the unit (MP-0269): a group
-    // header names the perceiver (its cam_id, else the namespace) and a
-    // checkbox change configures that member only
-    for (const target of perceiveTargets) {
-        const selectedClasses = selectedByNs[target.ns] ?? [];
-        const v_label = target.cam ?? target.ns;
-        if (perceiveTargets.length > 1)
-        {
-            c_items.push(
-                        <h6 key={'hdr-' + target.ns + key} className="dropdown-header">{v_label}</h6>
-                    );
-        }
-        for (const v_unit of target.classes) {
-            c_items.push(
-                        <div key={target.ns + '-' + v_unit + key} className="dropdown-item">
-                            <div className="form-check">
-                                <input
-                                    className="form-check-input"
-                                    type="checkbox"
-                                    value={v_unit}
-                                    id={`checkbox-${target.ns}-${v_unit}`}
-                                    checked={selectedClasses.includes(v_unit)}
-                                    onChange={(e) => fnl_handleCheckboxChange(target, e, v_unit)}
-                                />
-                                <label className="form-check-label" htmlFor={`checkbox-${target.ns}-${v_unit}`}>
-                                    {v_unit}
-                                </label>
+            return (
+                    <div id={'aiq_1' + key} key={'aiq_1' + key} className={"btn-group flgtctrlbtn_icon_w " + className} role="group" aria-label="Button group with nested dropdown">
+                        <button
+                            type="button"
+                            className={"btn btn-sm  bi bi-eye-fill " + css_Track}
+                            title={css_Track_title}
+                            onClick={(e) => this.fn_trackerAIOnOff(e)}></button>
+                        <div key={'aiq_12' + key} className="btn-group" role="group">
+                            <button
+                                id={"btnGroupDrop2"+ key}
+                                type="button"
+                                className={"btn  btn-sm dropdown-toggle " + v_follower_class}
+                                data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false"></button>
+                            <div
+                                key={'aiq_121' + key}
+                                className="dropdown-menu"
+                                aria-labelledby={"btnGroupDrop2"+ key}
+                                style={{ maxHeight: '200px', overflowY: 'auto' }}
+                            >
+                                <a className="dropdown-item " href="#" onClick={(e) => this.fn_unSelectAll(e)}>{t('unselectAll')}</a>
+                                <a className="dropdown-item " href="#" onClick={(e) => this.fn_selectAll(e)}>{t('selectAll')}</a>
+                                {c_items}
+
                             </div>
                         </div>
-                    );
-            }
-        }
-
-        return (
-                <div id={'aiq_1' + key} key={'aiq_1' + key} className={"btn-group flgtctrlbtn_icon_w " + className} role="group" aria-label="Button group with nested dropdown">
-                    <button
-                        type="button"
-                        className={"btn btn-sm  bi bi-eye-fill " + css_Track}
-                        title={css_Track_title}
-                        onClick={(e) => fnl_trackerAIOnOff(e)}></button>
-                    <div key={'aiq_12' + key} className="btn-group" role="group">
-                        <button
-                            id={"btnGroupDrop2"+ key}
-                            type="button"
-                            className={"btn  btn-sm dropdown-toggle " + v_follower_class}
-                            data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false"></button>
-                        <div
-                            key={'aiq_121' + key}
-                            className="dropdown-menu"
-                            aria-labelledby={"btnGroupDrop2"+ key}
-                            style={{ maxHeight: '200px', overflowY: 'auto' }}
-                        >
-                            <a className="dropdown-item " href="#" onClick={(e) => fnl_unSelectAll(e)}>{t('unselectAll')}</a>
-                            <a className="dropdown-item " href="#" onClick={(e) => fnl_selectAll(e)}>{t('selectAll')}</a>
-                            {c_items}
-
-                        </div>
                     </div>
-                </div>
-        );
+            );
 
 
+    }
 }
 
 export default withTranslation('trackerAIList')(ClssCtrlObjectTrackerAIList);

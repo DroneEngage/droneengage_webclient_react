@@ -1,6 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React from 'react';
 
-import { useUnitField } from '../../js/hooks/useUnitField.js'
+import { subscribeUnitField } from '../../js/store/unitStore.js'
 
 import * as js_helpers from '../../js/helpers/js_helpers.js'
 
@@ -160,35 +160,34 @@ function draw(c_ctx, dims, themeColorsRef, p_pitch_rad, p_roll_rad, p_yaw_rad) {
     c_ctx.stroke();
 }
 
-export function ClssCtrlHUD({ id, p_unit }) {
-    const key = useState(() => Math.random().toString())[0];
-    const [, setTick] = useState(0);
+export class ClssCtrlHUD extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
+        };
+        this.key = Math.random().toString();
+        this.m_flag_mounted = false;
+        this.m_unsubs = [];
+        this.m_canvasCtx = null;
+        this.m_canvasDims = { width: 0, height: 0, centerX: 0, centerY: 0, radius: 0 };
+        this.m_themeColorsRef = { current: null };
+        this.m_themeObserver = null;
+        this.hudRef = React.createRef();
+    }
 
-    const hudRef = useRef(null);
-    const canvasCtxRef = useRef(null);
-    const canvasDimsRef = useRef({ width: 0, height: 0, centerX: 0, centerY: 0, radius: 0 });
-    const themeColorsRef = useRef(null);
+    componentDidMount() {
+        this.m_flag_mounted = true;
 
-    // Field-granular re-render: only re-render when the displayed orientation
-    // fields change, not on every coarse EE_unitNavUpdated for the whole unit.
-    // setTick is retained for the theme-change observer below.
-    const _partyId = p_unit?.getPartyID();
-    useUnitField(_partyId, 'm_Nav_Info.p_Orientation.yaw');
-    useUnitField(_partyId, 'm_Nav_Info.p_Orientation.pitch');
-    useUnitField(_partyId, 'm_Nav_Info.p_Orientation.roll');
-
-    // One-time canvas setup + initial draw + theme observer, mirroring the
-    // original's componentDidMount/componentWillUnmount pair.
-    useEffect(() => {
-        const c_canvas = hudRef.current;
+        const c_canvas = this.hudRef.current;
         if (c_canvas) {
             c_canvas.width = 50;
             c_canvas.height = 50;
             c_canvas.style.width = '50px';
             c_canvas.style.height = '50px';
 
-            canvasCtxRef.current = c_canvas.getContext('2d');
-            canvasDimsRef.current = {
+            this.m_canvasCtx = c_canvas.getContext('2d');
+            this.m_canvasDims = {
                 width: c_canvas.width,
                 height: c_canvas.height,
                 centerX: c_canvas.width / 2,
@@ -196,66 +195,99 @@ export function ClssCtrlHUD({ id, p_unit }) {
                 radius: 22,
             };
 
-            draw(canvasCtxRef.current, canvasDimsRef.current, themeColorsRef, 0, 0, 0);
+            this.fn_redraw();
+        }
+
+        // Field-granular re-render: only re-render when the displayed orientation
+        // fields change, not on every coarse EE_unitNavUpdated for the whole unit.
+        const partyId = this.props.p_unit?.getPartyID();
+        if (partyId) {
+            const me = this;
+            const fn_onField = () => {
+                if (me.m_flag_mounted === false) return;
+                me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+            };
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Nav_Info.p_Orientation.yaw', fn_onField));
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Nav_Info.p_Orientation.pitch', fn_onField));
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Nav_Info.p_Orientation.roll', fn_onField));
         }
 
         // Watch for theme switches: applyThemeClass() adds a `theme-<name>` class
         // to document.body. When that changes, invalidate the cached palette and
         // trigger a redraw so the HUD adapts to the active Bootswatch theme.
-        let themeObserver = null;
         if (typeof MutationObserver !== 'undefined' && document.body) {
-            themeObserver = new MutationObserver((p_mutations) => {
+            const me = this;
+            this.m_themeObserver = new MutationObserver((p_mutations) => {
                 for (const m of p_mutations) {
                     if (m.attributeName === 'class') {
-                        themeColorsRef.current = null;
-                        setTick((t) => t + 1);
+                        me.m_themeColorsRef.current = null;
+                        if (me.m_flag_mounted === false) return;
+                        me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
                         return;
                     }
                 }
             });
-            themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            this.m_themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
         }
+    }
 
-        return () => {
-            if (themeObserver) themeObserver.disconnect();
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    componentDidUpdate() {
+        this.fn_redraw();
+    }
 
-    const v_andruavUnit = p_unit;
-    const c_yaw = (js_helpers.CONST_RADIUS_TO_DEGREE * ((v_andruavUnit.m_Nav_Info.p_Orientation.yaw + js_helpers.CONST_PTx2) % js_helpers.CONST_PTx2)).toFixed(1);
-    const c_pitch = ((js_helpers.CONST_RADIUS_TO_DEGREE * v_andruavUnit.m_Nav_Info.p_Orientation.pitch)).toFixed(1);
-    const c_roll = ((js_helpers.CONST_RADIUS_TO_DEGREE * v_andruavUnit.m_Nav_Info.p_Orientation.roll)).toFixed(1);
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        for (const fn of this.m_unsubs) fn();
+        this.m_unsubs = [];
+        if (this.m_themeObserver) {
+            this.m_themeObserver.disconnect();
+            this.m_themeObserver = null;
+        }
+    }
 
-    // Redraw whenever the rendered orientation changes (triggered either by
-    // a matching EE_unitNavUpdated tick or a theme-change tick), mirroring
-    // the original's componentDidUpdate.
-    useEffect(() => {
+    fn_redraw() {
+        const v_andruavUnit = this.props.p_unit;
+        if (!v_andruavUnit) return;
+
+        const c_yaw = (js_helpers.CONST_RADIUS_TO_DEGREE * ((v_andruavUnit.m_Nav_Info.p_Orientation.yaw + js_helpers.CONST_PTx2) % js_helpers.CONST_PTx2)).toFixed(1);
+        const c_pitch = ((js_helpers.CONST_RADIUS_TO_DEGREE * v_andruavUnit.m_Nav_Info.p_Orientation.pitch)).toFixed(1);
+        const c_roll = ((js_helpers.CONST_RADIUS_TO_DEGREE * v_andruavUnit.m_Nav_Info.p_Orientation.roll)).toFixed(1);
+
         draw(
-            canvasCtxRef.current,
-            canvasDimsRef.current,
-            themeColorsRef,
+            this.m_canvasCtx,
+            this.m_canvasDims,
+            this.m_themeColorsRef,
             c_pitch * js_helpers.CONST_DEGREE_TO_RADIUS, // Convert pitch to radians
             -c_roll * js_helpers.CONST_DEGREE_TO_RADIUS,  // Convert roll to radians and negate
             c_yaw * js_helpers.CONST_DEGREE_TO_RADIUS     // Convert yaw to radians
         );
-    }, [c_pitch, c_roll, c_yaw]);
+    }
 
-    return (
-        <div key={key + 'hud'} id={id} className='css_hud_div'>
-            <div className='col-6  css_margin_zero d-flex '>
-                <ul className='css_hud_bullets'>
-                    <li><span className='txt-theme-aware'>R:</span><span className='css_hud_value text-info'>{c_roll}º</span></li>
-                    <li><span className='txt-theme-aware'>P:</span><span className='css_hud_value text-info'>{c_pitch}º</span></li>
-                    <li><span className='txt-theme-aware'>Y:</span><span className='css_hud_value text-info'>{c_yaw}º</span></li>
-                </ul>
-                <canvas
-                    key={key + 'chud'}
-                    id='ctrl_hud'
-                    ref={hudRef}
-                    className='col-6  css_margin_zero css_padding_zero'
-                ></canvas>
+    render() {
+        const { id, p_unit } = this.props;
+        const key = this.key;
+
+        const v_andruavUnit = p_unit;
+        const c_yaw = (js_helpers.CONST_RADIUS_TO_DEGREE * ((v_andruavUnit.m_Nav_Info.p_Orientation.yaw + js_helpers.CONST_PTx2) % js_helpers.CONST_PTx2)).toFixed(1);
+        const c_pitch = ((js_helpers.CONST_RADIUS_TO_DEGREE * v_andruavUnit.m_Nav_Info.p_Orientation.pitch)).toFixed(1);
+        const c_roll = ((js_helpers.CONST_RADIUS_TO_DEGREE * v_andruavUnit.m_Nav_Info.p_Orientation.roll)).toFixed(1);
+
+        return (
+            <div key={key + 'hud'} id={id} className='css_hud_div'>
+                <div className='col-6  css_margin_zero d-flex '>
+                    <ul className='css_hud_bullets'>
+                        <li><span className='txt-theme-aware'>R:</span><span className='css_hud_value text-info'>{c_roll}º</span></li>
+                        <li><span className='txt-theme-aware'>P:</span><span className='css_hud_value text-info'>{c_pitch}º</span></li>
+                        <li><span className='txt-theme-aware'>Y:</span><span className='css_hud_value text-info'>{c_yaw}º</span></li>
+                    </ul>
+                    <canvas
+                        key={key + 'chud'}
+                        id='ctrl_hud'
+                        ref={this.hudRef}
+                        className='col-6  css_margin_zero css_padding_zero'
+                    ></canvas>
+                </div>
             </div>
-        </div>
-    );
+        );
+    }
 }

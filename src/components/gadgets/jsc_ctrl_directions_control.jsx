@@ -1,13 +1,13 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React from 'react';
 
-import { useUnitField } from '../../js/hooks/useUnitField.js'
+import { subscribeUnitField } from '../../js/store/unitStore.js'
 
 import * as js_helpers from '../../js/helpers/js_helpers.js'
 
 /**
  * Canvas-drawn bearing indicator. target_bearing/nav_bearing only drive an
- * imperative canvas draw (they are never rendered as JSX text), so they
- * are read via useUnitField and a redraw effect fires when either changes.
+ * imperative canvas draw (they are never rendered as JSX text), so a field
+ * subscription redraws the canvas directly when either changes.
  */
 function draw(c_ctx, dims, target_deg, bearing_deg) {
     if (!c_ctx) return; // Ensure context is available
@@ -52,60 +52,86 @@ function draw(c_ctx, dims, target_deg, bearing_deg) {
     c_ctx.stroke(); // Stroke the outline
 }
 
-export function ClssCtrlDirections({ p_unit }) {
-    const key = useState(() => Math.random().toString())[0];
-
-    const dirRef = useRef(null);
-    const canvasCtxRef = useRef(null);
-    const canvasDimsRef = useRef({ width: 0, height: 0, centerX: 0, centerY: 0, radius: 0 });
-
-    // Field-granular: read the two bearings reactively; the redraw effect
-    // below fires only when one of them changes (not on every coarse nav
-    // update for the whole unit).
-    const _partyId = p_unit?.getPartyID();
-    const targetBearing = useUnitField(_partyId, 'm_Nav_Info._Target.target_bearing');
-    const navBearing = useUnitField(_partyId, 'm_Nav_Info.p_Desired.nav_bearing');
-
-    // One-time canvas setup + initial draw, mirroring the original's
-    // componentDidMount.
-    useEffect(() => {
-        const c_canvas = dirRef.current;
-        if (!c_canvas) return;
-
-        c_canvas.width = 50;
-        c_canvas.height = 50;
-        c_canvas.style.width = '50px';
-        c_canvas.style.height = '50px';
-
-        canvasCtxRef.current = c_canvas.getContext('2d');
-        canvasDimsRef.current = {
-            width: c_canvas.width,
-            height: c_canvas.height,
-            centerX: c_canvas.width / 2,
-            centerY: c_canvas.height / 2,
-            radius: 22,
+export class ClssCtrlDirections extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
         };
+        this.key = Math.random().toString();
+        this.m_flag_mounted = false;
+        this.m_unsubs = [];
+        this.m_canvasCtx = null;
+        this.m_canvasDims = { width: 0, height: 0, centerX: 0, centerY: 0, radius: 0 };
+        this.dirRef = React.createRef();
+    }
 
-        draw(canvasCtxRef.current, canvasDimsRef.current, 0, 0);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    componentDidMount() {
+        this.m_flag_mounted = true;
 
-    // Redraw whenever the reactive bearings change, mirroring the original's
-    // componentDidUpdate.
-    useEffect(() => {
-        draw(canvasCtxRef.current, canvasDimsRef.current, targetBearing, navBearing);
-    }, [targetBearing, navBearing]);
+        const c_canvas = this.dirRef.current;
+        if (c_canvas) {
+            c_canvas.width = 50;
+            c_canvas.height = 50;
+            c_canvas.style.width = '50px';
+            c_canvas.style.height = '50px';
 
-    return (
-        <div key={key + 'dir'} className='css_hud_div'>
-            <div className='row al_l css_margin_zero'>
-                <canvas
-                    key={key + 'cdir'}
-                    id='ctrl_target_bearing'
-                    ref={dirRef}
-                    className='css_target_bearing'
-                ></canvas>
+            this.m_canvasCtx = c_canvas.getContext('2d');
+            this.m_canvasDims = {
+                width: c_canvas.width,
+                height: c_canvas.height,
+                centerX: c_canvas.width / 2,
+                centerY: c_canvas.height / 2,
+                radius: 22,
+            };
+
+            this.fn_redraw();
+        }
+
+        // Field-granular: redraw only when one of the two bearings changes
+        // (not on every coarse nav update for the whole unit).
+        const partyId = this.props.p_unit?.getPartyID();
+        if (partyId) {
+            const me = this;
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Nav_Info._Target.target_bearing', () => {
+                if (me.m_flag_mounted === false) return;
+                me.fn_redraw();
+            }));
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Nav_Info.p_Desired.nav_bearing', () => {
+                if (me.m_flag_mounted === false) return;
+                me.fn_redraw();
+            }));
+        }
+    }
+
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        for (const fn of this.m_unsubs) fn();
+        this.m_unsubs = [];
+    }
+
+    fn_redraw() {
+        const v_andruavUnit = this.props.p_unit;
+        const target_deg = v_andruavUnit?.m_Nav_Info?._Target?.target_bearing || 0;
+        const bearing_deg = v_andruavUnit?.m_Nav_Info?.p_Desired?.nav_bearing || 0;
+
+        draw(this.m_canvasCtx, this.m_canvasDims, target_deg, bearing_deg);
+    }
+
+    render() {
+        const key = this.key;
+
+        return (
+            <div key={key + 'dir'} className='css_hud_div'>
+                <div className='row al_l css_margin_zero'>
+                    <canvas
+                        key={key + 'cdir'}
+                        id='ctrl_target_bearing'
+                        ref={this.dirRef}
+                        className='css_target_bearing'
+                    ></canvas>
+                </div>
             </div>
-        </div>
-    );
+        );
+    }
 }

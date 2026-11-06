@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 
-import { useUnitField } from '../../js/hooks/useUnitField.js'
+import { subscribeUnitField } from '../../js/store/unitStore.js';
 import * as js_andruavMessages from '../../js/protocol/messages/js_andruavMessages'
 import { fn_isWritablePin } from '../modules/gpio/jsc_ctrl_gpio_wellknown.jsx'
 
@@ -27,19 +27,44 @@ function fn_isGPIOFlashAllON(p_unit, gpio_flash) {
 /**
  * GPIO-flash state (on/off/enabled) is derived via a method call
  * (m_GPIOs.getGPIOByName(...)) rather than a plain dot-path field, so it
- * is read fresh at render time (same as the original) rather than routed
- * through useUnitField's return value. Field-granular: re-render only when
+ * is read fresh at render time rather than routed through the
+ * subscription's snapshot value. Field-granular: re-render only when
  * this unit's m_GPIOs.m_gpios changes, replacing the coarse
  * EE_unitGPIOUpdated event (matches jsc_ctrl_gpio.jsx).
  */
-export default function ClssCtrlGPIO_Flash({ id, className, title, p_unit }) {
-    const key = useState(() => Math.random().toString())[0];
+export default class ClssCtrlGPIO_Flash extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
+        };
+        this.key = Math.random().toString();
+        this.m_flag_mounted = false;
+        this.m_unsubs = [];
+    }
 
-    useUnitField(p_unit?.getPartyID(), 'm_GPIOs.m_gpios');
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        const partyId = this.props.p_unit?.getPartyID();
+        if (partyId) {
+            const me = this;
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_GPIOs.m_gpios', () => {
+                if (me.m_flag_mounted === false) return;
+                me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+            }));
+        }
+    }
 
-    const fnl_gpioFlashOnOff = (e) => {
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        for (const fn of this.m_unsubs) fn();
+        this.m_unsubs = [];
+    }
+
+    fn_gpioFlashOnOff() {
+        const p_unit = this.props.p_unit;
         const gpio_flash = fn_writablePins(p_unit, js_andruavMessages.GPIO_CAMERA_FLASH_NAME);
-        if (gpio_flash.length === 0) return; // matches original: only enabled once at least one GPIO exists
+        if (gpio_flash.length === 0) return; // only enabled once at least one GPIO exists
 
         const target_on = !fn_isGPIOFlashAllON(p_unit, gpio_flash);
         gpio_flash.forEach(element => {
@@ -47,29 +72,33 @@ export default function ClssCtrlGPIO_Flash({ id, className, title, p_unit }) {
             // drops a PWM write with no "d" (gpio_parser.cpp).
             p_unit.m_GPIOs.writeGPIOOnOff(element, target_on);
         });
-    };
-
-    if (p_unit.fn_getIsDE() === false) {
-        return ("");
     }
 
-    let css_flashGPIO = ' bi bi-sun ';
+    render() {
+        const { id, title, p_unit } = this.props;
 
-    const gpio_flash = fn_writablePins(p_unit, js_andruavMessages.GPIO_CAMERA_FLASH_NAME);
+        if (p_unit.fn_getIsDE() === false) {
+            return ("");
+        }
 
-    if (gpio_flash.length > 0) {
-        if (fn_isGPIOFlashAllON(p_unit, gpio_flash) === true) {
-            css_flashGPIO = " bi bi-sun-fill text-danger cursor_hand ";
+        let css_flashGPIO = ' bi bi-sun ';
+
+        const gpio_flash = fn_writablePins(p_unit, js_andruavMessages.GPIO_CAMERA_FLASH_NAME);
+
+        if (gpio_flash.length > 0) {
+            if (fn_isGPIOFlashAllON(p_unit, gpio_flash) === true) {
+                css_flashGPIO = " bi bi-sun-fill text-danger cursor_hand ";
+            }
+            else {
+                css_flashGPIO = " bi bi-sun text-success cursor_hand ";
+            }
         }
         else {
-            css_flashGPIO = " bi bi-sun text-success cursor_hand ";
+            css_flashGPIO = " bi bi-sun txt-theme-aware ";
         }
-    }
-    else {
-        css_flashGPIO = " bi bi-sun txt-theme-aware ";
-    }
 
-    return (
-        <i id={id ? id : key} key={key} className={css_flashGPIO + " css_large_icon"} title={title ? title : 'flash light'} onClick={fnl_gpioFlashOnOff}></i>
-    );
+        return (
+            <i id={id ? id : this.key} key={this.key} className={css_flashGPIO + " css_large_icon"} title={title ? title : 'flash light'} onClick={() => this.fn_gpioFlashOnOff()}></i>
+        );
+    }
 }
