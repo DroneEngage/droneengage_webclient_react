@@ -446,7 +446,7 @@ class ClssCtrlUnitDetails extends React.Component {
                             <p className="textunit_w135 user-select-all m-0 no-wrap">
                                 <span>
                                     <small>
-                                        <b>{t('unit_cpu_colon')}&nbsp;
+                                        <b>{t('cpu_colon')}&nbsp;
                                             <span className={
                                                 v_andruavUnit.m_cpu.usage >= CONST_CPU_USAGE_DANGER_PCT ? 'text-danger'
                                                     : v_andruavUnit.m_cpu.usage > CONST_CPU_USAGE_WARNING_PCT ? 'text-warning' : ''
