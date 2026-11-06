@@ -33,7 +33,7 @@
  * camera trigger on), line → corridor, polygon → survey. A refused
  * gate lands in the refusal strip instead of failing silently.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React from 'react';
 import { createPortal } from 'react-dom';
 import L from 'leaflet';
 
@@ -41,7 +41,6 @@ import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { js_leafletmap } from '../../../js/maps/js_leafletmap.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
-import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { fn_parseSite, fn_serializeSite } from '../../../js/core/mission/places/siteFile';
 import { fn_siteSummary } from '../../../js/core/mission/places/siteSummary';
 import { fn_placeGeometry, RETIRED_PLACE_HINT } from '../../../js/core/mission/places/places';
@@ -432,43 +431,70 @@ function fn_clearPlaces() {
  * their state and tests reach them. Closing listens on the DOM, not on React:
  * the Places items are portaled in, and their React events never bubble here.
  */
-export function ClssToolMenu({ p_role, p_label, p_icon, p_title, p_end, p_cls, children }) {
-    const [m_open, setOpen] = useState(false);
-    const m_ref = useRef(null);
-    const m_list = useRef(null);
+export class ClssToolMenu extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { m_open: false };
+        this.m_ref = React.createRef();
+        this.m_list = React.createRef();
+        this.m_onListClick = null;
+        this.m_onDown = null;
+        this.m_onKey = null;
+    }
 
-    useEffect(() => {
-        const c_list = m_list.current;
-        const fn_onClick = (e) => { if (e.target.closest?.('button')) setOpen(false); };
-        c_list.addEventListener('click', fn_onClick);
-        return () => c_list.removeEventListener('click', fn_onClick);
-    }, []);
+    componentDidMount() {
+        const me = this;
+        const c_list = this.m_list.current;
+        this.m_onListClick = (e) => { if (e.target.closest?.('button')) me.setState({ m_open: false }); };
+        c_list?.addEventListener('click', this.m_onListClick);
+    }
 
-    useEffect(() => {
-        if (m_open !== true) return undefined;
-        const fn_onDown = (e) => { if (!m_ref.current?.contains(e.target)) setOpen(false); };
-        const fn_onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
-        document.addEventListener('mousedown', fn_onDown);
-        document.addEventListener('keydown', fn_onKey);
-        return () => {
-            document.removeEventListener('mousedown', fn_onDown);
-            document.removeEventListener('keydown', fn_onKey);
-        };
-    }, [m_open]);
+    componentDidUpdate() {
+        const me = this;
+        if (this.state.m_open === true && this.m_onDown === null) {
+            this.m_onDown = (e) => { if (!me.m_ref.current?.contains(e.target)) me.setState({ m_open: false }); };
+            this.m_onKey = (e) => { if (e.key === 'Escape') me.setState({ m_open: false }); };
+            document.addEventListener('mousedown', this.m_onDown);
+            document.addEventListener('keydown', this.m_onKey);
+        } else if (this.state.m_open !== true && this.m_onDown !== null) {
+            this.fn_detachDoc();
+        }
+    }
 
-    return (
-        <span className="ws-menu" ref={m_ref}>
-            <button type="button" className={`btn ${p_cls ?? 'btn-outline-info'}`} data-role={p_role}
-                aria-expanded={m_open} aria-haspopup="menu" title={p_title}
-                onClick={() => setOpen(m_open !== true)}>
-                <i className={`bi ${p_icon} me-1`}></i>{p_label}<i className="bi bi-chevron-down ms-1"></i></button>
-            <div className={'dropdown-menu ws-menu-list' + (p_end === true ? ' ws-menu-end' : '')}
-                data-role={`${p_role}-list`} ref={m_list}
-                style={{ display: m_open ? 'block' : 'none' }}>
-                {children}
-            </div>
-        </span>
-    );
+    componentWillUnmount() {
+        this.fn_detachDoc();
+        if (this.m_onListClick !== null) {
+            this.m_list.current?.removeEventListener('click', this.m_onListClick);
+            this.m_onListClick = null;
+        }
+    }
+
+    fn_detachDoc() {
+        if (this.m_onDown !== null) {
+            document.removeEventListener('mousedown', this.m_onDown);
+            document.removeEventListener('keydown', this.m_onKey);
+            this.m_onDown = null;
+            this.m_onKey = null;
+        }
+    }
+
+    render() {
+        const { p_role, p_label, p_icon, p_title, p_end, p_cls, children } = this.props;
+        const { m_open } = this.state;
+        return (
+            <span className="ws-menu" ref={this.m_ref}>
+                <button type="button" className={`btn ${p_cls ?? 'btn-outline-info'}`} data-role={p_role}
+                    aria-expanded={m_open} aria-haspopup="menu" title={p_title}
+                    onClick={() => this.setState({ m_open: m_open !== true })}>
+                    <i className={`bi ${p_icon} me-1`}></i>{p_label}<i className="bi bi-chevron-down ms-1"></i></button>
+                <div className={'dropdown-menu ws-menu-list' + (p_end === true ? ' ws-menu-end' : '')}
+                    data-role={`${p_role}-list`} ref={this.m_list}
+                    style={{ display: m_open ? 'block' : 'none' }}>
+                    {children}
+                </div>
+            </span>
+        );
+    }
 }
 
 /**
@@ -476,62 +502,96 @@ export function ClssToolMenu({ p_role, p_label, p_icon, p_title, p_end, p_cls, c
  * pick }: DOM nodes, null until mounted). Without it they render in the panel.
  * p_onNameDraw receives the name of a draw about to start.
  */
-export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
-    const fn_slot = (p_key, p_node) => {
+export class ClssPlacesPanel extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
+            // DE-0014 — visible state for things the store/map used to do silently
+            m_refusal: null,   // last refused commit text
+            m_armedPick: null, // 'new' | place name
+        };
+        this.m_flag_mounted = false;
+        this.m_opUnsub = null;
+        this.m_mapSelf = {};
+        this.m_siteFileRef = React.createRef();
+        this.m_onEscKey = null;
+        this.m_prevOp = undefined;
+        this.m_prevActive = undefined;
+    }
+
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        const me = this;
+        this.m_opUnsub = js_opStore.fn_subscribe(() => {
+            if (me.m_flag_mounted === false) return;
+            me.fn_repaint();
+        });
+        // subscribe the draw pipeline for the component's lifetime
+        const c_cb = (_me, p_layer) => fn_onShapeCreated(p_layer);
+        js_eventEmitter.fn_subscribe(js_event.EE_opMapShapeCreated, this.m_mapSelf, c_cb);
+        // DE-0014 — the module-level commit/pick paths report through these
+        m_map.refusalSet = (v) => me.setState({ m_refusal: v });
+        m_map.pickDone = () => me.setState({ m_armedPick: null });
+        // repaint whenever the op (or this tab's activity) changes
+        this.fn_syncForState();
+    }
+
+    componentDidUpdate() {
+        const c_state = js_opStore.fn_getSnapshot();
+        if (c_state.op !== this.m_prevOp || this.props.p_active !== this.m_prevActive) {
+            this.fn_syncForState();
+        }
+        // Esc while a pick is armed clears the armed strip (the map's own
+        // Esc cancels the pick itself — fn_pickMapPoint listens for it too)
+        const me = this;
+        if (this.state.m_armedPick !== null && this.m_onEscKey === null) {
+            this.m_onEscKey = (e) => { if (e.key === 'Escape') me.setState({ m_armedPick: null }); };
+            document.addEventListener('keydown', this.m_onEscKey);
+        } else if (this.state.m_armedPick === null && this.m_onEscKey !== null) {
+            document.removeEventListener('keydown', this.m_onEscKey);
+            this.m_onEscKey = null;
+        }
+    }
+
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        if (this.m_opUnsub !== null) {
+            this.m_opUnsub();
+            this.m_opUnsub = null;
+        }
+        js_eventEmitter.fn_unsubscribe(js_event.EE_opMapShapeCreated, this.m_mapSelf);
+        m_map.refusalSet = null;
+        m_map.pickDone = null;
+        if (this.m_onEscKey !== null) {
+            document.removeEventListener('keydown', this.m_onEscKey);
+            this.m_onEscKey = null;
+        }
+        fn_clearPlaces();
+    }
+
+    fn_repaint() {
+        if (this.m_flag_mounted === false) return;
+        this.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+    }
+
+    fn_syncForState() {
+        const c_state = js_opStore.fn_getSnapshot();
+        this.m_prevOp = c_state.op;
+        this.m_prevActive = this.props.p_active;
+        if (this.props.p_active === true) fn_syncPlaces(c_state.op?.places ?? {});
+        else fn_clearPlaces();
+    }
+
+    fn_slot(p_key, p_node) {
+        const p_slots = this.props.p_slots;
         if (p_slots === undefined) return p_node;
         return (p_slots[p_key] === null || p_slots[p_key] === undefined)
             ? null : createPortal(p_node, p_slots[p_key]);
-    };
-    const c_state = useOpStore();
-    const c_places = useMemo(() => c_state.op?.places ?? {}, [c_state.op]);
-    // DE-0014 — visible state for things the store/map used to do silently
-    const [m_refusal, setRefusal] = useState(null);   // last refused commit text
-    const [m_armedPick, setArmedPick] = useState(null); // 'new' | place name
-
-    // subscribe the draw pipeline for the component's lifetime
-    useEffect(() => {
-        const c_self = {};
-        const c_cb = (_me, p_layer) => fn_onShapeCreated(p_layer);
-        js_eventEmitter.fn_subscribe(js_event.EE_opMapShapeCreated, c_self, c_cb);
-        // DE-0014 — the module-level commit/pick paths report through these
-        m_map.refusalSet = setRefusal;
-        m_map.pickDone = () => setArmedPick(null);
-        return () => {
-            js_eventEmitter.fn_unsubscribe(js_event.EE_opMapShapeCreated, c_self);
-            m_map.refusalSet = null;
-            m_map.pickDone = null;
-            fn_clearPlaces();
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- install once
-    }, []);
-
-    // Esc while a pick is armed clears the armed strip (the map's own
-    // Esc cancels the pick itself — fn_pickMapPoint listens for it too)
-    useEffect(() => {
-        if (m_armedPick === null) return;
-        const c_onKey = (e) => { if (e.key === 'Escape') setArmedPick(null); };
-        document.addEventListener('keydown', c_onKey);
-        return () => document.removeEventListener('keydown', c_onKey);
-    }, [m_armedPick]);
-
-    // repaint whenever the op (or this tab's activity) changes
-    useEffect(() => {
-        if (p_active === true) fn_syncPlaces(c_places);
-        else fn_clearPlaces();
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- the op drives the paint
-    }, [c_state.op, p_active]);
-
-    const c_names = useMemo(() => Object.keys(c_places).sort(), [c_places]);
-    const m_siteFileRef = useRef(null);
-
-    // MP-0407 — the '@name' references anywhere in the doc (steps, gen
-    // params, allocate, fences, op.area): the row marker shows whether a
-    // place is actually used
-    const c_usage = useMemo(() => fn_placeUsage(c_state.op, c_state.detached),
-        [c_state.op, c_state.detached]);
+    }
 
     /** MP-0303 — export the bound places as a de.site/1 file. */
-    const fn_exportSite = () => {
+    fn_exportSite(c_places) {
         const c_site = { places: {} };
         let c_skipped = 0;
         for (const c_name of Object.keys(c_places)) {
@@ -551,11 +611,11 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
             fn_do_modal_alert('Export Site',
                 `Exported; ${c_skipped} unbound place(s) were skipped (no geometry).`);
         }
-    };
+    }
 
     /** MP-0304 — download the A3b coordinate-free LLM summary of the
      *  bound places (types/sizes/distances, never a coordinate). */
-    const fn_exportSummary = () => {
+    fn_exportSummary(c_places) {
         const c_site = { places: {} };
         for (const c_name of Object.keys(c_places)) {
             if (fn_placeGeometry(c_places[c_name]) !== null) {
@@ -568,11 +628,11 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
         }
         js_helpers.fn_saveAs(JSON.stringify(fn_siteSummary(c_site), null, 2),
             `site_summary_${Date.now()}.json`, 'application/json;charset=utf-8');
-    };
+    }
 
     /** MP-0303 — import a de.site/1 file; named entries merge over the
      *  current places (a same-name entry keeps its lock flag). */
-    const fn_onSiteFile = (e) => {
+    fn_onSiteFile(e) {
         const file = e.target.files && e.target.files[0];
         e.target.value = '';   // the same file must re-fire onChange — target.files is a live FileList, so grab the File first
         if (file === null || file === undefined) return;
@@ -602,40 +662,40 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
             fn_commitPlaces(c_places2);
         };
         reader.readAsArrayBuffer(file);
-    };
+    }
 
     /** Arm a draw (or a one-shot pick for 'point'). */
-    const fn_draw = (p_kind) => {
+    fn_draw(p_kind) {
         const c_map = js_leafletmap.m_Map;
         if (c_map === null || c_map === undefined) return;
         c_map.pm.disableDraw();
         if (p_kind === 'point') {
             m_map.pickTarget = 'new';
-            setArmedPick('new');   // DE-0014 — show the armed strip
+            this.setState({ m_armedPick: 'new' });   // DE-0014 — show the armed strip
             m_map.pickCancel = js_leafletmap.fn_pickMapPoint(fn_onPicked);
             return;
         }
         m_map.pendingKind = p_kind;
-        p_onNameDraw?.(`${fn_T('mapMenuPlace', 'Named places')} · ${fn_T(`placeDraw.${p_kind}`, p_kind)}`);
+        this.props.p_onNameDraw?.(`${fn_T('mapMenuPlace', 'Named places')} · ${fn_T(`placeDraw.${p_kind}`, p_kind)}`);
         c_map.pm.enableDraw(C_DRAW_SHAPE[p_kind], {
             tooltips: true,
             pathOptions: { deOpMapEdit: C_DRAW_TAG, color: C_PLACE_COLOR },
         });
-    };
+    }
 
-    const fn_cancelDraw = () => {
+    fn_cancelDraw() {
         js_leafletmap.m_Map?.pm.disableDraw();
         m_map.pendingKind = null;
         m_map.pickTarget = null;
         m_map.pickCancel?.();   // DE-0014 — detach the armed click listener too
         m_map.pickCancel = null;
-        setArmedPick(null);
-    };
+        this.setState({ m_armedPick: null });
+    }
 
     /** MP-0404 — a point's altitude: rewrite pos[2] through the same
      *  commit path so a linked nav step gets a real altitude (a refusal —
      *  e.g. lowering a linked point to 0 — lands in the refusal strip). */
-    const fn_setAlt = (p_name, p_raw) => {
+    fn_setAlt(p_name, p_raw) {
         const c_places = { ...(fn_op()?.places ?? {}) };
         const c_place = c_places[p_name];
         if (c_place === undefined || !Array.isArray(c_place.pos)) return;
@@ -645,33 +705,33 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
             pos: [c_place.pos[0], c_place.pos[1], Number.isFinite(c_alt) ? c_alt : 0],
         };
         fn_commitPlaces(c_places);
-    };
+    }
 
-    const fn_patch = (p_name, p_changes) => {
+    fn_patch(p_name, p_changes) {
         const c_places = { ...(fn_op()?.places ?? {}) };
         if (c_places[p_name] === undefined) return;
         c_places[p_name] = { ...c_places[p_name], ...p_changes };
         if (p_changes.hint === '') delete c_places[p_name].hint;
         fn_commitPlaces(c_places);
-    };
+    }
 
     /** Rename = re-key (the '@name' ref is the name itself). */
-    const fn_rename = (p_name, p_new) => {
+    fn_rename(p_name, p_new) {
         if (p_new === p_name || p_new === '') return;
         if (!C_RE_NAME.test(p_new)) {
-            setRefusal(fn_T('placeRenameBad',
-                "place name '{{name}}': use letters, digits and _ ; start with a letter", { name: p_new }));
+            this.setState({ m_refusal: fn_T('placeRenameBad',
+                "place name '{{name}}': use letters, digits and _ ; start with a letter", { name: p_new }) });
             return;
         }
         if (fn_op()?.places?.[p_new] !== undefined) {
-            setRefusal(fn_T('placeRenameTaken', "place '{{name}}' already exists", { name: p_new }));
+            this.setState({ m_refusal: fn_T('placeRenameTaken', "place '{{name}}' already exists", { name: p_new }) });
             return;
         }
         const c_res = js_opStore.fn_dispatch({ type: 'renamePlace', name: p_name, to: p_new });
-        setRefusal(c_res?.ok === true ? null : (c_res?.errors ?? []).map((d) => d.message).join('; '));
-    };
+        this.setState({ m_refusal: c_res?.ok === true ? null : (c_res?.errors ?? []).map((d) => d.message).join('; ') });
+    }
 
-    const fn_remove = (p_name) => {
+    fn_remove(p_name, c_usage) {
         const c_uses = c_usage[p_name] ?? [];
         if (c_uses.length > 0) {
             fn_do_modal_alert(
@@ -690,53 +750,54 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
                 delete c_places[p_name];
                 fn_commitPlaces(c_places);
             }, 'YES', 'bg-danger txt-theme-aware');
-    };
+    }
 
     /** 'fence_1', 'fence_2', … — first free fence id. */
-    const fn_newFenceId = (p_fences) => {
+    fn_newFenceId(p_fences) {
         let i = 1;
         while ((p_fences ?? []).some((f) => f?.id === `fence_${i}`)) i += 1;
         return `fence_${i}`;
-    };
+    }
 
     /** MP-0408 — a fence that references the place (never baked
      *  geometry); the operator picks its keep. */
-    const fn_makeFence = (p_name, p_keep) => {
+    fn_makeFence(p_name, p_keep, c_places) {
         const c_op = fn_op();
         const c_place = c_places[p_name];
         if (c_op === null || c_place === undefined || c_place.type === 'point') return;
         js_opStore.fn_dispatch({
             type: 'setFence',
             fence: {
-                id: fn_newFenceId(c_op.fences), place: `@${p_name}`,
+                id: this.fn_newFenceId(c_op.fences), place: `@${p_name}`,
                 keep: p_keep,
                 hard: false,
             },
         });
-    };
+    }
 
     /** MP-0408 — op.area as a '@name' ref through the store commit path
      *  (the validator/resolve already accept it). */
-    const fn_useAsArea = (p_name) => {
+    fn_useAsArea(p_name, c_places) {
         const c_op = fn_op();
         if (c_op === null || c_places[p_name]?.type !== 'polygon') return;
         js_opStore.fn_dispatch({ type: 'commit', op: { ...c_op, area: `@${p_name}` } });
-    };
+    }
 
     /** MP-0409 — add a linked pattern step to the mission the pattern
      *  gate resolves (after the selected step, else at its end). A
      *  refused gate or commit lands in the refusal strip — the row
      *  action never fails silently. The new step is selected so its
      *  panel opens for tuning. */
-    const fn_addPlaceStep = (p_name, p_kind) => {
+    fn_addPlaceStep(p_name, p_kind) {
+        const me = this;
         const c_op = fn_op();
         if (c_op === null) return;
         const c_snap = js_opStore.fn_getSnapshot();
         const c_view = fn_opWithDetached(c_op, c_snap.detached);
         const c_gate = fn_patternGate(c_view, c_snap.selection);
         if (c_gate.ok !== true) {
-            setRefusal(fn_T(CONST_GATE_KEY[c_gate.reason] ?? 'patGateNoMission',
-                'select a flight mission first'));
+            me.setState({ m_refusal: fn_T(CONST_GATE_KEY[c_gate.reason] ?? 'patGateNoMission',
+                'select a flight mission first') });
             return;
         }
         const c_step = fn_placeStep(p_kind, p_name,
@@ -748,27 +809,27 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
         if (c_res?.ok !== true) {
             const c_msg = (c_res?.errors ?? []).map(
                 (d) => (d.path !== '' ? `${d.path} — ` : '') + d.message).join('; ');
-            setRefusal(c_msg !== '' ? c_msg
-                : fn_T('patGateNoMission', 'select a flight mission first'));
+            me.setState({ m_refusal: c_msg !== '' ? c_msg
+                : fn_T('patGateNoMission', 'select a flight mission first') });
             return;
         }
-        setRefusal(null);
+        me.setState({ m_refusal: null });
         js_opStore.fn_dispatch({
             type: 'select',
             selection: { role: c_gate.role, mission: c_gate.mission, step: c_step.id },
         });
-    };
+    }
 
-    const fn_repick = (p_name) => {
+    fn_repick(p_name) {
         m_map.pickTarget = p_name;
-        setArmedPick(p_name);   // DE-0014 — show the armed strip
+        this.setState({ m_armedPick: p_name });   // DE-0014 — show the armed strip
         m_map.pickCancel = js_leafletmap.fn_pickMapPoint(fn_onPicked);
-    };
+    }
 
     /** One 'home_<role>' point per flying role (plain 'home' when there
      *  are none) — seeded at the op area centroid, else the map centre;
      *  the user drags the green marker into position. */
-    const fn_addHomes = () => {
+    fn_addHomes() {
         const c_op = fn_op();
         if (c_op === null) return;
         const c_area = fn_mapAnchorDefault(c_op);
@@ -794,216 +855,228 @@ export function ClssPlacesPanel({ p_active, p_slots, p_onNameDraw }) {
             ++c_added;
         }
         if (c_added > 0) fn_commitPlaces(c_places);
-    };
+    }
 
-    return (
-        <div className="ws-section" data-role="places-panel">
-            {fn_slot('place', (<>
-                <ClssToolMenu p_role="map-menu-place" p_icon="bi-geo-alt"
-                    p_cls="btn-outline-place"
-                    p_label={fn_T('mapMenuPlace', 'Named places')}>
-                    {/* MP-0407 — a named place is only a stored shape; say
-                        so before the draw items (non-clickable) */}
-                    <div className="dropdown-item-text text-muted smaller2"
-                        data-role="place-menu-note">
-                        {fn_T('placeMenuNote', 'a named place does nothing until a step or fence links to it')}</div>
-                    {[...Object.keys(C_DRAW_SHAPE), 'point'].map((c_kind) => (
-                        <button key={`pl-draw-${c_kind}`} type="button" className="dropdown-item"
-                            data-role={`place-draw-${c_kind}`}
-                            title={fn_T(`placeDraw.${c_kind}Tip`, `draw a ${c_kind} place on the map`)}
-                            onClick={() => fn_draw(c_kind)}>
-                            <i className={`bi ${C_DRAW_ICON[c_kind] ?? 'bi-vector-pen'} me-2`}></i>
-                            {fn_T(`placeDraw.${c_kind}`, c_kind)}</button>))}
-                </ClssToolMenu>
-                {/* MP-0405 — Home is a staging point per flying role, not a
-                    shape; its own toolbar button, out of the draw menu */}
-                <button type="button" className="btn btn-outline-success"
-                    data-role="place-add-homes"
-                    title={fn_T('placeAddHomesTip', "add a draggable 'home_<role>' hint point for every flying role — the proposed drone staging (seeded at the op area / map centre)")}
-                    onClick={fn_addHomes}>
-                    <i className="bi bi-house-door me-1"></i>{fn_T('placeAddHomes', 'home')}</button>
-            </>))}
-            {fn_slot('more', (<>
-                <button type="button" className="dropdown-item"
-                    data-role="places-export"
-                    title={fn_T('placesExportTip', 'export bound places to a .desite site file')}
-                    onClick={fn_exportSite}>
-                    <i className="bi bi-download me-2"></i>{fn_T('placesExport', 'export site')}</button>
-                <button type="button" className="dropdown-item"
-                    data-role="places-import"
-                    title={fn_T('placesImportTip', 'import a .desite site file')}
-                    onClick={() => m_siteFileRef.current?.click()}>
-                    <i className="bi bi-upload me-2"></i>{fn_T('placesImport', 'import site')}</button>
-                <button type="button" className="dropdown-item"
-                    data-role="places-summary"
-                    title={fn_T('placesSummaryTip', 'download the coordinate-free LLM summary (types, sizes, distances — no coordinates)')}
-                    onClick={fn_exportSummary}>
-                    <i className="bi bi-stars me-2"></i>{fn_T('placesSummary', 'LLM summary')}</button>
-            </>))}
-            <input type="file" accept=".desite,.json" className="hidden"
-                ref={m_siteFileRef} data-role="places-import-input"
-                onChange={fn_onSiteFile} />
+    render() {
+        const me = this;
+        const { m_refusal, m_armedPick } = this.state;
+        const c_state = js_opStore.fn_getSnapshot();
+        const c_places = c_state.op?.places ?? {};
+        const c_names = Object.keys(c_places).sort();
+        // MP-0407 — the '@name' references anywhere in the doc (steps, gen
+        // params, allocate, fences, op.area): the row marker shows whether a
+        // place is actually used
+        const c_usage = fn_placeUsage(c_state.op, c_state.detached);
 
-            {m_armedPick !== null && fn_slot('pick', (
-                <div className="ws-draw-strip" data-role="places-pick-armed">
-                    <span>
-                        {m_armedPick === 'new'
-                            ? fn_T('placePickArmedNew', 'click the map to drop the new point')
-                            : fn_T('placePickArmed', 'click the map to move @{{name}}', { name: m_armedPick })}
-                    </span>
-                    <button type="button" className="btn btn-outline-warning btn-sm"
-                        data-role="places-pick-cancel"
-                        title={fn_T('placePickCancelTip', 'cancel the armed pick (Esc also works)')}
-                        onClick={fn_cancelDraw}>
-                        {fn_T('placePickCancel', 'cancel pick')}</button>
-                </div>))}
-            <div className="ws-section-head">
-                <strong className="txt-theme-aware" data-role="places-title">
-                    {fn_T('placesSection', 'Places ({{n}})', { n: c_names.length })}</strong>
-            </div>
-            {m_refusal !== null && (
-                <div className="text-danger smaller2 mt-1" data-role="places-refusal">
-                    {fn_T('placesRefusal', 'edit refused')}: {m_refusal}</div>)}
+        return (
+            <div className="ws-section" data-role="places-panel">
+                {this.fn_slot('place', (<>
+                    <ClssToolMenu p_role="map-menu-place" p_icon="bi-geo-alt"
+                        p_cls="btn-outline-place"
+                        p_label={fn_T('mapMenuPlace', 'Named places')}>
+                        {/* MP-0407 — a named place is only a stored shape; say
+                            so before the draw items (non-clickable) */}
+                        <div className="dropdown-item-text text-muted smaller2"
+                            data-role="place-menu-note">
+                            {fn_T('placeMenuNote', 'a named place does nothing until a step or fence links to it')}</div>
+                        {[...Object.keys(C_DRAW_SHAPE), 'point'].map((c_kind) => (
+                            <button key={`pl-draw-${c_kind}`} type="button" className="dropdown-item"
+                                data-role={`place-draw-${c_kind}`}
+                                title={fn_T(`placeDraw.${c_kind}Tip`, `draw a ${c_kind} place on the map`)}
+                                onClick={() => me.fn_draw(c_kind)}>
+                                <i className={`bi ${C_DRAW_ICON[c_kind] ?? 'bi-vector-pen'} me-2`}></i>
+                                {fn_T(`placeDraw.${c_kind}`, c_kind)}</button>))}
+                    </ClssToolMenu>
+                    {/* MP-0405 — Home is a staging point per flying role, not a
+                        shape; its own toolbar button, out of the draw menu */}
+                    <button type="button" className="btn btn-outline-success"
+                        data-role="place-add-homes"
+                        title={fn_T('placeAddHomesTip', "add a draggable 'home_<role>' hint point for every flying role — the proposed drone staging (seeded at the op area / map centre)")}
+                        onClick={() => me.fn_addHomes()}>
+                        <i className="bi bi-house-door me-1"></i>{fn_T('placeAddHomes', 'home')}</button>
+                </>))}
+                {this.fn_slot('more', (<>
+                    <button type="button" className="dropdown-item"
+                        data-role="places-export"
+                        title={fn_T('placesExportTip', 'export bound places to a .desite site file')}
+                        onClick={() => me.fn_exportSite(c_places)}>
+                        <i className="bi bi-download me-2"></i>{fn_T('placesExport', 'export site')}</button>
+                    <button type="button" className="dropdown-item"
+                        data-role="places-import"
+                        title={fn_T('placesImportTip', 'import a .desite site file')}
+                        onClick={() => me.m_siteFileRef.current?.click()}>
+                        <i className="bi bi-upload me-2"></i>{fn_T('placesImport', 'import site')}</button>
+                    <button type="button" className="dropdown-item"
+                        data-role="places-summary"
+                        title={fn_T('placesSummaryTip', 'download the coordinate-free LLM summary (types, sizes, distances — no coordinates)')}
+                        onClick={() => me.fn_exportSummary(c_places)}>
+                        <i className="bi bi-stars me-2"></i>{fn_T('placesSummary', 'LLM summary')}</button>
+                </>))}
+                <input type="file" accept=".desite,.json" className="hidden"
+                    ref={this.m_siteFileRef} data-role="places-import-input"
+                    onChange={(e) => me.fn_onSiteFile(e)} />
 
-            {c_names.length === 0 && (
-                <div className="text-muted smaller2 mt-1" data-role="places-empty">
-                    {fn_T('placesEmpty', 'no places — draw one to reference it by @name')}</div>)}
+                {m_armedPick !== null && this.fn_slot('pick', (
+                    <div className="ws-draw-strip" data-role="places-pick-armed">
+                        <span>
+                            {m_armedPick === 'new'
+                                ? fn_T('placePickArmedNew', 'click the map to drop the new point')
+                                : fn_T('placePickArmed', 'click the map to move @{{name}}', { name: m_armedPick })}
+                        </span>
+                        <button type="button" className="btn btn-outline-warning btn-sm"
+                            data-role="places-pick-cancel"
+                            title={fn_T('placePickCancelTip', 'cancel the armed pick (Esc also works)')}
+                            onClick={() => me.fn_cancelDraw()}>
+                            {fn_T('placePickCancel', 'cancel pick')}</button>
+                    </div>))}
+                <div className="ws-section-head">
+                    <strong className="txt-theme-aware" data-role="places-title">
+                        {fn_T('placesSection', 'Places ({{n}})', { n: c_names.length })}</strong>
+                </div>
+                {m_refusal !== null && (
+                    <div className="text-danger smaller2 mt-1" data-role="places-refusal">
+                        {fn_T('placesRefusal', 'edit refused')}: {m_refusal}</div>)}
 
-            <div className="ws-place-grid">
-                {c_names.map((c_name) => {
-                    const c_place = c_places[c_name];
-                    return (
-                        <div key={`pl-${c_name}`}
-                            className="ws-place-row"
-                            data-role="place-row" data-place={c_name}>
-                            <div className="ws-place-cell">
-                                <input type="text" className="form-control form-control-sm"
-                                    style={{ width: '110px' }}
-                                    data-role="place-name" defaultValue={c_name}
-                                    title={fn_T('placeNameTip', 'the @name other fields reference')}
-                                    onBlur={(e) => {
-                                        fn_rename(c_name, e.target.value.trim().toLowerCase());
-                                        e.target.value = c_name;
-                                    }}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') e.target.blur();
-                                    }} />
-                                <i data-role="place-linked" data-linked={c_usage[c_name] !== undefined}
-                                    className={'bi ms-1 ' + (c_usage[c_name] !== undefined
-                                        ? 'bi-link-45deg text-success'
-                                        : 'bi-link text-muted')}
-                                    title={c_usage[c_name] !== undefined
-                                        ? fn_T('placeLinkedTip', 'linked — a step or fence references @{{name}}', { name: c_name })
-                                        : fn_T('placeUnlinkedTip', 'unused — nothing links to this place yet')}></i>
-                            </div>
-                            <div className="ws-place-cell">
-                                <span className="badge ws-place-type" style={{ background: C_PLACE_COLOR }}
-                                    data-role="place-type">{fn_placeTypeLabel(c_place.type)}</span>
-                            </div>
-                            <div className="ws-place-cell">
-                                <select className="form-select form-select-sm d-inline-block"
-                                    style={{ width: 'auto' }} data-role="place-hint"
-                                    title={fn_T('placeHintTip', 'advisory hint (guides the AI summary)')}
-                                    value={c_place.hint ?? ''}
-                                    onChange={(e) => fn_patch(c_name, { hint: e.target.value })}>
-                                    <option value="">{fn_T('placeHintNone', '—')}</option>
-                                    {/* MP-0405 — 'home' honours only points; a
-                                        home value already on another kind keeps
-                                        its option so an old file still shows it */}
-                                    {C_HINTS.filter((h) => h !== 'home' || c_place.type === 'point'
-                                        || c_place.hint === 'home')
-                                        .map((h) => <option key={h} value={h}>{h}</option>)}
-                                </select>
-                            </div>
-                            <div className="ws-place-cell">
-                                <label className="smaller2 margin_zero" data-role="place-locked"
-                                    title={fn_T('placeLockTip', 'locked places cannot be moved on the map')}>
-                                    <input type="checkbox" className="me-1"
-                                        checked={c_place.locked === true}
-                                        onChange={(e) => fn_patch(c_name, { locked: e.target.checked })} />
-                                    {fn_T('placeLock', 'lock')}</label>
-                            </div>
-                            <div className="ws-place-cell gap-1">
-                                {c_place.type === 'point' && (
-                                    <label className="smaller2 margin_zero text-muted"
-                                        data-role="place-alt-label"
-                                        title={fn_T('placeAltTip', 'altitude in metres — a wp/loiter/guided step linked to this point flies at it')}>
-                                        {fn_T('placeAlt', 'alt')}
-                                        <input type="number" step="any"
-                                            className="form-control form-control-sm d-inline-block ms-1"
-                                            style={{ width: '64px' }}
-                                            data-role="place-alt"
-                                            disabled={!Array.isArray(c_place.pos)}
-                                            value={Array.isArray(c_place.pos) ? (c_place.pos[2] ?? 0) : ''}
-                                            onChange={(e) => fn_setAlt(c_name, e.target.value)} />
-                                        {' '}{fn_T('placeAltUnit', 'm')}</label>)}
-                                {c_place.type === 'point' && (
-                                    <button type="button"
-                                        className="btn btn-outline-info btn-sm"
-                                        data-role="place-repick"
-                                        title={fn_T('placeRepickTip', 'click the map to move this point')}
-                                        onClick={() => fn_repick(c_name)}>
-                                        <i className="bi bi-pin-map"></i></button>)}
-                                {c_place.type !== 'point' && (
+                {c_names.length === 0 && (
+                    <div className="text-muted smaller2 mt-1" data-role="places-empty">
+                        {fn_T('placesEmpty', 'no places — draw one to reference it by @name')}</div>)}
+
+                <div className="ws-place-grid">
+                    {c_names.map((c_name) => {
+                        const c_place = c_places[c_name];
+                        return (
+                            <div key={`pl-${c_name}`}
+                                className="ws-place-row"
+                                data-role="place-row" data-place={c_name}>
+                                <div className="ws-place-cell">
+                                    <input type="text" className="form-control form-control-sm"
+                                        style={{ width: '110px' }}
+                                        data-role="place-name" defaultValue={c_name}
+                                        title={fn_T('placeNameTip', 'the @name other fields reference')}
+                                        onBlur={(e) => {
+                                            me.fn_rename(c_name, e.target.value.trim().toLowerCase());
+                                            e.target.value = c_name;
+                                        }}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') e.target.blur();
+                                        }} />
+                                    <i data-role="place-linked" data-linked={c_usage[c_name] !== undefined}
+                                        className={'bi ms-1 ' + (c_usage[c_name] !== undefined
+                                            ? 'bi-link-45deg text-success'
+                                            : 'bi-link text-muted')}
+                                        title={c_usage[c_name] !== undefined
+                                            ? fn_T('placeLinkedTip', 'linked — a step or fence references @{{name}}', { name: c_name })
+                                            : fn_T('placeUnlinkedTip', 'unused — nothing links to this place yet')}></i>
+                                </div>
+                                <div className="ws-place-cell">
+                                    <span className="badge ws-place-type" style={{ background: C_PLACE_COLOR }}
+                                        data-role="place-type">{fn_placeTypeLabel(c_place.type)}</span>
+                                </div>
+                                <div className="ws-place-cell">
                                     <select className="form-select form-select-sm d-inline-block"
-                                        style={{ width: 'auto' }} data-role="place-fence" value=""
-                                        title={fn_T('placeMakeFenceTip', 'create a fence linked to this place — select stay in or keep out')}
-                                        onChange={(e) => {
-                                            if (e.target.value !== '') fn_makeFence(c_name, e.target.value);
-                                        }}>
-                                        <option value="">{fn_T('placeMakeFence', 'fence')}…</option>
-                                        <option value="inside">{fn_T('mapFenceKeepIn', 'stay in')}</option>
-                                        <option value="outside">{fn_T('mapFenceKeepOut', 'keep out')}</option>
-                                    </select>)}
-                                {c_place.type === 'polygon' && (
-                                    <button type="button"
-                                        className="btn btn-outline-warning btn-sm"
-                                        data-role="place-area"
-                                        title={fn_T('placeUseAreaTip', 'use this polygon as the operation area')}
-                                        onClick={() => fn_useAsArea(c_name)}>
-                                        {fn_T('placeUseArea', 'op area')}</button>)}
-                                {c_place.type === 'point' && (
-                                    <select className="form-select form-select-sm d-inline-block"
-                                        style={{ width: 'auto' }} data-role="place-search" value=""
-                                        title={fn_T('placeSearchTip', 'add a camera search step around this point to the selected mission — the camera trigger is on')}
-                                        onChange={(e) => {
-                                            if (e.target.value !== '') fn_addPlaceStep(c_name, e.target.value);
-                                        }}>
-                                        <option value="">{fn_T('placeSearch', 'search around…')}</option>
-                                        <option value="orbit">{fn_T('patKindOrbit', 'orbit')}</option>
-                                        <option value="expanding_square">{fn_T('patKindSq', 'expanding square')}</option>
-                                    </select>)}
-                                {(c_place.type === 'polyline' || c_place.type === 'route') && (
-                                    <button type="button"
-                                        className="btn btn-outline-warning btn-sm"
-                                        data-role="place-corridor"
-                                        title={fn_T('placeCorridorTip', 'add a corridor step along this line to the selected mission')}
-                                        onClick={() => fn_addPlaceStep(c_name, 'corridor')}>
-                                        {fn_T('patKindCorridor', 'corridor')}</button>)}
-                                {c_place.type === 'polygon' && (
-                                    <button type="button"
-                                        className="btn btn-outline-warning btn-sm"
-                                        data-role="place-survey"
-                                        title={fn_T('placeSurveyTip', 'add a survey step over this polygon to the selected mission')}
-                                        onClick={() => fn_addPlaceStep(c_name, 'survey')}>
-                                        {fn_T('patKindSurvey', 'survey')}</button>)}
-                            </div>
-                            <div className="ws-place-cell">
-                                <button type="button" className="btn btn-outline-danger btn-sm"
-                                    data-role="place-delete"
-                                    title={fn_T('placeDeleteTip', 'remove this place')}
-                                    onClick={() => fn_remove(c_name)}>
-                                    {'×'}</button>
-                            </div>
-                            {c_usage[c_name] !== undefined && (
-                                <div className="ws-place-uses text-muted" data-role="place-uses">
-                                    {fn_T('placeUsedBy', 'used by')}: {fn_placeUsesText(c_usage[c_name])}
-                                </div>)}
-                        </div>);
-                })}
+                                        style={{ width: 'auto' }} data-role="place-hint"
+                                        title={fn_T('placeHintTip', 'advisory hint (guides the AI summary)')}
+                                        value={c_place.hint ?? ''}
+                                        onChange={(e) => me.fn_patch(c_name, { hint: e.target.value })}>
+                                        <option value="">{fn_T('placeHintNone', '—')}</option>
+                                        {/* MP-0405 — 'home' honours only points; a
+                                            home value already on another kind keeps
+                                            its option so an old file still shows it */}
+                                        {C_HINTS.filter((h) => h !== 'home' || c_place.type === 'point'
+                                            || c_place.hint === 'home')
+                                            .map((h) => <option key={h} value={h}>{h}</option>)}
+                                    </select>
+                                </div>
+                                <div className="ws-place-cell">
+                                    <label className="smaller2 margin_zero" data-role="place-locked"
+                                        title={fn_T('placeLockTip', 'locked places cannot be moved on the map')}>
+                                        <input type="checkbox" className="me-1"
+                                            checked={c_place.locked === true}
+                                            onChange={(e) => me.fn_patch(c_name, { locked: e.target.checked })} />
+                                        {fn_T('placeLock', 'lock')}</label>
+                                </div>
+                                <div className="ws-place-cell gap-1">
+                                    {c_place.type === 'point' && (
+                                        <label className="smaller2 margin_zero text-muted"
+                                            data-role="place-alt-label"
+                                            title={fn_T('placeAltTip', 'altitude in metres — a wp/loiter/guided step linked to this point flies at it')}>
+                                            {fn_T('placeAlt', 'alt')}
+                                            <input type="number" step="any"
+                                                className="form-control form-control-sm d-inline-block ms-1"
+                                                style={{ width: '64px' }}
+                                                data-role="place-alt"
+                                                disabled={!Array.isArray(c_place.pos)}
+                                                value={Array.isArray(c_place.pos) ? (c_place.pos[2] ?? 0) : ''}
+                                                onChange={(e) => me.fn_setAlt(c_name, e.target.value)} />
+                                            {' '}{fn_T('placeAltUnit', 'm')}</label>)}
+                                    {c_place.type === 'point' && (
+                                        <button type="button"
+                                            className="btn btn-outline-info btn-sm"
+                                            data-role="place-repick"
+                                            title={fn_T('placeRepickTip', 'click the map to move this point')}
+                                            onClick={() => me.fn_repick(c_name)}>
+                                            <i className="bi bi-pin-map"></i></button>)}
+                                    {c_place.type !== 'point' && (
+                                        <select className="form-select form-select-sm d-inline-block"
+                                            style={{ width: 'auto' }} data-role="place-fence" value=""
+                                            title={fn_T('placeMakeFenceTip', 'create a fence linked to this place — select stay in or keep out')}
+                                            onChange={(e) => {
+                                                if (e.target.value !== '') me.fn_makeFence(c_name, e.target.value, c_places);
+                                            }}>
+                                            <option value="">{fn_T('placeMakeFence', 'fence')}…</option>
+                                            <option value="inside">{fn_T('mapFenceKeepIn', 'stay in')}</option>
+                                            <option value="outside">{fn_T('mapFenceKeepOut', 'keep out')}</option>
+                                        </select>)}
+                                    {c_place.type === 'polygon' && (
+                                        <button type="button"
+                                            className="btn btn-outline-warning btn-sm"
+                                            data-role="place-area"
+                                            title={fn_T('placeUseAreaTip', 'use this polygon as the operation area')}
+                                            onClick={() => me.fn_useAsArea(c_name, c_places)}>
+                                            {fn_T('placeUseArea', 'op area')}</button>)}
+                                    {c_place.type === 'point' && (
+                                        <select className="form-select form-select-sm d-inline-block"
+                                            style={{ width: 'auto' }} data-role="place-search" value=""
+                                            title={fn_T('placeSearchTip', 'add a camera search step around this point to the selected mission — the camera trigger is on')}
+                                            onChange={(e) => {
+                                                if (e.target.value !== '') me.fn_addPlaceStep(c_name, e.target.value);
+                                            }}>
+                                            <option value="">{fn_T('placeSearch', 'search around…')}</option>
+                                            <option value="orbit">{fn_T('patKindOrbit', 'orbit')}</option>
+                                            <option value="expanding_square">{fn_T('patKindSq', 'expanding square')}</option>
+                                        </select>)}
+                                    {(c_place.type === 'polyline' || c_place.type === 'route') && (
+                                        <button type="button"
+                                            className="btn btn-outline-warning btn-sm"
+                                            data-role="place-corridor"
+                                            title={fn_T('placeCorridorTip', 'add a corridor step along this line to the selected mission')}
+                                            onClick={() => me.fn_addPlaceStep(c_name, 'corridor')}>
+                                            {fn_T('patKindCorridor', 'corridor')}</button>)}
+                                    {c_place.type === 'polygon' && (
+                                        <button type="button"
+                                            className="btn btn-outline-warning btn-sm"
+                                            data-role="place-survey"
+                                            title={fn_T('placeSurveyTip', 'add a survey step over this polygon to the selected mission')}
+                                            onClick={() => me.fn_addPlaceStep(c_name, 'survey')}>
+                                            {fn_T('patKindSurvey', 'survey')}</button>)}
+                                </div>
+                                <div className="ws-place-cell">
+                                    <button type="button" className="btn btn-outline-danger btn-sm"
+                                        data-role="place-delete"
+                                        title={fn_T('placeDeleteTip', 'remove this place')}
+                                        onClick={() => me.fn_remove(c_name, c_usage)}>
+                                        {'×'}</button>
+                                </div>
+                                {c_usage[c_name] !== undefined && (
+                                    <div className="ws-place-uses text-muted" data-role="place-uses">
+                                        {fn_T('placeUsedBy', 'used by')}: {fn_placeUsesText(c_usage[c_name])}
+                                    </div>)}
+                            </div>);
+                    })}
+                </div>
             </div>
-        </div>
-    );
+        );
+    }
 }
 
 export default ClssPlacesPanel;

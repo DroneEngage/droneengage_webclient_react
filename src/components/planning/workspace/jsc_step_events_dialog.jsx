@@ -40,7 +40,7 @@
  * p_onRemoveEmit — fn(stepIndex): delete that emit step
  * p_onClose      — fn() closes the dialog
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React from 'react';
 
 import i18n from '../../../js/i18n.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
@@ -120,290 +120,331 @@ export function fn_sensorMissionForNs(p_op, p_role, p_ns) {
     return out;
 }
 
-export function ClssStepEventsDialog(p_props) {
-    const c_actions = Array.isArray(p_props.p_step?.actions) ? p_props.p_step.actions : [];
-    const c_allowReached = p_props.p_allowReached !== false;
-    /* MP-0417 — lane mode (survey/corridor start|end): every row is
-     * 'reached' (the when select is hidden) and the list is capped. */
-    const c_laneMode = p_props.p_laneMode === true;
-    const c_maxActions = c_laneMode ? (p_props.p_maxActions ?? 4)
-        : (p_props.p_maxActions ?? Infinity);
-    const c_picker = p_props.p_actions ?? [];
-    const c_registry = p_props.p_registry ?? fn_registryFromStub();
-    const c_emits = p_props.p_emits;
-    const c_declared = p_props.p_declaredEvents ?? [];
-    /* MP-0415 — event name -> the missions waiting on it (recomputed
-     * when the op changes, so edits elsewhere update the lines). */
-    const c_listeners = useMemo(
-        () => fn_opListeners(p_props.p_op), [p_props.p_op]);
-    // the new-event name field: open flag and draft
-    const [m_advOpen, setAdvOpen] = useState(false);
-    const [m_adv, setAdv] = useState('');
+export class ClssStepEventsDialog extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            // the new-event name field: open flag and draft
+            m_advOpen: false,
+            m_adv: '',
+            m_guard: null,   // {row, action} — payload-gate explanation
+        };
+        this.m_onKey = null;
+    }
 
-    useEffect(() => {
-        const fn_onKey = (e) => {
+    componentDidMount() {
+        const me = this;
+        this.m_onKey = (e) => {
             if (e.key === 'Escape') {
                 e.stopPropagation();
-                p_props.p_onClose?.();
+                me.props.p_onClose?.();
             }
         };
-        window.addEventListener('keydown', fn_onKey);
-        return () => window.removeEventListener('keydown', fn_onKey);
-    }, [p_props]);
+        window.addEventListener('keydown', this.m_onKey);
+    }
+
+    componentWillUnmount() {
+        if (this.m_onKey !== null) {
+            window.removeEventListener('keydown', this.m_onKey);
+            this.m_onKey = null;
+        }
+    }
+
+    fn_actions() {
+        return Array.isArray(this.props.p_step?.actions) ? this.props.p_step.actions : [];
+    }
+
+    fn_holdAnchor() {
+        return this.props.p_step?.nav === 'loiter'
+            && this.props.p_step?.time !== undefined;
+    }
 
     /** the next actions[] — an emptied list removes the key entirely. */
-    const fn_change = (p_next) => p_props.p_onChange?.(p_next.length > 0 ? p_next : undefined);
-    const fn_row = (p_i, p_a) => fn_change(c_actions.map((x, i) => (i === p_i ? p_a : x)));
-    const fn_remove = (p_i) => fn_change(c_actions.filter((_x, i) => i !== p_i));
+    fn_change(p_next) {
+        this.props.p_onChange?.(p_next.length > 0 ? p_next : undefined);
+    }
+
+    fn_row(p_i, p_a) {
+        this.fn_change(this.fn_actions().map((x, i) => (i === p_i ? p_a : x)));
+    }
+
+    fn_remove(p_i) {
+        this.fn_change(this.fn_actions().filter((_x, i) => i !== p_i));
+    }
+
     /* MP-0416 — a payload.* action needs operator approval, and a gated
      * action must sit on a timed hold (nav:'loiter' with `time`). On any
      * other step explain instead of writing what the supervisor refuses. */
-    const c_holdAnchor = p_props.p_step?.nav === 'loiter'
-        && p_props.p_step?.time !== undefined;
-    const [m_guard, setGuard] = useState(null);   // {row, action}
-    const fn_setDo = (p_i, p_do) => {
-        if (p_do.split('.')[0] === 'payload' && !c_holdAnchor) {
-            setGuard({ row: p_i, action: p_do });
+    fn_setDo(p_i, p_do) {
+        if (p_do.split('.')[0] === 'payload' && !this.fn_holdAnchor()) {
+            this.setState({ m_guard: { row: p_i, action: p_do } });
             return;                              // the select snaps back — nothing written
         }
-        setGuard(null);
-        fn_row(p_i, { ...c_actions[p_i], do: p_do });
-    };
+        const c_actions = this.fn_actions();
+        this.setState({ m_guard: null });
+        this.fn_row(p_i, { ...c_actions[p_i], do: p_do });
+    }
+
     /* DE-0076 — the Add button gets the same payload guard as the
      * select: a payload.* first choice on a non-hold step explains
      * instead of writing what the supervisor refuses. */
-    const fn_add = () => {
+    fn_add() {
+        const c_picker = this.props.p_actions ?? [];
+        const c_allowReached = this.props.p_allowReached !== false;
+        const c_laneMode = this.props.p_laneMode === true;
         const c_do = c_picker[0] ?? '';
-        if (c_do.split('.')[0] === 'payload' && !c_holdAnchor) {
-            setGuard({ row: 'add', action: c_do });
+        if (c_do.split('.')[0] === 'payload' && !this.fn_holdAnchor()) {
+            this.setState({ m_guard: { row: 'add', action: c_do } });
             return;
         }
-        setGuard(null);
-        fn_change([...c_actions,
+        this.setState({ m_guard: null });
+        this.fn_change([...this.fn_actions(),
             { on: (c_allowReached || c_laneMode) ? 'reached' : 'start', do: c_do }]);
-    };
+    }
+
     /** an emptied `with` drops the key instead of storing {}. */
-    const fn_setWith = (p_i, p_w) => {
+    fn_setWith(p_i, p_w) {
+        const c_actions = this.fn_actions();
         const c_a = { ...c_actions[p_i] };
         if (p_w !== undefined && p_w !== null && Object.keys(p_w).length > 0) c_a.with = p_w;
         else delete c_a.with;
-        fn_row(p_i, c_a);
-    };
+        this.fn_row(p_i, c_a);
+    }
 
     /* signals — emits only render when the host passes p_emits */
-    const c_advTrim = m_adv.trim().toLowerCase();
-    const c_advOk = c_advTrim !== '' && C_EVENT_RE.test(c_advTrim);
-    const fn_addEmit = (p_event) => {
+    fn_addEmit(p_event) {
         const c_event = (p_event ?? '').trim();
         if (c_event === '') return;
-        p_props.p_onAddEmit?.(c_event);
-        setAdv('');
-        setAdvOpen(false);
-    };
+        this.props.p_onAddEmit?.(c_event);
+        this.setState({ m_adv: '', m_advOpen: false });
+    }
+
     /** the one Add: opens the name field, then adds the typed event;
      *  an empty open field folds away again. */
-    const fn_onAdd = () => {
-        if (!m_advOpen) setAdvOpen(true);
-        else if (c_advTrim === '') setAdvOpen(false);
-        else fn_addEmit(c_advTrim);
-    };
+    fn_onAdd() {
+        const c_advTrim = this.state.m_adv.trim().toLowerCase();
+        if (!this.state.m_advOpen) this.setState({ m_advOpen: true });
+        else if (c_advTrim === '') this.setState({ m_advOpen: false });
+        else this.fn_addEmit(c_advTrim);
+    }
 
-    return (
-        <div data-role="step-events-dialog" role="dialog" aria-modal="true"
-            style={{ position: 'fixed', inset: 0, zIndex: 1060, background: 'rgba(0,0,0,0.5)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <div className="card" style={{ width: '100%', maxWidth: '560px', maxHeight: '90vh', overflowY: 'auto',
-                background: C_COLORS.card, color: C_COLORS.text, border: '1px solid ' + C_COLORS.line, fontSize: '13px' }}>
-                <div className="card-header" style={{ borderColor: C_COLORS.line }}
-                    data-role="step-events-header">
-                    <strong>{p_props.p_title ?? fn_T('stepEventsTitle', 'At this waypoint')}</strong>
-                    {p_props.p_title === undefined && (
-                        <div style={{ color: C_COLORS.muted }}>
-                            {fn_T('stepEventsSub', 'what happens at step {{step}}', { step: p_props.p_stepId ?? '' })}
-                        </div>)}
-                </div>
+    render() {
+        const p_props = this.props;
+        const { m_advOpen, m_adv, m_guard } = this.state;
+        const c_actions = this.fn_actions();
+        const c_allowReached = p_props.p_allowReached !== false;
+        /* MP-0417 — lane mode (survey/corridor start|end): every row is
+         * 'reached' (the when select is hidden) and the list is capped. */
+        const c_laneMode = p_props.p_laneMode === true;
+        const c_maxActions = c_laneMode ? (p_props.p_maxActions ?? 4)
+            : (p_props.p_maxActions ?? Infinity);
+        const c_picker = p_props.p_actions ?? [];
+        const c_registry = p_props.p_registry ?? fn_registryFromStub();
+        const c_emits = p_props.p_emits;
+        const c_declared = p_props.p_declaredEvents ?? [];
+        /* MP-0415 — event name -> the missions waiting on it (recomputed
+         * when the op changes, so edits elsewhere update the lines). */
+        const c_listeners = fn_opListeners(p_props.p_op);
+        const c_holdAnchor = this.fn_holdAnchor();
+        const c_advTrim = m_adv.trim().toLowerCase();
+        const c_advOk = c_advTrim !== '' && C_EVENT_RE.test(c_advTrim);
 
-                <div className="card-body">
-                    <div data-role="step-do-section">
-                        <div className="mb-2" style={{ color: C_COLORS.accent }}>
-                            {fn_T('stepDoSection', 'Do something on this drone')}
-                        </div>
-                        {c_actions.length === 0 && (
-                            <div className="mb-2" style={{ color: C_COLORS.muted }} data-role="step-do-empty">
-                                {fn_T('stepDoEmpty', 'Nothing yet — add an action to make something happen here.')}
-                            </div>)}
-                        {c_actions.map((p_a, p_i) => {
-                            const c_focus = p_props.p_focus === p_i;
-                            const c_ns = (p_a.do ?? '').split('.')[0];
-                            const c_sensorHits = fn_sensorMissionForNs(
-                                p_props.p_op, p_props.p_role, c_ns);
-                            const c_payloadHere = c_ns === 'payload' && !c_holdAnchor;
-                            return (
-                                <div key={'sa' + p_i} data-role="step-action-row" data-index={p_i}
-                                    data-focus={c_focus ? '1' : undefined}
-                                    className="mb-2 p-2 rounded"
-                                    style={{ border: '1px solid ' + (c_focus ? C_COLORS.accent : C_COLORS.line) }}>
-                                    <div className="d-flex flex-wrap align-items-center gap-1">
-                                        {c_laneMode
-                                            ? <span data-role={`step-action-when-${p_i}`}
-                                                className="text-muted" style={{ minWidth: '90px' }}>
-                                                {fn_T('stepWhenReached', 'on arrival')}</span>
-                                            : <select className="form-select form-select-sm" style={{ width: '150px' }}
-                                                data-role={`step-action-when-${p_i}`}
-                                                title={fn_T('stepActionWhenTip', 'when the action fires')}
-                                                value={p_a.on ?? 'reached'}
-                                                onChange={(e) => fn_row(p_i, { ...p_a, on: e.target.value })}>
-                                                <option value="start">{fn_T('stepWhenStart', 'on the way here')}</option>
-                                                {(c_allowReached || p_a.on === 'reached') && (
-                                                    <option value="reached">{fn_T('stepWhenReached', 'on arrival')}</option>)}
-                                            </select>}
-                                        <select className="form-select form-select-sm" style={{ width: '200px' }}
-                                            data-role={`step-action-do-${p_i}`}
-                                            title={fn_T('stepActionDoTip', 'what the drone does')}
-                                            value={p_a.do ?? ''}
-                                            onChange={(e) => fn_setDo(p_i, e.target.value)}>
-                                            {!c_picker.includes(p_a.do) && (
-                                                <option value={p_a.do ?? ''}>{p_a.do || '…'}</option>)}
-                                            {c_picker.map((a) => <option key={'o' + a} value={a}>{a}</option>)}
-                                        </select>
-                                        <button type="button" className="btn btn-sm btn-outline-danger py-0 ms-auto"
-                                            data-role={`step-action-remove-${p_i}`}
-                                            title={fn_T('stepActionRemoveTip', 'remove this action')}
-                                            aria-label={fn_T('stepActionRemoveTip', 'remove this action')}
-                                            onClick={() => fn_remove(p_i)}>✕</button>
-                                    </div>
-                                    <div className="mt-1">
-                                        <ClssCapParamForm
-                                            p_action={c_registry.action(p_a.do) ?? {}}
-                                            p_value={p_a.with}
-                                            p_onChange={(p_w) => fn_setWith(p_i, p_w)} />
-                                    </div>
-                                    {m_guard !== null && m_guard.row === p_i && (
-                                        <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
-                                            data-role={`step-action-payload-warn-${p_i}`}>
-                                            {fn_T('stepPayloadHold', "'{{action}}' needs operator approval — an approval-gated action can only sit on a timed hold (a loiter step with a time).", { action: m_guard.action })}
-                                        </div>)}
-                                    {c_payloadHere && m_guard === null && (
-                                        <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
-                                            data-role={`step-action-payload-note-${p_i}`}>
-                                            {fn_T('stepPayloadHold', "'{{action}}' needs operator approval — an approval-gated action can only sit on a timed hold (a loiter step with a time).", { action: p_a.do })}
-                                        </div>)}
-                                    {c_sensorHits.length > 0 && (
-                                        <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
-                                            data-role={`step-action-ns-warn-${p_i}`}>
-                                            {fn_T('stepNsSensorWarn', "'{{ns}}' is also used by the sensor mission {{mission}} — the flight action wins.", { ns: c_ns, mission: c_sensorHits.join(', ') })}
-                                        </div>)}
-                                </div>
-                            );
-                        })}
-                        <button type="button" className="btn btn-outline-info btn-sm"
-                            data-role="step-action-add"
-                            disabled={c_picker.length === 0 || c_actions.length >= c_maxActions}
-                            onClick={fn_add}>
-                            {fn_T('stepActionAdd', 'Add an action')}</button>
-                        {m_guard !== null && m_guard.row === 'add' && (
-                            <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
-                                data-role="step-action-payload-warn-add">
-                                {fn_T('stepPayloadHold', "'{{action}}' needs operator approval — an approval-gated action can only sit on a timed hold (a loiter step with a time).", { action: m_guard.action })}
+        return (
+            <div data-role="step-events-dialog" role="dialog" aria-modal="true"
+                style={{ position: 'fixed', inset: 0, zIndex: 1060, background: 'rgba(0,0,0,0.5)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div className="card" style={{ width: '100%', maxWidth: '560px', maxHeight: '90vh', overflowY: 'auto',
+                    background: C_COLORS.card, color: C_COLORS.text, border: '1px solid ' + C_COLORS.line, fontSize: '13px' }}>
+                    <div className="card-header" style={{ borderColor: C_COLORS.line }}
+                        data-role="step-events-header">
+                        <strong>{p_props.p_title ?? fn_T('stepEventsTitle', 'At this waypoint')}</strong>
+                        {p_props.p_title === undefined && (
+                            <div style={{ color: C_COLORS.muted }}>
+                                {fn_T('stepEventsSub', 'what happens at step {{step}}', { step: p_props.p_stepId ?? '' })}
                             </div>)}
                     </div>
 
-                    {c_emits !== undefined && (
-                    <div data-role="step-signals-section" className="mt-3">
-                        <div className="mb-2" style={{ color: C_COLORS.accent }}>
-                            {fn_T('stepTellSection', 'Tell other missions or drones')}
-                        </div>
-                        {c_emits.length === 0 && (
-                            <div className="mb-2" style={{ color: C_COLORS.muted }} data-role="step-signals-empty">
-                                {fn_T('stepTellEmpty', 'No signals yet — missions and drones react to events this step fires.')}
-                            </div>)}
-                        {c_emits.map((p_e, p_i) => {
-                            const c_focus = p_props.p_signalFocus === p_i;
-                            return (
-                                <div key={'sg' + p_i} data-role="step-signal-row" data-index={p_i}
-                                    data-focus={c_focus ? '1' : undefined}
-                                    className="d-flex align-items-center gap-1 mb-1 p-1 rounded"
-                                    style={{ border: '1px solid ' + (c_focus ? C_COLORS.accent : C_COLORS.line) }}>
-                                    <span style={{ fontFamily: 'monospace' }}>{p_e.event}</span>
-                                    <button type="button" className="btn btn-sm btn-outline-danger py-0 ms-auto"
-                                        data-role={`step-signal-remove-${p_i}`}
-                                        title={fn_T('stepSignalRemoveTip', 'stop emitting this event here')}
-                                        aria-label={fn_T('stepSignalRemoveTip', 'stop emitting this event here')}
-                                        onClick={() => p_props.p_onRemoveEmit?.(p_e.index)}>✕</button>
-                                </div>
-                            );
-                        })}
-                        {c_emits.map((p_e, p_i) => {
-                            const c_ls = c_listeners[p_e.event] ?? [];
-                            const c_isCmd = c_registry.command?.(p_e.event) !== undefined;
-                            return (
-                                <div key={'sl' + p_i} data-role={`step-signal-listeners-${p_i}`}
-                                    className="mb-2 ms-1" style={{ fontSize: '12px' }}>
-                                    {c_ls.length === 0 && !c_isCmd && (
-                                        <span style={{ color: '#ffd43b' }} data-role="step-signal-nolistener">
-                                            {fn_T('stepSignalNoListener', '⚠ nothing waits for this signal')}
-                                        </span>)}
-                                    {c_ls.length === 0 && c_isCmd && (
-                                        <span style={{ color: C_COLORS.muted }} data-role="step-signal-cmd">
-                                            {fn_T('stepSignalIsCommand', 'a module command — it runs on the drone itself')}
-                                        </span>)}
-                                    {c_ls.map((l, li) => (
-                                        <span key={'ls' + li} data-role="step-signal-listener"
-                                            className="me-2" style={{ color: C_COLORS.muted }}>
-                                            {l.label}
-                                            {fn_opListenerSelfTrigger(p_props.p_op, l, p_e.event) && (
-                                                <span data-role="step-signal-selftrigger" style={{ color: '#ffd43b' }}
-                                                    title={fn_T('stepSignalSelfTrigger', 'this gate waits for the event that started its mission — it never releases')}>
-                                                    {' ⚠'}</span>)}
-                                        </span>))}
-                                </div>
-                            );
-                        })}
-                        <div className="d-flex align-items-center gap-1">
-                            <select className="form-select form-select-sm" style={{ width: '220px' }}
-                                data-role="step-signal-pick" value=""
-                                title={fn_T('stepSignalPickTip', 'events this operation already declares')}
-                                onChange={(e) => fn_addEmit(e.target.value)}>
-                                <option value="">{fn_T('stepSignalPick', 'pick a declared event…')}</option>
-                                {c_declared.map((n) => <option key={'ev' + n} value={n}>{n}</option>)}
-                            </select>
-                            {m_advOpen && (
-                                <input type="text" className="form-control form-control-sm" style={{ width: '200px' }}
-                                    data-role="step-signal-advanced" autoFocus
-                                    placeholder={fn_T('stepSignalAdvancedPh', 'any dotted name')}
-                                    title={fn_T('stepSignalAdvancedTip', 'a declared event or a new dotted name such as gpio.strobe.on')}
-                                    value={m_adv}
-                                    onChange={(e) => setAdv(e.target.value)}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter' && c_advOk) fn_addEmit(c_advTrim);
-                                        else if (e.key === 'Escape') {
-                                            e.stopPropagation();
-                                            setAdv('');
-                                            setAdvOpen(false);
-                                        }
-                                    }} />)}
+                    <div className="card-body">
+                        <div data-role="step-do-section">
+                            <div className="mb-2" style={{ color: C_COLORS.accent }}>
+                                {fn_T('stepDoSection', 'Do something on this drone')}
+                            </div>
+                            {c_actions.length === 0 && (
+                                <div className="mb-2" style={{ color: C_COLORS.muted }} data-role="step-do-empty">
+                                    {fn_T('stepDoEmpty', 'Nothing yet — add an action to make something happen here.')}
+                                </div>)}
+                            {c_actions.map((p_a, p_i) => {
+                                const c_focus = p_props.p_focus === p_i;
+                                const c_ns = (p_a.do ?? '').split('.')[0];
+                                const c_sensorHits = fn_sensorMissionForNs(
+                                    p_props.p_op, p_props.p_role, c_ns);
+                                const c_payloadHere = c_ns === 'payload' && !c_holdAnchor;
+                                return (
+                                    <div key={'sa' + p_i} data-role="step-action-row" data-index={p_i}
+                                        data-focus={c_focus ? '1' : undefined}
+                                        className="mb-2 p-2 rounded"
+                                        style={{ border: '1px solid ' + (c_focus ? C_COLORS.accent : C_COLORS.line) }}>
+                                        <div className="d-flex flex-wrap align-items-center gap-1">
+                                            {c_laneMode
+                                                ? <span data-role={`step-action-when-${p_i}`}
+                                                    className="text-muted" style={{ minWidth: '90px' }}>
+                                                    {fn_T('stepWhenReached', 'on arrival')}</span>
+                                                : <select className="form-select form-select-sm" style={{ width: '150px' }}
+                                                    data-role={`step-action-when-${p_i}`}
+                                                    title={fn_T('stepActionWhenTip', 'when the action fires')}
+                                                    value={p_a.on ?? 'reached'}
+                                                    onChange={(e) => this.fn_row(p_i, { ...p_a, on: e.target.value })}>
+                                                    <option value="start">{fn_T('stepWhenStart', 'on the way here')}</option>
+                                                    {(c_allowReached || p_a.on === 'reached') && (
+                                                        <option value="reached">{fn_T('stepWhenReached', 'on arrival')}</option>)}
+                                                </select>}
+                                            <select className="form-select form-select-sm" style={{ width: '200px' }}
+                                                data-role={`step-action-do-${p_i}`}
+                                                title={fn_T('stepActionDoTip', 'what the drone does')}
+                                                value={p_a.do ?? ''}
+                                                onChange={(e) => this.fn_setDo(p_i, e.target.value)}>
+                                                {!c_picker.includes(p_a.do) && (
+                                                    <option value={p_a.do ?? ''}>{p_a.do || '…'}</option>)}
+                                                {c_picker.map((a) => <option key={'o' + a} value={a}>{a}</option>)}
+                                            </select>
+                                            <button type="button" className="btn btn-sm btn-outline-danger py-0 ms-auto"
+                                                data-role={`step-action-remove-${p_i}`}
+                                                title={fn_T('stepActionRemoveTip', 'remove this action')}
+                                                aria-label={fn_T('stepActionRemoveTip', 'remove this action')}
+                                                onClick={() => this.fn_remove(p_i)}>✕</button>
+                                        </div>
+                                        <div className="mt-1">
+                                            <ClssCapParamForm
+                                                p_action={c_registry.action(p_a.do) ?? {}}
+                                                p_value={p_a.with}
+                                                p_onChange={(p_w) => this.fn_setWith(p_i, p_w)} />
+                                        </div>
+                                        {m_guard !== null && m_guard.row === p_i && (
+                                            <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
+                                                data-role={`step-action-payload-warn-${p_i}`}>
+                                                {fn_T('stepPayloadHold', "'{{action}}' needs operator approval — an approval-gated action can only sit on a timed hold (a loiter step with a time).", { action: m_guard.action })}
+                                            </div>)}
+                                        {c_payloadHere && m_guard === null && (
+                                            <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
+                                                data-role={`step-action-payload-note-${p_i}`}>
+                                                {fn_T('stepPayloadHold', "'{{action}}' needs operator approval — an approval-gated action can only sit on a timed hold (a loiter step with a time).", { action: p_a.do })}
+                                            </div>)}
+                                        {c_sensorHits.length > 0 && (
+                                            <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
+                                                data-role={`step-action-ns-warn-${p_i}`}>
+                                                {fn_T('stepNsSensorWarn', "'{{ns}}' is also used by the sensor mission {{mission}} — the flight action wins.", { ns: c_ns, mission: c_sensorHits.join(', ') })}
+                                            </div>)}
+                                    </div>
+                                );
+                            })}
                             <button type="button" className="btn btn-outline-info btn-sm"
-                                data-role="step-signal-add" disabled={c_advTrim !== '' && !c_advOk}
-                                title={fn_T('stepSignalAdvancedTip', 'a declared event or a new dotted name such as gpio.strobe.on')}
-                                onClick={fn_onAdd}>
-                                {fn_T('stepSignalAdd', 'Add')}</button>
+                                data-role="step-action-add"
+                                disabled={c_picker.length === 0 || c_actions.length >= c_maxActions}
+                                onClick={() => this.fn_add()}>
+                                {fn_T('stepActionAdd', 'Add an action')}</button>
+                            {m_guard !== null && m_guard.row === 'add' && (
+                                <div className="mt-1" style={{ color: '#ffd43b', fontSize: '12px' }}
+                                    data-role="step-action-payload-warn-add">
+                                    {fn_T('stepPayloadHold', "'{{action}}' needs operator approval — an approval-gated action can only sit on a timed hold (a loiter step with a time).", { action: m_guard.action })}
+                                </div>)}
                         </div>
-                        {m_advOpen && c_advTrim !== '' && !c_advOk && (
-                            <div className="mt-1" style={{ color: '#ff6b6b', fontSize: '12px' }}
-                                data-role="step-signal-advanced-err">
-                                {fn_T('stepSignalNameErr', 'use a dotted name such as area.scan_done')}
-                            </div>)}
-                    </div>)}
-                </div>
 
-                <div className="card-footer d-flex gap-1" style={{ borderColor: C_COLORS.line }}>
-                    <button type="button" className="btn btn-info btn-sm ms-auto"
-                        data-role="step-events-done" onClick={() => p_props.p_onClose?.()}>
-                        {fn_T('stepEventsDone', 'Done')}</button>
+                        {c_emits !== undefined && (
+                        <div data-role="step-signals-section" className="mt-3">
+                            <div className="mb-2" style={{ color: C_COLORS.accent }}>
+                                {fn_T('stepTellSection', 'Tell other missions or drones')}
+                            </div>
+                            {c_emits.length === 0 && (
+                                <div className="mb-2" style={{ color: C_COLORS.muted }} data-role="step-signals-empty">
+                                    {fn_T('stepTellEmpty', 'No signals yet — missions and drones react to events this step fires.')}
+                                </div>)}
+                            {c_emits.map((p_e, p_i) => {
+                                const c_focus = p_props.p_signalFocus === p_i;
+                                return (
+                                    <div key={'sg' + p_i} data-role="step-signal-row" data-index={p_i}
+                                        data-focus={c_focus ? '1' : undefined}
+                                        className="d-flex align-items-center gap-1 mb-1 p-1 rounded"
+                                        style={{ border: '1px solid ' + (c_focus ? C_COLORS.accent : C_COLORS.line) }}>
+                                        <span style={{ fontFamily: 'monospace' }}>{p_e.event}</span>
+                                        <button type="button" className="btn btn-sm btn-outline-danger py-0 ms-auto"
+                                            data-role={`step-signal-remove-${p_i}`}
+                                            title={fn_T('stepSignalRemoveTip', 'stop emitting this event here')}
+                                            aria-label={fn_T('stepSignalRemoveTip', 'stop emitting this event here')}
+                                            onClick={() => p_props.p_onRemoveEmit?.(p_e.index)}>✕</button>
+                                    </div>
+                                );
+                            })}
+                            {c_emits.map((p_e, p_i) => {
+                                const c_ls = c_listeners[p_e.event] ?? [];
+                                const c_isCmd = c_registry.command?.(p_e.event) !== undefined;
+                                return (
+                                    <div key={'sl' + p_i} data-role={`step-signal-listeners-${p_i}`}
+                                        className="mb-2 ms-1" style={{ fontSize: '12px' }}>
+                                        {c_ls.length === 0 && !c_isCmd && (
+                                            <span style={{ color: '#ffd43b' }} data-role="step-signal-nolistener">
+                                                {fn_T('stepSignalNoListener', '⚠ nothing waits for this signal')}
+                                            </span>)}
+                                        {c_ls.length === 0 && c_isCmd && (
+                                            <span style={{ color: C_COLORS.muted }} data-role="step-signal-cmd">
+                                                {fn_T('stepSignalIsCommand', 'a module command — it runs on the drone itself')}
+                                            </span>)}
+                                        {c_ls.map((l, li) => (
+                                            <span key={'ls' + li} data-role="step-signal-listener"
+                                                className="me-2" style={{ color: C_COLORS.muted }}>
+                                                {l.label}
+                                                {fn_opListenerSelfTrigger(p_props.p_op, l, p_e.event) && (
+                                                    <span data-role="step-signal-selftrigger" style={{ color: '#ffd43b' }}
+                                                        title={fn_T('stepSignalSelfTrigger', 'this gate waits for the event that started its mission — it never releases')}>
+                                                        {' ⚠'}</span>)}
+                                            </span>))}
+                                    </div>
+                                );
+                            })}
+                            <div className="d-flex align-items-center gap-1">
+                                <select className="form-select form-select-sm" style={{ width: '220px' }}
+                                    data-role="step-signal-pick" value=""
+                                    title={fn_T('stepSignalPickTip', 'events this operation already declares')}
+                                    onChange={(e) => this.fn_addEmit(e.target.value)}>
+                                    <option value="">{fn_T('stepSignalPick', 'pick a declared event…')}</option>
+                                    {c_declared.map((n) => <option key={'ev' + n} value={n}>{n}</option>)}
+                                </select>
+                                {m_advOpen && (
+                                    <input type="text" className="form-control form-control-sm" style={{ width: '200px' }}
+                                        data-role="step-signal-advanced" autoFocus
+                                        placeholder={fn_T('stepSignalAdvancedPh', 'any dotted name')}
+                                        title={fn_T('stepSignalAdvancedTip', 'a declared event or a new dotted name such as gpio.strobe.on')}
+                                        value={m_adv}
+                                        onChange={(e) => this.setState({ m_adv: e.target.value })}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter' && c_advOk) this.fn_addEmit(c_advTrim);
+                                            else if (e.key === 'Escape') {
+                                                e.stopPropagation();
+                                                this.setState({ m_adv: '', m_advOpen: false });
+                                            }
+                                        }} />)}
+                                <button type="button" className="btn btn-outline-info btn-sm"
+                                    data-role="step-signal-add" disabled={c_advTrim !== '' && !c_advOk}
+                                    title={fn_T('stepSignalAdvancedTip', 'a declared event or a new dotted name such as gpio.strobe.on')}
+                                    onClick={() => this.fn_onAdd()}>
+                                    {fn_T('stepSignalAdd', 'Add')}</button>
+                            </div>
+                            {m_advOpen && c_advTrim !== '' && !c_advOk && (
+                                <div className="mt-1" style={{ color: '#ff6b6b', fontSize: '12px' }}
+                                    data-role="step-signal-advanced-err">
+                                    {fn_T('stepSignalNameErr', 'use a dotted name such as area.scan_done')}
+                                </div>)}
+                        </div>)}
+                    </div>
+
+                    <div className="card-footer d-flex gap-1" style={{ borderColor: C_COLORS.line }}>
+                        <button type="button" className="btn btn-info btn-sm ms-auto"
+                            data-role="step-events-done" onClick={() => p_props.p_onClose?.()}>
+                            {fn_T('stepEventsDone', 'Done')}</button>
+                    </div>
                 </div>
             </div>
-        </div>
-    );
+        );
+    }
 }
 
 export default ClssStepEventsDialog;

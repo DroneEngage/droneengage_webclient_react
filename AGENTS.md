@@ -11,6 +11,22 @@ Leaflet, built with `react-scripts` (CRA) + a custom
     npm run lint        # eslint src
     npm run typecheck   # tsc --noEmit (src/js/core/**/* only)
 
+## Conventions
+
+- **Components are classes.** Every React component in `src/**/*.jsx`
+  extends `React.Component` — no function components, no hooks in
+  components. Canonical patterns:
+  - field re-render: `subscribeUnitField` in `componentDidMount` +
+    unsubscribe in `componentWillUnmount` (`m_flag_mounted`, `m_unsubs`,
+    `m_update` counter) — see `src/components/modules/gpio/jsc_ctrl_gpio.jsx`
+  - event subscription: render `<EventBridge>` in JSX —
+    see `src/components/de_pilot/jsc_ctrl_depilot_control.jsx`
+  - i18n: `withTranslation` HOC, `t`/`i18n` via props
+  - exceptions: `src/js/hooks/UnitFieldValue.jsx` and
+    `src/js/hooks/EventBridge.jsx` are hook utility components — leave
+    them as functions
+  - module-level helper functions (`fn_*`) stay outside the class
+
 ## Index — `.agents/wiki/`
 
 Read only the file(s) the task needs — each file covers one topic.

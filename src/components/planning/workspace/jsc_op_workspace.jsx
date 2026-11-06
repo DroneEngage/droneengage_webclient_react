@@ -16,14 +16,13 @@
  * Every view reads the store through useOpStore — no view recomputes
  * validation or verification (js_opChecks fills state.checks).
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React from 'react';
 import '../../../css/planning/jsc_op_workspace.css';
 
 import * as js_helpers from '../../../js/helpers/js_helpers.js'
 import * as js_session from '../../../js/state/session.js'
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js'
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx'
-import { useOpStore } from '../../../js/hooks/useOpStore.js'
 import { js_opStore } from '../../../js/core/mission/workspace/opStore'
 import { js_operation } from '../../../js/plan/js_operation.js'
 import { js_allocCoord } from '../../../js/fleet/js_allocCoord.js'
@@ -74,30 +73,83 @@ export function fn_opLayersShown(p_tab) {
     return p_tab !== 'run' && p_tab !== 'replay';
 }
 
-export function ClssOpWorkspace() {
-    // one subscription for the whole shell — the store's snapshot is a
-    // stable reference between dispatches
-    const c_state = useOpStore();
-    const [m_tab, setTab] = useState('map');
-    const fn_openMapTab = useCallback(() => setTab('map'), []);
-    const [m_drawer, setDrawer] = useState(false);
-    const [m_fileMenu, setFileMenu] = useState(false);
-    const [, setAllocTick] = useState(0);
-    const m_drawerRef = useRef(null);
-    const [m_cloudNote, setCloudNote] = useState(null);
-    const m_loadFileRef = useRef(null);
-    const m_cloudSaveRq = useRef(null);
+export class ClssOpWorkspace extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
+            m_tab: 'map',
+            m_drawer: false,
+            m_fileMenu: false,
+            m_allocTick: 0,
+            m_cloudNote: null,
+        };
+        this.m_flag_mounted = false;
+        this.m_opUnsub = null;
+        this.m_drawerRef = React.createRef();
+        this.m_loadFileRef = React.createRef();
+        this.m_cloudSaveRq = null;
+        this.m_onKey = null;
+        const me = this;
+        this.fn_openMapTab = () => me.setState({ m_tab: 'map' });
+        this.fn_setTab = (p_tab) => me.setState({ m_tab: p_tab });
+    }
 
-    const c_op = c_state.op;
-    const c_canEdit = c_op !== null;
-    const c_canUndo = c_state.history.past.length > 0;
-    const c_canRedo = c_state.history.future.length > 0;
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        const me = this;
+        // one subscription for the whole shell — the store's snapshot is a
+        // stable reference between dispatches
+        this.m_opUnsub = js_opStore.fn_subscribe(() => {
+            if (me.m_flag_mounted === false) return;
+            me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+        });
+        // keyboard: Ctrl+Z / Ctrl+Shift+Z (undo/redo), Ctrl+S (save),
+        // Alt+1…8 (tabs). Editable controls keep their own keys.
+        this.m_onKey = (e) => {
+            const t = e.target;
+            if (t !== null && t !== undefined
+                && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'
+                    || t.tagName === 'SELECT' || t.isContentEditable === true)) return;
+            if (e.altKey === true && e.ctrlKey !== true && e.metaKey !== true
+                && e.key >= '1' && e.key <= String(C_TABS.length)) {
+                e.preventDefault();
+                me.fn_setTab(C_TABS[Number(e.key) - 1].id);
+                return;
+            }
+            if ((e.ctrlKey === true || e.metaKey === true) && e.altKey !== true) {
+                const c_k = (e.key ?? '').toLowerCase();
+                if (c_k === 'z') {
+                    e.preventDefault();
+                    if (e.shiftKey === true) me.fn_redo();
+                    else me.fn_undo();
+                } else if (c_k === 's') {
+                    e.preventDefault();
+                    me.fn_onSave();
+                }
+            }
+        };
+        window.addEventListener('keydown', this.m_onKey);
+    }
+
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        if (this.m_opUnsub !== null) {
+            this.m_opUnsub();
+            this.m_opUnsub = null;
+        }
+        if (this.m_onKey !== null) {
+            window.removeEventListener('keydown', this.m_onKey);
+            this.m_onKey = null;
+        }
+    }
 
     /**
      * Save the current op as a .deop file (pretty-printed JSON) — same
      * as the panel's Op:Save; a confirmed save clears the dirty flag.
      */
-    const fn_onSave = useCallback(() => {
+    fn_onSave() {
+        const c_op = js_opStore.fn_getSnapshot().op;
         const c_text = js_operation.fn_exportText();
         if (c_text === null) {
             fn_do_modal_alert('Save Operation', 'No operation loaded — import the mission or load a .deop file first.');
@@ -106,7 +158,7 @@ export function ClssOpWorkspace() {
         const c_name = c_op?.op ?? 'Operation';
         js_helpers.fn_saveAs(c_text, `${c_name}_${Date.now()}.deop`, 'application/json;charset=utf-8');
         js_opStore.fn_dispatch({ type: 'markSaved' });
-    }, [c_op]);
+    }
 
     /**
      * P1F-02 — save the loaded operation to cloud storage as kind
@@ -114,7 +166,8 @@ export function ClssOpWorkspace() {
      * cloud the same row is updated (version bumps). Mirrors the
      * panel's cloud save; the reply is matched by rq in fn_onMissionSaved.
      */
-    const fn_onCloudSave = useCallback(() => {
+    fn_onCloudSave() {
+        const me = this;
         if (js_operation.m_operation === null) {
             fn_do_modal_alert('Cloud Save', 'No operation loaded — import the mission or load a .deop file first.');
             return;
@@ -128,34 +181,34 @@ export function ClssOpWorkspace() {
                 let c_opHash = null;
                 try { c_opHash = fn_opHash(c_op2); } catch (e) { c_opHash = null; }
 
-                m_cloudSaveRq.current = 'rq' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+                me.m_cloudSaveRq = 'rq' + Math.random().toString(36).slice(2) + Date.now().toString(36);
                 js_session.fn_getAndruavFacade().API_saveMission('_general_', js_operation.m_cloudId, missionName, c_op2, {
                     kind: 'de_operation',
                     meta: { op: c_op2.op, roles: js_operation.fn_roles(), op_hash: c_opHash },
-                    rq: m_cloudSaveRq.current,
+                    rq: me.m_cloudSaveRq,
                 });
                 // TASK-SG-02 — the story graph persists beside the save
                 // (topology-only form; dedup by op_hash inside)
                 js_operation.fn_archiveOpArtifacts({ op: c_op2 });
             });
-    }, []);
+    }
 
     /**
      * EE_Mission_Saved reply for our pending Cloud Save — same contract
      * as the panel: strict rq match, kind must echo 'de_operation',
      * the returned row id becomes the op's cloud id and clears dirty.
      */
-    const fn_onMissionSaved = useCallback((p_payload) => {
-        if (m_cloudSaveRq.current === null || p_payload == null) return;
+    fn_onMissionSaved(p_payload) {
+        if (this.m_cloudSaveRq === null || p_payload == null) return;
 
         if (typeof p_payload === 'string') {
-            m_cloudSaveRq.current = null;
+            this.m_cloudSaveRq = null;
             if (p_payload.indexOf('Error') === 0) fn_do_modal_alert('Cloud Save', p_payload);
-            else setCloudNote('saved - kind NOT confirmed (outdated server)');
+            else this.setState({ m_cloudNote: 'saved - kind NOT confirmed (outdated server)' });
             return;
         }
-        if (p_payload.rq != null && p_payload.rq !== m_cloudSaveRq.current) return;
-        m_cloudSaveRq.current = null;
+        if (p_payload.rq != null && p_payload.rq !== this.m_cloudSaveRq) return;
+        this.m_cloudSaveRq = null;
 
         const c_s = p_payload.s;
         if (typeof c_s === 'string' && c_s.startsWith('ERROR')) {
@@ -170,16 +223,16 @@ export function ClssOpWorkspace() {
             type: 'markSaved',
             file: (p_payload.missionId != null) ? { cloud_id: p_payload.missionId } : undefined,
         });
-        setCloudNote(`saved '${p_payload.missionId || ''}'` +
-            (p_payload.version != null ? ` v${p_payload.version}` : ''));
-    }, []);
+        this.setState({ m_cloudNote: `saved '${p_payload.missionId || ''}'` +
+            (p_payload.version != null ? ` v${p_payload.version}` : '') });
+    }
 
     /**
      * Load a .deop file: merged into the loaded op (RESET starts fresh),
      * the file name becomes the source. MP-0363: .de files import as ops
      * through the same fn_mergeFromText (fn_importPlanV1 inside).
      */
-    const fn_onLoadFile = useCallback((e) => {
+    fn_onLoadFile(e) {
         const file = e.target.files && e.target.files[0];
         e.target.value = ''; // the same file must re-fire onChange — target.files is a live FileList, so grab the File first
         if (file === null || file === undefined) return;
@@ -200,11 +253,11 @@ export function ClssOpWorkspace() {
             }
         };
         reader.readAsArrayBuffer(file);
-    }, []);
+    }
 
     /** P1F-02 — the shared cloud picker. MP-0363: 'all' so v1 de_plan rows
      *  show too — fn_mergeFromText imports them through fn_importPlanV1. */
-    const fn_onCloudLoad = useCallback(() => {
+    fn_onCloudLoad() {
         fn_do_modal_cloud_missions('all', 'Load Operation from Cloud', function (p_result) {
             if (p_result == null || p_result.data == null) return;
             const c_kind = p_result.data.fileType ?? p_result.kind;
@@ -220,30 +273,31 @@ export function ClssOpWorkspace() {
                     c_res.errors.map((d) => (d.path !== '' ? d.path + ' — ' : '') + d.message).join('\n'));
             }
         });
-    }, []);
+    }
 
-    const fn_undo = useCallback(() => {
+    fn_undo() {
         js_opStore.fn_dispatch({ type: 'undo' });
-    }, []);
-    const fn_redo = useCallback(() => {
+    }
+
+    fn_redo() {
         js_opStore.fn_dispatch({ type: 'redo' });
-    }, []);
+    }
 
     /**
      * RESET — drop the loaded operation, so the next draw/load starts a
      * fresh one.
      */
-    const fn_onReset = useCallback(() => {
+    fn_onReset() {
         fn_do_modal_confirmation('Reset Plans',
             'Clear the loaded operation? Nothing is sent to or removed from the unit.',
             function (p_approved) {
                 if (p_approved !== true) return;
                 js_operation.fn_clear();
             }, 'YES', 'bg-danger txt-theme-aware');
-    }, []);
+    }
 
     /** a finding click lands in the shared selection every view reads. */
-    const fn_onFinding = useCallback((p_finding) => {
+    fn_onFinding(p_finding) {
         js_opStore.fn_dispatch({
             type: 'select',
             selection: {
@@ -252,67 +306,46 @@ export function ClssOpWorkspace() {
                 step: p_finding.where?.step,
             },
         });
-    }, []);
+    }
 
-    // keyboard: Ctrl+Z / Ctrl+Shift+Z (undo/redo), Ctrl+S (save),
-    // Alt+1…8 (tabs). Editable controls keep their own keys.
-    useEffect(() => {
-        const fn_onKey = (e) => {
-            const t = e.target;
-            if (t !== null && t !== undefined
-                && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'
-                    || t.tagName === 'SELECT' || t.isContentEditable === true)) return;
-            if (e.altKey === true && e.ctrlKey !== true && e.metaKey !== true
-                && e.key >= '1' && e.key <= String(C_TABS.length)) {
-                e.preventDefault();
-                setTab(C_TABS[Number(e.key) - 1].id);
-                return;
-            }
-            if ((e.ctrlKey === true || e.metaKey === true) && e.altKey !== true) {
-                const c_k = (e.key ?? '').toLowerCase();
-                if (c_k === 'z') {
-                    e.preventDefault();
-                    if (e.shiftKey === true) fn_redo();
-                    else fn_undo();
-                } else if (c_k === 's') {
-                    e.preventDefault();
-                    fn_onSave();
-                }
-            }
-        };
-        window.addEventListener('keydown', fn_onKey);
-        return () => window.removeEventListener('keydown', fn_onKey);
-    }, [fn_undo, fn_redo, fn_onSave]);
+    fn_showFindings() {
+        this.setState({ m_drawer: true });
+        this.m_drawerRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }
 
-    // the stored live checks — js_opChecks filled them; never recompute
-    const c_checks = c_state.checks;
-    const c_findings = c_checks.findings ?? [];
-    const c_nErr = c_checks.errors.length + c_findings.filter((f) => f.sev === 'error').length;
-    const c_nWarn = c_checks.warnings.length + c_findings.filter((f) => f.sev === 'warning').length;
-    const c_nInfo = c_findings.filter((f) => f.sev === 'info').length;
+    render() {
+        const me = this;
+        const { m_tab, m_drawer, m_fileMenu, m_cloudNote } = this.state;
+        const c_state = js_opStore.fn_getSnapshot();
+        const c_op = c_state.op;
+        const c_canEdit = c_op !== null;
+        const c_canUndo = c_state.history.past.length > 0;
+        const c_canRedo = c_state.history.future.length > 0;
 
-    const fn_showFindings = () => {
-        setDrawer(true);
-        m_drawerRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-    };
+        // the stored live checks — js_opChecks filled them; never recompute
+        const c_checks = c_state.checks;
+        const c_findings = c_checks.findings ?? [];
+        const c_nErr = c_checks.errors.length + c_findings.filter((f) => f.sev === 'error').length;
+        const c_nWarn = c_checks.warnings.length + c_findings.filter((f) => f.sev === 'warning').length;
+        const c_nInfo = c_findings.filter((f) => f.sev === 'info').length;
 
-    const c_tabs = C_TABS.map((c_t, c_i) => (
-        <li key={'opwt' + c_t.id} className="nav-item">
-            <button type="button"
-                className={'nav-link' + (m_tab === c_t.id ? ' active' : '')}
-                data-role="workspace-tab" data-tab={c_t.id}
-                title={`Alt+${c_i + 1}`}
-                onClick={() => setTab(c_t.id)}>
-                {fn_T(`tab_${c_t.id}`, c_t.id)}
-            </button>
-        </li>
-    ));
+        const c_tabs = C_TABS.map((c_t, c_i) => (
+            <li key={'opwt' + c_t.id} className="nav-item">
+                <button type="button"
+                    className={'nav-link' + (m_tab === c_t.id ? ' active' : '')}
+                    data-role="workspace-tab" data-tab={c_t.id}
+                    title={`Alt+${c_i + 1}`}
+                    onClick={() => me.fn_setTab(c_t.id)}>
+                    {fn_T(`tab_${c_t.id}`, c_t.id)}
+                </button>
+            </li>
+        ));
 
-    return (
+        return (
         <div className="col-12 padding_zero" data-role="op-workspace">
-            <EventBridge eventName={js_event.EE_Mission_Saved} onEvent={(p) => fn_onMissionSaved(p)} />
+            <EventBridge eventName={js_event.EE_Mission_Saved} onEvent={(p) => me.fn_onMissionSaved(p)} />
             {/* js_allocCoord is not store state — repaint its checkbox */}
-            <EventBridge eventName={js_event.EE_allocUpdated} onEvent={() => setAllocTick((n) => n + 1)} />
+            <EventBridge eventName={js_event.EE_allocUpdated} onEvent={() => me.setState(prevState => ({ m_allocTick: prevState.m_allocTick + 1 }))} />
 
             {/* header: document chrome + findings counts */}
             <div className="d-flex flex-wrap align-items-center gap-1 css_margin_top_small"
@@ -327,47 +360,47 @@ export function ClssOpWorkspace() {
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
                     data-role="op-save" disabled={!c_canEdit}
                     title={fn_T('saveTip', 'save as a .deop file (Ctrl+S)')}
-                    onClick={fn_onSave}>{fn_T('save', 'Save')}</button>
+                    onClick={() => me.fn_onSave()}>{fn_T('save', 'Save')}</button>
                 {/* the rest of the file actions live in one menu; they stay
                  *  mounted (hidden) so shortcuts and tests reach them */}
                 <span className="position-relative">
                     <button type="button" className="btn btn-outline-info btn-sm py-0"
                         data-role="op-file-menu" aria-expanded={m_fileMenu}
                         title={fn_T('fileMenuTip', 'more file actions: cloud save, load')}
-                        onClick={() => setFileMenu(m_fileMenu !== true)}>▾</button>
+                        onClick={() => me.setState({ m_fileMenu: m_fileMenu !== true })}>▾</button>
                     <div className="dropdown-menu" data-role="op-file-menu-list"
                         style={{ display: m_fileMenu ? 'block' : 'none' }}
-                        onClick={() => setFileMenu(false)}
-                        onKeyDown={(e) => { if (e.key === 'Escape') setFileMenu(false); }}
+                        onClick={() => me.setState({ m_fileMenu: false })}
+                        onKeyDown={(e) => { if (e.key === 'Escape') me.setState({ m_fileMenu: false }); }}
                         role="menu" tabIndex={-1}>
                         <button type="button" className="dropdown-item small"
                             data-role="op-cloud-save" disabled={!c_canEdit}
                             title={fn_T('cloudSaveTip', 'save the operation to cloud storage')}
-                            onClick={fn_onCloudSave}>{fn_T('cloudSave', 'Save to cloud')}</button>
+                            onClick={() => me.fn_onCloudSave()}>{fn_T('cloudSave', 'Save to cloud')}</button>
                         <button type="button" className="dropdown-item small"
                             data-role="op-load-file"
                             title={fn_T('loadTip', 'load a .deop file')}
-                            onClick={() => m_loadFileRef.current?.click()}>{fn_T('load', 'Load')}</button>
+                            onClick={() => me.m_loadFileRef.current?.click()}>{fn_T('load', 'Load')}</button>
                         <button type="button" className="dropdown-item small"
                             data-role="op-load-cloud"
                             title={fn_T('loadCloudTip', 'load an operation from cloud storage')}
-                            onClick={fn_onCloudLoad}>{fn_T('cloudLoad', 'Cloud')}</button>
+                            onClick={() => me.fn_onCloudLoad()}>{fn_T('cloudLoad', 'Cloud')}</button>
                     </div>
                 </span>
-                <input type="file" accept=".deop,.json,.de" className="hidden" ref={m_loadFileRef}
-                    data-role="op-load-input" onChange={fn_onLoadFile} />
+                <input type="file" accept=".deop,.json,.de" className="hidden" ref={me.m_loadFileRef}
+                    data-role="op-load-input" onChange={(e) => me.fn_onLoadFile(e)} />
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="op-undo" disabled={!c_canUndo}
                     title={fn_T('undoTip', 'undo (Ctrl+Z)')}
-                    onClick={fn_undo}>{fn_T('undo', 'Undo')}</button>
+                    onClick={() => me.fn_undo()}>{fn_T('undo', 'Undo')}</button>
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="op-redo" disabled={!c_canRedo}
                     title={fn_T('redoTip', 'redo (Ctrl+Shift+Z)')}
-                    onClick={fn_redo}>{fn_T('redo', 'Redo')}</button>
+                    onClick={() => me.fn_redo()}>{fn_T('redo', 'Redo')}</button>
                 <button type="button" className="btn btn-outline-danger btn-sm py-0"
                     data-role="op-reset"
                     title={fn_T('resetTip', 'remove all plans from the map and clear the loaded operation')}
-                    onClick={fn_onReset}>{fn_T('reset', 'Reset')}</button>
+                    onClick={() => me.fn_onReset()}>{fn_T('reset', 'Reset')}</button>
                 <label className="form-check-label d-flex align-items-center gap-1 text-muted ms-1"
                     title={fn_T('allocCoordTip', 'this GCS collects sys.alloc.bid traffic and publishes the sector assignment (prec 2); off = vehicles coordinate among themselves (prec 1)')}>
                     <input type="checkbox" className="form-check-input mt-0" data-role="alloc-coordinate"
@@ -379,12 +412,12 @@ export function ClssOpWorkspace() {
                 <button type="button" className="btn btn-info btn-sm py-0"
                     data-role="op-check-deploy" disabled={c_op === null}
                     title={fn_T('checkDeployTip', 'open the Deploy tab: bind units, run the checks, deploy')}
-                    onClick={() => setTab('deploy')}>{fn_T('checkDeploy', 'Check and deploy')}</button>
+                    onClick={() => me.fn_setTab('deploy')}>{fn_T('checkDeploy', 'Check and deploy')}</button>
                 <span className="d-flex gap-1" data-role="check-counts"
                     role="button" tabIndex={0} style={{ cursor: 'pointer' }}
                     title={fn_T('countsTip', 'show the findings')}
-                    onClick={fn_showFindings}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fn_showFindings(); }}>
+                    onClick={() => me.fn_showFindings()}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') me.fn_showFindings(); }}>
                     <span className="badge bg-danger" data-role="count-error"
                         title={fn_T('errorsTip', 'validation + verifier errors')}>{c_nErr}</span>
                     <span className="badge bg-warning text-dark" data-role="count-warning"
@@ -412,14 +445,14 @@ export function ClssOpWorkspace() {
                              *  own Verify list is suppressed here: the
                              *  workspace's findings drawer shows it on every tab. */}
                             <ClssOpMapPanel p_active={fn_opLayersShown(m_tab)}
-                                p_onMapTouch={fn_openMapTab} />
+                                p_onMapTouch={me.fn_openMapTab} />
                         </div>)}
                         {c_t.id === 'flow' && (
-                            <ClssFlowView p_onSwitchTab={setTab} />)}
+                            <ClssFlowView p_onSwitchTab={me.fn_setTab} />)}
                         {c_t.id === 'library' && (
-                            <ClssLibraryView p_onSwitchTab={setTab} />)}
+                            <ClssLibraryView p_onSwitchTab={me.fn_setTab} />)}
                         {c_t.id === 'deploy' && (
-                            <ClssDeployWizard p_onSwitchTab={setTab} />)}
+                            <ClssDeployWizard p_onSwitchTab={me.fn_setTab} />)}
                         {c_t.id === 'requirements' && (
                             <ClssRequirementsView />)}
                         {c_t.id === 'story' && (
@@ -437,12 +470,12 @@ export function ClssOpWorkspace() {
             </div>
 
             {/* findings drawer — visible on every tab */}
-            <div className="css_margin_top_small" data-role="findings-drawer" ref={m_drawerRef}>
+            <div className="css_margin_top_small" data-role="findings-drawer" ref={me.m_drawerRef}>
                 {/* one line until opened; the panel stays mounted so acks and
                  *  template checks keep their state */}
                 <button type="button" className="btn ws-findings-line" data-role="findings-toggle"
                     aria-expanded={m_drawer}
-                    onClick={() => setDrawer(m_drawer !== true)}>
+                    onClick={() => me.setState({ m_drawer: m_drawer !== true })}>
                     <i className={`bi ${m_drawer === true ? 'bi-chevron-down' : 'bi-chevron-right'} me-2`}></i>
                     <span className="me-2">{fn_T('findings', 'Findings')}</span>
                     <span data-role="findings-summary"
@@ -451,11 +484,12 @@ export function ClssOpWorkspace() {
                             { err: c_nErr, warn: c_nWarn, info: c_nInfo })}</span>
                 </button>
                 <div style={m_drawer === true ? undefined : { display: 'none' }}>
-                    <ClssFindingsPanel p_onFinding={fn_onFinding} />
+                    <ClssFindingsPanel p_onFinding={(f) => me.fn_onFinding(f)} />
                 </div>
             </div>
         </div>
-    );
+        );
+    }
 }
 
 export default ClssOpWorkspace;

@@ -1,5 +1,7 @@
 {
   "smartTelemetry": "التيليمتري الذكي",
+  "udpEnable": "تفعيل القياس عن بُعد",
+  "enableTitle": "افتح زوج وكيل UDP واستأنف البث",
   "udpRefresh": "تحديث UDP",
   "pauseTitle": "إيقاف التيليمتري مؤقتًا",
   "activateTitle": "تفعيل التيليمتري",

@@ -40,22 +40,19 @@
  * per-unit instance list in the side panel. The replay cursor is the
  * same one the timeline scrubs (js_replayStore.fn_t).
  */
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React from 'react';
 
 import i18n from '../../../js/i18n.js';
 import * as js_session from '../../../js/state/session.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
-import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_runStore } from '../../../js/fleet/js_runStore.js';
 import { js_replayStore } from '../../../js/fleet/js_replayStore.js';
 import { js_replayCollect } from '../../../js/fleet/js_replayCollect.js';
-import { useRunStore } from '../../../js/hooks/useRunStore.js';
-import { useReplayStore, useReplayCollect } from '../../../js/hooks/useReplayStore.js';
-import { useEventSubscription } from '../../../js/hooks/useEventSubscription.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
+import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import { fn_opHash } from '../../../js/core/mission/packageHash';
 import { fn_opWithDetached, CONST_DETACHED_ROLE } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_opsnapMissionId, fn_shortHash } from '../../../js/core/mission/replay/collect';
@@ -442,129 +439,221 @@ function fn_aiHelp(p_role, p_copied, p_setCopied) {
         </span>);
 }
 
-export function ClssFlowView(p_props) {
-    const c_state = useOpStore();
-    const c_op = c_state.op;
+export class ClssFlowView extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
+            m_search: '',
+            m_collRoles: new Set(),
+            // MP-0369 — lanes are view instances bound to a role. Roles hidden
+            // here stay in the document and still compile and deploy; scratch
+            // lanes are unbound columns. Both are view-only, reset on remount.
+            m_hiddenRoles: new Set(),
+            m_scratchLanes: [],
+            m_collPhases: new Set(),
+            m_opOpen: true,
+            m_open: null,           // {role, mission} — step side panel
+            m_sideH: fn_readSideH(),   // px cap, null = auto-height
+            m_palette: null,        // role name with the "+ mission" palette open
+            m_paletteName: '',
+            m_wire: null,           // {event, fromRole, fromMission, toRole, toMission, x, y}
+            m_gateTimeout: '60',
+            m_gateOnTimeout: 'continue',
+            m_hover: null,          // event name — path highlight
+            m_saveTpl: null,        // {role, mission} — P6-04 save-as-template
+            m_whenEdit: null,       // {role, mission, event, value} — MP-0352 condition dialog
+            m_promptCopied: false,
+            m_payloadEdit: null,    // event name whose payload JSON is open
+            m_diag: [],
+            m_geom: {},
+            m_runLoadMsg: null,     // 'loading' | 'missing' | 'offline' | 'noreply'
+        };
+        this.m_flag_mounted = false;
+        this.m_unsubs = [];
+        this.m_runV = 0;
+        this.m_collectV = 0;
+        this.m_scratchSeq = { current: 0 };
+        this.m_sideRef = React.createRef();
+        this.m_gridRef = React.createRef();
+        this.m_foldOpRef = { current: null };
+        this.m_roleNamesRef = { current: new Set() };
+        this.m_runLoadRef = { current: null };   // {rq, run, op_hash, timer} | null
+        this.m_measureRef = { current: null };
+        this.m_liveGraphRef = { current: { run: '', hash: '', builder: null } };
+        this.m_runLoadedSelf = {};
+        this.m_measureKey = {};
+        this.m_prevRunHash = undefined;
+        this.m_onResize = null;
+        this.m_memos = {};
+        const me = this;
+        this.fn_set = (p_field, p_v) => me.setState(
+            (prev) => ({ [p_field]: (typeof p_v === 'function') ? p_v(prev[p_field]) : p_v }));
+    }
 
-    const [m_search, setSearch] = useState('');
-    const [m_collRoles, setCollRoles] = useState(() => new Set());
-    // MP-0369 — lanes are view instances bound to a role. Roles hidden here
-    // stay in the document and still compile and deploy; scratch lanes are
-    // unbound columns. Both are view-only and reset on remount.
-    const [m_hiddenRoles, setHiddenRoles] = useState(() => new Set());
-    const [m_scratchLanes, setScratchLanes] = useState([]);
-    const m_scratchSeq = useRef(0);
-    const [m_collPhases, setCollPhases] = useState(() => new Set());
-    const [m_opOpen, setOpOpen] = useState(true);
-    const [m_open, setOpen] = useState(null);           // {role, mission} — step side panel
-    const m_sideRef = useRef(null);
-    const [m_sideH, setSideH] = useState(() => fn_readSideH());   // px cap, null = auto-height
-    const [m_palette, setPalette] = useState(null);     // role name with the "+ mission" palette open
-    const [m_paletteName, setPaletteName] = useState('');
-    const [m_wire, setWire] = useState(null);           // {event, fromRole, fromMission, toRole, toMission, x, y}
-    const [m_gateTimeout, setGateTimeout] = useState('60');
-    const [m_gateOnTimeout, setGateOnTimeout] = useState('continue');
-    const [m_hover, setHover] = useState(null);         // event name — path highlight
-    const [m_saveTpl, setSaveTpl] = useState(null);     // {role, mission} — P6-04 save-as-template
-    const [m_whenEdit, setWhenEdit] = useState(null);   // {role, mission, event, value} — MP-0352 condition dialog
-    const [m_promptCopied, setPromptCopied] = useState(false);
-    const [m_payloadEdit, setPayloadEdit] = useState(null);   // event name whose payload JSON is open
-    const [m_diag, setDiag] = useState([]);
-    const [m_geom, setGeom] = useState({});
+    /** useMemo-equivalent: recompute only when deps change identity. */
+    fn_memo(p_key, p_deps, p_fn) {
+        const c_m = this.m_memos[p_key];
+        if (c_m !== undefined && c_m.deps.length === p_deps.length
+            && c_m.deps.every((d, i) => d === p_deps[i])) {
+            return c_m.v;
+        }
+        const c_v = p_fn();
+        this.m_memos[p_key] = { deps: p_deps, v: c_v };
+        return c_v;
+    }
 
-    // MP-0139 session feedback — a freshly opened document starts with
-    // every role lane folded (a fleet op renders a wall of blocks
-    // otherwise). A load/newFromTemplate/viewRun resets the undo
-    // history; an ordinary edit never does, so the operator's folds
-    // survive editing the same document.
-    const m_foldOpRef = useRef(null);
-    useLayoutEffect(() => {
-        const c_fresh = c_op !== null && c_op !== m_foldOpRef.current
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        const me = this;
+        this.m_unsubs.push(js_opStore.fn_subscribe(() => {
+            if (me.m_flag_mounted === false) return;
+            me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+        }));
+        // SG-08 — each flush re-folds the overlay
+        this.m_unsubs.push(js_runStore.fn_subscribe(() => {
+            if (me.m_flag_mounted === false) return;
+            me.m_runV += 1;
+            me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+        }));
+        // SG-08 — repaint on replay cursor/collect changes (SG-11: a landed
+        // snapshot re-runs the graph pick)
+        this.m_unsubs.push(js_replayStore.fn_subscribe(() => {
+            if (me.m_flag_mounted === false) return;
+            me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+        }));
+        this.m_unsubs.push(js_replayCollect.fn_subscribe(() => {
+            if (me.m_flag_mounted === false) return;
+            me.m_collectV += 1;
+            me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+        }));
+        // the snapshot row reply — rq-correlated (fn_rowPayload, same as templates)
+        js_eventEmitter.fn_subscribe(js_event.EE_Mission_Loaded, this.m_runLoadedSelf,
+            (_me, p_payload) => me.fn_onRunLoaded(p_payload));
+        // port geometry measure — runs on mount, on layout-affecting updates,
+        // and on window resize
+        this.m_onResize = () => me.fn_measure();
+        window.addEventListener('resize', this.m_onResize);
+        this.fn_syncOnMountUpdate();
+    }
+
+    componentDidUpdate() {
+        this.fn_syncOnMountUpdate();
+    }
+
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        for (const fn of this.m_unsubs) fn();
+        this.m_unsubs = [];
+        js_eventEmitter.fn_unsubscribe(js_event.EE_Mission_Loaded, this.m_runLoadedSelf);
+        if (this.m_onResize !== null) {
+            window.removeEventListener('resize', this.m_onResize);
+            this.m_onResize = null;
+        }
+        // a pending timer must not fire setState on a dead view
+        if (this.m_runLoadRef.current !== null) {
+            clearTimeout(this.m_runLoadRef.current.timer);
+            this.m_runLoadRef.current = null;
+        }
+        this.m_measureRef.current = null;
+    }
+
+    /** the former layout-effect block: fresh-op fold, role-rename prune,
+     *  run-hash reset, and the port measure (on layout/open/opOpen change). */
+    fn_syncOnMountUpdate() {
+        const c_state = js_opStore.fn_getSnapshot();
+        const c_op = c_state.op;
+        const { m_open, m_opOpen } = this.state;
+
+        // MP-0139 session feedback — a freshly opened document starts with
+        // every role lane folded. A load/newFromTemplate/viewRun resets the
+        // undo history; an ordinary edit never does, so the operator's folds
+        // survive editing the same document.
+        const c_fresh = c_op !== null && c_op !== this.m_foldOpRef.current
             && c_state.history.past.length === 0
             && c_state.history.future.length === 0;
-        m_foldOpRef.current = c_op;
-        if (c_fresh !== true) return;
-        setCollRoles(new Set(Object.keys(c_op.roles ?? {})));
-    }, [c_op, c_state.history]);
-    const m_gridRef = useRef(null);
+        this.m_foldOpRef.current = c_op;
+        if (c_fresh === true) {
+            this.setState({ m_collRoles: new Set(Object.keys(c_op.roles ?? {})) });
+        }
 
-    /* MP-0402 — the hidden set is keyed by role name; a role deleted or
-     * renamed off the lane header (undo/redo, another editor) would leave
-     * a stale name that hides a later same-named role. Prune names that
-     * are no longer roles, and carry a one-for-one rename to the new
-     * name. */
-    const m_roleNamesRef = useRef(new Set(Object.keys(c_op?.roles ?? {})));
-    useLayoutEffect(() => {
+        /* MP-0402 — the hidden set is keyed by role name; a role deleted or
+         * renamed off the lane header would leave a stale name that hides a
+         * later same-named role. Prune names that are no longer roles, and
+         * carry a one-for-one rename to the new name. */
         const c_now = new Set(Object.keys(c_op?.roles ?? {}));
-        const c_prev = m_roleNamesRef.current;
-        m_roleNamesRef.current = c_now;
+        const c_prev = this.m_roleNamesRef.current;
+        this.m_roleNamesRef.current = c_now;
         const c_dropped = [...c_prev].filter((r) => !c_now.has(r));
         const c_added = [...c_now].filter((r) => !c_prev.has(r));
-        if (c_dropped.length === 0 && c_added.length === 0) return;
-        setHiddenRoles((p) => {
-            let c_next = null;
-            const fn_mut = () => (c_next = c_next ?? new Set(p));
-            for (const r of c_dropped) {
-                if (p.has(r)) {
-                    fn_mut().delete(r);
-                    if (c_dropped.length === 1 && c_added.length === 1) {
-                        // rename through any route — keep it hidden
-                        c_next.add(c_added[0]);
+        if (c_dropped.length !== 0 || c_added.length !== 0) {
+            this.setState((prev) => {
+                let c_next = null;
+                const fn_mut = () => (c_next = c_next ?? new Set(prev.m_hiddenRoles));
+                for (const r of c_dropped) {
+                    if (prev.m_hiddenRoles.has(r)) {
+                        fn_mut().delete(r);
+                        if (c_dropped.length === 1 && c_added.length === 1) {
+                            // rename through any route — keep it hidden
+                            c_next.add(c_added[0]);
+                        }
                     }
                 }
-            }
-            return c_next ?? p;
-        });
-    }, [c_op]);
+                return c_next === null ? {} : { m_hiddenRoles: c_next };
+            });
+        }
 
-    /* ---------------- TASK-SG-03 — the running-plan offer ---------------- */
-
-    const c_runTick = useRunStore();   // SG-08 — each flush re-folds the overlay
-    useReplayStore();   // SG-08 — re-render on replay cursor/collect changes
-    const c_collectTick = useReplayCollect();   // SG-11 — a landed snapshot re-runs the graph pick
-    const c_activeRun = (() => {
+        // a different run clears a stale load status + pending correlation
         const c_runId = js_runStore.fn_activeRun();
-        return (c_runId !== null) ? js_runStore.fn_run(c_runId) : null;
-    })();
-    const c_runHash = (typeof c_activeRun?.operation_hash === 'string') ? c_activeRun.operation_hash : '';
-    const c_view = c_state.view;                  // OpRunView | null — run-bound read-only mode
-    const c_wsHash = useMemo(() => {
-        try { return (c_op !== null) ? fn_opHash(c_op) : ''; } catch (e) { return ''; }
-    }, [c_op]);
-    // the live run's plan is not what the workspace shows — offer the load
-    const c_runOffer = c_runHash !== '' && c_view === null
-        && (c_op === null || c_wsHash !== c_runHash);
-    const c_readOnly = c_view !== null;
-
-    const m_runLoadRef = useRef(null);                      // {rq, run, op_hash, timer} | null
-    const [m_runLoadMsg, setRunLoadMsg] = useState(null);   // 'loading' | 'missing' | 'offline' | 'noreply'
-
-    // a different run clears a stale load status + pending correlation
-    useEffect(() => {
-        setRunLoadMsg(null);
-        if (m_runLoadRef.current !== null) {
-            clearTimeout(m_runLoadRef.current.timer);
-            m_runLoadRef.current = null;
+        const c_runHash = (c_runId !== null)
+            ? (js_runStore.fn_run(c_runId)?.operation_hash ?? '') : '';
+        if (c_runHash !== this.m_prevRunHash) {
+            this.m_prevRunHash = c_runHash;
+            this.setState({ m_runLoadMsg: null });
+            if (this.m_runLoadRef.current !== null) {
+                clearTimeout(this.m_runLoadRef.current.timer);
+                this.m_runLoadRef.current = null;
+            }
         }
-    }, [c_runHash]);
 
-    // unmount — a pending timer must not fire setState on a dead view
-    useEffect(() => () => {
-        if (m_runLoadRef.current !== null) {
-            clearTimeout(m_runLoadRef.current.timer);
+        // measure every rendered port into overlay coordinates — only when
+        // the layout / side panel / op fold changed (same deps as before;
+        // mm2 is the c_layout memo slot)
+        const c_layout = this.m_memos.mm2?.v ?? null;
+        const c_prevKey = this.m_measureKey;
+        if (c_prevKey.layout !== c_layout || c_prevKey.open !== m_open || c_prevKey.opOpen !== m_opOpen) {
+            this.m_measureKey = { layout: c_layout, open: m_open, opOpen: m_opOpen };
+            this.m_measureRef.current = () => this.fn_measure();
+            this.fn_measure();
         }
-    }, []);
+    }
 
-    // the snapshot row reply — rq-correlated (fn_rowPayload, same as templates)
-    useEventSubscription(js_event.EE_Mission_Loaded, (p_payload) => {
-        const c_pend = m_runLoadRef.current;
+    /** measure every rendered port into overlay coordinates (jsdom: all 0). */
+    fn_measure() {
+        const c_el = this.m_gridRef.current;
+        if (c_el === null || c_el === undefined) return;
+        const c_box = c_el.getBoundingClientRect();
+        const c_geom = {};
+        c_el.querySelectorAll('[data-port-id]').forEach((pp) => {
+            const r = pp.getBoundingClientRect();
+            c_geom[pp.getAttribute('data-port-id')] = {
+                x: r.left - c_box.left + r.width / 2,
+                y: r.top - c_box.top + r.height / 2,
+            };
+        });
+        this.setState({ m_geom: c_geom });
+    }
+
+    /** the snapshot row reply — rq-correlated (fn_rowPayload, same as templates). */
+    fn_onRunLoaded(p_payload) {
+        const c_pend = this.m_runLoadRef.current;
         if (c_pend === null) return;
         const c_row = fn_rowPayload(p_payload, c_pend.rq);
         if (c_row === null) return;                         // not our request
         clearTimeout(c_pend.timer);
-        m_runLoadRef.current = null;
+        this.m_runLoadRef.current = null;
         if (c_row.error !== undefined || c_row.doc === null || c_row.doc === undefined) {
-            setRunLoadMsg('missing');
+            this.setState({ m_runLoadMsg: 'missing' });
             return;
         }
         const c_res = js_opStore.fn_dispatch({
@@ -572,11 +661,88 @@ export function ClssFlowView(p_props) {
             run: c_pend.run, op_hash: c_pend.op_hash,
             missionId: c_row.missionId,
         });
-        setRunLoadMsg(c_res.ok === true ? null : 'missing');
+        this.setState({ m_runLoadMsg: c_res.ok === true ? null : 'missing' });
+    }
+
+    render() {
+        const me = this;
+        const p_props = this.props;
+        const {
+            m_search, m_collRoles, m_hiddenRoles, m_scratchLanes, m_collPhases,
+            m_opOpen, m_open, m_sideH, m_palette, m_paletteName, m_wire,
+            m_gateTimeout, m_gateOnTimeout, m_hover, m_saveTpl, m_whenEdit,
+            m_promptCopied, m_payloadEdit, m_diag, m_geom, m_runLoadMsg,
+        } = this.state;
+        // setter + ref aliases — the body below keeps its original names
+        const setSearch = (v) => me.fn_set('m_search', v);
+        const setCollRoles = (v) => me.fn_set('m_collRoles', v);
+        const setHiddenRoles = (v) => me.fn_set('m_hiddenRoles', v);
+        const setScratchLanes = (v) => me.fn_set('m_scratchLanes', v);
+        const setCollPhases = (v) => me.fn_set('m_collPhases', v);
+        const setOpOpen = (v) => me.fn_set('m_opOpen', v);
+        const setOpen = (v) => me.fn_set('m_open', v);
+        const setSideH = (v) => me.fn_set('m_sideH', v);
+        const setPalette = (v) => me.fn_set('m_palette', v);
+        const setPaletteName = (v) => me.fn_set('m_paletteName', v);
+        const setWire = (v) => me.fn_set('m_wire', v);
+        const setGateTimeout = (v) => me.fn_set('m_gateTimeout', v);
+        const setGateOnTimeout = (v) => me.fn_set('m_gateOnTimeout', v);
+        const setHover = (v) => me.fn_set('m_hover', v);
+        const setSaveTpl = (v) => me.fn_set('m_saveTpl', v);
+        const setWhenEdit = (v) => me.fn_set('m_whenEdit', v);
+        const setPromptCopied = (v) => me.fn_set('m_promptCopied', v);
+        const setPayloadEdit = (v) => me.fn_set('m_payloadEdit', v);
+        const setDiag = (v) => me.fn_set('m_diag', v);
+        const setRunLoadMsg = (v) => me.fn_set('m_runLoadMsg', v);
+        const m_scratchSeq = this.m_scratchSeq;
+        const m_sideRef = this.m_sideRef;
+        const m_gridRef = this.m_gridRef;
+        const m_runLoadRef = this.m_runLoadRef;
+        const m_measureRef = this.m_measureRef;
+        const m_liveGraphRef = this.m_liveGraphRef;
+
+    const c_state = js_opStore.fn_getSnapshot();
+    const c_op = c_state.op;
+    // stay in the document and still compile and deploy; scratch lanes are
+    // unbound columns. Both are view-only and reset on remount.
+    // every role lane folded (a fleet op renders a wall of blocks
+    // otherwise). A load/newFromTemplate/viewRun resets the undo
+    // history; an ordinary edit never does, so the operator's folds
+    // survive editing the same document.
+
+    /* MP-0402 — the hidden set is keyed by role name; a role deleted or
+     * renamed off the lane header (undo/redo, another editor) would leave
+     * a stale name that hides a later same-named role. Prune names that
+     * are no longer roles, and carry a one-for-one rename to the new
+     * name. */
+    
+
+    /* ---------------- TASK-SG-03 — the running-plan offer ---------------- */
+    const c_activeRun = (() => {
+        const c_runId = js_runStore.fn_activeRun();
+        return (c_runId !== null) ? js_runStore.fn_run(c_runId) : null;
+    })();
+    const c_runHash = (typeof c_activeRun?.operation_hash === 'string') ? c_activeRun.operation_hash : '';
+    const c_view = c_state.view;                  // OpRunView | null — run-bound read-only mode
+    const c_wsHash = this.fn_memo('mm1', [c_op], () => {
+        try { return (c_op !== null) ? fn_opHash(c_op) : ''; } catch (e) { return ''; }
     });
+    // the live run's plan is not what the workspace shows — offer the load
+    const c_runOffer = c_runHash !== '' && c_view === null
+        && (c_op === null || c_wsHash !== c_runHash);
+    const c_readOnly = c_view !== null;
+
+    // a different run clears a stale load status + pending correlation
+    
+
+    // unmount — a pending timer must not fire setState on a dead view
+    
+
+    // the snapshot row reply — rq-correlated (fn_rowPayload, same as templates)
+    
 
     /** fetch the archived de_operation snapshot of the active run by hash. */
-    const fn_loadRunPlan = useCallback(() => {
+    const fn_loadRunPlan = () => {
         if (c_activeRun === null || c_runHash === '') return;
         const c_facade = js_session.fn_getAndruavFacade?.();
         if (c_facade === null || c_facade === undefined
@@ -594,13 +760,13 @@ export function ClssFlowView(p_props) {
         m_runLoadRef.current = { rq: c_rq, run: c_activeRun.run_id, op_hash: c_runHash, timer: c_timer };
         setRunLoadMsg('loading');
         c_facade.API_loadMission('_general_', fn_opsnapMissionId(c_runHash), { rq: c_rq });
-    }, [c_activeRun, c_runHash]);
+    };
 
     const c_hasTemplates = opSchema?.$defs?.genSpec !== undefined;
 
     /* ---------------- layout + arrow geometry ---------------- */
 
-    const c_layout = useMemo(() => {
+    const c_layout = this.fn_memo('mm2', [c_op, c_state.detached, c_state.deploy.binding, c_state.checks.findings, m_collRoles, m_collPhases, m_search], () => {
         if (c_op === null) return null;
         // the '_detached' lane is display-only — the store's draft
         // bucket rides the layout, the document is never touched
@@ -614,33 +780,10 @@ export function ClssFlowView(p_props) {
             collapsedPhases: m_collPhases,
             search: m_search,
         });
-    }, [c_op, c_state.detached, c_state.deploy.binding, c_state.checks.findings, m_collRoles, m_collPhases, m_search]);
+    });
 
     // measure every rendered port into overlay coordinates (jsdom: all 0)
-    const m_measureRef = useRef(null);
-    useLayoutEffect(() => {
-        const c_el = m_gridRef.current;
-        if (c_el === null || c_el === undefined) return;
-        const fn_measure = () => {
-            const c_box = c_el.getBoundingClientRect();
-            const c_geom = {};
-            c_el.querySelectorAll('[data-port-id]').forEach((p) => {
-                const r = p.getBoundingClientRect();
-                c_geom[p.getAttribute('data-port-id')] = {
-                    x: r.left - c_box.left + r.width / 2,
-                    y: r.top - c_box.top + r.height / 2,
-                };
-            });
-            setGeom(c_geom);
-        };
-        m_measureRef.current = fn_measure;
-        fn_measure();
-        window.addEventListener('resize', fn_measure);
-        return () => {
-            window.removeEventListener('resize', fn_measure);
-            m_measureRef.current = null;
-        };
-    }, [c_layout, m_open, m_opOpen]);
+    
 
     /* ---------------- TASK-SG-08 — the run overlay ---------------- */
 
@@ -657,16 +800,16 @@ export function ClssFlowView(p_props) {
         && c_activeRun !== null && c_runHash !== ''
         && c_runHash === c_wsHash;
 
-    const c_opGraph = useMemo(() => {
+    const c_opGraph = this.fn_memo('mm3', [c_op, c_replayBound, c_liveBound], () => {
         if (c_op === null || (c_replayBound !== true && c_liveBound !== true)) {
             return null;
         }
         try { return fn_opGraph(c_op); } catch (e) { return null; }
-    }, [c_op, c_replayBound, c_liveBound]);
+    });
 
     /** live builds stay incremental — the builder appends per flush. */
-    const m_liveGraphRef = useRef({ run: '', hash: '', builder: null });
-    const c_runGraph = useMemo(() => {
+    const c_runGraph = this.fn_memo('mm4', [c_opGraph, c_replayBound, c_replayModel, c_liveBound, c_activeRun,
+        c_wsHash, this.m_runV, this.m_collectV], () => {
         if (c_opGraph === null) return null;
         if (c_replayBound === true && c_replayModel !== null) {
             // SG-11 — a stored de_rungraph snapshot beats the rebuild,
@@ -696,18 +839,16 @@ export function ClssFlowView(p_props) {
             return c_slot.builder.fn_graph();
         }
         return null;
-        // c_runTick intentionally re-runs the fold on each flush;
-        // c_collectTick re-picks the snapshot when a row lands
+        // this.m_runV intentionally re-runs the fold on each flush;
+        // this.m_collectV re-picks the snapshot when a row lands
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [c_opGraph, c_replayBound, c_replayModel, c_liveBound, c_activeRun,
-        c_wsHash, c_runTick, c_collectTick]);
+    });
 
-    const c_overlay = useMemo(
-        () => (c_opGraph !== null && c_runGraph !== null)
+    const c_overlay = this.fn_memo('mm5',
+        [c_opGraph, c_runGraph, c_replayBound, c_replayT], () => (c_opGraph !== null && c_runGraph !== null)
             ? fn_runOverlay(c_opGraph, c_runGraph,
                 c_replayBound === true ? c_replayT : undefined)
-            : null,
-        [c_opGraph, c_runGraph, c_replayBound, c_replayT]);
+            : null);
 
     /** overlay node of one block's static mission node (null-safe). */
     const fn_blockOverlay = (p_block) => (c_overlay !== null
@@ -756,14 +897,14 @@ export function ClssFlowView(p_props) {
 
     /* ---------------- shared edit plumbing ---------------- */
 
-    const fn_dispatch = useCallback((p_action) => {
+    const fn_dispatch = (p_action) => {
         const c_res = js_opStore.fn_dispatch(p_action);
         setDiag(c_res.ok === true ? [] : (c_res.errors ?? []));
         return c_res;
-    }, []);
+    };
 
     /** run the pure FlowEdit list (fn_flowRemoveConsumer / fn_flowGateInsert). */
-    const fn_applyEdits = useCallback((p_edits) => {
+    const fn_applyEdits = (p_edits) => {
         const c_errs = [];
         for (const e of p_edits) {
             let c_res = { ok: true, errors: [] };
@@ -786,23 +927,23 @@ export function ClssFlowView(p_props) {
         }
         setDiag(c_errs);
         return c_errs.length === 0;
-    }, []);
+    };
 
-    const fn_select = useCallback((p_sel) => {
+    const fn_select = (p_sel) => {
         js_opStore.fn_dispatch({ type: 'select', selection: p_sel });
-    }, []);
+    };
 
     /* ---------------- gestures ---------------- */
 
-    const fn_toggleSet = useCallback((p_set, p_key, p_setter) => {
+    const fn_toggleSet = (p_set, p_key, p_setter) => {
         const c_next = new Set(p_set);
         if (c_next.has(p_key)) c_next.delete(p_key);
         else c_next.add(p_key);
         p_setter(c_next);
-    }, []);
+    };
 
     /** delete an arrow: confirm, then remove the consumer's wait term. */
-    const fn_onArrowClick = useCallback((p_arrow) => {
+    const fn_onArrowClick = (p_arrow) => {
         // SG-03 — read the live snapshot: the run view refuses edits
         if (js_opStore.fn_getSnapshot().view !== null) return;
         if (c_op === null || p_arrow.consumer === undefined) return;
@@ -817,10 +958,10 @@ export function ClssFlowView(p_props) {
                 fn_applyEdits(fn_flowRemoveConsumer(c_op, c_arrow.consumer,
                     c_arrow.toRole ?? '', c_arrow.toMission ?? ''));
             }, 'YES', 'bg-warning txt-theme-aware');
-    }, [c_op, fn_applyEdits]);
+    };
 
     /** drop a port on a block -> the wiring popup (trigger or gate). */
-    const fn_onBlockDrop = useCallback((p_e, p_block) => {
+    const fn_onBlockDrop = (p_e, p_block) => {
         if (js_opStore.fn_getSnapshot().view !== null) return;   // SG-03 read-only
         if (p_e.dataTransfer.types.includes(C_DRAG_PORT) !== true) return;
         p_e.preventDefault();
@@ -837,27 +978,27 @@ export function ClssFlowView(p_props) {
         });
         setGateTimeout('60');
         setGateOnTimeout(p_block.kind === 'sensor' ? 'end' : 'continue');
-    }, []);
+    };
 
-    const fn_wireTrigger = useCallback(() => {
+    const fn_wireTrigger = () => {
         if (m_wire === null) return;
         const c_res = fn_dispatch({
             type: 'updateMission', role: m_wire.toRole, id: m_wire.toMission,
             changes: { trigger: 'event', event: m_wire.event },
         });
         if (c_res.ok === true) setWire(null);
-    }, [m_wire, fn_dispatch]);
+    };
 
-    const fn_wireGate = useCallback(() => {
+    const fn_wireGate = () => {
         if (m_wire === null || c_op === null) return;
         const c_timeout = Number(m_gateTimeout);
         const c_edits = fn_flowGateInsert(c_op, m_wire.toRole, m_wire.toMission,
             m_wire.event, c_timeout, m_gateOnTimeout);
         if (fn_applyEdits(c_edits)) setWire(null);
-    }, [m_wire, m_gateTimeout, m_gateOnTimeout, c_op, fn_applyEdits]);
+    };
 
     /** drag a block onto a phase row -> membership follows (phases hold mission ids). */
-    const fn_onRowDrop = useCallback((p_e, p_phase) => {
+    const fn_onRowDrop = (p_e, p_phase) => {
         if (js_opStore.fn_getSnapshot().view !== null) return;   // SG-03 read-only
         if (p_e.dataTransfer.types.includes(C_DRAG_MISSION) !== true) return;
         p_e.preventDefault();
@@ -865,9 +1006,9 @@ export function ClssFlowView(p_props) {
         try { c_data = JSON.parse(p_e.dataTransfer.getData(C_DRAG_MISSION) || 'null'); } catch (ex) { c_data = null; }
         if (c_data === null || c_data === undefined) return;
         fn_dispatch({ type: 'setMissionPhase', mission: c_data.mission, phase: p_phase });
-    }, [fn_dispatch]);
+    };
 
-    const fn_addMission = useCallback((p_role, p_kind, p_first) => {
+    const fn_addMission = (p_role, p_kind, p_first) => {
         let c_name = m_paletteName.trim().toLowerCase();
         if (c_name === '') {
             const c_lib = c_op?.missions?.[p_role] ?? {};
@@ -883,19 +1024,19 @@ export function ClssFlowView(p_props) {
             setPalette(null);
             setPaletteName('');
         }
-    }, [m_paletteName, c_op, fn_dispatch]);
+    };
 
     /* ---------------- MP-0369 — lanes and role actions ---------------- */
 
     /** bound lane -> scratch lane; the released role folds into a chip. */
-    const fn_detachLane = useCallback((p_role) => {
+    const fn_detachLane = (p_role) => {
         setHiddenRoles((p) => new Set(p).add(p_role));
         m_scratchSeq.current += 1;
         setScratchLanes((p) => [...p, m_scratchSeq.current]);
-    }, []);
+    };
 
     /** rebind a lane to a role no other lane owns (view-only). */
-    const fn_attachLane = useCallback((p_lane, p_role) => {
+    const fn_attachLane = (p_lane, p_role) => {
         setHiddenRoles((p) => {
             const c_next = new Set(p);
             c_next.delete(p_role);
@@ -905,17 +1046,17 @@ export function ClssFlowView(p_props) {
         if (p_lane.scratchId !== undefined) {
             setScratchLanes((p) => p.filter((id) => id !== p_lane.scratchId));
         }
-    }, []);
+    };
 
-    const fn_setRoleHidden = useCallback((p_role, p_hidden) => {
+    const fn_setRoleHidden = (p_role, p_hidden) => {
         setHiddenRoles((p) => {
             const c_next = new Set(p);
             if (p_hidden === true) c_next.add(p_role); else c_next.delete(p_role);
             return c_next;
         });
-    }, []);
+    };
 
-    const fn_addRole = useCallback(() => {
+    const fn_addRole = () => {
         fn_do_modal_prompt(
             fn_T('flowAddRoleTitle', 'Add role'),
             fn_T('flowRoleNamePrompt', 'role name (use letters, digits and _ ; start with a letter):'), '',
@@ -932,9 +1073,9 @@ export function ClssFlowView(p_props) {
                 }
                 fn_dispatch({ type: 'setRoleField', role: c_name, field: 'count', value: 1 });
             });
-    }, [fn_dispatch]);
+    };
 
-    const fn_renameRole = useCallback((p_role) => {
+    const fn_renameRole = (p_role) => {
         fn_do_modal_prompt(
             fn_T('flowRenameRoleTitle', 'Rename role'),
             fn_T('flowRoleNamePrompt', 'role name (use letters, digits and _ ; start with a letter):'), p_role,
@@ -948,9 +1089,9 @@ export function ClssFlowView(p_props) {
                 const c_res = js_operation.fn_renameRole(p_role, c_name);
                 setDiag(c_res.ok === true ? [] : (c_res.errors ?? []));
             });
-    }, []);
+    };
 
-    const fn_deleteRole = useCallback((p_role) => {
+    const fn_deleteRole = (p_role) => {
         const c_snap = js_opStore.fn_getSnapshot();
         const c_missions = Object.keys(c_snap.op?.missions?.[p_role] ?? {});
         const c_fences = (c_snap.op?.fences ?? [])
@@ -969,9 +1110,9 @@ export function ClssFlowView(p_props) {
                 if (p_ok === true) fn_dispatch({ type: 'deleteRole', role: p_role });
             },
             'YES', 'bg-danger txt-theme-aware');
-    }, [fn_dispatch]);
+    };
 
-    const fn_deleteMission = useCallback((p_role, p_mission) => {
+    const fn_deleteMission = (p_role, p_mission) => {
         if (p_role === CONST_DETACHED_ROLE) {
             // a draft delete touches only the bucket — no role goes with it
             fn_do_modal_confirmation(
@@ -1006,10 +1147,10 @@ export function ClssFlowView(p_props) {
                 if (c_res.ok !== true) setDiag(c_res.errors ?? []);
             },
             'YES', 'bg-warning txt-theme-aware');
-    }, [fn_dispatch]);
+    };
 
     /** MP-0392 — the selection and an open step list follow the moved mission. */
-    const fn_moveMissionToRole = useCallback((p_block, p_to) => {
+    const fn_moveMissionToRole = (p_block, p_to) => {
         const c_res = fn_dispatch({
             type: 'moveMissionToRole', role: p_block.role, id: p_block.mission, to: p_to,
         });
@@ -1017,18 +1158,18 @@ export function ClssFlowView(p_props) {
         fn_select({ role: p_to, mission: p_block.mission });
         setOpen((p) => ((p?.role === p_block.role && p?.mission === p_block.mission)
             ? { role: p_to, mission: p_block.mission } : p));
-    }, [fn_dispatch, fn_select]);
+    };
 
     /** side panel: double-click / Enter opens the step list. */
-    const fn_openBlock = useCallback((p_block) => {
+    const fn_openBlock = (p_block) => {
         setOpen({ role: p_block.role, mission: p_block.mission });
         fn_select({ role: p_block.role, mission: p_block.mission });
-    }, [fn_select]);
+    };
 
-    const fn_jumpMap = useCallback(() => {
+    const fn_jumpMap = () => {
         if (m_open !== null) fn_select({ role: m_open.role, mission: m_open.mission });
         if (typeof p_props.p_onSwitchTab === 'function') p_props.p_onSwitchTab('map');
-    }, [m_open, fn_select, p_props]);
+    };
 
     /** side panel's bottom grip — drags its height cap like the run
      *  timeline's hsplit; the settled px persists per browser. */
@@ -1053,7 +1194,7 @@ export function ClssFlowView(p_props) {
     };
 
     /** keyboard: arrows walk the grid, Enter opens the block. */
-    const fn_onBlockKey = useCallback((p_e, p_block, p_laneIdx, p_rowIdx) => {
+    const fn_onBlockKey = (p_e, p_block, p_laneIdx, p_rowIdx) => {
         if (p_e.key === 'Enter') {
             p_e.preventDefault();
             fn_openBlock(p_block);
@@ -1078,11 +1219,11 @@ export function ClssFlowView(p_props) {
                 if (c_pick !== undefined) { p_e.preventDefault(); fn_focus(c_pick); return; }
             }
         }
-    }, [fn_openBlock]);
+    };
 
     /* ---------------- findings badges ---------------- */
 
-    const fn_blockFindings = useCallback((p_role, p_mission) => {
+    const fn_blockFindings = (p_role, p_mission) => {
         const c_out = { error: [], warning: [], info: [] };
         for (const f of c_state.checks.findings ?? []) {
             if (f.where?.role !== p_role || f.where?.mission !== p_mission) continue;
@@ -1093,7 +1234,7 @@ export function ClssFlowView(p_props) {
             if (typeof d.path === 'string' && d.path.startsWith(c_path)) c_out.error.push(d);
         }
         return c_out;
-    }, [c_state.checks]);
+    };
 
     /* ---------------- renderers ---------------- */
 
@@ -2296,42 +2437,57 @@ export function ClssFlowView(p_props) {
                     p_onClose={() => setWhenEdit(null)} />)}
         </div>
     );
+    }
 }
 
 /** small named-input + button pair (declare event / add phase). */
-function OpEventAdder(p_props) {
-    const [m_name, setName] = useState('');
-    return (
-        <div className="d-flex align-items-center gap-1">
-            <input type="text" className={c_inputCls} style={{ width: '130px' }}
-                data-role="op-event-new-name"
-                placeholder="new.event"
-                title={fn_T('flowEventDeclareTip', 'declare an event (dotted name)')}
-                value={m_name}
-                onChange={(e) => setName(e.target.value)} />
-            <button type="button" className="btn btn-outline-primary btn-sm"
-                data-role="op-event-add" disabled={m_name.trim() === ''}
-                onClick={() => { p_props.onAdd(m_name.trim().toLowerCase()); setName(''); }}>
-                {fn_T('flowAdd', 'add')}</button>
-        </div>
-    );
+class OpEventAdder extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { m_name: '' };
+    }
+
+    render() {
+        const { m_name } = this.state;
+        return (
+            <div className="d-flex align-items-center gap-1">
+                <input type="text" className={c_inputCls} style={{ width: '130px' }}
+                    data-role="op-event-new-name"
+                    placeholder="new.event"
+                    title={fn_T('flowEventDeclareTip', 'declare an event (dotted name)')}
+                    value={m_name}
+                    onChange={(e) => this.setState({ m_name: e.target.value })} />
+                <button type="button" className="btn btn-outline-primary btn-sm"
+                    data-role="op-event-add" disabled={m_name.trim() === ''}
+                    onClick={() => { this.props.onAdd(m_name.trim().toLowerCase()); this.setState({ m_name: '' }); }}>
+                    {fn_T('flowAdd', 'add')}</button>
+            </div>
+        );
+    }
 }
 
-function OpPhaseAdder(p_props) {
-    const [m_name, setName] = useState('');
-    return (
-        <div className="d-flex align-items-center gap-1">
-            <input type="text" className={c_inputCls} style={{ width: '110px' }}
-                data-role="op-phase-new-name"
-                placeholder={fn_T('flowAddPhase', 'add phase')}
-                value={m_name}
-                onChange={(e) => setName(e.target.value)} />
-            <button type="button" className="btn btn-outline-primary btn-sm"
-                data-role="op-phase-add" disabled={m_name.trim() === ''}
-                onClick={() => { p_props.onAdd(m_name.trim().toLowerCase()); setName(''); }}>
-                {fn_T('flowAdd', 'add')}</button>
-        </div>
-    );
+class OpPhaseAdder extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { m_name: '' };
+    }
+
+    render() {
+        const { m_name } = this.state;
+        return (
+            <div className="d-flex align-items-center gap-1">
+                <input type="text" className={c_inputCls} style={{ width: '110px' }}
+                    data-role="op-phase-new-name"
+                    placeholder={fn_T('flowAddPhase', 'add phase')}
+                    value={m_name}
+                    onChange={(e) => this.setState({ m_name: e.target.value })} />
+                <button type="button" className="btn btn-outline-primary btn-sm"
+                    data-role="op-phase-add" disabled={m_name.trim() === ''}
+                    onClick={() => { this.props.onAdd(m_name.trim().toLowerCase()); this.setState({ m_name: '' }); }}>
+                    {fn_T('flowAdd', 'add')}</button>
+            </div>
+        );
+    }
 }
 
 /**
@@ -2340,19 +2496,29 @@ function OpPhaseAdder(p_props) {
  * span), expanding to the dynamic nodes it opened — step children are
  * the run nodes id'd '<instance>/<step>'.
  */
-function ClssFlowInstances(p_props) {
-    const [m_exp, setExp] = useState(() => new Set());
-    const c_node = p_props.p_node;
-    const c_run = p_props.p_run;
-    if (c_node === null || c_node === undefined || c_node.reached !== true
-        || c_run === null || c_run === undefined) return null;
+class ClssFlowInstances extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { m_exp: new Set() };
+    }
 
-    const fn_toggle = (p_id) => setExp((p_set) => {
-        const c_next = new Set(p_set);
-        if (c_next.has(p_id)) c_next.delete(p_id);
-        else c_next.add(p_id);
-        return c_next;
-    });
+    fn_toggle(p_id) {
+        this.setState((prev) => {
+            const c_next = new Set(prev.m_exp);
+            if (c_next.has(p_id)) c_next.delete(p_id);
+            else c_next.add(p_id);
+            return { m_exp: c_next };
+        });
+    }
+
+    render() {
+        const me = this;
+        const p_props = this.props;
+        const { m_exp } = this.state;
+        const c_node = p_props.p_node;
+        const c_run = p_props.p_run;
+        if (c_node === null || c_node === undefined || c_node.reached !== true
+            || c_run === null || c_run === undefined) return null;
 
     const fn_span = (p_n) => {
         if (p_n.t_close === null || p_n.t_close === undefined) return '…';
@@ -2379,8 +2545,8 @@ function ClssFlowInstances(p_props) {
                         <div className="d-flex align-items-center gap-1"
                             data-role="flow-inst-row" role="button" tabIndex={0}
                             title={id}
-                            onClick={() => fn_toggle(id)}
-                            onKeyDown={(e) => { if (e.key === 'Enter') fn_toggle(id); }}>
+                            onClick={() => me.fn_toggle(id)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') me.fn_toggle(id); }}>
                             <span className="text-muted">
                                 {c_kids.length > 0 ? (c_open ? '▾' : '▸') : '·'}</span>
                             <span className="txt-theme-aware">
@@ -2411,7 +2577,8 @@ function ClssFlowInstances(p_props) {
                     </div>);
             })}
         </div>
-    );
+        );
+    }
 }
 
 /**
@@ -2420,57 +2587,59 @@ function ClssFlowInstances(p_props) {
  * live on the Map tab) with reorder/delete through store actions;
  * templates show their gen/allocate summary.
  */
-function ClssFlowSteps(p_props) {
-    const c_mis = p_props.op?.missions?.[p_props.role]?.[p_props.mission];
-    if (c_mis === null || c_mis === undefined) return null;
+class ClssFlowSteps extends React.Component {
+    render() {
+        const p_props = this.props;
+        const c_mis = p_props.op?.missions?.[p_props.role]?.[p_props.mission];
+        if (c_mis === null || c_mis === undefined) return null;
 
-    if (c_mis.gen !== undefined) {
+        if (c_mis.gen !== undefined) {
+            return (
+                <div data-role="flow-steps-template">
+                    <div className="text-muted">{fn_T('flowTplGen', 'template — gen')} <span className="txt-theme-aware">{c_mis.gen.type}</span></div>
+                    <pre className="text-muted mb-1" style={{ fontSize: '11px' }}>{JSON.stringify(c_mis.gen.params ?? {}, null, 1)}</pre>
+                    {c_mis.allocate !== undefined && (
+                        <div className="text-muted">{fn_T('flowTplAlloc', 'allocate:')} {c_mis.allocate.split} ×{c_mis.allocate.max_n}</div>)}
+                </div>
+            );
+        }
+
+        const c_sensor = fn_missionIsSensor(c_mis);
+        if (c_sensor === true) {
+            const c_targets = Object.keys(p_props.op.missions?.[p_props.role] ?? {});
+            const c_registry = fn_roleRegistry(p_props.role);
+            return (
+                <ClssSensorMissionEditor
+                    p_role={p_props.role}
+                    p_missionId={p_props.mission}
+                    p_registry={c_registry}
+                    p_targets={c_targets} />
+            );
+        }
+
+        const c_steps = Array.isArray(c_mis.steps) ? c_mis.steps : [];
         return (
-            <div data-role="flow-steps-template">
-                <div className="text-muted">{fn_T('flowTplGen', 'template — gen')} <span className="txt-theme-aware">{c_mis.gen.type}</span></div>
-                <pre className="text-muted mb-1" style={{ fontSize: '11px' }}>{JSON.stringify(c_mis.gen.params ?? {}, null, 1)}</pre>
-                {c_mis.allocate !== undefined && (
-                    <div className="text-muted">{fn_T('flowTplAlloc', 'allocate:')} {c_mis.allocate.split} ×{c_mis.allocate.max_n}</div>)}
-            </div>
-        );
-    }
-
-    const c_sensor = fn_missionIsSensor(c_mis);
-    if (c_sensor === true) {
-        const c_targets = Object.keys(p_props.op.missions?.[p_props.role] ?? {});
-        const c_registry = fn_roleRegistry(p_props.role);
-        return (
-            <ClssSensorMissionEditor
-                p_role={p_props.role}
-                p_missionId={p_props.mission}
-                p_registry={c_registry}
-                p_targets={c_targets} />
-        );
-    }
-
-    const c_steps = Array.isArray(c_mis.steps) ? c_mis.steps : [];
-    return (
-        <div data-role="flow-steps">
-            {c_steps.map((s, i) => (
-                <div key={'fs' + i + (s?.id ?? '')} data-role="flow-step"
-                    className="d-flex flex-wrap align-items-center gap-1 mb-1 border-start border-secondary ps-1"
-                    role="button" tabIndex={0}
-                    onClick={(e) => {
-                        // P6-03B — a row click shares the step selection
-                        // (pattern steps open their panel); buttons excluded.
-                        if (e.target.closest('button') !== null || s?.id === undefined) return;
-                        js_opStore.fn_dispatch({
-                            type: 'select',
-                            selection: { role: p_props.role, mission: p_props.mission, step: s.id },
-                        });
-                    }}
-                    onKeyDown={(e) => {
-                        if (e.key !== 'Enter' || s?.id === undefined) return;
-                        js_opStore.fn_dispatch({
-                            type: 'select',
-                            selection: { role: p_props.role, mission: p_props.mission, step: s.id },
-                        });
-                    }}>
+            <div data-role="flow-steps">
+                {c_steps.map((s, i) => (
+                    <div key={'fs' + i + (s?.id ?? '')} data-role="flow-step"
+                        className="d-flex flex-wrap align-items-center gap-1 mb-1 border-start border-secondary ps-1"
+                        role="button" tabIndex={0}
+                        onClick={(e) => {
+                            // P6-03B — a row click shares the step selection
+                            // (pattern steps open their panel); buttons excluded.
+                            if (e.target.closest('button') !== null || s?.id === undefined) return;
+                            js_opStore.fn_dispatch({
+                                type: 'select',
+                                selection: { role: p_props.role, mission: p_props.mission, step: s.id },
+                            });
+                        }}
+                        onKeyDown={(e) => {
+                            if (e.key !== 'Enter' || s?.id === undefined) return;
+                            js_opStore.fn_dispatch({
+                                type: 'select',
+                                selection: { role: p_props.role, mission: p_props.mission, step: s.id },
+                            });
+                        }}>
                     <span className="text-muted">{i + 1}.</span>
                     <span className="txt-theme-aware">{s?.id ?? '?'}</span>
                     <span className="text-muted" title={JSON.stringify(s)}>{fn_stepSummary(s)}</span>
@@ -2498,8 +2667,9 @@ function ClssFlowSteps(p_props) {
                 {fn_T('flowJumpMapTip', 'edit nav positions on the Map tab')}
             </div>
             <ClssFlowActions role={p_props.role} mission={p_props.mission} p_ro={p_props.p_ro} />
-        </div>
-    );
+            </div>
+        );
+    }
 }
 
 /** the capability registry of the role's first bound unit, else the stub. */
@@ -2517,15 +2687,23 @@ function fn_roleRegistry(p_role) {
  * role's registry, and the selected row's parameters. Moved from the classic
  * panel's action inspector.
  */
-function ClssFlowActions(p_props) {
-    const [m_sel, setSel] = useState(null);   // 'stepIdx/actionIdx'
-    const c_t = (k, o) => i18n.t(k, { ns: 'capForm', ...o });
-    const c_rows = js_operation.fn_actionList(p_props.role)
-        .filter((r) => r.mission === p_props.mission);
-    if (c_rows.length === 0) return null;
-    const c_reg = fn_roleRegistry(p_props.role);
-    const c_selRow = c_rows.find((r) => `${r.stepIdx}/${r.actionIdx}` === m_sel) ?? null;
-    return (
+class ClssFlowActions extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { m_sel: null };   // 'stepIdx/actionIdx'
+    }
+
+    render() {
+        const me = this;
+        const p_props = this.props;
+        const { m_sel } = this.state;
+        const c_t = (k, o) => i18n.t(k, { ns: 'capForm', ...o });
+        const c_rows = js_operation.fn_actionList(p_props.role)
+            .filter((r) => r.mission === p_props.mission);
+        if (c_rows.length === 0) return null;
+        const c_reg = fn_roleRegistry(p_props.role);
+        const c_selRow = c_rows.find((r) => `${r.stepIdx}/${r.actionIdx}` === m_sel) ?? null;
+        return (
         <div className="mt-1" data-role="action-inspector">
             <strong className="txt-theme-aware">{c_t('actions')}</strong>
             <span className="text-muted ms-1" data-role="registry-source">
@@ -2548,7 +2726,7 @@ function ClssFlowActions(p_props) {
                         {v_status}
                         <button type="button" className="btn btn-link btn-sm p-0 align-baseline txt-theme-aware"
                             data-role="action-select" title={c_t('selectToEdit')}
-                            onClick={() => setSel(m_sel === c_key ? null : c_key)}>
+                            onClick={() => me.setState({ m_sel: m_sel === c_key ? null : c_key })}>
                             {`${row.step} › ${row.do}`}</button>
                         <span className="text-muted">{`on:${row.on}`}</span>
                     </div>
@@ -2563,7 +2741,8 @@ function ClssFlowActions(p_props) {
                             c_selRow.mission, c_selRow.stepIdx, c_selRow.actionIdx, w)} />
                 </div>)}
         </div>
-    );
+        );
+    }
 }
 
 export default ClssFlowView;

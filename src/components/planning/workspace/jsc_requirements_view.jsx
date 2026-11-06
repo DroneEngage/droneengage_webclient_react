@@ -9,9 +9,9 @@
  * package. Works with zero units online — the sheet never reads the
  * fleet.
  */
-import React, { useMemo } from 'react';
+import React from 'react';
 
-import { useOpStore } from '../../../js/hooks/useOpStore.js';
+import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { fn_deriveRequirements } from '../../../js/core/mission/requirements/requirements';
 import { fn_writeDemission } from '../../../js/core/mission/package_file/demission';
 import i18n from '../../../js/i18n.js';
@@ -76,242 +76,274 @@ function fn_downloadDemission(p_op) {
 }
 
 /** one capability row: ns chip + what it needs, REQ markers, then who uses it. */
-function ClssReqCap({ p_cap }) {
-    const c_uses = p_cap.because.filter(
-        (b) => b.mission !== undefined || b.step !== undefined);
-    const c_bits = [];
-    const d = p_cap.detail ?? {};
-    if (d.actions?.length > 0) c_bits.push(d.actions.join(', '));
-    if (d.events?.length > 0) c_bits.push(`${fn_T('reqCapEvents', 'events')} ${d.events.join(', ')}`);
-    if (d.resources?.length > 0) c_bits.push(`${fn_T('reqCapResources', 'resources')} ${d.resources.join(', ')}`);
-    if (d.classes?.length > 0) c_bits.push(`${fn_T('reqCapClasses', 'classes')} ${d.classes.join(', ')}`);
-    if (d.cam !== undefined) c_bits.push(`cam ${d.cam}`);
-    return (
-        <li className="req-cap" data-role="req-cap" data-ns={p_cap.ns}>
-            <div>
-                <span className="req-chip req-chip-ns">{p_cap.ns}</span>
-                {c_bits.length > 0 ? <span className="req-cap-what">{c_bits.join(' · ')}</span> : null}
-            </div>
-            {c_uses.length === 0
-                ? <div className="req-warn">{fn_T('reqDeclaredUnused', 'declared in requires — no step uses it')}</div>
-                : (p_cap.declared !== true
-                    ? <div className="req-err">{fn_T('reqUsedUndeclared', 'used — not declared in requires')}</div>
-                    : null)}
-            {c_uses.length > 0
-                ? <div className="req-cap-because" data-role="req-cap-because">
-                    <span className="req-k">{fn_T('reqUsedBy', 'used by')}</span>
-                    {c_uses.map((b, i) => (
-                        <span key={i}>{i > 0 ? '; ' : ''}{b.what}{fn_becauseTail(b)}</span>))}
+class ClssReqCap extends React.Component {
+    render() {
+        const { p_cap } = this.props;
+        const c_uses = p_cap.because.filter(
+            (b) => b.mission !== undefined || b.step !== undefined);
+        const c_bits = [];
+        const d = p_cap.detail ?? {};
+        if (d.actions?.length > 0) c_bits.push(d.actions.join(', '));
+        if (d.events?.length > 0) c_bits.push(`${fn_T('reqCapEvents', 'events')} ${d.events.join(', ')}`);
+        if (d.resources?.length > 0) c_bits.push(`${fn_T('reqCapResources', 'resources')} ${d.resources.join(', ')}`);
+        if (d.classes?.length > 0) c_bits.push(`${fn_T('reqCapClasses', 'classes')} ${d.classes.join(', ')}`);
+        if (d.cam !== undefined) c_bits.push(`cam ${d.cam}`);
+        return (
+            <li className="req-cap" data-role="req-cap" data-ns={p_cap.ns}>
+                <div>
+                    <span className="req-chip req-chip-ns">{p_cap.ns}</span>
+                    {c_bits.length > 0 ? <span className="req-cap-what">{c_bits.join(' · ')}</span> : null}
                 </div>
-                : null}
-        </li>
-    );
+                {c_uses.length === 0
+                    ? <div className="req-warn">{fn_T('reqDeclaredUnused', 'declared in requires — no step uses it')}</div>
+                    : (p_cap.declared !== true
+                        ? <div className="req-err">{fn_T('reqUsedUndeclared', 'used — not declared in requires')}</div>
+                        : null)}
+                {c_uses.length > 0
+                    ? <div className="req-cap-because" data-role="req-cap-because">
+                        <span className="req-k">{fn_T('reqUsedBy', 'used by')}</span>
+                        {c_uses.map((b, i) => (
+                            <span key={i}>{i > 0 ? '; ' : ''}{b.what}{fn_becauseTail(b)}</span>))}
+                    </div>
+                    : null}
+            </li>
+        );
+    }
 }
 
-function ClssReqRole({ p_name, p_role, p_findings }) {
-    const c_static = p_role.vehicle === 'static';
-    const c_count = p_role.count.min === p_role.count.max
-        ? p_role.count.min : `${p_role.count.min}-${p_role.count.max}`;
-    const c_tags = [];
-    // a static unit never flies: its start state is meaningless
-    if (!c_static) {
-        c_tags.push(p_role.start === 'ground'
-            ? fn_T('reqStartGround', 'starts on the ground')
-            : fn_T('reqStartAir', 'starts airborne'));
-    }
-    if (p_role.auto_launch === true) c_tags.push(fn_T('reqAutoLaunch', 'may launch unattended'));
-    if (p_role.sensor_only === true) {
-        c_tags.push(c_static
-            ? fn_T('reqSensorOnlyShort', 'sensor only')
-            : fn_T('reqSensorOnly', 'sensor missions only — a static unit may serve it'));
-    }
+class ClssReqRole extends React.Component {
+    render() {
+        const { p_name, p_role, p_findings } = this.props;
+        const c_static = p_role.vehicle === 'static';
+        const c_count = p_role.count.min === p_role.count.max
+            ? p_role.count.min : `${p_role.count.min}-${p_role.count.max}`;
+        const c_tags = [];
+        // a static unit never flies: its start state is meaningless
+        if (!c_static) {
+            c_tags.push(p_role.start === 'ground'
+                ? fn_T('reqStartGround', 'starts on the ground')
+                : fn_T('reqStartAir', 'starts airborne'));
+        }
+        if (p_role.auto_launch === true) c_tags.push(fn_T('reqAutoLaunch', 'may launch unattended'));
+        if (p_role.sensor_only === true) {
+            c_tags.push(c_static
+                ? fn_T('reqSensorOnlyShort', 'sensor only')
+                : fn_T('reqSensorOnly', 'sensor missions only — a static unit may serve it'));
+        }
 
-    // label/value facts — unknown (n/a) limits are left out, not printed
-    const c_lim = p_role.limits ?? {};
-    const c_facts = [];
-    if (c_lim.endurance_s !== null && c_lim.endurance_s !== undefined) {
-        c_facts.push([fn_T('reqLimEndurance', 'endurance'), `≥ ~${fn_fmtSecs(c_lim.endurance_s)}`]);
-    }
-    if (c_lim.range_m !== null && c_lim.range_m !== undefined) {
-        c_facts.push([fn_T('reqLimRange', 'range'), `≥ ~${fn_fmtMeters(c_lim.range_m)}`]);
-    }
-    if (c_lim.min_bat !== null && c_lim.min_bat !== undefined) {
-        c_facts.push([fn_T('reqLimBattery', 'battery'), `≥ ${c_lim.min_bat}%`]);
-    }
-    if (c_lim.max_alt_m !== null && c_lim.max_alt_m !== undefined) {
-        c_facts.push([fn_T('reqLimCeiling', 'ceiling'), fn_fmtMeters(c_lim.max_alt_m)]);
-    }
-    if (c_static) {
-        c_facts.push([fn_T('reqPosition', 'position'), fn_T('reqPositionAtDeploy', 'checked at deploy')]);
-    }
+        // label/value facts — unknown (n/a) limits are left out, not printed
+        const c_lim = p_role.limits ?? {};
+        const c_facts = [];
+        if (c_lim.endurance_s !== null && c_lim.endurance_s !== undefined) {
+            c_facts.push([fn_T('reqLimEndurance', 'endurance'), `≥ ~${fn_fmtSecs(c_lim.endurance_s)}`]);
+        }
+        if (c_lim.range_m !== null && c_lim.range_m !== undefined) {
+            c_facts.push([fn_T('reqLimRange', 'range'), `≥ ~${fn_fmtMeters(c_lim.range_m)}`]);
+        }
+        if (c_lim.min_bat !== null && c_lim.min_bat !== undefined) {
+            c_facts.push([fn_T('reqLimBattery', 'battery'), `≥ ${c_lim.min_bat}%`]);
+        }
+        if (c_lim.max_alt_m !== null && c_lim.max_alt_m !== undefined) {
+            c_facts.push([fn_T('reqLimCeiling', 'ceiling'), fn_fmtMeters(c_lim.max_alt_m)]);
+        }
+        if (c_static) {
+            c_facts.push([fn_T('reqPosition', 'position'), fn_T('reqPositionAtDeploy', 'checked at deploy')]);
+        }
 
-    return (
-        <div className="req-card" data-role="req-role" data-role-name={p_name}>
-            <div className="req-card-head">
-                <strong>{p_name}</strong>
-                <span className={'req-chip' + (c_static ? ' req-chip-static' : ' req-chip-vehicle')}>
-                    {`${c_count} ${p_role.vehicle}`}</span>
-                {c_tags.map((t) => <span key={t} className="req-chip req-chip-tag">{t}</span>)}
+        return (
+            <div className="req-card" data-role="req-role" data-role-name={p_name}>
+                <div className="req-card-head">
+                    <strong>{p_name}</strong>
+                    <span className={'req-chip' + (c_static ? ' req-chip-static' : ' req-chip-vehicle')}>
+                        {`${c_count} ${p_role.vehicle}`}</span>
+                    {c_tags.map((t) => <span key={t} className="req-chip req-chip-tag">{t}</span>)}
+                </div>
+                {p_role.launch !== undefined && (
+                    <div className="req-line" data-role="req-launch">
+                        <span className="req-k">{fn_T('reqLaunchEnv', 'unattended launch envelope')}</span>
+                        {[
+                            `≤ ${fn_fmtMeters(p_role.launch.max_alt_m)}`,
+                            `≤ ${fn_fmtMeters(p_role.launch.max_range_m)}`,
+                            `≤ ${fn_fmtSecs(p_role.launch.max_flight_s)}`,
+                        ].join(' · ')}
+                    </div>)}
+                {c_facts.length > 0 && (
+                    <div className="req-facts" data-role="req-limits">
+                        {c_facts.map(([k, v]) => (
+                            <React.Fragment key={k}>
+                                <span className="req-k">{k}</span><span>{v}</span>
+                            </React.Fragment>))}
+                    </div>)}
+                {p_findings.map((f, i) => (
+                    <div key={i} className={f.sev === 'error' ? 'req-err' : 'req-warn'}
+                        data-role="req-finding" data-rule={f.rule}>
+                        {f.msg}
+                    </div>))}
+                <ul className="list-unstyled mb-0" data-role="req-caps">
+                    {(p_role.capabilities ?? []).length === 0
+                        ? <li className="req-muted">{fn_T('reqNoCaps', 'no module capabilities required')}</li>
+                        : p_role.capabilities.map((c) => <ClssReqCap key={c.ns} p_cap={c} />)}
+                </ul>
             </div>
-            {p_role.launch !== undefined && (
-                <div className="req-line" data-role="req-launch">
-                    <span className="req-k">{fn_T('reqLaunchEnv', 'unattended launch envelope')}</span>
-                    {[
-                        `≤ ${fn_fmtMeters(p_role.launch.max_alt_m)}`,
-                        `≤ ${fn_fmtMeters(p_role.launch.max_range_m)}`,
-                        `≤ ${fn_fmtSecs(p_role.launch.max_flight_s)}`,
-                    ].join(' · ')}
-                </div>)}
-            {c_facts.length > 0 && (
-                <div className="req-facts" data-role="req-limits">
-                    {c_facts.map(([k, v]) => (
-                        <React.Fragment key={k}>
-                            <span className="req-k">{k}</span><span>{v}</span>
-                        </React.Fragment>))}
-                </div>)}
-            {p_findings.map((f, i) => (
-                <div key={i} className={f.sev === 'error' ? 'req-err' : 'req-warn'}
-                    data-role="req-finding" data-rule={f.rule}>
-                    {f.msg}
-                </div>))}
-            <ul className="list-unstyled mb-0" data-role="req-caps">
-                {(p_role.capabilities ?? []).length === 0
-                    ? <li className="req-muted">{fn_T('reqNoCaps', 'no module capabilities required')}</li>
-                    : p_role.capabilities.map((c) => <ClssReqCap key={c.ns} p_cap={c} />)}
-            </ul>
-        </div>
-    );
+        );
+    }
 }
 
-export function ClssRequirementsView() {
-    const c_state = useOpStore();
-    const c_op = c_state.op;
-    const c_findings = c_state.checks?.findings ?? [];
-
-    const c_sheet = useMemo(() => {
-        if (c_op === null || c_op === undefined) return null;
-        try { return fn_deriveRequirements(c_op); } catch { return null; }
-    }, [c_op]);
-
-    if (c_sheet === null) {
-        return <p className="text-muted css_margin_top_small" data-role="req-empty">
-            {fn_T('reqNoOp', 'no operation loaded')}</p>;
+export class ClssRequirementsView extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { m_update: 0 };
+        this.m_flag_mounted = false;
+        this.m_opUnsub = null;
     }
 
-    const c_reqFindings = c_findings.filter(
-        (f) => typeof f.rule === 'string' && f.rule.startsWith('REQ-'));
-    const c_findingsByRole = {};
-    for (const f of c_reqFindings) {
-        const c_r = f.where?.role ?? '';
-        (c_findingsByRole[c_r] ??= []).push(f);
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        const me = this;
+        this.m_opUnsub = js_opStore.fn_subscribe(() => {
+            if (me.m_flag_mounted === false) return;
+            me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+        });
     }
 
-    const c_roleList = Object.values(c_sheet.roles);
-    const c_byVehicle = {};
-    for (const r of c_roleList) c_byVehicle[r.vehicle] = (c_byVehicle[r.vehicle] ?? 0) + r.count.max;
-    const c_unitSummary = c_roleList.length === 0 ? fn_T('reqNone', 'none')
-        : Object.entries(c_byVehicle).map(([v, n]) => `${n} ${v}`).join(', ');
-    const c_modules = [...new Set(c_roleList.flatMap(
-        (r) => (r.capabilities ?? []).map((c) => c.ns)))].sort();
-    const c_placeCount = Object.keys(c_sheet.places).length;
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        if (this.m_opUnsub !== null) {
+            this.m_opUnsub();
+            this.m_opUnsub = null;
+        }
+    }
 
-    return (
-        <div className="req-view css_margin_top_small pe-2" data-role="requirements-view">
-            <div className="d-flex align-items-center mb-1">
-                <h6 className="mb-0 me-2">{fn_T('reqTitle', 'Mission requirements')}</h6>
-                <button type="button" className="btn btn-sm btn-outline-info py-0"
-                    data-role="req-export"
-                    title={fn_T('reqExportTip', 'download a .demission package — the operation plus this sheet')}
-                    onClick={() => fn_downloadDemission(c_op)}>
-                    {fn_T('reqExport', 'export .demission')}</button>
-            </div>
-            {c_op.comment !== undefined
-                ? <p className="req-muted mb-2">{c_op.comment}</p> : null}
+    render() {
+        const c_state = js_opStore.fn_getSnapshot();
+        const c_op = c_state.op;
+        const c_findings = c_state.checks?.findings ?? [];
 
-            {/* one-line summary; empty sections live here instead of as headings */}
-            <div className="req-summary" data-role="req-summary">
-                <div><span className="req-k">{fn_T('reqUnits', 'Units needed')}</span>
-                    <span>{c_unitSummary}</span></div>
-                <div><span className="req-k">{fn_T('reqModules', 'Modules')}</span>
-                    <span>{c_modules.length > 0 ? c_modules.join(', ') : fn_T('reqNone', 'none')}</span></div>
-                <div><span className="req-k">{fn_T('reqPlaces', 'Places to draw')}</span>
-                    <span>{c_placeCount > 0 ? c_placeCount : fn_T('reqNone', 'none')}</span></div>
-                <div><span className="req-k">{fn_T('reqDuties', 'Operator duties')}</span>
-                    <span>{c_sheet.operator_duties.length > 0
-                        ? c_sheet.operator_duties.length
-                        : fn_T('reqNoDutiesShort', 'none · runs unattended')}</span></div>
-                <div><span className="req-k">{fn_T('reqInputs', 'Bind-time inputs')}</span>
-                    <span>{c_sheet.inputs.length > 0 ? c_sheet.inputs.length : fn_T('reqNone', 'none')}</span></div>
-            </div>
+        let c_sheet = null;
+        if (c_op !== null && c_op !== undefined) {
+            try { c_sheet = fn_deriveRequirements(c_op); } catch { c_sheet = null; }
+        }
 
-            <div className="req-roles">
-                {Object.entries(c_sheet.roles).map(([c_name, c_role]) => (
-                    <ClssReqRole key={c_name} p_name={c_name} p_role={c_role}
-                        p_findings={c_findingsByRole[c_name] ?? []} />))}
-            </div>
-            {Object.keys(c_findingsByRole).filter((r) => c_sheet.roles[r] === undefined)
-                .length > 0 && (
-                <div data-role="req-findings-global">
-                    {c_reqFindings.filter((f) => f.where?.role === undefined
-                        || c_sheet.roles[f.where.role] === undefined)
-                        .map((f, i) => (
-                            <div key={i} className="small text-warning" data-role="req-finding">
-                                {f.msg}
-                            </div>))}
-                </div>)}
+        if (c_sheet === null) {
+            return <p className="text-muted css_margin_top_small" data-role="req-empty">
+                {fn_T('reqNoOp', 'no operation loaded')}</p>;
+        }
 
-            {c_placeCount > 0 && (<>
-                <h6 className="mt-3">{fn_T('reqPlaces', 'Places to draw')}</h6>
-                <ul className="list-unstyled small" data-role="req-places">
-                        {Object.entries(c_sheet.places).map(([c_name, c_p]) => (
-                            <li key={c_name} data-role="req-place" data-place={c_name}>
-                                <strong>{c_name}</strong>{' — '}
-                                {c_p.type ?? ''}{c_p.hint !== undefined ? ` (${c_p.hint})` : ''}
-                                {c_p.because.length > 0 && (
-                                    <span className="text-muted">
-                                        {' — '}{c_p.because.map((b) => `${b.what}${fn_becauseTail(b)}`).join('; ')}
-                                    </span>)}
-                            </li>))}
-                    </ul>
-            </>)}
+        const c_reqFindings = c_findings.filter(
+            (f) => typeof f.rule === 'string' && f.rule.startsWith('REQ-'));
+        const c_findingsByRole = {};
+        for (const f of c_reqFindings) {
+            const c_r = f.where?.role ?? '';
+            (c_findingsByRole[c_r] ??= []).push(f);
+        }
 
-            {c_sheet.operator_duties.length > 0 && (<>
-                <h6 className="mt-3">{fn_T('reqDuties', 'Operator duties')}</h6>
-                <ul className="list-unstyled small" data-role="req-duties">
-                        {c_sheet.operator_duties.map((d, i) => {
-                            const c_scope = d.kind === 'fire_event'
-                                ? `'${d.event}'`
-                                : d.kind === 'ack_assumption'
-                                    ? `'${d.id}'`
-                                    : [d.role !== undefined ? `'${d.role}'` : '',
-                                        d.mission !== undefined ? `'${d.mission}'` : '',
-                                        d.step !== undefined ? `'${d.step}'` : '',
-                                    ].filter((s) => s !== '').join(' ');
-                            return (
-                                <li key={i} data-role="req-duty" data-kind={d.kind}>
-                                    <span className="badge bg-warning text-dark me-1">
-                                        {fn_T(C_DUTY_LABEL[d.kind] ?? 'reqDuty', C_DUTY_DEFAULT[d.kind] ?? d.kind)}
-                                    </span>
-                                    {c_scope !== '' ? `${c_scope} — ` : ''}{d.why}
-                                </li>);
-                        })}
-                    </ul>
-            </>)}
+        const c_roleList = Object.values(c_sheet.roles);
+        const c_byVehicle = {};
+        for (const r of c_roleList) c_byVehicle[r.vehicle] = (c_byVehicle[r.vehicle] ?? 0) + r.count.max;
+        const c_unitSummary = c_roleList.length === 0 ? fn_T('reqNone', 'none')
+            : Object.entries(c_byVehicle).map(([v, n]) => `${n} ${v}`).join(', ');
+        const c_modules = [...new Set(c_roleList.flatMap(
+            (r) => (r.capabilities ?? []).map((c) => c.ns)))].sort();
+        const c_placeCount = Object.keys(c_sheet.places).length;
 
-            {c_sheet.inputs.length > 0 && (
-                <>
-                    <h6 className="mt-3">{fn_T('reqInputs', 'Bind-time inputs')}</h6>
-                    <ul className="list-unstyled small" data-role="req-inputs">
-                        {c_sheet.inputs.map((c_i) => (
-                            <li key={c_i.name} data-role="req-input">
-                                <strong>{c_i.name}</strong>
-                                {[c_i.kind,
-                                    c_i.role !== undefined ? `'${c_i.role}'` : '',
-                                    c_i.why ?? '',
-                                ].filter((s) => s !== '' && s !== undefined).join(' — ')}
-                            </li>))}
-                    </ul>
+        return (
+            <div className="req-view css_margin_top_small pe-2" data-role="requirements-view">
+                <div className="d-flex align-items-center mb-1">
+                    <h6 className="mb-0 me-2">{fn_T('reqTitle', 'Mission requirements')}</h6>
+                    <button type="button" className="btn btn-sm btn-outline-info py-0"
+                        data-role="req-export"
+                        title={fn_T('reqExportTip', 'download a .demission package — the operation plus this sheet')}
+                        onClick={() => fn_downloadDemission(c_op)}>
+                        {fn_T('reqExport', 'export .demission')}</button>
+                </div>
+                {c_op.comment !== undefined
+                    ? <p className="req-muted mb-2">{c_op.comment}</p> : null}
+
+                {/* one-line summary; empty sections live here instead of as headings */}
+                <div className="req-summary" data-role="req-summary">
+                    <div><span className="req-k">{fn_T('reqUnits', 'Units needed')}</span>
+                        <span>{c_unitSummary}</span></div>
+                    <div><span className="req-k">{fn_T('reqModules', 'Modules')}</span>
+                        <span>{c_modules.length > 0 ? c_modules.join(', ') : fn_T('reqNone', 'none')}</span></div>
+                    <div><span className="req-k">{fn_T('reqPlaces', 'Places to draw')}</span>
+                        <span>{c_placeCount > 0 ? c_placeCount : fn_T('reqNone', 'none')}</span></div>
+                    <div><span className="req-k">{fn_T('reqDuties', 'Operator duties')}</span>
+                        <span>{c_sheet.operator_duties.length > 0
+                            ? c_sheet.operator_duties.length
+                            : fn_T('reqNoDutiesShort', 'none · runs unattended')}</span></div>
+                    <div><span className="req-k">{fn_T('reqInputs', 'Bind-time inputs')}</span>
+                        <span>{c_sheet.inputs.length > 0 ? c_sheet.inputs.length : fn_T('reqNone', 'none')}</span></div>
+                </div>
+
+                <div className="req-roles">
+                    {Object.entries(c_sheet.roles).map(([c_name, c_role]) => (
+                        <ClssReqRole key={c_name} p_name={c_name} p_role={c_role}
+                            p_findings={c_findingsByRole[c_name] ?? []} />))}
+                </div>
+                {Object.keys(c_findingsByRole).filter((r) => c_sheet.roles[r] === undefined)
+                    .length > 0 && (
+                    <div data-role="req-findings-global">
+                        {c_reqFindings.filter((f) => f.where?.role === undefined
+                            || c_sheet.roles[f.where.role] === undefined)
+                            .map((f, i) => (
+                                <div key={i} className="small text-warning" data-role="req-finding">
+                                    {f.msg}
+                                </div>))}
+                    </div>)}
+
+                {c_placeCount > 0 && (<>
+                    <h6 className="mt-3">{fn_T('reqPlaces', 'Places to draw')}</h6>
+                    <ul className="list-unstyled small" data-role="req-places">
+                            {Object.entries(c_sheet.places).map(([c_name, c_p]) => (
+                                <li key={c_name} data-role="req-place" data-place={c_name}>
+                                    <strong>{c_name}</strong>{' — '}
+                                    {c_p.type ?? ''}{c_p.hint !== undefined ? ` (${c_p.hint})` : ''}
+                                    {c_p.because.length > 0 && (
+                                        <span className="text-muted">
+                                            {' — '}{c_p.because.map((b) => `${b.what}${fn_becauseTail(b)}`).join('; ')}
+                                        </span>)}
+                                </li>))}
+                        </ul>
                 </>)}
-        </div>
-    );
+
+                {c_sheet.operator_duties.length > 0 && (<>
+                    <h6 className="mt-3">{fn_T('reqDuties', 'Operator duties')}</h6>
+                    <ul className="list-unstyled small" data-role="req-duties">
+                            {c_sheet.operator_duties.map((d, i) => {
+                                const c_scope = d.kind === 'fire_event'
+                                    ? `'${d.event}'`
+                                    : d.kind === 'ack_assumption'
+                                        ? `'${d.id}'`
+                                        : [d.role !== undefined ? `'${d.role}'` : '',
+                                            d.mission !== undefined ? `'${d.mission}'` : '',
+                                            d.step !== undefined ? `'${d.step}'` : '',
+                                        ].filter((s) => s !== '').join(' ');
+                                return (
+                                    <li key={i} data-role="req-duty" data-kind={d.kind}>
+                                        <span className="badge bg-warning text-dark me-1">
+                                            {fn_T(C_DUTY_LABEL[d.kind] ?? 'reqDuty', C_DUTY_DEFAULT[d.kind] ?? d.kind)}
+                                        </span>
+                                        {c_scope !== '' ? `${c_scope} — ` : ''}{d.why}
+                                    </li>);
+                            })}
+                        </ul>
+                </>)}
+
+                {c_sheet.inputs.length > 0 && (
+                    <>
+                        <h6 className="mt-3">{fn_T('reqInputs', 'Bind-time inputs')}</h6>
+                        <ul className="list-unstyled small" data-role="req-inputs">
+                            {c_sheet.inputs.map((c_i) => (
+                                <li key={c_i.name} data-role="req-input">
+                                    <strong>{c_i.name}</strong>
+                                    {[c_i.kind,
+                                        c_i.role !== undefined ? `'${c_i.role}'` : '',
+                                        c_i.why ?? '',
+                                    ].filter((s) => s !== '' && s !== undefined).join(' — ')}
+                                </li>))}
+                        </ul>
+                    </>)}
+            </div>
+        );
+    }
 }

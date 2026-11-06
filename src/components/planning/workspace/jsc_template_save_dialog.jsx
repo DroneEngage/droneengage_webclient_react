@@ -18,7 +18,7 @@
  * m_rqSave for the save reply — both through EE_Mission_* like the
  * cloud mission dialog.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React from 'react';
 
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
@@ -46,75 +46,85 @@ const C_RE_ID = /^[a-z][a-z0-9_]*$/;
  * p_onClose — fn() closes without saving.
  * p_onSaved — fn({missionId, doc, ver}) after a confirmed save.
  */
-export function ClssSaveTemplateDialog(p_props) {
-    const [m_id, setId] = useState('');
-    const [m_title, setTitle] = useState('');
-    const [m_desc, setDesc] = useState('');
-    const [m_tags, setTags] = useState('');
-    const [m_picks, setPicks] = useState({});   // leaf path -> param name ('' = not a param)
-    const [m_rows, setRows] = useState([]);     // cloud rows for the overwrite match
-    const [m_error, setError] = useState(null);
-    const [m_saving, setSaving] = useState(false);
-    const m_rqList = useRef(null);
-    const m_rqSave = useRef(null);
+export class ClssSaveTemplateDialog extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_id: '',
+            m_title: '',
+            m_desc: '',
+            m_tags: '',
+            m_picks: {},   // leaf path -> param name ('' = not a param)
+            m_rows: [],    // cloud rows for the overwrite match
+            m_error: null,
+            m_saving: false,
+        };
+        this.m_rqList = null;
+        this.m_rqSave = null;
+        this.m_onKey = null;
+    }
 
-    const c_leaves = fn_leafFields(p_props.p_body);
-    const c_usedNames = new Set(Object.values(m_picks).filter((n) => n !== ''));
-    const fn_suggestName = (p_path) => {
+    componentDidMount() {
+        // the overwrite match needs the template rows — metadata only
+        this.m_rqList = fn_listTemplates();
+
+        // Esc closes — keyboard operators expect it from a dialog-shaped panel
+        const me = this;
+        this.m_onKey = (e) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                me.props.p_onClose?.();
+            }
+        };
+        window.addEventListener('keydown', this.m_onKey);
+    }
+
+    componentWillUnmount() {
+        if (this.m_onKey !== null) {
+            window.removeEventListener('keydown', this.m_onKey);
+            this.m_onKey = null;
+        }
+    }
+
+    fn_onList(p_payload) {
+        const c_r = fn_listPayload(p_payload, this.m_rqList);
+        if (c_r === null) return;
+        this.m_rqList = null;
+        if (c_r.error !== undefined) return;   // the list is a convenience — save still works
+        this.setState({ m_rows: c_r.rows });
+    }
+
+    fn_onSaved(p_payload) {
+        const c_r = fn_savedPayload(p_payload, this.m_rqSave);
+        if (c_r === null) return;
+        this.m_rqSave = null;
+        this.setState({ m_saving: false });
+        if (c_r.error !== undefined) { this.setState({ m_error: c_r.error }); return; }
+        if (this.props.p_onSaved !== undefined) {
+            this.props.p_onSaved({ missionId: c_r.missionId, version: c_r.version });
+        } else if (this.props.p_onClose !== undefined) {
+            this.props.p_onClose();
+        }
+    }
+
+    fn_suggestName(p_path) {
+        const c_usedNames = new Set(Object.values(this.state.m_picks).filter((n) => n !== ''));
         const c_last = p_path.split(/[.[\]]/).filter(Boolean).pop() ?? 'p';
         const c_base = C_RE_ID.test(c_last) ? c_last : `p_${c_last.replace(/[^a-z0-9_]/gi, '') || '1'}`;
         let c_name = c_base;
         for (let i = 2; c_usedNames.has(c_name); ++i) c_name = `${c_base}_${i}`;
         return c_name;
-    };
+    }
 
-    useEffect(() => {
-        // the overwrite match needs the template rows — metadata only
-        m_rqList.current = fn_listTemplates();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    // Esc closes — keyboard operators expect it from a dialog-shaped panel
-    useEffect(() => {
-        const fn_onKey = (e) => {
-            if (e.key === 'Escape') {
-                e.stopPropagation();
-                p_props.p_onClose?.();
-            }
-        };
-        window.addEventListener('keydown', fn_onKey);
-        return () => window.removeEventListener('keydown', fn_onKey);
-    }, [p_props]);
-
-    const fn_onList = useCallback((p_payload) => {
-        const c_r = fn_listPayload(p_payload, m_rqList.current);
-        if (c_r === null) return;
-        m_rqList.current = null;
-        if (c_r.error !== undefined) return;   // the list is a convenience — save still works
-        setRows(c_r.rows);
-    }, []);
-
-    const fn_onSaved = useCallback((p_payload) => {
-        const c_r = fn_savedPayload(p_payload, m_rqSave.current);
-        if (c_r === null) return;
-        m_rqSave.current = null;
-        setSaving(false);
-        if (c_r.error !== undefined) { setError(c_r.error); return; }
-        if (p_props.p_onSaved !== undefined) {
-            p_props.p_onSaved({ missionId: c_r.missionId, version: c_r.version });
-        } else if (p_props.p_onClose !== undefined) {
-            p_props.p_onClose();
-        }
-    }, [p_props]);
-
-    const fn_doSave = () => {
+    fn_doSave() {
+        const { m_id, m_title, m_desc, m_tags, m_picks, m_rows } = this.state;
         const c_id = m_id.trim().toLowerCase();
         if (!C_RE_ID.test(c_id)) {
-            setError(fn_T('tplIdBad', 'id must match [a-z][a-z0-9_]*'));
+            this.setState({ m_error: fn_T('tplIdBad', 'id must match [a-z][a-z0-9_]*') });
             return;
         }
         if (m_title.trim() === '') {
-            setError(fn_T('tplTitleBad', 'a template needs a title'));
+            this.setState({ m_error: fn_T('tplTitleBad', 'a template needs a title') });
             return;
         }
         const c_params = {};
@@ -123,19 +133,19 @@ export function ClssSaveTemplateDialog(p_props) {
             if (c_name === '') continue;
             c_params[path] = c_name;
         }
-        const c_made = fn_makeTemplateDoc(p_props.p_body, {
-            kind: p_props.p_kind,
+        const c_made = fn_makeTemplateDoc(this.props.p_body, {
+            kind: this.props.p_kind,
             id: c_id,
             title: m_title.trim(),
             desc: m_desc.trim() !== '' ? m_desc.trim() : undefined,
             tags: m_tags.split(',').map((t) => t.trim()).filter((t) => t !== ''),
             params: c_params,
-            role: p_props.p_role,
-            vehicle: p_props.p_vehicle,
-            events: p_props.p_events,
+            role: this.props.p_role,
+            vehicle: this.props.p_vehicle,
+            events: this.props.p_events,
         });
         if (c_made.ok !== true || c_made.doc === undefined) {
-            setError(c_made.errors.map((e) => e.path + ' — ' + e.message).join('\n'));
+            this.setState({ m_error: c_made.errors.map((e) => e.path + ' — ' + e.message).join('\n') });
             return;
         }
         const c_doc = c_made.doc;
@@ -146,88 +156,94 @@ export function ClssSaveTemplateDialog(p_props) {
         c_doc.ver = c_ver;
         const c_v = fn_validateTemplate(c_doc);
         if (c_v.ok !== true) {
-            setError(c_v.errors.map((e) => e.path + ' — ' + e.message).join('\n'));
+            this.setState({ m_error: c_v.errors.map((e) => e.path + ' — ' + e.message).join('\n') });
             return;
         }
 
         const c_rq = fn_saveTemplate(
             c_row?.missionId ?? null, m_title.trim(), c_doc, fn_templateMeta(c_doc, c_ver));
-        if (c_rq === null) { setError(fn_T('tplOffline', 'offline — cloud save unavailable')); return; }
-        m_rqSave.current = c_rq;
-        setSaving(true);
-        setError(null);
-    };
+        if (c_rq === null) { this.setState({ m_error: fn_T('tplOffline', 'offline — cloud save unavailable') }); return; }
+        this.m_rqSave = c_rq;
+        this.setState({ m_saving: true, m_error: null });
+    }
 
-    return (
-        <div className="border border-info rounded p-2 mt-2" data-role="tpl-save-dialog"
-            style={{ background: 'rgba(0,0,0,0.35)', fontSize: '12px' }}>
-            <EventBridge eventName={js_event.EE_Mission_Loaded} onEvent={fn_onList} />
-            <EventBridge eventName={js_event.EE_Mission_Saved} onEvent={fn_onSaved} />
-            <strong className="txt-theme-aware" data-role="tpl-save-title">
-                {fn_T('tplSaveTitle', p_props.p_kind === 'mission'
-                    ? 'Save mission as template' : 'Save operation as template')}
-            </strong>
-            <div className="d-flex flex-wrap gap-1 mt-1">
-                <input className="form-control form-control-sm" style={{ width: '180px' }}
-                    data-role="tpl-id" placeholder={fn_T('tplId', 'template id')}
-                    value={m_id} onChange={(e) => setId(e.target.value)} />
-                <input className="form-control form-control-sm flex-grow-1" style={{ minWidth: '200px' }}
-                    data-role="tpl-title" placeholder={fn_T('tplTitle', 'title')}
-                    value={m_title} onChange={(e) => setTitle(e.target.value)} />
+    render() {
+        const { m_id, m_title, m_desc, m_tags, m_picks, m_error, m_saving } = this.state;
+        const c_leaves = fn_leafFields(this.props.p_body);
+
+        return (
+            <div className="border border-info rounded p-2 mt-2" data-role="tpl-save-dialog"
+                style={{ background: 'rgba(0,0,0,0.35)', fontSize: '12px' }}>
+                <EventBridge eventName={js_event.EE_Mission_Loaded} onEvent={(p) => this.fn_onList(p)} />
+                <EventBridge eventName={js_event.EE_Mission_Saved} onEvent={(p) => this.fn_onSaved(p)} />
+                <strong className="txt-theme-aware" data-role="tpl-save-title">
+                    {fn_T('tplSaveTitle', this.props.p_kind === 'mission'
+                        ? 'Save mission as template' : 'Save operation as template')}
+                </strong>
+                <div className="d-flex flex-wrap gap-1 mt-1">
+                    <input className="form-control form-control-sm" style={{ width: '180px' }}
+                        data-role="tpl-id" placeholder={fn_T('tplId', 'template id')}
+                        value={m_id} onChange={(e) => this.setState({ m_id: e.target.value })} />
+                    <input className="form-control form-control-sm flex-grow-1" style={{ minWidth: '200px' }}
+                        data-role="tpl-title" placeholder={fn_T('tplTitle', 'title')}
+                        value={m_title} onChange={(e) => this.setState({ m_title: e.target.value })} />
+                </div>
+                <div className="d-flex flex-wrap gap-1 mt-1">
+                    <input className="form-control form-control-sm flex-grow-1" style={{ minWidth: '200px' }}
+                        data-role="tpl-desc" placeholder={fn_T('tplDesc', 'description')}
+                        value={m_desc} onChange={(e) => this.setState({ m_desc: e.target.value })} />
+                    <input className="form-control form-control-sm" style={{ width: '200px' }}
+                        data-role="tpl-tags" placeholder={fn_T('tplTags', 'tags, comma separated')}
+                        value={m_tags} onChange={(e) => this.setState({ m_tags: e.target.value })} />
+                </div>
+                {c_leaves.length > 0 && (
+                    <div className="mt-1" data-role="tpl-params">
+                        <div className="text-muted" style={{ fontSize: '11px' }}>
+                            {fn_T('tplParamsTip', 'check fields to expose as {{params}} — the current value becomes the default')}
+                        </div>
+                        <div style={{ maxHeight: '180px', overflowY: 'auto' }}>
+                            {c_leaves.map((l) => {
+                                const c_checked = (m_picks[l.path] ?? '') !== '';
+                                return (
+                                    <div key={'lf' + l.path} className="d-flex align-items-center gap-1">
+                                        <input type="checkbox" data-role="tpl-leaf" data-path={l.path}
+                                            checked={c_checked}
+                                            onChange={(e) => this.setState({
+                                                m_picks: {
+                                                    ...m_picks,
+                                                    [l.path]: e.target.checked ? this.fn_suggestName(l.path) : '',
+                                                },
+                                            })} />
+                                        <span className="text-muted" style={{ fontFamily: 'monospace' }}
+                                            title={JSON.stringify(l.value)}>{l.path}</span>
+                                        <span className="badge bg-secondary">{l.type}</span>
+                                        {c_checked === true && (
+                                            <input className="form-control form-control-sm" style={{ width: '140px' }}
+                                                data-role="tpl-leaf-name" data-path={l.path}
+                                                value={m_picks[l.path]}
+                                                onChange={(e) => this.setState({ m_picks: { ...m_picks, [l.path]: e.target.value } })} />)}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>)}
+                {m_error !== null && (
+                    <pre className="text-danger mt-1 mb-0" data-role="tpl-save-error"
+                        style={{ whiteSpace: 'pre-wrap', fontSize: '11px' }}>{m_error}</pre>)}
+                <div className="d-flex gap-1 mt-1">
+                    <button type="button" className="btn btn-outline-info btn-sm"
+                        data-role="tpl-save-go" disabled={m_saving}
+                        onClick={() => this.fn_doSave()}>
+                        {m_saving ? fn_T('tplSaving', 'saving…') : fn_T('tplSaveGo', 'Save to cloud')}
+                    </button>
+                    <button type="button" className="btn btn-outline-secondary btn-sm"
+                        data-role="tpl-save-cancel" onClick={this.props.p_onClose}>
+                        {fn_T('tplCancel', 'Cancel')}
+                    </button>
+                </div>
             </div>
-            <div className="d-flex flex-wrap gap-1 mt-1">
-                <input className="form-control form-control-sm flex-grow-1" style={{ minWidth: '200px' }}
-                    data-role="tpl-desc" placeholder={fn_T('tplDesc', 'description')}
-                    value={m_desc} onChange={(e) => setDesc(e.target.value)} />
-                <input className="form-control form-control-sm" style={{ width: '200px' }}
-                    data-role="tpl-tags" placeholder={fn_T('tplTags', 'tags, comma separated')}
-                    value={m_tags} onChange={(e) => setTags(e.target.value)} />
-            </div>
-            {c_leaves.length > 0 && (
-                <div className="mt-1" data-role="tpl-params">
-                    <div className="text-muted" style={{ fontSize: '11px' }}>
-                        {fn_T('tplParamsTip', 'check fields to expose as {{params}} — the current value becomes the default')}
-                    </div>
-                    <div style={{ maxHeight: '180px', overflowY: 'auto' }}>
-                        {c_leaves.map((l) => {
-                            const c_checked = (m_picks[l.path] ?? '') !== '';
-                            return (
-                                <div key={'lf' + l.path} className="d-flex align-items-center gap-1">
-                                    <input type="checkbox" data-role="tpl-leaf" data-path={l.path}
-                                        checked={c_checked}
-                                        onChange={(e) => setPicks({
-                                            ...m_picks,
-                                            [l.path]: e.target.checked ? fn_suggestName(l.path) : '',
-                                        })} />
-                                    <span className="text-muted" style={{ fontFamily: 'monospace' }}
-                                        title={JSON.stringify(l.value)}>{l.path}</span>
-                                    <span className="badge bg-secondary">{l.type}</span>
-                                    {c_checked === true && (
-                                        <input className="form-control form-control-sm" style={{ width: '140px' }}
-                                            data-role="tpl-leaf-name" data-path={l.path}
-                                            value={m_picks[l.path]}
-                                            onChange={(e) => setPicks({ ...m_picks, [l.path]: e.target.value })} />)}
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>)}
-            {m_error !== null && (
-                <pre className="text-danger mt-1 mb-0" data-role="tpl-save-error"
-                    style={{ whiteSpace: 'pre-wrap', fontSize: '11px' }}>{m_error}</pre>)}
-            <div className="d-flex gap-1 mt-1">
-                <button type="button" className="btn btn-outline-info btn-sm"
-                    data-role="tpl-save-go" disabled={m_saving}
-                    onClick={fn_doSave}>
-                    {m_saving ? fn_T('tplSaving', 'saving…') : fn_T('tplSaveGo', 'Save to cloud')}
-                </button>
-                <button type="button" className="btn btn-outline-secondary btn-sm"
-                    data-role="tpl-save-cancel" onClick={p_props.p_onClose}>
-                    {fn_T('tplCancel', 'Cancel')}
-                </button>
-            </div>
-        </div>
-    );
+        );
+    }
 }
 
 export default ClssSaveTemplateDialog;

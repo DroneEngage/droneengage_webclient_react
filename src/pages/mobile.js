@@ -44,6 +44,16 @@ import { js_localStorage } from '../js/state/js_localStorage.js';
 
 fn_ensureVendorCSS(VENDOR_CSS.leaflet.id, VENDOR_CSS.leaflet.href);
 
+/** Copies every notification line of #message_notification to the
+ *  clipboard - the bar's text is not selectable. */
+function fn_copyNotifications() {
+  const el = document.getElementById('message_notification');
+  if (!el) return;
+  const text = Array.from(el.querySelectorAll('div'))
+      .map(d => d.textContent).join('\n');
+  navigator.clipboard.writeText(text);
+}
+
 
 const Mobile = () => {
   useTranslation('home');
@@ -453,6 +463,7 @@ const Mobile = () => {
         <ClssNewsWrite />
         <div id="div_cmp_hud" />
         <div className="monitorview" id="message_notification" style={{ display: 'none' }}>
+          <button type="button" title="Copy all notifications" className="btn btn-secondary btn-sm css_float_right m-1" onClick={fn_copyNotifications}>Copy</button>
           &nbsp;
         </div>
         <div className="monitorview" id="div_map3d_view" style={{ display: 'none' }}>

@@ -1,5 +1,7 @@
 {
   "smartTelemetry": "Smart Telemetrie",
+  "udpEnable": "Activer la télémétrie",
+  "enableTitle": "Ouvrir la paire proxy UDP et reprendre le flux",
   "udpRefresh": "Rafraîchir UDP",
   "pauseTitle": "Pause Telemetrie",
   "activateTitle": "Activer Telemetrie",

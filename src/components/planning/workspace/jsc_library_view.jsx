@@ -20,12 +20,11 @@
  * fits/missing badge from fn_fitFleet — the same matching rules the
  * deploy wizard runs, answered offline.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React from 'react';
 
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { EventBridge } from '../../../js/hooks/EventBridge.jsx';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
-import { useOpStore } from '../../../js/hooks/useOpStore.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
@@ -129,8 +128,9 @@ function fn_stepLabel(p_step) {
 }
 
 /** the detail pane's preview: mission = step chips; operation = role lanes. */
-function ClssTemplatePreview(p_props) {
-    const c_tpl = p_props.p_tpl;
+class ClssTemplatePreview extends React.Component {
+    render() {
+        const c_tpl = this.props.p_tpl;
     if (c_tpl.kind === 'mission') {
         const c_body = (c_tpl.body !== null && typeof c_tpl.body === 'object') ? c_tpl.body : {};
         const c_steps = Array.isArray(c_body.steps) ? c_body.steps : [];
@@ -187,16 +187,19 @@ function ClssTemplatePreview(p_props) {
             {Object.keys(c_roles).length === 0 && (
                 <span className="text-muted">{fn_T('tplNoRoles', '(no roles)')}</span>)}
         </div>
-    );
+        );
+    }
 }
 
 /** one parameter's form control by declared type. */
-function ClssParamField(p_props) {
-    const c_p = p_props.p_param;
-    const c_v = p_props.p_value;
-    const c_bad = p_props.p_invalid === true;
-    const c_set = (v) => p_props.p_onChange(p_props.p_name, v);
-    switch (c_p.type) {
+class ClssParamField extends React.Component {
+    render() {
+        const p_props = this.props;
+        const c_p = p_props.p_param;
+        const c_v = p_props.p_value;
+        const c_bad = p_props.p_invalid === true;
+        const c_set = (v) => p_props.p_onChange(p_props.p_name, v);
+        switch (c_p.type) {
         case 'number':
             return (
                 <input type="number" className={'form-control form-control-sm' + (c_bad ? ' is-invalid' : '')}
@@ -282,6 +285,7 @@ function ClssParamField(p_props) {
                     data-role="tpl-param"
                     data-param={p_props.p_name} value={c_v ?? ''} title={c_p.hint}
                     onChange={(e) => c_set(e.target.value)} />);
+        }
     }
 }
 
@@ -338,38 +342,78 @@ function fn_seedParams(p_tpl) {
     return c_defs;
 }
 
-export function ClssLibraryView(p_props) {
-    const c_state = useOpStore();
-    const c_op = c_state.op;
+export class ClssLibraryView extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
+            m_search: '',
+            m_tag: '',
+            m_fitsOnly: false,
+            m_src: 'all',
+            m_sel: null,          // fn_entry() result
+            m_params: {},
+            m_badParams: new Set(), // params flagged by the last attempt
+            m_role: '',
+            m_rows: [],          // cloud metadata rows
+            m_userDocs: {},      // missionId -> DeTemplate
+            m_error: null,
+            m_notice: null,
+            m_cloudLoading: false,
+            m_saveOp: false,
+            m_custom: false,     // the Custom operation card is selected
+            m_customName: 'custom_operation',
+        };
+        this.m_flag_mounted = false;
+        this.m_opUnsub = null;
+        this.m_rqList = null;
+        this.m_rqLoad = null;
+        this.m_prevGhostKey = '';
+        this.m_memos = {};
+        this.m_builtins = fn_builtinTemplates()
+            .filter((b) => b.errors.length === 0)
+            .map((b) => fn_entry(b.tpl, 'builtin'));
+    }
 
-    const [m_search, setSearch] = useState('');
-    const [m_tag, setTag] = useState('');
-    const [m_fitsOnly, setFitsOnly] = useState(false);
-    const [m_src, setSrc] = useState('all');
-    const [m_sel, setSel] = useState(null);          // fn_entry() result
-    const [m_params, setParams] = useState({});
-    const [m_badParams, setBadParams] = useState(new Set()); // params flagged by the last attempt
-    const [m_role, setRole] = useState('');
-    const [m_rows, setRows] = useState([]);          // cloud metadata rows
-    const [m_userDocs, setUserDocs] = useState({});  // missionId -> DeTemplate
-    const [m_error, setError] = useState(null);
-    const [m_notice, setNotice] = useState(null);
-    const [m_cloudLoading, setCloudLoading] = useState(false);
-    const [m_saveOp, setSaveOp] = useState(false);
-    const [m_custom, setCustom] = useState(false);   // the Custom operation card is selected
-    const [m_customName, setCustomName] = useState('custom_operation');
-    const m_rqList = useRef(null);
-    const m_rqLoad = useRef(null);
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        const me = this;
+        this.m_opUnsub = js_opStore.fn_subscribe(() => {
+            if (me.m_flag_mounted === false) return;
+            me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+        });
+        this.fn_refresh();
+    }
 
-    const c_builtins = useMemo(() => fn_builtinTemplates()
-        .filter((b) => b.errors.length === 0)
-        .map((b) => fn_entry(b.tpl, 'builtin')), []);
+    componentDidUpdate() {
+        /* A geo/poly param's working value is ghosted on the map — the
+         * map sits beside the workspace on every tab, so a drawn or
+         * seeded polygon stays visible without leaving the Library.
+         * The editor drops the ghosts on select/preview/insert
+         * (fn_clearTemplatePreview). */
+        this.fn_syncGhosts();
+    }
 
-    /** catalog = builtins + fetched user docs (rows without a doc yet show as stubs). */
-    const c_entries = useMemo(() => {
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        if (this.m_opUnsub !== null) {
+            this.m_opUnsub();
+            this.m_opUnsub = null;
+        }
+        // leaving the planning page unmounts this view — its ghosts have
+        // no other owner (they deliberately survive the editor's fn_clearAll)
+        js_opMapEditor.fn_clearTemplatePreview();
+    }
+
+    /** catalog rows + loaded docs -> catalog entries (memoized — fn_fitFleet must not re-run on unrelated renders). */
+    fn_memoEntries(p_rows, p_userDocs) {
+        const c_m = this.m_memos;
+        if (c_m.entries !== undefined && c_m.entriesRows === p_rows
+            && c_m.entriesDocs === p_userDocs) return c_m.entries;
+        const c_builtins = this.m_builtins;
         const c_out = [...c_builtins];
-        for (const row of m_rows) {
-            const c_doc = m_userDocs[row.missionId];
+        for (const row of p_rows) {
+            const c_doc = p_userDocs[row.missionId];
             if (c_doc !== undefined) c_out.push(fn_entry(c_doc, 'user', row));
             else c_out.push({
                 tpl: {
@@ -385,66 +429,63 @@ export function ClssLibraryView(p_props) {
                 ver: row.meta?.ver ?? row.version ?? 1, row, stub: true,
             });
         }
+        c_m.entries = c_out;
+        c_m.entriesRows = p_rows;
+        c_m.entriesDocs = p_userDocs;
         return c_out;
-    }, [c_builtins, m_rows, m_userDocs]);
+    }
 
-    const c_tags = useMemo(() => {
-        const s = new Set();
-        for (const e of c_entries) for (const t of e.tpl.tags ?? []) s.add(t);
-        return [...s].sort();
-    }, [c_entries]);
+    fn_memoTags(p_entries) {
+        const c_m = this.m_memos;
+        if (c_m.tags !== undefined && c_m.tagsEntries === p_entries) return c_m.tags;
+        const set = new Set();
+        for (const e of p_entries) for (const t of e.tpl.tags ?? []) set.add(t);
+        c_m.tags = [...set].sort();
+        c_m.tagsEntries = p_entries;
+        return c_m.tags;
+    }
 
-    const c_roles = Object.keys(c_op?.roles ?? {});
-    const c_selRole = m_role !== '' ? m_role
-        : (c_state.selection.role ?? m_sel?.tpl.role ?? c_roles[0] ?? '');
-    // MP-0139 — the fit badge evaluates against a REAL op role only: a
-    // template's suggested role may not exist yet ('patrol (new)') and
-    // letting it drive the verdict made cards flip fit/unfit a click late
-    const c_fitRole = c_roles.includes(c_selRole) ? c_selRole
-        : (c_roles.includes(c_state.selection.role ?? '') ? c_state.selection.role : c_roles[0] ?? '');
-    const c_fitTarget = fn_fitTarget(c_op, c_fitRole);
-
-    // MR-E2 — the saved fleet (null when none) and per-operation-template
-    // sheet + fit verdict, derived once per catalog/fleet change
-    const c_fleet = fn_savedFleet();
-    const c_opInfo = useMemo(() => {
+    /** MR-E2 op-template sheet + summary + fleet fit — memoized per catalog/fleet. */
+    fn_memoOpInfo(p_entries, p_fleet) {
+        const c_m = this.m_memos;
+        if (c_m.opInfo !== undefined && c_m.opInfoEntries === p_entries
+            && c_m.opInfoFleet === p_fleet) return c_m.opInfo;
         const c_map = new Map();
-        for (const e of c_entries) {
+        for (const e of p_entries) {
             if (e.tpl.kind !== 'operation') continue;
             const c_sheet = fn_opSheet(e.tpl);
             c_map.set(e.tpl.id, {
                 sheet: c_sheet,
                 summary: c_sheet !== null ? fn_roleSummary(c_sheet) : null,
-                fit: (c_sheet !== null && c_fleet !== null)
-                    ? fn_fitFleet(c_sheet, c_fleet) : null,
+                fit: (c_sheet !== null && p_fleet !== null)
+                    ? fn_fitFleet(c_sheet, p_fleet) : null,
             });
         }
+        c_m.opInfo = c_map;
+        c_m.opInfoEntries = p_entries;
+        c_m.opInfoFleet = p_fleet;
         return c_map;
-    }, [c_entries, c_fleet]);
+    }
 
-    const c_visible = c_entries.filter((e) => {
-        if (m_src === 'builtin' && e.source !== 'builtin') return false;
-        if (m_src === 'user' && e.source !== 'user') return false;
-        if (m_tag !== '' && !(e.tpl.tags ?? []).includes(m_tag)) return false;
-        if (fn_templateSearch(e.tpl, m_search) !== true) return false;
-        if (m_fitsOnly === true && e.tpl.kind === 'mission' && c_op !== null) {
-            const c_fit = fn_templateFits(e.tpl, c_fitTarget);
-            if (c_fit.fit !== true) return false;
+    fn_syncGhosts() {
+        const { m_sel, m_params } = this.state;
+        const c_entries = Object.entries(m_sel?.tpl?.params ?? {})
+            .filter(([, c_decl]) => c_decl.type === 'geo' || c_decl.type === 'poly');
+        const c_key = JSON.stringify([m_sel?.tpl?.id ?? null,
+            c_entries.map(([n]) => m_params[n] ?? null)]);
+        if (c_key === this.m_prevGhostKey) return;
+        this.m_prevGhostKey = c_key;
+        for (const [c_name, c_decl] of c_entries) {
+            js_opMapEditor.fn_syncParamGhost(c_name, m_params[c_name], c_decl.type);
         }
-        return true;
-    });
-
-    /** param name → body paths where its '{{name}}' sits (for error→field mapping). */
-    const c_paramPaths = useMemo(
-        () => (m_sel !== null ? fn_placeholderPaths(m_sel.tpl.body) : new Map()),
-        [m_sel]);
+    }
 
     /**
      * Map a failed insert/preview's errors back to the params that fed
      * them: 'params.<name>…' is direct, a substituted document path
      * matches by suffix (a mission body lands under missions.<role>.<id>).
      */
-    const fn_flagParams = useCallback((p_errors) => {
+    fn_flagParams(p_errors, c_paramPaths) {
         const c_bad = new Set();
         for (const e of p_errors) {
             if (e.path.startsWith('params.')) {
@@ -456,26 +497,28 @@ export function ClssLibraryView(p_props) {
             }
         }
         return c_bad;
-    }, [c_paramPaths]);
+    }
 
     /** an edit clears the flag — the next attempt re-validates anyway. */
-    const fn_setParam = useCallback((p_name, p_v) => {
-        setParams((prev) => ({
-            ...prev,
-            [p_name]: (typeof p_v === 'function') ? p_v(prev) : p_v,
-        }));
-        setBadParams((prev) => {
-            if (prev.has(p_name) !== true) return prev;
-            const c_next = new Set(prev);
-            c_next.delete(p_name);
-            return c_next;
+    fn_setParam(p_name, p_v) {
+        this.setState((prev) => {
+            const c_nextBad = (prev.m_badParams.has(p_name) === true)
+                ? (() => { const s = new Set(prev.m_badParams); s.delete(p_name); return s; })()
+                : prev.m_badParams;
+            return {
+                m_params: {
+                    ...prev.m_params,
+                    [p_name]: (typeof p_v === 'function') ? p_v(prev.m_params) : p_v,
+                },
+                m_badParams: c_nextBad,
+            };
         });
-    }, []);
+    }
 
     /* ------------------------- cloud round-trip ------------------------- */
 
     /** geo/poly param buttons: pick/draw on the map or seed from the op. */
-    const fn_mapAction = (p_action, p_name) => {
+    fn_mapAction(p_action, p_name, c_op) {
         const c_keepAlt = (p_prev, p_pt) => {
             const c_old = p_prev?.[p_name];
             return [
@@ -487,26 +530,26 @@ export function ClssLibraryView(p_props) {
             // the workspace map stays visible beside the Library — no tab
             // switch; the armed pick turns the cursor crosshair
             js_opMapEditor.fn_armParamPick('geo',
-                (p_pt) => fn_setParam(p_name, (prev) => c_keepAlt(prev, p_pt)));
+                (p_pt) => this.fn_setParam(p_name, (prev) => c_keepAlt(prev, p_pt)));
             return;
         }
         if (p_action === 'poly-draw') {
             js_opMapEditor.fn_armParamPick('poly',
-                (p_pts) => fn_setParam(p_name, p_pts));
+                (p_pts) => this.fn_setParam(p_name, p_pts));
             return;
         }
         if (p_action === 'geo-area') {
             const c_pt = fn_mapAnchorDefault(c_op) ?? fn_mapCenter();
             if (c_pt === null) return;
-            fn_setParam(p_name, (prev) => c_keepAlt(prev, c_pt));
+            this.fn_setParam(p_name, (prev) => c_keepAlt(prev, c_pt));
             return;
         }
         if (p_action === 'poly-area') {
             const c_area = fn_mapArea(c_op);
             if (c_area === null) return;
-            fn_setParam(p_name, c_area);
+            this.fn_setParam(p_name, c_area);
         }
-    };
+    }
 
     /**
      * "Preview on map": instantiate the template against the current op
@@ -515,118 +558,108 @@ export function ClssLibraryView(p_props) {
      * tab, so the Library stays put. Nothing is committed; inserting
      * clears it.
      */
-    const fn_preview = () => {
+    fn_preview(c_op, c_selRole, c_paramPaths) {
+        const { m_sel, m_params } = this.state;
         if (m_sel === null) return;
         const c_tpl = m_sel.tpl;
         if (c_tpl.kind === 'mission') {
             const c_r = fn_insertMissionTemplate(c_op, c_tpl, fn_fitPolyParams(c_tpl, m_params),
                 { role: c_selRole !== '' ? c_selRole : undefined, skipVerify: true });
             if (c_r.ok !== true || c_r.op === undefined) {
-                setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
-                setBadParams(fn_flagParams(c_r.errors));
+                this.setState({
+                    m_error: c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'),
+                    m_badParams: this.fn_flagParams(c_r.errors, c_paramPaths),
+                });
                 return;
             }
             js_opMapEditor.fn_previewTemplateDoc(c_r.op, c_r.role, c_r.mission);
         } else {
             const c_r = fn_newOperationFromTemplate(c_tpl, fn_fitPolyParams(c_tpl, m_params), { skipVerify: true });
             if (c_r.ok !== true || c_r.op === undefined) {
-                setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
-                setBadParams(fn_flagParams(c_r.errors));
+                this.setState({
+                    m_error: c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'),
+                    m_badParams: this.fn_flagParams(c_r.errors, c_paramPaths),
+                });
                 return;
             }
             js_opMapEditor.fn_previewTemplateDoc(c_r.op);
         }
-        setError(null);
-        setBadParams(new Set());
-    };
+        this.setState({ m_error: null, m_badParams: new Set() });
+    }
 
-    const fn_refresh = useCallback(() => {
-        setUserDocs({});
+    fn_refresh() {
+        this.setState({ m_userDocs: {} });
         const c_rq = fn_listTemplates();
-        m_rqList.current = c_rq;
-        setCloudLoading(c_rq !== null);
-    }, []);
+        this.m_rqList = c_rq;
+        this.setState({ m_cloudLoading: c_rq !== null });
+    }
 
-    useEffect(() => { fn_refresh(); }, [fn_refresh]);
-
-    /**
-     * A geo/poly param's working value is ghosted on the map — the map
-     * sits beside the workspace on every tab, so a drawn or seeded
-     * polygon stays visible without leaving the Library. The editor
-     * drops the ghosts on select/preview/insert (fn_clearTemplatePreview).
-     */
-    useEffect(() => {
-        for (const [c_name, c_decl] of Object.entries(m_sel?.tpl?.params ?? {})) {
-            if (c_decl.type !== 'geo' && c_decl.type !== 'poly') continue;
-            js_opMapEditor.fn_syncParamGhost(c_name, m_params[c_name], c_decl.type);
-        }
-    }, [m_params, m_sel]);
-
-    // leaving the planning page unmounts this view — its ghosts have no
-    // other owner (they deliberately survive the editor's fn_clearAll)
-    useEffect(() => () => js_opMapEditor.fn_clearTemplatePreview(), []);
-
-    const fn_onLoaded = useCallback((p_payload) => {
-        const c_list = fn_listPayload(p_payload, m_rqList.current);
+    fn_onLoaded(p_payload) {
+        const c_list = fn_listPayload(p_payload, this.m_rqList);
         if (c_list !== null) {
-            m_rqList.current = null;
-            setCloudLoading(false);
-            if (c_list.error !== undefined) setError(c_list.error);
-            else setRows(c_list.rows);
+            this.m_rqList = null;
+            const c_patch = { m_cloudLoading: false };
+            if (c_list.error !== undefined) c_patch.m_error = c_list.error;
+            else c_patch.m_rows = c_list.rows;
+            this.setState(c_patch);
             return;
         }
-        const c_row = fn_rowPayload(p_payload, m_rqLoad.current);
+        const c_row = fn_rowPayload(p_payload, this.m_rqLoad);
         if (c_row === null) return;
-        m_rqLoad.current = null;
-        if (c_row.error !== undefined) { setError(c_row.error); return; }
+        this.m_rqLoad = null;
+        if (c_row.error !== undefined) { this.setState({ m_error: c_row.error }); return; }
         // the loaded document must be a valid de.template/1
         const c_chk = fn_validateTemplate(c_row.doc);
         if (c_chk.ok !== true || c_chk.template === undefined) {
-            setError(`template '${c_row.name ?? c_row.missionId}': `
-                + c_chk.errors.map((e) => e.path + ' — ' + e.message).join('; '));
+            this.setState({ m_error: `template '${c_row.name ?? c_row.missionId}': `
+                + c_chk.errors.map((e) => e.path + ' — ' + e.message).join('; ') });
             return;
         }
-        setUserDocs((prev) => ({ ...prev, [c_row.missionId]: c_chk.template }));
         const c_entry = fn_entry(c_chk.template, 'user',
-            m_rows.find((r) => r.missionId === c_row.missionId));
-        setSel(c_entry);
-        setParams(fn_seedParams(c_chk.template));
-    }, [m_rows]);
+            this.state.m_rows.find((r) => r.missionId === c_row.missionId));
+        this.setState((prev) => ({
+            m_userDocs: { ...prev.m_userDocs, [c_row.missionId]: c_chk.template },
+            m_sel: c_entry,
+            m_params: fn_seedParams(c_chk.template),
+        }));
+    }
 
-    const fn_selectEntry = useCallback((p_e) => {
-        setError(null);
-        setNotice(null);
-        setBadParams(new Set());
-        setCustom(false);
+    fn_selectEntry(p_e) {
+        this.setState({ m_error: null, m_notice: null, m_badParams: new Set(), m_custom: false });
         js_opMapEditor.fn_clearTemplatePreview();   // a previous ghost is stale
         if (p_e.stub === true) {
             // fetch the full document before preview/insert
             const c_rq = fn_loadTemplate(p_e.cloudId);
-            if (c_rq === null) { setError(fn_T('tplOffline', 'offline — cloud templates unavailable')); return; }
-            m_rqLoad.current = c_rq;
+            if (c_rq === null) { this.setState({ m_error: fn_T('tplOffline', 'offline — cloud templates unavailable') }); return; }
+            this.m_rqLoad = c_rq;
             return;
         }
-        setSel(p_e);
-        setParams(fn_seedParams(p_e.tpl));
-        setRole(p_e.tpl.kind === 'mission' ? (p_e.tpl.role ?? '') : '');
-    }, []);
+        this.setState({
+            m_sel: p_e,
+            m_params: fn_seedParams(p_e.tpl),
+            m_role: p_e.tpl.kind === 'mission' ? (p_e.tpl.role ?? '') : '',
+        });
+    }
 
     /* ------------------------- insert / create -------------------------- */
 
-    const fn_insert = () => {
+    fn_insert(c_op, c_state, c_selRole, c_paramPaths) {
+        const { m_sel, m_params } = this.state;
         if (m_sel === null) return;
         const c_tpl = m_sel.tpl;
         if (c_tpl.kind === 'mission') {
             if (c_op === null) {
-                setError(fn_T('tplNoOp', 'no operation loaded — create or load one first'));
+                this.setState({ m_error: fn_T('tplNoOp', 'no operation loaded — create or load one first') });
                 return;
             }
             const c_r = fn_insertMissionTemplate(c_op, c_tpl, fn_fitPolyParams(c_tpl, m_params),
                 { role: c_selRole !== '' ? c_selRole : undefined });
             if (c_r.ok !== true) {
-                setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
-                setNotice(null);
-                setBadParams(fn_flagParams(c_r.errors));
+                this.setState({
+                    m_error: c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'),
+                    m_notice: null,
+                    m_badParams: this.fn_flagParams(c_r.errors, c_paramPaths),
+                });
                 return;
             }
             js_opStore.fn_dispatch({ type: 'commit', op: c_r.op });
@@ -634,24 +667,31 @@ export function ClssLibraryView(p_props) {
                 type: 'select', selection: { role: c_r.role, mission: c_r.mission },
             });
             js_opMapEditor.fn_clearTemplatePreview();
-            setError(null);
-            setBadParams(new Set());
-            setNotice(fn_T('tplInserted', "inserted '{{id}}' as {{mission}} into {{role}}",
-                { id: c_tpl.id, mission: c_r.mission, role: c_r.role }));
+            this.setState({
+                m_error: null,
+                m_badParams: new Set(),
+                m_notice: fn_T('tplInserted', "inserted '{{id}}' as {{mission}} into {{role}}",
+                    { id: c_tpl.id, mission: c_r.mission, role: c_r.role }),
+            });
         } else {
+            const me = this;
             const fn_create = () => {
                 const c_r = fn_newOperationFromTemplate(c_tpl, fn_fitPolyParams(c_tpl, m_params));
                 if (c_r.ok !== true) {
-                    setError(c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'));
-                    setNotice(null);
-                    setBadParams(fn_flagParams(c_r.errors));
+                    me.setState({
+                        m_error: c_r.errors.map((e) => (e.path !== '' ? e.path + ' — ' : '') + e.message).join('\n'),
+                        m_notice: null,
+                        m_badParams: me.fn_flagParams(c_r.errors, c_paramPaths),
+                    });
                     return;
                 }
                 js_opStore.fn_dispatch({ type: 'newFromTemplate', op: c_r.op, name: c_tpl.id });
                 js_opMapEditor.fn_clearTemplatePreview();
-                setError(null);
-                setBadParams(new Set());
-                setNotice(fn_T('tplCreated', "new operation '{{id}}' created", { id: c_tpl.id }));
+                me.setState({
+                    m_error: null,
+                    m_badParams: new Set(),
+                    m_notice: fn_T('tplCreated', "new operation '{{id}}' created", { id: c_tpl.id }),
+                });
             };
             if (c_op !== null && c_state.dirty === true) {
                 fn_do_modal_confirmation(
@@ -664,37 +704,44 @@ export function ClssLibraryView(p_props) {
             }
             fn_create();
         }
-    };
+    }
 
     /** the pinned Custom operation card: select it, nothing created yet. */
-    const fn_selectCustom = () => {
-        setError(null);
-        setNotice(null);
-        setBadParams(new Set());
-        setSel(null);
-        setCustom(true);
+    fn_selectCustom() {
+        this.setState({
+            m_error: null, m_notice: null, m_badParams: new Set(),
+            m_sel: null, m_custom: true,
+        });
         js_opMapEditor.fn_clearTemplatePreview();
-    };
+    }
 
     /** start a blank operation — roles and missions are added on the Map tab. */
-    const fn_createCustom = () => {
+    fn_createCustom(c_op, c_state) {
+        const me = this;
+        const { m_customName } = this.state;
         const c_name = m_customName.trim().toLowerCase();
         if (!C_RE_OP_NAME.test(c_name)) {
-            setError(fn_T('libCustomBadName',
-                'use letters, digits and _ ; start with a letter'));
-            setNotice(null);
+            this.setState({
+                m_error: fn_T('libCustomBadName',
+                    'use letters, digits and _ ; start with a letter'),
+                m_notice: null,
+            });
             return;
         }
         const fn_create = () => {
             const c_r = js_opStore.fn_dispatch({ type: 'newFromTemplate', name: c_name });
             if (c_r.ok !== true) {
-                setError(c_r.errors.map((e) => e.message).join('\n'));
-                setNotice(null);
+                me.setState({
+                    m_error: c_r.errors.map((e) => e.message).join('\n'),
+                    m_notice: null,
+                });
                 return;
             }
-            setError(null);
-            setNotice(fn_T('tplCreated', "new operation '{{id}}' created", { id: c_name }));
-            p_props.p_onSwitchTab?.('map');
+            me.setState({
+                m_error: null,
+                m_notice: fn_T('tplCreated', "new operation '{{id}}' created", { id: c_name }),
+            });
+            me.props.p_onSwitchTab?.('map');
         };
         if (c_op !== null && c_state.dirty === true) {
             fn_do_modal_confirmation(
@@ -706,29 +753,75 @@ export function ClssLibraryView(p_props) {
             return;
         }
         fn_create();
-    };
+    }
 
     /* ----------------------------- render ------------------------------- */
 
-    return (
+    render() {
+        const me = this;
+        const {
+            m_search, m_tag, m_fitsOnly, m_src, m_sel, m_params, m_badParams,
+            m_role, m_rows, m_userDocs, m_error, m_notice, m_cloudLoading,
+            m_saveOp, m_custom, m_customName,
+        } = this.state;
+        const c_state = js_opStore.fn_getSnapshot();
+        const c_op = c_state.op;
+
+        /** catalog = builtins + fetched user docs (rows without a doc yet show as stubs). */
+        const c_entries = this.fn_memoEntries(m_rows, m_userDocs);
+
+        const c_tags = this.fn_memoTags(c_entries);
+
+        const c_roles = Object.keys(c_op?.roles ?? {});
+        const c_selRole = m_role !== '' ? m_role
+            : (c_state.selection.role ?? m_sel?.tpl.role ?? c_roles[0] ?? '');
+        // MP-0139 — the fit badge evaluates against a REAL op role only: a
+        // template's suggested role may not exist yet ('patrol (new)') and
+        // letting it drive the verdict made cards flip fit/unfit a click late
+        const c_fitRole = c_roles.includes(c_selRole) ? c_selRole
+            : (c_roles.includes(c_state.selection.role ?? '') ? c_state.selection.role : c_roles[0] ?? '');
+        const c_fitTarget = fn_fitTarget(c_op, c_fitRole);
+
+        // MR-E2 — the saved fleet (null when none) and per-operation-template
+        // sheet + fit verdict, derived once per catalog/fleet change
+        const c_fleet = fn_savedFleet();
+        const c_opInfo = this.fn_memoOpInfo(c_entries, c_fleet);
+
+        const c_visible = c_entries.filter((e) => {
+            if (m_src === 'builtin' && e.source !== 'builtin') return false;
+            if (m_src === 'user' && e.source !== 'user') return false;
+            if (m_tag !== '' && !(e.tpl.tags ?? []).includes(m_tag)) return false;
+            if (fn_templateSearch(e.tpl, m_search) !== true) return false;
+            if (m_fitsOnly === true && e.tpl.kind === 'mission' && c_op !== null) {
+                const c_fit = fn_templateFits(e.tpl, c_fitTarget);
+                if (c_fit.fit !== true) return false;
+            }
+            return true;
+        });
+
+        /** param name -> body paths where its '{{name}}' sits (for error->field mapping). */
+        const c_paramPaths = (m_sel !== null ? fn_placeholderPaths(m_sel.tpl.body) : new Map());
+
+        return (
+
         <div data-role="library-view" className="mt-1" style={{ fontSize: '13px' }}>
-            <EventBridge eventName={js_event.EE_Mission_Loaded} onEvent={fn_onLoaded} />
+            <EventBridge eventName={js_event.EE_Mission_Loaded} onEvent={(p) => me.fn_onLoaded(p)} />
 
             {/* toolbar: search / tags / fit / source */}
             <div className="d-flex flex-wrap align-items-center gap-1 px-2" data-role="lib-toolbar">
                 <input type="text" className="form-control form-control-sm" style={{ width: '200px' }}
                     data-role="lib-search" placeholder={fn_T('libSearch', 'search templates…')}
                     title={fn_T('libSearchTip', 'id, title, description, tags')}
-                    value={m_search} onChange={(e) => setSearch(e.target.value)} />
+                    value={m_search} onChange={(e) => me.setState({ m_search: e.target.value })} />
                 <select className="form-select form-select-sm" style={{ width: 'auto' }}
                     data-role="lib-tag" value={m_tag} title={fn_T('libTagTip', 'filter by tag')}
-                    onChange={(e) => setTag(e.target.value)}>
+                    onChange={(e) => me.setState({ m_tag: e.target.value })}>
                     <option value="">{fn_T('libAllTags', 'all tags')}</option>
                     {c_tags.map((t) => <option key={'t' + t} value={t}>{t}</option>)}
                 </select>
                 <select className="form-select form-select-sm" style={{ width: 'auto' }}
                     data-role="lib-src" value={m_src} title={fn_T('libSrcTip', 'template source')}
-                    onChange={(e) => setSrc(e.target.value)}>
+                    onChange={(e) => me.setState({ m_src: e.target.value })}>
                     <option value="all">{fn_T('libSrcAll', 'all sources')}</option>
                     <option value="builtin">{fn_T('libSrcBuiltin', 'built-in')}</option>
                     <option value="user">{fn_T('libSrcUser', 'my templates')}</option>
@@ -736,19 +829,19 @@ export function ClssLibraryView(p_props) {
                 <label className="form-check-label ms-1 txt-theme-aware" style={{ fontSize: '12px' }}
                     title={fn_T('libFitTip', 'vehicle class + needs vs the selected role')}>
                     <input type="checkbox" className="form-check-input me-1" data-role="lib-fits"
-                        checked={m_fitsOnly} onChange={(e) => setFitsOnly(e.target.checked)} />
+                        checked={m_fitsOnly} onChange={(e) => me.setState({ m_fitsOnly: e.target.checked })} />
                     {fn_T('libFits', 'fits selected role')}
                 </label>
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0 ms-auto"
                     data-role="lib-refresh" title={fn_T('libRefreshTip', 'reload my cloud templates')}
-                    onClick={fn_refresh}
+                    onClick={() => me.fn_refresh()}
                     disabled={m_cloudLoading}>
                     {m_cloudLoading ? '…' : fn_T('libRefresh', 'Refresh')}
                 </button>
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
                     data-role="lib-save-op" disabled={c_op === null}
                     title={fn_T('libSaveOpTip', 'save the current operation as a template')}
-                    onClick={() => setSaveOp(true)}>
+                    onClick={() => me.setState({ m_saveOp: true })}>
                     {fn_T('libSaveOp', 'Save op as template')}
                 </button>
             </div>
@@ -756,8 +849,8 @@ export function ClssLibraryView(p_props) {
             {m_saveOp === true && c_op !== null && (
                 <ClssSaveTemplateDialog
                     p_kind="operation" p_body={c_op}
-                    p_onClose={() => setSaveOp(false)}
-                    p_onSaved={() => { setSaveOp(false); fn_refresh(); }} />)}
+                    p_onClose={() => me.setState({ m_saveOp: false })}
+                    p_onSaved={() => { me.setState({ m_saveOp: false }); me.fn_refresh(); }} />)}
 
             <div className="d-flex gap-2 mt-1" data-role="lib-body">
                 {/* catalog list */}
@@ -766,8 +859,8 @@ export function ClssLibraryView(p_props) {
                     <div className={'border rounded p-1 mb-1 ' + (m_custom ? 'border-info' : 'border-secondary')}
                         data-role="lib-custom" role="button" tabIndex={0}
                         style={{ cursor: 'pointer', fontSize: '12px' }}
-                        onClick={fn_selectCustom}
-                        onKeyDown={(ev) => { if (ev.key === 'Enter') fn_selectCustom(); }}>
+                        onClick={() => me.fn_selectCustom()}
+                        onKeyDown={(ev) => { if (ev.key === 'Enter') me.fn_selectCustom(); }}>
                         <strong className="txt-theme-aware">{fn_T('libCustomTitle', 'Custom operation')}</strong>
                         <div className="text-muted" style={{ fontSize: '11px' }}>
                             {fn_T('libCustomDesc', 'start blank and build your own')}</div>
@@ -791,8 +884,8 @@ export function ClssLibraryView(p_props) {
                                 data-role="lib-card" data-tpl={e.tpl.id} data-source={e.source}
                                 role="button" tabIndex={0}
                                 style={{ cursor: 'pointer', fontSize: '12px' }}
-                                onClick={() => fn_selectEntry(e)}
-                                onKeyDown={(ev) => { if (ev.key === 'Enter') fn_selectEntry(e); }}>
+                                onClick={() => me.fn_selectEntry(e)}
+                                onKeyDown={(ev) => { if (ev.key === 'Enter') me.fn_selectEntry(e); }}>
                                 <div className="d-flex align-items-center gap-1">
                                     <strong className="txt-theme-aware">{e.tpl.title}</strong>
                                     <span className={'badge ' + (e.tpl.kind === 'mission' ? 'bg-primary' : 'bg-purple text-light')}
@@ -847,7 +940,7 @@ export function ClssLibraryView(p_props) {
                             <span className="text-muted" style={{ width: '140px', fontSize: '11px' }}>
                                 {fn_T('libCustomName', 'Operation name')}</span>
                             <input type="text" className="form-control form-control-sm" data-role="lib-custom-name"
-                                value={m_customName} onChange={(e) => setCustomName(e.target.value)} />
+                                value={m_customName} onChange={(e) => me.setState({ m_customName: e.target.value })} />
                         </div>
                         {m_error !== null && (
                             <pre className="text-danger mt-1 mb-0" data-role="lib-error"
@@ -856,7 +949,7 @@ export function ClssLibraryView(p_props) {
                             <div className="text-success mt-1" data-role="lib-notice"
                                 style={{ fontSize: '12px' }}>{m_notice}</div>)}
                         <button type="button" className="btn btn-info btn-sm mt-2"
-                            data-role="lib-custom-create" onClick={fn_createCustom}>
+                            data-role="lib-custom-create" onClick={() => me.fn_createCustom(c_op, c_state)}>
                             {fn_T('libNewOp', 'New operation')}
                         </button>
                     </>) : m_sel === null ? (
@@ -878,8 +971,8 @@ export function ClssLibraryView(p_props) {
                                         <ClssParamField p_name={name} p_param={p}
                                             p_value={m_params[name]}
                                             p_invalid={m_badParams.has(name)}
-                                            p_onChange={fn_setParam}
-                                            p_onMapAction={fn_mapAction} />
+                                            p_onChange={(n, v) => me.fn_setParam(n, v)}
+                                            p_onMapAction={(a, n) => me.fn_mapAction(a, n, c_op)} />
                                     </div>))}
                             </div>)}
 
@@ -890,7 +983,7 @@ export function ClssLibraryView(p_props) {
                                     {fn_T('libIntoRole', 'into role')}</span>
                                 <select className="form-select form-select-sm" style={{ width: 'auto' }}
                                     data-role="lib-role" value={c_selRole}
-                                    onChange={(e) => setRole(e.target.value)}>
+                                    onChange={(e) => me.setState({ m_role: e.target.value })}>
                                     {c_roles.map((r) => <option key={'lr' + r} value={r}>{r}</option>)}
                                     {c_selRole !== '' && !c_roles.includes(c_selRole) && (
                                         <option value={c_selRole}>{c_selRole} ({fn_T('libNewRole', 'new')})</option>)}
@@ -907,7 +1000,7 @@ export function ClssLibraryView(p_props) {
                         <div className="mt-2 d-flex gap-1">
                             <button type="button" className="btn btn-info btn-sm"
                                 data-role="lib-insert"
-                                onClick={fn_insert}>
+                                onClick={() => me.fn_insert(c_op, c_state, c_selRole, c_paramPaths)}>
                                 {m_sel.tpl.kind === 'mission'
                                     ? fn_T('libInsert', 'Insert into role')
                                     : fn_T('libNewOp', 'New operation')}
@@ -916,7 +1009,7 @@ export function ClssLibraryView(p_props) {
                                 data-role="lib-preview"
                                 title={fn_T('tplPreviewMapTip',
                                     'ghost the instantiated template on the map — nothing is committed yet')}
-                                onClick={fn_preview}>
+                                onClick={() => me.fn_preview(c_op, c_selRole, c_paramPaths)}>
                                 {fn_T('tplPreviewMap', 'Preview on map')}
                             </button>
                         </div>
@@ -924,7 +1017,8 @@ export function ClssLibraryView(p_props) {
                 </div>
             </div>
         </div>
-    );
+        );
+    }
 }
 
 export default ClssLibraryView;

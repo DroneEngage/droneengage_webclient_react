@@ -12,11 +12,11 @@ import { createRoot } from 'react-dom/client';
 import '../../../js/i18n.js';
 import ClssCtrlObjectTrackerAIList, { fn_perceiveTargets } from '../jsc_ctrl_tracker_ai_list.jsx';
 
-// the panel reads unit fields through useUnitField — feed it from the
-// test fixture instead of the session store
-let mock_fields = {};
-jest.mock('../../../js/hooks/useUnitField.js', () => ({
-    useUnitField: (partyId, fieldPath) => mock_fields[fieldPath],
+// the panel reads unit fields off the unit object and re-renders via
+// subscribeUnitField — the store is stubbed, fixtures set the fields on
+// the unit directly
+jest.mock('../../../js/store/unitStore.js', () => ({
+    subscribeUnitField: () => () => {},
 }));
 
 // the sends would reach js_andruav_ws — stub the operator action layer
@@ -55,6 +55,7 @@ const FAKE_UNIT = {
     getPartyID: () => 'unit1',
     m_modules: { has_ai_recognition: true },
     m_tracker_ai: { m_active: false, m_detected: false },
+    m_Capabilities: RGB_IR_CAPS,
     m_Supervisor: { run: 'run-1' },
 };
 
@@ -102,15 +103,9 @@ describe('MP-0269 panel — one class list per member', () => {
     afterEach(() => {
         act(() => { root.unmount(); });
         container.remove();
-        mock_fields = {};
     });
 
     test('two members render two labelled groups of checkboxes', () => {
-        mock_fields = {
-            'm_tracker_ai.m_active': false,
-            'm_tracker_ai.m_detected': false,
-            'm_Capabilities': RGB_IR_CAPS,
-        };
         act(() => {
             root.render(<ClssCtrlObjectTrackerAIList p_unit={FAKE_UNIT} title="ai" className="" />);
         });
@@ -125,11 +120,6 @@ describe('MP-0269 panel — one class list per member', () => {
     });
 
     test('a checkbox sends perceive.configure to its own member only', () => {
-        mock_fields = {
-            'm_tracker_ai.m_active': true,
-            'm_tracker_ai.m_detected': false,
-            'm_Capabilities': RGB_IR_CAPS,
-        };
         const active_unit = {
             ...FAKE_UNIT,
             m_tracker_ai: { m_active: true, m_detected: false },

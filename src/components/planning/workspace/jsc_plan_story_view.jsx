@@ -20,10 +20,10 @@
  *   every message sharing the next timestamp) / speed pills 10x 60x
  *   120x / 'show what comes next' ghosts future arrows and bars.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React from 'react';
 
 import i18n from '../../../js/i18n.js';
-import { useOpStore } from '../../../js/hooks/useOpStore.js';
+import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
 import { fn_collabGraph } from '../../../js/core/mission/graph/collab';
 import { fn_predictTimeline } from '../../../js/core/mission/graph/predict';
@@ -214,58 +214,118 @@ const fn_mmss = (p_ms) => {
     return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
 
-export function ClssPlanStoryView() {
-    const c_state = useOpStore();
-    const c_op = c_state.op;
-    const c_findings = c_state.checks?.findings ?? [];
-    const [m_over, setOver] = useState({});   // CS-04b assumption overrides (key -> t_s)
-    const [m_promptCopied, setPromptCopied] = useState(false);
-    const c_model = useMemo(
-        () => (c_op === null ? null : fn_storyModel(c_op, c_findings, m_over)),
-        [c_op, c_findings, m_over]);
+export class ClssPlanStoryView extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_update: 0,
+            m_over: {},           // CS-04b assumption overrides (key -> t_s)
+            m_promptCopied: false,
+            m_cursor: 0,
+            m_playing: false,
+            m_speed: 10,
+            m_ghost: true,
+            m_sel: null,
+            m_selActor: null,
+        };
+        this.m_flag_mounted = false;
+        this.m_opUnsub = null;
+        this.m_raf = 0;
+        this.m_last = 0;
+        this.m_prevOp = undefined;
+        this.m_prevPlayKey = '';
+        this.m_endMs = 0;
+    }
 
-    const [m_cursor, setCursor] = useState(0);
-    const [m_playing, setPlaying] = useState(false);
-    const [m_speed, setSpeed] = useState(10);
-    const [m_ghost, setGhost] = useState(true);
-    const [m_sel, setSel] = useState(null);
-    const [m_selActor, setSelActor] = useState(null);
-    const m_raf = useRef(0);
-    const m_last = useRef(0);
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        const me = this;
+        this.m_opUnsub = js_opStore.fn_subscribe(() => {
+            if (me.m_flag_mounted === false) return;
+            me.setState(prevState => ({ m_update: prevState.m_update + 1 }));
+        });
+    }
 
-    /* a new document drops the playback + override state */
-    useEffect(() => {
-        setCursor(0); setSel(null); setSelActor(null); setOver({}); setPlaying(false);
-    }, [c_op]);
-
-    const c_endMs = c_model === null ? 0
-        : Math.max(1000,
-            Math.round(((c_model.pred.t_end_nom_s ?? c_model.pred.t_end_worst_s ?? 60) + 5) * 1000),
-            ...Object.values(c_model.times).filter((t) => typeof t === 'number'));
-
-    /* the play loop — rAF advances the cursor at the chosen speed */
-    useEffect(() => {
-        if (m_playing !== true) return undefined;
-        const step = (now) => {
-            if (m_last.current === 0) m_last.current = now;
-            const dt = now - m_last.current;
-            m_last.current = now;
-            setCursor((c) => {
-                const n = c + dt * m_speed;
-                if (n >= c_endMs) { setPlaying(false); return c_endMs; }
-                return n;
+    componentDidUpdate() {
+        /* a new document drops the playback + override state */
+        const c_op = js_opStore.fn_getSnapshot().op;
+        if (c_op !== this.m_prevOp) {
+            this.m_prevOp = c_op;
+            this.setState({
+                m_cursor: 0, m_sel: null, m_selActor: null, m_over: {}, m_playing: false,
             });
-            m_raf.current = requestAnimationFrame(step);
-        };
-        m_last.current = 0;
-        m_raf.current = requestAnimationFrame(step);
-        return () => {
-            if (m_raf.current !== 0) cancelAnimationFrame(m_raf.current);
-            m_raf.current = 0;
-        };
-    }, [m_playing, m_speed, c_endMs]);
+            return;
+        }
+        /* the play loop — rAF advances the cursor at the chosen speed;
+         * restart it when play/speed/end changed */
+        const c_key = `${this.state.m_playing === true}|${this.state.m_speed}|${this.m_endMs}`;
+        if (c_key !== this.m_prevPlayKey) {
+            this.m_prevPlayKey = c_key;
+            this.fn_stopPlay();
+            if (this.state.m_playing === true) this.fn_startPlay();
+        }
+    }
 
-    if (c_op === null) {
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        if (this.m_opUnsub !== null) {
+            this.m_opUnsub();
+            this.m_opUnsub = null;
+        }
+        this.fn_stopPlay();
+    }
+
+    fn_startPlay() {
+        const me = this;
+        const step = (now) => {
+            if (me.m_last === 0) me.m_last = now;
+            const dt = now - me.m_last;
+            me.m_last = now;
+            me.setState((c) => {
+                const n = c.m_cursor + dt * me.state.m_speed;
+                if (n >= me.m_endMs) return { m_cursor: me.m_endMs, m_playing: false };
+                return { m_cursor: n };
+            });
+            me.m_raf = requestAnimationFrame(step);
+        };
+        this.m_last = 0;
+        this.m_raf = requestAnimationFrame(step);
+    }
+
+    fn_stopPlay() {
+        if (this.m_raf !== 0) {
+            cancelAnimationFrame(this.m_raf);
+            this.m_raf = 0;
+        }
+    }
+
+    fn_seek(t) {
+        this.setState({
+            m_playing: false,
+            m_cursor: Math.max(0, Math.min(this.m_endMs, t)),
+        });
+    }
+
+    render() {
+        const me = this;
+        const { m_over, m_promptCopied, m_cursor, m_playing, m_speed, m_ghost, m_sel, m_selActor } = this.state;
+        const c_state = js_opStore.fn_getSnapshot();
+        const c_op = c_state.op;
+        const c_findings = c_state.checks?.findings ?? [];
+        const c_model = (c_op === null ? null : fn_storyModel(c_op, c_findings, m_over));
+
+        const c_endMs = c_model === null ? 0
+            : Math.max(1000,
+                Math.round(((c_model.pred.t_end_nom_s ?? c_model.pred.t_end_worst_s ?? 60) + 5) * 1000),
+                ...Object.values(c_model.times).filter((t) => typeof t === 'number'));
+        this.m_endMs = c_endMs;
+
+        const setPromptCopied = (v) => me.setState({ m_promptCopied: v });
+        const setSpeed = (v) => me.setState({ m_speed: v });
+        const setGhost = (v) => me.setState({ m_ghost: v });
+        const setOver = (fn) => me.setState((o) => ({ m_over: fn(o.m_over) }));
+
+        if (c_op === null) {
         return (<div className="psv" data-role="plan-story-view">
             <p className="text-muted css_margin_top_small">
                 {fn_T('storyNoOp', 'load an operation to see its storyboard')}
@@ -284,24 +344,19 @@ export function ClssPlanStoryView() {
 
     /* ---- playback ---------------------------------------------------- */
 
-    const fn_seek = (t) => {
-        setPlaying(false);
-        setCursor(Math.max(0, Math.min(c_endMs, t)));
-    };
     const fn_step = () => {
         const n = groups.find((t) => t > m_cursor + 0.5);
-        fn_seek(n ?? c_endMs);
+        me.fn_seek(n ?? c_endMs);
     };
     const fn_prev = () => {
         const prev = [...groups].reverse().find((t) => t < m_cursor - 0.5);
-        fn_seek(prev ?? 0);
+        me.fn_seek(prev ?? 0);
     };
     const fn_select = (id) => {
         const next = id === m_sel ? null : id;
-        setSel(next);
-        setSelActor(null);
+        me.setState({ m_sel: next, m_selActor: null });
         const t = times[id];
-        if (next !== null && typeof t === 'number') fn_seek(t);
+        if (next !== null && typeof t === 'number') me.fn_seek(t);
     };
 
     /* ---- timeline geometry -------------------------------------------- */
@@ -424,15 +479,15 @@ export function ClssPlanStoryView() {
                     {fn_aiHelp(m_promptCopied, setPromptCopied)}
                 </div>
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
-                    data-role="psv-restart" onClick={() => fn_seek(0)}>
+                    data-role="psv-restart" onClick={() => me.fn_seek(0)}>
                     {fn_T('storyRestart', 'Restart')}</button>
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="psv-prev" onClick={fn_prev}>
                     {fn_T('storyPrev', 'Prev')}</button>
                 <button type="button" className="btn btn-outline-info btn-sm py-0"
                     data-role="psv-play" onClick={() => {
-                        if (m_playing !== true && m_cursor >= c_endMs) setCursor(0);
-                        setPlaying(!m_playing);
+                        if (m_playing !== true && m_cursor >= c_endMs) me.setState({ m_cursor: 0 });
+                        me.setState({ m_playing: !m_playing });
                     }}>
                     {m_playing ? fn_T('storyPause', 'Pause') : fn_T('storyPlay', 'Play')}</button>
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
@@ -516,7 +571,7 @@ export function ClssPlanStoryView() {
                     </svg>
                     <input type="range" className="psv-scrub" data-role="psv-scrub"
                         min={0} max={c_endMs} step={250} value={Math.round(m_cursor)}
-                        onChange={(e) => fn_seek(Number(e.target.value))} />
+                        onChange={(e) => me.fn_seek(Number(e.target.value))} />
                     {/* read-only assumptions */}
                     {pred.assumed.length > 0 && (
                         <div className="psv-assump" data-role="psv-assump">
@@ -547,7 +602,7 @@ export function ClssPlanStoryView() {
                         p_cursor={m_cursor} p_showFuture={m_ghost}
                         p_selected={m_sel} fn_onSelect={fn_select}
                         p_actorSel={m_selActor}
-                        fn_onActorSelect={(id) => { setSelActor(id); setSel(null); }}
+                        fn_onActorSelect={(id) => { me.setState({ m_selActor: id, m_sel: null }); }}
                         p_flags={flags}
                         p_export={`collab-${collab.op || 'op'}`} />
                 </div>
@@ -576,6 +631,7 @@ export function ClssPlanStoryView() {
                 </div>
             </div>
         </div>);
+    }
 }
 
 export default ClssPlanStoryView;

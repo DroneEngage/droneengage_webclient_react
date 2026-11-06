@@ -129,6 +129,9 @@ class ClssCtrlUDPPoxyTelemetry extends React.Component {
 
   fn_startTelemetry(p_andruavUnit) {
     if (p_andruavUnit == null) return;
+    // Same pair the phone's ENABLE TELEMETRY sends: START opens the UDP
+    // proxy pair, RESUME unpauses the stream.
+    js_session.fn_getAndruavFacade().API_startTelemetry(p_andruavUnit);
     js_session.fn_getAndruavFacade().API_resumeTelemetry(p_andruavUnit);
     js_session.fn_getAndruavFacade().API_requestUdpProxyStatus(p_andruavUnit);
   }
@@ -284,6 +287,14 @@ class ClssCtrlUDPPoxyTelemetry extends React.Component {
       v_udp_data.push(
         <div key={v_andruavUnit.getPartyID() + 'refresh'} className="col-12 padding_zero css_user_select_text">
           <div className="css_margin_zero user-select-none">
+            <p
+              id="udp_enable"
+              className="bg-success cursor_hand rounded-3 textunit_att_btn text-center user-select-none"
+              title={t('udpProxyTelemetry:enableTitle')}
+              onClick={() => this.fn_startTelemetry(v_andruavUnit)}
+            >
+              {t('udpProxyTelemetry:udpEnable')}
+            </p>
             <p
               id="udp_get"
               className="bg-warning cursor_hand rounded-3 textunit_att_btn text-center user-select-none txt-theme-aware"

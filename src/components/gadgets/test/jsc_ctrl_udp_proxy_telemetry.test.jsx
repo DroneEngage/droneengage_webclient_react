@@ -12,11 +12,11 @@ import { createRoot } from 'react-dom/client';
 import '../../../js/i18n.js';
 import ClssCtrlUDPPoxyTelemetry from '../jsc_ctrl_udp_proxy_telemetry.jsx';
 
-// the control reads unit fields through useUnitField — feed it from the
-// test fixture instead of the session store
-let mock_fields = {};
-jest.mock('../../../js/hooks/useUnitField.js', () => ({
-    useUnitField: (partyId, fieldPath) => mock_fields[fieldPath],
+// the control reads unit fields off the unit object and re-renders via
+// subscribeUnitField — the store is stubbed, fixtures set the fields on
+// the unit directly
+jest.mock('../../../js/store/unitStore.js', () => ({
+    subscribeUnitField: () => () => {},
 }));
 jest.mock('../../../js/hooks/useEventSubscription.js', () => ({
     useEventSubscription: () => {},
@@ -48,30 +48,32 @@ jest.mock('../../../js/config/js_siteConfig.js', () => ({
     },
 }));
 
-const UNIT = {
-    getPartyID: () => 'unit1',
-    m_Telemetry: {
-        m_udpProxy_active: true,
-        m_udpProxy_ip: '1.2.3.4',
-        m_udpProxy_port: 50051,
-        m_udpProxy_paused: false,
-        m_telemetry_level: 0,
-        m_telemetry_auto_level: null,
-    },
-};
+function fn_unit() {
+    return {
+        getPartyID: () => 'unit1',
+        m_Telemetry: {
+            m_udpProxy_active: true,
+            m_udpProxy_ip: '1.2.3.4',
+            m_udpProxy_port: 50051,
+            m_udpProxy_paused: false,
+            m_telemetry_level: 0,
+            m_telemetry_auto_level: null,
+        },
+    };
+}
 
-function fn_render() {
+function fn_render(p_unit) {
+    const unit = p_unit || fn_unit();
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     act(() => {
-        root.render(<ClssCtrlUDPPoxyTelemetry p_unit={UNIT} />);
+        root.render(<ClssCtrlUDPPoxyTelemetry p_unit={unit} />);
     });
-    return { container, root };
+    return { container, root, unit };
 }
 
 beforeEach(() => {
-    mock_fields = {};
     mock_sent.length = 0;
     mock_can_control = true;
     mock_reject_longer = 600;
@@ -81,8 +83,9 @@ beforeEach(() => {
 const ATTEMPT = { ip: '10.0.0.9', port: 50000, others: 0, until_ms: Date.now() + 15000 };
 
 function fn_with_attempt(p_fields) {
-    mock_fields['m_Telemetry.m_udpProxy_gcs_attempt'] = Object.assign({}, ATTEMPT, p_fields);
-    return fn_render();
+    const unit = fn_unit();
+    unit.m_Telemetry.m_udpProxy_gcs_attempt = Object.assign({}, ATTEMPT, p_fields);
+    return fn_render(unit);
 }
 
 function fn_click(p_el) {
@@ -92,10 +95,7 @@ function fn_click(p_el) {
 }
 
 test('a waiting attempt shows a flickering badge with the source IP', () => {
-    mock_fields['m_Telemetry.m_udpProxy_gcs_attempt'] = {
-        ip: '10.0.0.9', port: 50000, others: 0, until_ms: Date.now() + 15000,
-    };
-    const { container } = fn_render();
+    const { container } = fn_with_attempt();
     const badge = container.querySelector('#udpproxy_gcs_attempt');
     expect(badge).not.toBeNull();
     expect(badge.className).toContain('blink_alert');
@@ -104,25 +104,20 @@ test('a waiting attempt shows a flickering badge with the source IP', () => {
 });
 
 test("'+N more' shows when others is above 0", () => {
-    mock_fields['m_Telemetry.m_udpProxy_gcs_attempt'] = {
-        ip: '10.0.0.9', port: 50000, others: 3, until_ms: Date.now() + 15000,
-    };
-    const { container } = fn_render();
+    const { container } = fn_with_attempt({ others: 3 });
     const badge = container.querySelector('#udpproxy_gcs_attempt');
     expect(badge).not.toBeNull();
     expect(badge.textContent).toContain('+3');
 });
 
 test('no badge when the request was answered elsewhere or expired', () => {
-    mock_fields['m_Telemetry.m_udpProxy_gcs_attempt'] = null;
-    let r = fn_render();
+    const unit = fn_unit();
+    unit.m_Telemetry.m_udpProxy_gcs_attempt = null;
+    let r = fn_render(unit);
     expect(r.container.querySelector('#udpproxy_gcs_attempt')).toBeNull();
     r.root.unmount();
 
-    mock_fields['m_Telemetry.m_udpProxy_gcs_attempt'] = {
-        ip: '10.0.0.9', port: 50000, others: 0, until_ms: Date.now() - 1000,
-    };
-    r = fn_render();
+    r = fn_with_attempt({ until_ms: Date.now() - 1000 });
     expect(r.container.querySelector('#udpproxy_gcs_attempt')).toBeNull();
     r.root.unmount();
 });
@@ -134,10 +129,7 @@ test('the control asks the relay with 9021 act query on mount', () => {
 
 test('a user without control permission sees no badge', () => {
     mock_can_control = false;
-    mock_fields['m_Telemetry.m_udpProxy_gcs_attempt'] = {
-        ip: '10.0.0.9', port: 50000, others: 0, until_ms: Date.now() + 15000,
-    };
-    const { container } = fn_render();
+    const { container } = fn_with_attempt();
     expect(container.querySelector('#udpproxy_gcs_attempt')).toBeNull();
 });
 
@@ -181,8 +173,9 @@ test('the countdown shows while a request waits, and no seconds next to the chec
 });
 
 test('a refused reply shows a visible message', () => {
-    mock_fields['m_Telemetry.m_udpProxy_peer_error'] = 'relay_unavailable';
-    const { container } = fn_render();
+    const unit = fn_unit();
+    unit.m_Telemetry.m_udpProxy_peer_error = 'relay_unavailable';
+    const { container } = fn_render(unit);
     const err = container.querySelector('#udpproxy_gcs_error');
     expect(err).not.toBeNull();
     expect(err.textContent).toContain('relay_unavailable');
@@ -191,8 +184,9 @@ test('a refused reply shows a visible message', () => {
 // --- GL-0113: auto-switch notice, Kick, Change port -------------------
 
 test('an idle takeover shows a badge naming the new source and a Kick button', () => {
-    mock_fields['m_Telemetry.m_udpProxy_gcs_switched'] = { ip: '10.5.5.5', port: 14550, reason: 'idle' };
-    const { container } = fn_render();
+    const unit = fn_unit();
+    unit.m_Telemetry.m_udpProxy_gcs_switched = { ip: '10.5.5.5', port: 14550, reason: 'idle' };
+    const { container } = fn_render(unit);
     const badge = container.querySelector('#udpproxy_gcs_idle_badge');
     expect(badge).not.toBeNull();
     expect(badge.textContent).toContain('10.5.5.5');
@@ -201,8 +195,9 @@ test('an idle takeover shows a badge naming the new source and a Kick button', (
 });
 
 test('a same_ip switch shows only in the details, without a flicker', () => {
-    mock_fields['m_Telemetry.m_udpProxy_gcs_switched'] = { ip: '10.5.5.5', port: 14551, reason: 'same_ip' };
-    const { container } = fn_render();
+    const unit = fn_unit();
+    unit.m_Telemetry.m_udpProxy_gcs_switched = { ip: '10.5.5.5', port: 14551, reason: 'same_ip' };
+    const { container } = fn_render(unit);
     const detail = container.querySelector('#udpproxy_gcs_sameip');
     expect(detail).not.toBeNull();
     expect(detail.className).not.toContain('blink');
@@ -210,8 +205,9 @@ test('a same_ip switch shows only in the details, without a flicker', () => {
 });
 
 test('Kick sends 9021 kick, and a following gcs_switched updates the control', () => {
-    mock_fields['m_Telemetry.m_udpProxy_gcs_switched'] = { ip: '10.5.5.5', port: 14550, reason: 'idle' };
-    const { container, root } = fn_render();
+    const unit = fn_unit();
+    unit.m_Telemetry.m_udpProxy_gcs_switched = { ip: '10.5.5.5', port: 14550, reason: 'idle' };
+    const { container, root } = fn_render(unit);
     fn_click(container.querySelector('#udpproxy_gcs_kick'));
     const kick = mock_sent.find((s) => s.act === 'kick');
     expect(kick).toBeTruthy();
@@ -220,23 +216,25 @@ test('Kick sends 9021 kick, and a following gcs_switched updates the control', (
     // the relay answers with gcs_switched 'kicked': the loud badge is
     // replaced by the details line
     act(() => {
-        mock_fields['m_Telemetry.m_udpProxy_gcs_switched'] = { ip: '10.5.5.5', port: 14550, reason: 'kicked' };
-        root.render(<ClssCtrlUDPPoxyTelemetry p_unit={UNIT} />);
+        unit.m_Telemetry.m_udpProxy_gcs_switched = { ip: '10.5.5.5', port: 14550, reason: 'kicked' };
+        root.render(<ClssCtrlUDPPoxyTelemetry p_unit={unit} />);
     });
     expect(container.querySelector('#udpproxy_gcs_idle_badge')).toBeNull();
 });
 
 test('Kick sends the configured value with reject longer ticked', () => {
-    mock_fields['m_Telemetry.m_udpProxy_gcs_switched'] = { ip: '10.5.5.5', port: 14550, reason: 'idle' };
-    const { container } = fn_render();
+    const unit = fn_unit();
+    unit.m_Telemetry.m_udpProxy_gcs_switched = { ip: '10.5.5.5', port: 14550, reason: 'idle' };
+    const { container } = fn_render(unit);
     fn_click(container.querySelector('#udpproxy_gcs_kick_longer'));
     fn_click(container.querySelector('#udpproxy_gcs_kick'));
     expect(mock_sent.find((s) => s.act === 'kick').extra.secs).toBe(600);
 });
 
 test('the control shows the current GCS ip and port', () => {
-    mock_fields['m_Telemetry.m_udpProxy_pinned'] = { ip: '10.6.6.6', port: 14550 };
-    const { container } = fn_render();
+    const unit = fn_unit();
+    unit.m_Telemetry.m_udpProxy_pinned = { ip: '10.6.6.6', port: 14550 };
+    const { container } = fn_render(unit);
     expect(container.querySelector('#udpproxy_gcs_pinned').textContent).toContain('10.6.6.6');
     expect(container.querySelector('#udpproxy_gcs_pinned').textContent).toContain('14550');
 });
@@ -246,8 +244,9 @@ test('Change port asks for confirmation, sends change_port, and shows the new po
     globalThis.confirm = confirm_mock;
     // the control still shows the pre-move port - the new one only
     // arrives with the 'changed' message after the click
-    mock_fields['m_Telemetry.m_udpProxy_socket2'] = { address: 'relay.test', port: 47000 };
-    const { container, root } = fn_render();
+    const unit = fn_unit();
+    unit.m_Telemetry.m_udpProxy_socket2 = { address: 'relay.test', port: 47000 };
+    const { container, root } = fn_render(unit);
     expect(container.querySelector('#udpproxy_socket2_port').textContent).toContain('47000');
     fn_click(container.querySelector('#udpproxy_gcs_change_port'));
     expect(confirm_mock).toHaveBeenCalled();
@@ -255,8 +254,8 @@ test('Change port asks for confirmation, sends change_port, and shows the new po
 
     // the relay answers with 'changed': socket2 now carries the new port
     act(() => {
-        mock_fields['m_Telemetry.m_udpProxy_socket2'] = { address: 'relay.test', port: 48001 };
-        root.render(<ClssCtrlUDPPoxyTelemetry p_unit={UNIT} />);
+        unit.m_Telemetry.m_udpProxy_socket2 = { address: 'relay.test', port: 48001 };
+        root.render(<ClssCtrlUDPPoxyTelemetry p_unit={unit} />);
     });
     expect(container.querySelector('#udpproxy_socket2_port').textContent).toContain('48001');
     expect(container.querySelector('#udpproxy_socket2_port').textContent).not.toContain('47000');

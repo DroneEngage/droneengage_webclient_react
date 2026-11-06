@@ -24,7 +24,7 @@
  * Pure helpers and a function component — store/DOM access lives in
  * the mounting timeline.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React from 'react';
 
 import i18n from '../../../js/i18n.js';
 import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
@@ -492,73 +492,89 @@ function fn_unitLabel(p_unit) {
     return js_fleetRoster.fn_unitName(p_unit);
 }
 
-export function ClssRunStory(p_props) {
-    const [m_unit, fn_setUnit] = useState('');
-    const [m_kind, fn_setKind] = useState('');
-    const [m_text, fn_setText] = useState('');
-    const [m_jump, fn_setJump] = useState(null);   // node id flash-jumped
-    const m_listRef = useRef(null);
-    const m_jumpTimer = useRef(null);
-    const m_atBottom = useRef(true);
+export class ClssRunStory extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = {
+            m_unit: '',
+            m_kind: '',
+            m_text: '',
+            m_jump: null,   // node id flash-jumped
+        };
+        this.m_listRef = React.createRef();
+        this.m_jumpTimer = null;
+        this.m_atBottom = true;
+        this.m_prevGraph = undefined;
+    }
 
-    const c_graph = p_props.p_graph ?? null;
-    const c_beats = useMemo(() => fn_storyBeats(c_graph), [c_graph]);
-    const c_units = useMemo(() => {
-        const c_s = new Set();
-        for (const b of c_beats) if (b.unit !== '' && b.unit !== '?') c_s.add(b.unit);
-        return [...c_s].sort();
-    }, [c_beats]);
-    const c_kinds = useMemo(() => {
-        const c_s = new Set();
-        for (const b of c_beats) c_s.add(b.kind);
-        return [...c_s].sort();
-    }, [c_beats]);
-
-    const c_needle = m_text.trim().toLowerCase();
-    const c_filtered = c_beats.filter((b) =>
-        (m_unit === '' || b.unit === m_unit) &&
-        (m_kind === '' || b.kind === m_kind) &&
-        (c_needle === '' ||
-            fn_storyBeatText(b).toLowerCase().indexOf(c_needle) >= 0));
-
-    // live mode follows the tail of the story while the operator has
-    // not scrolled up
-    useEffect(() => {
-        const c_el = m_listRef.current;
-        if (c_el !== null && m_atBottom.current === true) {
+    componentDidUpdate() {
+        // live mode follows the tail of the story while the operator has
+        // not scrolled up (equivalent to the old effect on c_beats)
+        const c_el = this.m_listRef.current;
+        if (c_el !== null && this.m_atBottom === true) {
             c_el.scrollTop = c_el.scrollHeight;
         }
-    }, [c_beats]);
-    useEffect(() => () => {
-        if (m_jumpTimer.current !== null) clearTimeout(m_jumpTimer.current);
-    }, []);
+    }
 
-    const fn_jump = (p_id) => {
-        const c_el = m_listRef.current;
+    componentWillUnmount() {
+        if (this.m_jumpTimer !== null) {
+            clearTimeout(this.m_jumpTimer);
+            this.m_jumpTimer = null;
+        }
+    }
+
+    fn_jump(p_id) {
+        const c_el = this.m_listRef.current;
         if (c_el === null) return;
         const c_t = c_el.querySelector(`[data-node="${p_id}"]`);
         if (c_t === null) return;
-        m_atBottom.current = false;
+        this.m_atBottom = false;
         if (typeof c_t.scrollIntoView === 'function') {
             c_t.scrollIntoView({ block: 'nearest' });
         }
-        fn_setJump(p_id);
-        if (m_jumpTimer.current !== null) clearTimeout(m_jumpTimer.current);
-        m_jumpTimer.current = setTimeout(() => {
-            m_jumpTimer.current = null;
-            fn_setJump(null);
+        this.setState({ m_jump: p_id });
+        if (this.m_jumpTimer !== null) clearTimeout(this.m_jumpTimer);
+        const me = this;
+        this.m_jumpTimer = setTimeout(() => {
+            me.m_jumpTimer = null;
+            me.setState({ m_jump: null });
         }, 1400);
-    };
+    }
 
-    const fn_onBeat = (p_b) => {
-        if (typeof p_props.p_onSeek === 'function') p_props.p_onSeek(p_b.t_ms);
-        if (typeof p_props.p_onFlashUnit === 'function' &&
+    fn_onBeat(p_b) {
+        if (typeof this.props.p_onSeek === 'function') this.props.p_onSeek(p_b.t_ms);
+        if (typeof this.props.p_onFlashUnit === 'function' &&
             p_b.unit !== '' && p_b.unit !== '?') {
-            p_props.p_onFlashUnit(p_b.unit);
+            this.props.p_onFlashUnit(p_b.unit);
         }
-    };
+    }
 
-    return (
+    render() {
+        const me = this;
+        const p_props = this.props;
+        const { m_unit, m_kind, m_text, m_jump } = this.state;
+
+        const c_graph = p_props.p_graph ?? null;
+        const c_beats = fn_storyBeats(c_graph);
+        const c_units = (() => {
+            const c_s = new Set();
+            for (const b of c_beats) if (b.unit !== '' && b.unit !== '?') c_s.add(b.unit);
+            return [...c_s].sort();
+        })();
+        const c_kinds = (() => {
+            const c_s = new Set();
+            for (const b of c_beats) c_s.add(b.kind);
+            return [...c_s].sort();
+        })();
+
+        const c_needle = m_text.trim().toLowerCase();
+        const c_filtered = c_beats.filter((b) =>
+            (m_unit === '' || b.unit === m_unit) &&
+            (m_kind === '' || b.kind === m_kind) &&
+            (c_needle === '' ||
+                fn_storyBeatText(b).toLowerCase().indexOf(c_needle) >= 0));
+
+        return (
         <div className="border rounded mb-2" data-role="run-story">
             <div className="d-flex align-items-center gap-1 p-1 border-bottom"
                 data-role="run-story-bar" role="toolbar"
@@ -567,7 +583,7 @@ export function ClssRunStory(p_props) {
                 <select className="form-select form-select-sm w-auto py-0"
                     data-role="run-story-unit" value={m_unit}
                     aria-label={fn_T('runStoryUnit', 'unit')}
-                    onChange={(e) => fn_setUnit(e.target.value)}>
+                    onChange={(e) => me.setState({ m_unit: e.target.value })}>
                     <option value="">{fn_T('runStoryUnitAll', '(all units)')}</option>
                     {c_units.map((u) => (
                         <option key={u} value={u}>{fn_unitLabel(u)}</option>))}
@@ -575,7 +591,7 @@ export function ClssRunStory(p_props) {
                 <select className="form-select form-select-sm w-auto py-0"
                     data-role="run-story-kind" value={m_kind}
                     aria-label={fn_T('runStoryKind', 'kind')}
-                    onChange={(e) => fn_setKind(e.target.value)}>
+                    onChange={(e) => me.setState({ m_kind: e.target.value })}>
                     <option value="">{fn_T('runStoryKindAll', '(all kinds)')}</option>
                     {c_kinds.map((k) => (
                         <option key={k} value={k}>{C_KIND_LABEL[k] ?? k}</option>))}
@@ -585,17 +601,17 @@ export function ClssRunStory(p_props) {
                     placeholder={fn_T('runStoryFilter', 'filter…')}
                     aria-label={fn_T('runStoryFilter', 'filter…')}
                     style={{ maxWidth: 160 }}
-                    onChange={(e) => fn_setText(e.target.value)} />
+                    onChange={(e) => me.setState({ m_text: e.target.value })} />
                 <span className="text-muted ms-auto" data-role="run-story-count"
                     style={{ fontSize: '11px' }}>
                     {c_filtered.length}/{c_beats.length}
                 </span>
             </div>
-            <div ref={m_listRef} className="de-run-story-beats"
+            <div ref={this.m_listRef} className="de-run-story-beats"
                 data-role="run-story-beats"
                 onScroll={(e) => {
                     const c_el = e.currentTarget;
-                    m_atBottom.current =
+                    me.m_atBottom =
                         c_el.scrollTop + c_el.clientHeight >= c_el.scrollHeight - 24;
                 }}>
                 {c_filtered.length === 0 && (
@@ -611,8 +627,8 @@ export function ClssRunStory(p_props) {
                             (m_jump === b.key ? ' de-run-story-jump' : '')}
                         title={b.title}
                         role="button" tabIndex={0}
-                        onClick={() => fn_onBeat(b)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') fn_onBeat(b); }}>
+                        onClick={() => me.fn_onBeat(b)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') me.fn_onBeat(b); }}>
                         <span className="text-muted me-1">{fn_storyClockText(b.t_ms)}</span>
                         <span className="me-1">{fn_unitLabel(b.unit)}</span>
                         {b.parts.map((p, i) => (p.link !== undefined) ? (
@@ -621,7 +637,7 @@ export function ClssRunStory(p_props) {
                                     (p.grey === true ? ' de-run-story-link-grey' : '')}
                                 data-role="run-beat-link" data-target={p.link}
                                 title={`${fn_T('runStoryJump', 'jump to')}: ${p.link}`}
-                                onClick={(e) => { e.stopPropagation(); fn_jump(p.link); }}>
+                                onClick={(e) => { e.stopPropagation(); me.fn_jump(p.link); }}>
                                 {p.text}
                             </button>
                         ) : (
@@ -632,7 +648,8 @@ export function ClssRunStory(p_props) {
                     </div>))}
             </div>
         </div>
-    );
+        );
+    }
 }
 
 export default ClssRunStory;

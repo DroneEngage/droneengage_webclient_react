@@ -42,6 +42,16 @@ import { js_map3d } from '../js/maps/js_map3d.js';
 
 fn_ensureVendorCSS(VENDOR_CSS.leaflet.id, VENDOR_CSS.leaflet.href);
 
+/** Copies every notification line of #message_notification to the
+ *  clipboard - the bar's text is not selectable. */
+function fn_copyNotifications() {
+  const el = document.getElementById('message_notification');
+  if (!el) return;
+  const text = Array.from(el.querySelectorAll('div'))
+      .map(d => d.textContent).join('\n');
+  navigator.clipboard.writeText(text);
+}
+
 // the map/panel split — dragged by #row_split, remembered per browser.
 // Only meaningful at >=992px where css_mainbody is a side-by-side flex
 // row; below that the rows stack and the splitter is hidden by CSS.
@@ -196,6 +206,7 @@ const Home = () => {
           <div id="row_1_1" className="row margin_zero">
             <div id="displays" className="container-fluid text-center">
               <div className="monitorview" id="message_notification" style={{ display: 'none' }}>
+                <button type="button" title="Copy all notifications" className="btn btn-secondary btn-sm css_float_right m-1" onClick={fn_copyNotifications}>Copy</button>
                 &nbsp;
               </div>
               <div id="div_cmp_hud"></div>
