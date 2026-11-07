@@ -6,14 +6,25 @@ const DEFAULT_BOOTSTRAP_CSS = '/css/bootstrap.min.css';
 const THEME_CSS_ID = 'theme-bootstrap-css';
 const THEME_CSS_ID_PENDING = 'theme-bootstrap-css-pending';
 
+// Themes whose Bootswatch palette is dark. Bootstrap 5.3 keeps the real
+// dark-scheme variables (--bs-emphasis-color, secondary/tertiary colours,
+// subtle backgrounds, border colours) inside a [data-bs-theme=dark] block,
+// so loading a dark theme without the attribute leaves them at light-scheme
+// values - muted/dark text on dark surfaces. 'default' counts as dark: the
+// app ships its own dark :root palette in css_styles.css.
+const DARK_THEMES = new Set(['default', 'cyborg', 'darkly', 'slate', 'solar', 'superhero', 'vapor']);
+
 /**
- * Applies a theme-specific class to the document body.
- * This allows CSS rules to target specific themes for custom overrides.
+ * Applies a theme-specific class to the document body and the matching
+ * data-bs-theme colour scheme on <html> so the theme's own dark block
+ * activates.
  * @param {string} themeId - The theme identifier (e.g., 'cyborg', 'darkly')
  */
 const applyThemeClass = (themeId) => {
   // Safety check: ensure we're in a browser environment with DOM access
   if (!document || !document.body) return;
+
+  document.documentElement.setAttribute('data-bs-theme', DARK_THEMES.has(themeId) ? 'dark' : 'light');
 
   // Collect all existing theme classes from the body element
   const classesToRemove = [];

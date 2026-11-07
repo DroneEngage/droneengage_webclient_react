@@ -880,6 +880,25 @@ padding-left: 5px
 	z-index: 1000 !important;
 }
 
+/* data-bs-theme=dark is set on <html> by js_theme_utils.js for dark themes.
+   The :root palette above keeps --bs-emphasis-color at the light-scheme
+   #000 and, being later in the cascade, beats every theme file's own
+   [data-bs-theme=dark] block - so the emphasis override is declared here
+   for every dark theme. */
+[data-bs-theme=dark] {
+  --bs-emphasis-color: #fff;
+  --bs-emphasis-color-rgb: 255, 255, 255;
+}
+
+/* Card-header titles follow the theme emphasis colour: on dark themes
+   (data-bs-theme=dark, set in js_theme_utils.js) it is a light tone, so
+   titles stay readable on the cap strip instead of the muted inherited
+   body colour. Bootstrap's text-* utilities are !important and still win
+   (e.g. text-dark on bg-warning headers). */
+.card .card-header {
+	color: var(--bs-emphasis-color, var(--bs-body-color));
+}
+
 .css_ontop .card-header {
 	cursor: move;
 	user-select: none;
