@@ -27,7 +27,7 @@
 
 import schema from '../operation.v2.schema.json';
 import { fn_missionIsSensor, validateOperation, type ValidationError } from '../validate';
-import { RE_MISSION_COLOR, CONST_DETACHED_ROLE } from './mapProjection';
+import { RE_MISSION_COLOR, CONST_DETACHED_ROLE, fn_mapMissionColor } from './mapProjection';
 import type {
     Operation, OperationEnd, Mission, Step, EventDecl, Phase, OpFence, TriggerRef, HandlerKey,
 } from '../types';
@@ -246,6 +246,13 @@ export type OpAction =
      * shape's old id to drop); fence === null removes previousId (P4A-12).
      */
     | { type: 'setFence'; fence: OpFence | null; previousId?: string }
+    /**
+     * Stamp every document mission's displayed colour into `color`
+     * (fn_mapMissionColor) before a save — missions that already carry
+     * a colour keep it. The save paths dispatch this so the exported
+     * .deop/cloud doc holds the colours the plan showed.
+     */
+    | { type: 'pinMissionColors' }
     /** the shared selection — never an undo step, never dirty. */
     | { type: 'select'; selection: OpSelection }
     | { type: 'undo' }
@@ -317,7 +324,7 @@ const C_RUN_VIEW_BLOCKED = new Set<OpAction['type']>([
     'updateMission', 'moveMission', 'moveMissionToRole', 'deleteMission', 'setMissionPhase', 'setEnd',
     'setHandler', 'moveStep', 'addStep', 'deleteStep', 'updateStep',
     'setEvent', 'setPhase', 'setArea', 'setFence', 'renamePlace', 'moveStepToMission', 'replaceMissionSteps',
-    'undo', 'redo', 'markSaved',
+    'pinMissionColors', 'undo', 'redo', 'markSaved',
 ]);
 
 /** apply a file patch: undefined keeps, null clears, a value writes. */
@@ -498,6 +505,38 @@ export class ClssOpStore {
             if (c_touched) c_out.fences = c_fences;
         }
         return { op: c_out };
+    }
+
+    /**
+     * Every document mission without `color` gets its automatic palette
+     * colour stamped (fn_mapMissionColor over 'role.id') — the same
+     * colour the map already shows through fn_opMissionColor's
+     * fallback. Missions that carry a colour keep it; a doc where
+     * nothing needs stamping returns the same op (the dispatch case
+     * treats that as changed:false — no undo step).
+     */
+    private fn_reducePinMissionColors(): ReduceOut {
+        const c_op = this.m_state.op;
+        if (c_op === null) return { path: '', message: 'no operation loaded' };
+        const c_libs = c_op.missions;
+        if (c_libs === undefined || c_libs === null) return { op: c_op };
+        let c_changed = false;
+        const c_missions: Record<string, Record<string, Mission>> = {};
+        for (const [c_role, c_lib] of Object.entries(c_libs)) {
+            const c_out: Record<string, Mission> = {};
+            for (const [c_mid, c_m] of Object.entries(c_lib)) {
+                if (c_m !== null && typeof c_m === 'object'
+                    && (c_m as { color?: unknown }).color === undefined) {
+                    c_out[c_mid] = { ...c_m, color: fn_mapMissionColor(c_role, c_mid) } as Mission;
+                    c_changed = true;
+                } else {
+                    c_out[c_mid] = c_m;
+                }
+            }
+            c_missions[c_role] = c_out;
+        }
+        if (!c_changed) return { op: c_op };
+        return { op: { ...c_op, missions: c_missions } };
     }
 
     private fn_reduceAddMission(p_a: Extract<OpAction, { type: 'addMission' }>): ReduceOut {
@@ -1401,6 +1440,11 @@ export class ClssOpStore {
                 return this.fn_applyEdit(this.fn_reduceSetArea(p_action), {});
             case 'setFence':
                 return this.fn_applyEdit(this.fn_reduceSetFence(p_action), {});
+            case 'pinMissionColors': {
+                const c_out = this.fn_reducePinMissionColors();
+                if (!('message' in c_out) && c_out.op === this.m_state.op) return fn_ok(false);
+                return this.fn_applyEdit(c_out, {});
+            }
             case 'replaceMissionSteps':
                 return this.fn_applyEdit(this.fn_reduceReplaceMissionSteps(p_action), {});
             case 'moveStepToMission': {

@@ -5,6 +5,8 @@
     border-spacing: 0;
     min-width: 720px;
     font-size: .85rem;
+    /* same typeface as the Map tab (leaflet-container) */
+    font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
 }
 
 .bind-grid th,

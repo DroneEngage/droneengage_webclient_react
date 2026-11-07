@@ -1,21 +1,17 @@
 /**
  * TASK-P6-02 — ClssFlowView: the Flow (swimlane) tab of the operation
- * workspace (README O3 — DOM blocks + ONE SVG overlay, no diagram
- * library).
+ * workspace (README O3 — DOM blocks, no diagram library).
  *
  * One lane per role (static roles last, mast badge), one row per phase
  * plus the unphased row, mission blocks sorted by priority inside each
- * cell. Arrows come from the P5-02 event graph (flowLayout.ts computes
- * them): emit port -> every consumer port, coloured by liveness (dead =
- * red dashed, LIV-003 cycles = red loop). Hover highlights the whole
- * event path; clicking an arrow removes the wait term after a confirm.
+ * cell. The event dependencies the P5-02 graph computes read in the
+ * "how this operation reacts" strip above the lanes.
  *
  * Every edit is a store action — the view keeps no op copy (U1):
  * trigger/priority/approval/end through updateMission, phase membership
  * through setMissionPhase (drag a block between rows), mission order
- * through moveMission, the events/phases/end/handlers tables through
- * setEvent/setPhase/setEnd/setHandler, and drag-to-wire through
- * updateMission ('trigger on it') or addStep ('add a gate waiting').
+ * through moveMission, and the events/phases/end/handlers tables through
+ * setEvent/setPhase/setEnd/setHandler.
  * Double-click/Enter opens the step list side panel (sensor missions
  * reuse ClssSensorMissionEditor); 'Map' jumps to the Map tab with the
  * shared selection.
@@ -58,11 +54,10 @@ import { fn_opWithDetached, CONST_DETACHED_ROLE } from '../../../js/core/mission
 import { fn_opsnapMissionId, fn_shortHash } from '../../../js/core/mission/replay/collect';
 import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
 import { CRunGraphBuilder } from '../../../js/core/mission/graph/runGraph';
-import { fn_runOverlay, fn_overlayEdgeKey } from '../../../js/core/mission/graph/overlay';
+import { fn_runOverlay } from '../../../js/core/mission/graph/overlay';
 import { fn_do_modal_confirmation, fn_do_modal_prompt } from '../../../js/app/js_main.js';
 import {
-    fn_flowLayout, fn_flowRemoveConsumer, fn_flowGateInsert, fn_flowNewMission,
-    fn_flowPortPhase, fn_flowPortEnd,
+    fn_flowLayout, fn_flowNewMission,
 } from '../../../js/core/mission/workspace/flowLayout';
 import { fn_checkParams, fn_registryFromStub, fn_registryFromUnitCaps } from '../../../js/core/mission/capRegistry';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
@@ -86,18 +81,7 @@ const c_selectCls = 'form-select form-select-sm w-auto txt-theme-aware bg-dark';
 // width comes from .css_op_field in css_planning.css, not w-auto
 const c_selectClsOp = 'form-select form-select-sm txt-theme-aware bg-dark css_op_field';
 
-/** arrow stroke per liveness strength (dead = red dashed). */
-const C_ARROW_COLOR = {
-    internal: '#66bb6a',
-    external: '#42a5f5',
-    operator: '#ffa726',
-    dead: '#ef5350',
-};
-const C_CYCLE_COLOR = '#ef5350';
-/** SG-08 — a trigger edge the run actually fired. */
-const C_FIRED_COLOR = '#ffd54f';
-
-/** SG-08 — run-state -> badge class (blocks, ports, instance rows). */
+/** SG-08 — run-state -> badge class (blocks, instance rows). */
 const C_STATE_BADGE = {
     active: 'badge bg-success',
     done: 'badge bg-secondary',
@@ -115,12 +99,9 @@ function fn_countsText(p_counts) {
     return c_out !== '' ? c_out : fn_T('flowRunNone', 'none');
 }
 
-/** dataTransfer mime types for the two drag kinds. */
-const C_DRAG_PORT = 'application/x-de-flow-port';
+/** dataTransfer mime type for the mission drag. */
 const C_DRAG_MISSION = 'application/x-de-flow-mission';
 
-const C_GATE_TIMEOUT_FLIGHT = ['rtl', 'land', 'continue', 'hold'];
-const C_GATE_TIMEOUT_SENSOR = ['continue', 'end'];
 const C_END_FLIGHT = ['hold', 'rtl', 'land'];
 const C_END_SENSOR = ['hold', 'repeat'];
 const C_APPROVALS = ['auto', 'operator'];
@@ -457,16 +438,11 @@ export class ClssFlowView extends React.Component {
             m_sideH: fn_readSideH(),   // px cap, null = auto-height
             m_palette: null,        // role name with the "+ mission" palette open
             m_paletteName: '',
-            m_wire: null,           // {event, fromRole, fromMission, toRole, toMission, x, y}
-            m_gateTimeout: '60',
-            m_gateOnTimeout: 'continue',
-            m_hover: null,          // event name — path highlight
             m_saveTpl: null,        // {role, mission} — P6-04 save-as-template
             m_whenEdit: null,       // {role, mission, event, value} — MP-0352 condition dialog
             m_promptCopied: false,
             m_payloadEdit: null,    // event name whose payload JSON is open
             m_diag: [],
-            m_geom: {},
             m_runLoadMsg: null,     // 'loading' | 'missing' | 'offline' | 'noreply'
         };
         this.m_flag_mounted = false;
@@ -479,10 +455,8 @@ export class ClssFlowView extends React.Component {
         this.m_foldOpRef = { current: null };
         this.m_roleNamesRef = { current: new Set() };
         this.m_runLoadRef = { current: null };   // {rq, run, op_hash, timer} | null
-        this.m_measureRef = { current: null };
         this.m_liveGraphRef = { current: { run: '', hash: '', builder: null } };
         this.m_runLoadedSelf = {};
-        this.m_measureKey = {};
         this.m_prevRunHash = undefined;
         this.m_onResize = null;
         this.m_memos = {};
@@ -555,15 +529,13 @@ export class ClssFlowView extends React.Component {
             clearTimeout(this.m_runLoadRef.current.timer);
             this.m_runLoadRef.current = null;
         }
-        this.m_measureRef.current = null;
     }
 
     /** the former layout-effect block: fresh-op fold, role-rename prune,
-     *  run-hash reset, and the port measure (on layout/open/opOpen change). */
+     *  run-hash reset. */
     fn_syncOnMountUpdate() {
         const c_state = js_opStore.fn_getSnapshot();
         const c_op = c_state.op;
-        const { m_open, m_opOpen } = this.state;
 
         // MP-0139 session feedback — a freshly opened document starts with
         // every role lane folded. A load/newFromTemplate/viewRun resets the
@@ -616,32 +588,6 @@ export class ClssFlowView extends React.Component {
             }
         }
 
-        // measure every rendered port into overlay coordinates — only when
-        // the layout / side panel / op fold changed (same deps as before;
-        // mm2 is the c_layout memo slot)
-        const c_layout = this.m_memos.mm2?.v ?? null;
-        const c_prevKey = this.m_measureKey;
-        if (c_prevKey.layout !== c_layout || c_prevKey.open !== m_open || c_prevKey.opOpen !== m_opOpen) {
-            this.m_measureKey = { layout: c_layout, open: m_open, opOpen: m_opOpen };
-            this.m_measureRef.current = () => this.fn_measure();
-            this.fn_measure();
-        }
-    }
-
-    /** measure every rendered port into overlay coordinates (jsdom: all 0). */
-    fn_measure() {
-        const c_el = this.m_gridRef.current;
-        if (c_el === null || c_el === undefined) return;
-        const c_box = c_el.getBoundingClientRect();
-        const c_geom = {};
-        c_el.querySelectorAll('[data-port-id]').forEach((pp) => {
-            const r = pp.getBoundingClientRect();
-            c_geom[pp.getAttribute('data-port-id')] = {
-                x: r.left - c_box.left + r.width / 2,
-                y: r.top - c_box.top + r.height / 2,
-            };
-        });
-        this.setState({ m_geom: c_geom });
     }
 
     /** the snapshot row reply — rq-correlated (fn_rowPayload, same as templates). */
@@ -669,9 +615,9 @@ export class ClssFlowView extends React.Component {
         const p_props = this.props;
         const {
             m_search, m_collRoles, m_hiddenRoles, m_scratchLanes, m_collPhases,
-            m_opOpen, m_open, m_sideH, m_palette, m_paletteName, m_wire,
-            m_gateTimeout, m_gateOnTimeout, m_hover, m_saveTpl, m_whenEdit,
-            m_promptCopied, m_payloadEdit, m_diag, m_geom, m_runLoadMsg,
+            m_opOpen, m_open, m_sideH, m_palette, m_paletteName,
+            m_saveTpl, m_whenEdit,
+            m_promptCopied, m_payloadEdit, m_diag, m_runLoadMsg,
         } = this.state;
         // setter + ref aliases — the body below keeps its original names
         const setSearch = (v) => me.fn_set('m_search', v);
@@ -684,10 +630,6 @@ export class ClssFlowView extends React.Component {
         const setSideH = (v) => me.fn_set('m_sideH', v);
         const setPalette = (v) => me.fn_set('m_palette', v);
         const setPaletteName = (v) => me.fn_set('m_paletteName', v);
-        const setWire = (v) => me.fn_set('m_wire', v);
-        const setGateTimeout = (v) => me.fn_set('m_gateTimeout', v);
-        const setGateOnTimeout = (v) => me.fn_set('m_gateOnTimeout', v);
-        const setHover = (v) => me.fn_set('m_hover', v);
         const setSaveTpl = (v) => me.fn_set('m_saveTpl', v);
         const setWhenEdit = (v) => me.fn_set('m_whenEdit', v);
         const setPromptCopied = (v) => me.fn_set('m_promptCopied', v);
@@ -698,7 +640,6 @@ export class ClssFlowView extends React.Component {
         const m_sideRef = this.m_sideRef;
         const m_gridRef = this.m_gridRef;
         const m_runLoadRef = this.m_runLoadRef;
-        const m_measureRef = this.m_measureRef;
         const m_liveGraphRef = this.m_liveGraphRef;
 
     const c_state = js_opStore.fn_getSnapshot();
@@ -855,78 +796,12 @@ export class ClssFlowView extends React.Component {
         ? (c_overlay.nodes[`${p_block.role}/${p_block.mission}`] ?? null)
         : null);
 
-    /** static edge key of a rendered arrow (null when not a wait edge). */
-    const fn_arrowEdgeKey = (p_arrow) => {
-        if (p_arrow.toKind === 'trigger') {
-            return fn_overlayEdgeKey(
-                `${p_arrow.fromRole}/${p_arrow.fromMission}/${p_arrow.fromStep}`,
-                `${p_arrow.toRole}/${p_arrow.toMission}`, p_arrow.event);
-        }
-        if (p_arrow.toKind === 'gate' || p_arrow.toKind === 'branch') {
-            return fn_overlayEdgeKey(
-                `${p_arrow.fromRole}/${p_arrow.fromMission}/${p_arrow.fromStep}`,
-                `${p_arrow.toRole}/${p_arrow.toMission}/${p_arrow.consumer?.stepId ?? ''}`,
-                p_arrow.event);
-        }
-        return null;   // enter_on / end docks have no runtime counterpart
-    };
-
-    /** port paint: {reached, fired} from the overlay (null when off). */
-    const fn_portOverlay = (p_port, p_block) => {
-        if (c_overlay === null) return null;
-        const c_mid = `${p_block.role}/${p_block.mission}`;
-        if (p_port.dir === 'out') {
-            return {
-                reached: p_port.steps.some((s) =>
-                    c_overlay.nodes[`${c_mid}/${s}`]?.reached === true),
-                fired: 0,
-            };
-        }
-        let c_fired = 0;
-        let c_reached = false;
-        for (const c of (p_port.consumers ?? [])) {
-            const c_nid = (c.kind === 'trigger' || c.stepId === undefined)
-                ? c_mid : `${c_mid}/${c.stepId}`;
-            const c_n = c_overlay.nodes[c_nid];
-            if (c_n === undefined || c_n === null) continue;
-            if (c_n.reached === true) c_reached = true;
-            c_fired += c_n.fired_in[p_port.event] ?? 0;
-        }
-        return { reached: c_reached, fired: c_fired };
-    };
-
     /* ---------------- shared edit plumbing ---------------- */
 
     const fn_dispatch = (p_action) => {
         const c_res = js_opStore.fn_dispatch(p_action);
         setDiag(c_res.ok === true ? [] : (c_res.errors ?? []));
         return c_res;
-    };
-
-    /** run the pure FlowEdit list (fn_flowRemoveConsumer / fn_flowGateInsert). */
-    const fn_applyEdits = (p_edits) => {
-        const c_errs = [];
-        for (const e of p_edits) {
-            let c_res = { ok: true, errors: [] };
-            if (e.kind === 'updateMission') {
-                c_res = js_opStore.fn_dispatch({
-                    type: 'updateMission', role: e.role, id: e.mission, changes: e.changes,
-                });
-            } else if (e.kind === 'addStep') {
-                c_res = js_opStore.fn_dispatch({
-                    type: 'addStep', role: e.role, mission: e.mission, step: e.step, index: e.index,
-                });
-            } else if (e.kind === 'deleteStep') {
-                c_res = js_opStore.fn_dispatch({
-                    type: 'deleteStep', role: e.role, mission: e.mission, index: e.stepIndex,
-                });
-            } else if (e.kind === 'patchStep') {
-                c_res = js_operation.fn_updateStep(e.role, e.mission, e.stepIndex, e.patch);
-            }
-            if (c_res.ok !== true) c_errs.push(...(c_res.errors ?? []));
-        }
-        setDiag(c_errs);
-        return c_errs.length === 0;
     };
 
     const fn_select = (p_sel) => {
@@ -940,61 +815,6 @@ export class ClssFlowView extends React.Component {
         if (c_next.has(p_key)) c_next.delete(p_key);
         else c_next.add(p_key);
         p_setter(c_next);
-    };
-
-    /** delete an arrow: confirm, then remove the consumer's wait term. */
-    const fn_onArrowClick = (p_arrow) => {
-        // SG-03 — read the live snapshot: the run view refuses edits
-        if (js_opStore.fn_getSnapshot().view !== null) return;
-        if (c_op === null || p_arrow.consumer === undefined) return;
-        const c_arrow = p_arrow;
-        fn_do_modal_confirmation(
-            fn_T('flowDeleteArrowTitle', 'Remove wiring'),
-            fn_T('flowDeleteArrowMsg', 'Remove the wait on "{{event}}" ({{what}})?', {
-                event: c_arrow.event, what: c_arrow.toLabel,
-            }),
-            (p_ok) => {
-                if (p_ok !== true) return;
-                fn_applyEdits(fn_flowRemoveConsumer(c_op, c_arrow.consumer,
-                    c_arrow.toRole ?? '', c_arrow.toMission ?? ''));
-            }, 'YES', 'bg-warning txt-theme-aware');
-    };
-
-    /** drop a port on a block -> the wiring popup (trigger or gate). */
-    const fn_onBlockDrop = (p_e, p_block) => {
-        if (js_opStore.fn_getSnapshot().view !== null) return;   // SG-03 read-only
-        if (p_e.dataTransfer.types.includes(C_DRAG_PORT) !== true) return;
-        p_e.preventDefault();
-        p_e.stopPropagation();
-        let c_data = null;
-        try { c_data = JSON.parse(p_e.dataTransfer.getData(C_DRAG_PORT) || 'null'); } catch (ex) { c_data = null; }
-        if (c_data === null || c_data === undefined) return;
-        const c_box = m_gridRef.current?.getBoundingClientRect();
-        setWire({
-            event: c_data.event,
-            fromRole: c_data.role, fromMission: c_data.mission, fromStep: c_data.step,
-            toRole: p_block.role, toMission: p_block.mission,
-            x: (p_e.clientX ?? 0) - (c_box?.left ?? 0), y: (p_e.clientY ?? 0) - (c_box?.top ?? 0),
-        });
-        setGateTimeout('60');
-        setGateOnTimeout(p_block.kind === 'sensor' ? 'end' : 'continue');
-    };
-
-    const fn_wireTrigger = () => {
-        if (m_wire === null) return;
-        const c_res = fn_dispatch({
-            type: 'updateMission', role: m_wire.toRole, id: m_wire.toMission,
-            changes: { trigger: 'event', event: m_wire.event },
-        });
-        if (c_res.ok === true) setWire(null);
-    };
-
-    const fn_wireGate = () => {
-        if (m_wire === null || c_op === null) return;
-        const c_timeout = Number(m_gateTimeout);
-        const c_edits = fn_flowGateInsert(c_op, m_wire.toRole, m_wire.toMission,
-            m_wire.event, c_timeout, m_gateOnTimeout);
-        if (fn_applyEdits(c_edits)) setWire(null);
     };
 
     /** drag a block onto a phase row -> membership follows (phases hold mission ids). */
@@ -1238,44 +1058,20 @@ export class ClssFlowView extends React.Component {
 
     /* ---------------- renderers ---------------- */
 
-    /** one event port chip — the element the SVG overlay measures. */
-    const fn_renderPort = (p_port, p_block) => {
+    /** one event chip — '◂ name' waits on the event, 'name ▸' emits it. */
+    const fn_renderPort = (p_port) => {
         const c_dead = p_port.liveness === 'dead';
         const c_cycle = c_layout?.arrows.some((a) => a.event === p_port.event && a.inCycle === true);
-        const c_ovPort = fn_portOverlay(p_port, p_block);
-        const c_ovMission = fn_blockOverlay(p_block);
-        // SG-08: a wait that never fired on a reached mission — the
-        // "branch not taken" paint — darkens; fired waits light up
-        const c_darkened = c_ovPort !== null && c_ovPort.fired === 0
-            && c_ovPort.reached !== true && c_ovMission?.reached === true;
-        const c_lit = c_ovPort !== null
-            && (c_ovPort.fired > 0 || (p_port.dir === 'out' && c_ovPort.reached === true));
         return (
-            <span key={p_port.id} data-port-id={p_port.id} data-event={p_port.event}
-                data-dir={p_port.dir} draggable={p_port.dir === 'out' && c_readOnly !== true}
-                data-fired={c_ovPort !== null ? c_ovPort.fired : undefined}
-                className={'badge me-1 mb-1 ' + (p_port.dir === 'out' ? 'bg-secondary' : 'bg-dark border border-secondary')
-                    + (c_dead ? ' text-danger' : ' txt-theme-aware')
-                    + (c_lit === true ? ' border border-info' : '')
-                    + (c_darkened === true ? ' opacity-50' : '')}
+            <span key={p_port.id}
+                className={'badge me-1 mb-1 ' + (p_port.dir === 'out' ? 'bg-info text-dark' : 'bg-warning text-dark')
+                    + (c_dead ? ' border border-danger' : '')}
                 title={(p_port.dir === 'out'
                     ? `${fn_T('flowEmitTip', 'emits')} ${p_port.event} (${p_port.steps.join(', ')})`
                     : `${p_port.event}${p_port.sources.length > 0 ? ' ← ' + p_port.sources.join(', ') : ''}`)
                     + (c_dead ? ' — ' + fn_T('flowDeadTip', 'dead — no producer can ever fire this event') : '')
-                    + (c_cycle === true ? ' — ' + fn_T('flowCycleTip', 'deadlock cycle') : '')
-                    + (c_ovPort !== null && c_ovPort.fired > 0
-                        ? ` — ${fn_T('flowFiredTip', 'fired')} ×${c_ovPort.fired}` : '')
-                    + (c_darkened === true ? ' — ' + fn_T('flowNotTakenTip', 'not taken') : '')}
-                onMouseEnter={() => setHover(p_port.event)}
-                onMouseLeave={() => setHover(null)}
-                onDragStart={(e) => {
-                    e.dataTransfer.setData(C_DRAG_PORT, JSON.stringify({
-                        event: p_port.event, role: p_block.role,
-                        mission: p_block.mission, step: p_port.steps[0] ?? '',
-                    }));
-                    e.stopPropagation();
-                }}>
-                {p_port.dir === 'in' ? '◂ ' : ''}{p_port.event}{p_port.dir === 'out' ? ' ▸' : ''}
+                    + (c_cycle === true ? ' — ' + fn_T('flowCycleTip', 'deadlock cycle') : '')}>
+                {p_port.dir === 'in' ? '>> ' : ''}{p_port.event}{p_port.dir === 'out' ? ' >>' : ''}
                 {c_cycle === true && ' ⟳'}
             </span>
         );
@@ -1285,7 +1081,7 @@ export class ClssFlowView extends React.Component {
         const c_evNames = c_layout?.eventNames ?? [];
         return (
             <React.Fragment>
-                <select className={c_selectCls} data-role="trigger" style={{ fontSize: '11px' }}
+                <select className={c_selectCls} data-role="trigger" style={{ fontSize: '14px' }}
                     title={fn_T('flowTrigger', 'trigger')}
                     disabled={c_readOnly}
                     value={p_block.triggerType}
@@ -1311,7 +1107,7 @@ export class ClssFlowView extends React.Component {
                     <option value="event">{fn_T('flowTrigEvent', 'on event')}</option>
                 </select>
                 {p_block.triggerType === 'event' && (
-                    <select className={c_selectCls} data-role="trigger-event" style={{ fontSize: '11px' }}
+                    <select className={c_selectCls} data-role="trigger-event" style={{ fontSize: '14px' }}
                         title={fn_T('flowEventPickTip', 'event: declared, module, sys.* or op.*')}
                         disabled={c_readOnly}
                         value={p_block.triggerEvent ?? ''}
@@ -1335,7 +1131,7 @@ export class ClssFlowView extends React.Component {
                                 role: p_block.role, mission: p_block.mission,
                                 event: p_block.triggerEvent ?? '', value: p_block.triggerWhen ?? '',
                             })}>when{p_block.triggerWhen !== undefined ? ' ✓' : ''}</button>
-                        <select className={c_selectCls} data-role="trigger-once-per" style={{ fontSize: '11px' }}
+                        <select className={c_selectCls} data-role="trigger-once-per" style={{ fontSize: '14px' }}
                             title={fn_T('flowOncePerTip', 'once per target | event | run; empty clears')}
                             disabled={c_readOnly}
                             value={p_block.triggerOncePer ?? ''}
@@ -1375,7 +1171,7 @@ export class ClssFlowView extends React.Component {
                     + (p_block.activation === undefined ? ' opacity-75' : '')
                     + (c_dim === true ? ' opacity-50' : '')}
                 style={{
-                    fontSize: '13px', background: 'rgba(0,0,0,0.15)',
+                    fontSize: '15px', background: 'rgba(0,0,0,0.15)',
                     ...(c_ovNode !== null && c_ovNode.current === true
                         ? { animation: 'deFlowPulse 1.2s ease-in-out infinite' } : {}),
                 }}
@@ -1395,8 +1191,7 @@ export class ClssFlowView extends React.Component {
                         role: p_block.role, mission: p_block.mission,
                     }));
                 }}
-                onDragOver={(e) => { if (e.dataTransfer.types.includes(C_DRAG_PORT)) e.preventDefault(); }}
-                onDrop={(e) => fn_onBlockDrop(e, p_block)}>
+                >
                 <div className="d-flex flex-wrap align-items-center gap-1">
                     <strong className="txt-theme-aware" data-role="block-name">{p_block.mission}</strong>
                     <span className={'badge ' + (p_block.kind === 'flight' ? 'bg-primary'
@@ -1459,7 +1254,7 @@ export class ClssFlowView extends React.Component {
                     style={c_selected ? undefined : { display: 'none' }}>
                     <div className="d-flex flex-wrap align-items-center gap-1">
                         {p_block.approval !== undefined && (
-                            <select className={c_selectCls} data-role="block-approval" style={{ fontSize: '11px' }}
+                            <select className={c_selectCls} data-role="block-approval" style={{ fontSize: '14px' }}
                                 title={fn_T('flowApprovalTip', 'activation approval')}
                                 disabled={c_readOnly}
                                 value={typeof p_block.approval === 'string' ? p_block.approval : 'veto'}
@@ -1491,7 +1286,7 @@ export class ClssFlowView extends React.Component {
                                 </option>
                             </select>)}
                         {p_block.end !== undefined && (
-                            <select className={c_selectCls} data-role="block-end" style={{ fontSize: '11px' }}
+                            <select className={c_selectCls} data-role="block-end" style={{ fontSize: '14px' }}
                                 title={fn_T('flowEndTip', 'what the supervisor does when the mission completes')}
                                 disabled={c_readOnly}
                                 value={p_block.end}
@@ -1538,7 +1333,7 @@ export class ClssFlowView extends React.Component {
                             }}>↓ {fn_T('flowBtnDown', 'Down')}</button>
                         {Object.keys(c_op?.roles ?? {}).some((r) => r !== p_block.role) && (
                             <select className={c_selectCls} data-role="block-move-role"
-                                style={{ fontSize: '11px' }} disabled={c_readOnly} value=""
+                                style={{ fontSize: '14px' }} disabled={c_readOnly} value=""
                                 title={fn_T('flowMoveToRoleTip', 'move this mission to another role')}
                                 onClick={(e) => e.stopPropagation()}
                                 onKeyDown={(e) => e.stopPropagation()}
@@ -1566,10 +1361,10 @@ export class ClssFlowView extends React.Component {
                 {(p_block.inPorts.length > 0 || p_block.outPorts.length > 0) && (
                     <div className="d-flex justify-content-between mt-1" data-role="block-ports">
                         <div data-role="in-ports">
-                            {p_block.inPorts.map((p) => fn_renderPort(p, p_block))}
+                            {p_block.inPorts.map((p) => fn_renderPort(p))}
                         </div>
                         <div data-role="out-ports" className="text-end">
-                            {p_block.outPorts.map((p) => fn_renderPort(p, p_block))}
+                            {p_block.outPorts.map((p) => fn_renderPort(p))}
                         </div>
                     </div>)}
             </div>
@@ -1685,12 +1480,12 @@ export class ClssFlowView extends React.Component {
                     {C_ROLE_CLASSES.map((c) => <option key={'rc' + c} value={c}>{c}</option>)}
                 </select>)}
             {p_lane.collapsed === true && (
-                <div className="text-muted" data-role="lane-collapsed-count" style={{ fontSize: '12px' }}>
+                <div className="text-muted" data-role="lane-collapsed-count" style={{ fontSize: '14px' }}>
                     {fn_T('flowLaneMissions', '{{n}} missions', {
                         n: p_lane.cells.reduce((a, c) => a + c.blocks.length, 0),
                     })}</div>)}
             {p_lane.collapsed !== true && (
-                <div className="text-muted" style={{ fontSize: '12px' }}>
+                <div className="text-muted" style={{ fontSize: '14px' }}>
                     {[
                         p_lane.count !== undefined
                             ? `× ${typeof p_lane.count === 'number' ? p_lane.count : `${p_lane.count.min}–${p_lane.count.max}`}`
@@ -1731,13 +1526,13 @@ export class ClssFlowView extends React.Component {
                 </button>
                 {m_opOpen === true && (
                     <fieldset className="d-flex flex-wrap gap-3" disabled={c_readOnly}
-                        style={{ fontSize: '13px', border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                        style={{ fontSize: '15px', border: 0, padding: 0, margin: 0, minWidth: 0 }}>
                         <div data-role="op-events">
                             <strong className="txt-theme-aware">{fn_T('flowEvents', 'Events')}</strong>
                             {Object.keys(c_events).length > 0 && (
                                 <div className="text-muted" data-role="op-event-head"
                                     style={{
-                                        display: 'grid', columnGap: '4px', fontSize: '11px',
+                                        display: 'grid', columnGap: '4px', fontSize: '14px',
                                         gridTemplateColumns: C_EVENT_COLS,
                                     }}>
                                     <span />
@@ -1848,7 +1643,7 @@ export class ClssFlowView extends React.Component {
                                         {fn_T('flowFact', 'fact')}
                                     </label>
                                     <button type="button" className="btn btn-outline-danger py-0 px-1"
-                                        style={{ fontSize: '11px', lineHeight: 1.4 }}
+                                        style={{ fontSize: '14px', lineHeight: 1.4 }}
                                         data-role="op-event-del" title={fn_T('flowDeleteTip', 'delete')}
                                         onClick={() => fn_do_modal_confirmation(
                                             fn_T('flowDeleteEventTitle', 'Delete Event'),
@@ -1877,7 +1672,7 @@ export class ClssFlowView extends React.Component {
                                     </select>
                                     <span className="text-muted">{(ph.missions ?? []).join(', ')}</span>
                                     <button type="button" className="btn btn-outline-danger py-0 px-1"
-                                        style={{ fontSize: '11px', lineHeight: 1.4 }}
+                                        style={{ fontSize: '14px', lineHeight: 1.4 }}
                                         data-role="op-phase-del" title={fn_T('flowDeleteTip', 'delete')}
                                         onClick={() => fn_do_modal_confirmation(
                                             fn_T('flowDeletePhaseTitle', 'Delete Phase'),
@@ -1918,11 +1713,11 @@ export class ClssFlowView extends React.Component {
                                                 });
                                             }} />
                                         {(Array.isArray(c_end.on) ? c_end.on : [c_end.on]).map((ev) => (
-                                            <span key={'oed' + ev} data-port-id={fn_flowPortEnd(ev)}
+                                            <span key={'oed' + ev}
                                                 className="badge bg-dark border border-secondary"
                                                 title={`end.on ← ${ev}`}>◂ {ev}</span>))}
                                         <button type="button" className="btn btn-outline-danger py-0 px-1"
-                                            style={{ fontSize: '11px', lineHeight: 1.4 }}
+                                            style={{ fontSize: '14px', lineHeight: 1.4 }}
                                             data-role="op-end-del" title={fn_T('flowDeleteTip', 'delete')}
                                             onClick={() => fn_do_modal_confirmation(
                                                 fn_T('flowDeleteEndTitle', 'Delete End Rule'),
@@ -2108,7 +1903,7 @@ export class ClssFlowView extends React.Component {
                 </div>)}
 
             {m_diag.length > 0 && (
-                <div className="text-danger mb-1" style={{ fontSize: '12px' }} data-role="flow-diag">
+                <div className="text-danger mb-1" style={{ fontSize: '14px' }} data-role="flow-diag">
                     {fn_T('flowEditFailed', 'edit refused')}: {m_diag.map((d) => (d.path !== '' ? d.path + ' — ' : '') + d.message).join('; ')}
                 </div>)}
 
@@ -2119,8 +1914,8 @@ export class ClssFlowView extends React.Component {
                 <div ref={m_gridRef} className="position-relative" data-role="flow-lanes">
                     {fn_renderOpPanel()}
                     {c_chains.length > 0 && (
-                        <div className="mb-2" data-role="flow-chains" style={{ fontSize: '13px' }}>
-                            <div className="text-muted" style={{ fontSize: '12px' }}>
+                        <div className="mb-2" data-role="flow-chains" style={{ fontSize: '15px' }}>
+                            <div className="text-muted" style={{ fontSize: '14px' }}>
                                 {fn_T('flowChainsTitle', 'How this operation reacts')}</div>
                             {c_chains.map((ch) => (
                                 <div key={'ch' + ch.key} data-role="flow-chain" data-mission={ch.mission}
@@ -2130,7 +1925,7 @@ export class ClssFlowView extends React.Component {
                                             {i > 0 && <span className="text-muted">→</span>}
                                             {n.kind === 'mission'
                                                 ? (<button type="button" className="btn btn-outline-info btn-sm py-0"
-                                                    style={{ fontSize: '13px' }}
+                                                    style={{ fontSize: '15px' }}
                                                     onClick={() => fn_select({ role: ch.role, mission: ch.mission })}>
                                                     {n.label}</button>)
                                                 : (<span className={'border rounded px-2 '
@@ -2139,8 +1934,7 @@ export class ClssFlowView extends React.Component {
                                         </React.Fragment>))}
                                 </div>))}
                         </div>)}
-                    <div className="css_flow_xscroll" data-role="flow-xscroll"
-                        onScroll={() => m_measureRef.current?.()}>
+                    <div className="css_flow_xscroll" data-role="flow-xscroll">
                     <div className="css_flow_grid" data-role="flow-grid"
                         style={{ gridTemplateColumns: c_gridCols, minWidth: c_lanesMinW }}>
                         {c_lanes.map(({ lane }) => (
@@ -2165,7 +1959,7 @@ export class ClssFlowView extends React.Component {
                                     <span className="badge bg-dark border border-secondary">
                                         {row.phase ?? fn_T('flowUnphased', '(unphased)')}</span>
                                     {row.enter_on !== undefined && (
-                                        <span data-port-id={fn_flowPortPhase(row.phase ?? '', row.enter_on)}
+                                        <span
                                             className="badge bg-dark border border-secondary text-muted"
                                             title={`enter_on ← ${row.enter_on}`}>◂ {row.enter_on}</span>)}
                                 </div>
@@ -2229,113 +2023,6 @@ export class ClssFlowView extends React.Component {
                     </div>
                     </div>
 
-                    {/* one SVG overlay for every arrow (README O3) */}
-                    <svg className="position-absolute top-0 start-0 w-100 h-100"
-                        style={{ pointerEvents: 'none', overflow: 'visible' }}
-                        data-role="flow-arrows">
-                        <defs>
-                            {Object.entries(C_ARROW_COLOR).map(([k, col]) => (
-                                <marker key={'mk' + k} id={'flow-head-' + k}
-                                    markerWidth="8" markerHeight="8" refX="7" refY="4"
-                                    orient="auto" markerUnits="strokeWidth">
-                                    <path d="M0,0 L8,4 L0,8 z" fill={col} />
-                                </marker>))}
-                            <marker id="flow-head-cycle"
-                                markerWidth="8" markerHeight="8" refX="7" refY="4"
-                                orient="auto" markerUnits="strokeWidth">
-                                <path d="M0,0 L8,4 L0,8 z" fill={C_CYCLE_COLOR} />
-                            </marker>
-                            <marker id="flow-head-fired"
-                                markerWidth="8" markerHeight="8" refX="7" refY="4"
-                                orient="auto" markerUnits="strokeWidth">
-                                <path d="M0,0 L8,4 L0,8 z" fill={C_FIRED_COLOR} />
-                            </marker>
-                        </defs>
-                        {c_layout.arrows.map((a) => {
-                            const p1 = m_geom[a.fromPort];
-                            const p2 = m_geom[a.toPort];
-                            if (p1 === undefined || p2 === undefined) return null;
-                            const c_dx = Math.max(40, Math.abs(p2.x - p1.x) / 2);
-                            const c_d = `M ${p1.x} ${p1.y} C ${p1.x + c_dx} ${p1.y}, ${p2.x - c_dx} ${p2.y}, ${p2.x} ${p2.y}`;
-                            const c_col = a.inCycle ? C_CYCLE_COLOR : C_ARROW_COLOR[a.liveness];
-                            // SG-08 — the static trigger edge's firing count
-                            const c_firedKey = (c_overlay !== null) ? fn_arrowEdgeKey(a) : null;
-                            const c_fired = (c_firedKey !== null)
-                                ? (c_overlay.fired[c_firedKey] ?? 0) : 0;
-                            const c_hover = m_hover === null || m_hover === a.event;
-                            return (
-                                <g key={a.id} data-role="flow-arrow" data-event={a.event}
-                                    data-kind={a.toKind}
-                                    data-cycle={a.inCycle === true ? 'true' : undefined}
-                                    data-fired={c_fired > 0 ? c_fired : undefined}
-                                    opacity={c_hover ? 1 : 0.2}>
-                                    <path d={c_d} fill="none"
-                                        stroke={c_fired > 0 ? C_FIRED_COLOR : c_col}
-                                        strokeWidth={a.inCycle ? 2.2
-                                            : (c_fired > 0 ? 2.5 : (m_hover === a.event ? 2.5 : 1.4))}
-                                        strokeDasharray={a.liveness === 'dead' ? '5 4' : (a.inCycle ? '7 3' : undefined)}
-                                        markerEnd={`url(#flow-head-${a.inCycle ? 'cycle' : (c_fired > 0 ? 'fired' : a.liveness)})`} />
-                                    {c_fired > 0 && (
-                                        <text x={(p1.x + p2.x) / 2} y={(p1.y + p2.y) / 2 - 4}
-                                            data-role="flow-arrow-count"
-                                            textAnchor="middle" fontSize="10" fill={C_FIRED_COLOR}
-                                            style={{ paintOrder: 'stroke', stroke: '#000', strokeWidth: 3 }}>
-                                            {`×${c_fired}`}
-                                        </text>)}
-                                    <path d={c_d} fill="none" stroke="transparent" strokeWidth="10"
-                                        style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
-                                        role="button" tabIndex={0}
-                                        onMouseEnter={() => setHover(a.event)}
-                                        onMouseLeave={() => setHover(null)}
-                                        onClick={() => fn_onArrowClick(a)}
-                                        onKeyDown={(e) => { if (e.key === 'Enter') fn_onArrowClick(a); }}>
-                                        <title>{`${a.event} → ${a.toLabel}`
-                                            + (a.liveness === 'dead' ? ` — ${fn_T('flowDeadTip', 'dead')}` : ` (${a.liveness})`)
-                                            + (c_fired > 0 ? ` — ${fn_T('flowFiredTip', 'fired')} ×${c_fired}` : '')
-                                            + (a.cycleMsg !== undefined ? ` — ${a.cycleMsg}` : '')}</title>
-                                    </path>
-                                </g>
-                            );
-                        })}
-                    </svg>
-
-                    {/* the drag-to-wire popup */}
-                    {m_wire !== null && (
-                        <div className="position-absolute border border-info rounded p-2 bg-dark"
-                            data-role="wire-popup"
-                            style={{ left: m_wire.x, top: m_wire.y, zIndex: 20, fontSize: '12px', minWidth: '220px' }}>
-                            <div className="mb-1 txt-theme-aware">
-                                {fn_T('flowWireTitle', "wire '{{event}}' → {{role}}.{{mission}}", {
-                                    event: m_wire.event, role: m_wire.toRole, mission: m_wire.toMission,
-                                })}
-                            </div>
-                            <button type="button" className="btn btn-outline-info btn-sm me-1"
-                                data-role="wire-trigger"
-                                title={fn_T('flowWireTrigger', 'trigger on it')}
-                                onClick={fn_wireTrigger}>{fn_T('flowWireTrigger', 'trigger on it')}</button>
-                            <div className="d-flex align-items-center gap-1 mt-1">
-                                <input type="number" className={c_inputCls} style={{ width: '64px' }}
-                                    data-role="wire-timeout"
-                                    title={fn_T('flowWireTimeoutTip', 'gate timeout, seconds (required)')}
-                                    value={m_gateTimeout}
-                                    onChange={(e) => setGateTimeout(e.target.value)} />
-                                <select className={c_selectCls} data-role="wire-on-timeout"
-                                    title={fn_T('flowWireOnTimeoutTip', 'what the vehicle does when the gate times out')}
-                                    value={m_gateOnTimeout}
-                                    onChange={(e) => setGateOnTimeout(e.target.value)}>
-                                    {(fn_missionIsSensor(c_op?.missions?.[m_wire.toRole]?.[m_wire.toMission] ?? {})
-                                        ? C_GATE_TIMEOUT_SENSOR : C_GATE_TIMEOUT_FLIGHT)
-                                        .map((v) => <option key={'wto' + v} value={v}>{v}</option>)}
-                                </select>
-                                <button type="button" className="btn btn-outline-info btn-sm"
-                                    data-role="wire-gate"
-                                    title={fn_T('flowWireGate', 'add a gate waiting for it')}
-                                    onClick={fn_wireGate}>{fn_T('flowWireGate', '+ gate')}</button>
-                            </div>
-                            <button type="button" className="btn btn-link btn-sm p-0 mt-1 text-muted"
-                                data-role="wire-cancel"
-                                onClick={() => setWire(null)}>{fn_T('flowCancel', 'cancel')}</button>
-                        </div>)}
                 </div>
                 </div>
 
@@ -2345,7 +2032,7 @@ export class ClssFlowView extends React.Component {
                     <div ref={m_sideRef}
                         className="border border-secondary rounded p-1 ms-2 d-flex flex-column"
                         data-role="flow-side" style={{
-                            minWidth: '260px', maxWidth: '420px', fontSize: '12px',
+                            minWidth: '260px', maxWidth: '420px', fontSize: '14px',
                             alignSelf: 'flex-start',
                             ...(m_sideH !== null ? { maxHeight: m_sideH } : {}),
                         }}>
@@ -2385,7 +2072,7 @@ export class ClssFlowView extends React.Component {
                         data-role="flow-divergence"
                         style={{
                             minWidth: '180px', maxWidth: '280px',
-                            fontSize: '11px', alignSelf: 'flex-start',
+                            fontSize: '14px', alignSelf: 'flex-start',
                         }}>
                         <div className="text-warning mb-1" data-role="flow-divergence-head">
                             {fn_T('flowDivergence', 'off-plan · {{count}}',
@@ -2528,7 +2215,7 @@ class ClssFlowInstances extends React.Component {
 
     return (
         <div className="border border-secondary rounded p-1 mb-1"
-            data-role="flow-instances" style={{ fontSize: '11px' }}>
+            data-role="flow-instances" style={{ fontSize: '14px' }}>
             <div className="text-muted mb-1" data-role="flow-instances-head">
                 {fn_T('flowInstances', 'instances ({{count}})',
                     { count: c_node.instances.length })}
@@ -2597,7 +2284,7 @@ class ClssFlowSteps extends React.Component {
             return (
                 <div data-role="flow-steps-template">
                     <div className="text-muted">{fn_T('flowTplGen', 'template — gen')} <span className="txt-theme-aware">{c_mis.gen.type}</span></div>
-                    <pre className="text-muted mb-1" style={{ fontSize: '11px' }}>{JSON.stringify(c_mis.gen.params ?? {}, null, 1)}</pre>
+                    <pre className="text-muted mb-1" style={{ fontSize: '14px' }}>{JSON.stringify(c_mis.gen.params ?? {}, null, 1)}</pre>
                     {c_mis.allocate !== undefined && (
                         <div className="text-muted">{fn_T('flowTplAlloc', 'allocate:')} {c_mis.allocate.split} ×{c_mis.allocate.max_n}</div>)}
                 </div>

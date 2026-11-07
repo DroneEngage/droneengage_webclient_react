@@ -1,7 +1,12 @@
 /* Requirements tab — same dark card palette as the story view
  * (jsc_plan_story_view.css / jsc_collab_diagram.css). */
 
-.req-view { font-size: 12px; color: #ced4da; }
+/* same typeface as the Map tab (leaflet-container) */
+.req-view {
+    font-size: 12px;
+    color: #ced4da;
+    font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
+}
 
 .req-k { color: #868e96; font-size: 11px; margin-right: 6px; }
 .req-muted { color: #868e96; font-size: 12px; }

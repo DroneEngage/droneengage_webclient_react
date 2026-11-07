@@ -8,6 +8,7 @@
  */
 
 import { ClssOpStore, type OpAction } from '../workspace/opStore';
+import { fn_mapMissionColor } from '../workspace/mapProjection';
 import { fn_opHash } from '../packageHash';
 import type { Operation, Mission, Step, Phase, OpFence } from '../types';
 
@@ -841,6 +842,28 @@ describe('mission colour (MP-0399)', () => {
                 type: 'updateMission', role: 'solo', id: 'm', changes: { color: c_c },
             }).ok).toBe(false);
         }
+        expect(fn_color(c_s)).toBe(undefined);
+    });
+
+    test('pinMissionColors stamps the shown colour; picked colours survive', () => {
+        const c_s = fn_loaded();
+        // an uncoloured mission gets its automatic palette colour — the
+        // same value the map shows through the fn_opMissionColor fallback
+        const c_res = c_s.fn_dispatch({ type: 'pinMissionColors' });
+        expect(c_res.ok).toBe(true);
+        expect(c_res.changed).toBe(true);
+        expect(fn_color(c_s)).toBe(fn_mapMissionColor('solo', 'm'));
+        // a second pin changes nothing — no undo step, no dirty churn
+        expect(c_s.fn_dispatch({ type: 'pinMissionColors' }).changed).toBe(false);
+        // a picked colour is kept, not overwritten
+        expect(c_s.fn_dispatch({
+            type: 'updateMission', role: 'solo', id: 'm', changes: { color: '#123456' },
+        }).ok).toBe(true);
+        expect(c_s.fn_dispatch({ type: 'pinMissionColors' }).changed).toBe(false);
+        expect(fn_color(c_s)).toBe('#123456');
+        // and the pin itself is one undo step like every doc edit
+        c_s.fn_dispatch({ type: 'undo' });   // drops the #123456 edit
+        c_s.fn_dispatch({ type: 'undo' });   // drops the pin
         expect(fn_color(c_s)).toBe(undefined);
     });
 

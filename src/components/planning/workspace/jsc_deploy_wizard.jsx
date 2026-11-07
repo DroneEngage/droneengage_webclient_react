@@ -451,12 +451,8 @@ export class ClssDeployWizard extends React.Component {
         const m_hoverCell = this.state.m_hoverCell;
         const c_roles = Object.keys(c_op?.roles ?? {});
         const c_partyRole = js_opDeploy.fn_partyRole();
-        // bound units first (the working set), then name
-        const c_sorted = [...c_vehicles].sort((a, b) => {
-            const ba = c_partyRole[a.party] !== undefined ? 0 : 1;
-            const bb = c_partyRole[b.party] !== undefined ? 0 : 1;
-            return ba - bb || a.name.localeCompare(b.name);
-        });
+        // alphabetical — binding must not reshuffle the row order
+        const c_sorted = [...c_vehicles].sort((a, b) => a.name.localeCompare(b.name));
         const c_anyFences = c_roles.some((r) => js_opDeploy.fn_fenceCount(r, null) > 0);
         const c_hoverV = m_hoverCell === null ? null
             : c_vehicles.find((u) => u.party === m_hoverCell.party);

@@ -150,6 +150,9 @@ export class ClssOpWorkspace extends React.Component {
      */
     fn_onSave() {
         const c_op = js_opStore.fn_getSnapshot().op;
+        // pin each mission's displayed colour into the doc first so the
+        // saved file carries the colours the plan showed
+        js_opStore.fn_dispatch({ type: 'pinMissionColors' });
         const c_text = js_operation.fn_exportText();
         if (c_text === null) {
             fn_do_modal_alert('Save Operation', 'No operation loaded — import the mission or load a .deop file first.');
@@ -172,6 +175,9 @@ export class ClssOpWorkspace extends React.Component {
             fn_do_modal_alert('Cloud Save', 'No operation loaded — import the mission or load a .deop file first.');
             return;
         }
+        // same colour pinning as fn_onSave — the cloud row stores the
+        // colours the plan showed
+        js_opStore.fn_dispatch({ type: 'pinMissionColors' });
         const c_op2 = js_operation.m_operation;
         fn_do_modal_prompt('Cloud Save', 'Enter cloud name:', c_op2.op,
             (p_in) => {

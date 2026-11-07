@@ -2,11 +2,10 @@
  * TASK-P6-02 — ClssFlowView render test: the swimlane editor.
  *
  * Covers: the empty state, lanes/rows/blocks from a loaded op (incl. the
- * static lane's sensor-only palette), the single SVG overlay with event
- * arrows, the op panel tables, search filtering, lane/phase collapse,
- * in-place edits through store actions (trigger, priority, phase drop),
- * the findings badge -> selection, the side panel + jump-to-map and the
- * drag-to-wire popup.
+ * static lane's sensor-only palette), the op panel tables, search
+ * filtering, lane/phase collapse, in-place edits through store actions
+ * (trigger, priority, phase drop), the findings badge -> selection and
+ * the side panel + jump-to-map.
  */
 
 /* eslint-disable testing-library/no-unnecessary-act */
@@ -136,12 +135,6 @@ function fn_dblclick(p_el) {
 function fn_key(p_el, p_key) {
     act(() => { p_el.dispatchEvent(new KeyboardEvent('keydown', { key: p_key, bubbles: true })); });
 }
-function fn_drop(p_el, p_dt) {
-    const evt = new Event('drop', { bubbles: true });
-    Object.defineProperty(evt, 'dataTransfer', { value: p_dt });
-    act(() => { p_el.dispatchEvent(evt); });
-}
-
 /** a fresh document lands folded (MP-0139) — expand before block queries. */
 function fn_loadExpanded(view, p_doc) {
     act(() => { js_operation.fn_loadFromText(JSON.stringify(p_doc), 't.deop'); });
@@ -285,15 +278,6 @@ describe('ClssFlowView', () => {
             .toBe('flight');
         expect(fn_block(view, 'listen').querySelector('[data-role="block-kind"]').textContent)
             .toBe('sensor');
-        // ONE svg overlay; arrows for mark.hit and relay.done
-        expect(view.querySelectorAll('svg[data-role="flow-arrows"]')).toHaveLength(1);
-        const arrows = [...view.querySelectorAll('g[data-role="flow-arrow"]')];
-        // mark.hit: enter_on p2 + listen's trigger + listen's gate;
-        // relay.done: report's trigger + report's gate + the op end dock
-        expect(arrows.map((a) => a.getAttribute('data-event')).sort())
-            .toEqual(['mark.hit', 'mark.hit', 'mark.hit', 'relay.done', 'relay.done', 'relay.done']);
-        expect(arrows.map((a) => a.getAttribute('data-kind')).sort())
-            .toEqual(['end', 'enter_on', 'gate', 'gate', 'trigger', 'trigger']);
         // op panel tables
         expect(view.querySelectorAll('[data-role="op-event-row"]')).toHaveLength(2);
         expect(view.querySelectorAll('[data-role="op-phase-row"]')).toHaveLength(2);
@@ -448,45 +432,6 @@ describe('ClssFlowView', () => {
         expect(fn_block(view, 'sniff2')).not.toBeUndefined();
     });
 
-    test('drag an emit port onto a block -> the wire popup -> trigger on it', () => {
-        const { view } = renderFlow();
-        fn_loadExpanded(view, OP_FLOW);
-        const outPort = view.querySelector('[data-port-id="out:scout.scan:mark.hit"]');
-        expect(outPort).not.toBeNull();
-        const target = fn_block(view, 'scan');
-        // drop scan's own emit on scan (a same-mission wire still writes a trigger)
-        const dt = {
-            types: ['application/x-de-flow-port'],
-            getData: () => JSON.stringify({ event: 'mark.hit', role: 'scout', mission: 'scan' }),
-        };
-        fn_drop(target, dt);
-        const popup = view.querySelector('[data-role="wire-popup"]');
-        expect(popup).not.toBeNull();
-        act(() => { popup.querySelector('[data-role="wire-trigger"]').click(); });
-        expect(js_opStore.fn_getSnapshot().op.missions.scout.scan.trigger)
-            .toEqual({ event: 'mark.hit' });
-        expect(view.querySelector('[data-role="wire-popup"]')).toBeNull();
-    });
-
-    test('wire popup -> + gate inserts a gated step with the timeout', () => {
-        const { view } = renderFlow();
-        fn_loadExpanded(view, OP_FLOW);
-        const target = fn_block(view, 'scan');
-        const dt = {
-            types: ['application/x-de-flow-port'],
-            getData: () => JSON.stringify({ event: 'mark.hit', role: 'mast', mission: 'listen' }),
-        };
-        fn_drop(target, dt);
-        const popup = view.querySelector('[data-role="wire-popup"]');
-        fn_type(popup.querySelector('[data-role="wire-timeout"]'), '45');
-        act(() => { popup.querySelector('[data-role="wire-gate"]').click(); });
-        const steps = js_opStore.fn_getSnapshot().op.missions.scout.scan.steps;
-        const gate = steps.find((s) => s.gate !== undefined && s.gate.event === 'mark.hit');
-        expect(gate).not.toBeUndefined();
-        expect(gate.timeout).toBe(45);
-        expect(gate.on_timeout).toBe('continue');
-    });
-
     test('the sdr_mast golden renders a static lane with a sensor block', () => {
         const { view } = renderFlow();
         fn_loadExpanded(view, sensor_sdr_mast);
@@ -495,25 +440,6 @@ describe('ClssFlowView', () => {
         expect(head.querySelector('[data-role="lane-static"]')).not.toBeNull();
         const b = fn_block(view, 'watch_rf');
         expect(b.querySelector('[data-role="block-kind"]').textContent).toBe('sensor');
-        // in port (sdr.signal gate) + out port (phone.signal emit)
-        expect(b.querySelector('[data-port-id="in:sdr_mast.watch_rf:sdr.signal"]')).not.toBeNull();
-        expect(b.querySelector('[data-port-id="out:sdr_mast.watch_rf:phone.signal"]')).not.toBeNull();
-    });
-
-    test('clicking an arrow confirms then removes the wait term', () => {
-        fn_do_modal_confirmation.mockImplementation((t, m, cb) => cb(true));
-        const { view } = renderFlow();
-        fn_loadExpanded(view, OP_FLOW);
-        // relay.done -> report trigger arrow: confirm deletes it back to manual
-        const arrow = [...view.querySelectorAll('g[data-role="flow-arrow"]')]
-            .find((a) => a.getAttribute('data-event') === 'relay.done'
-                && a.getAttribute('data-kind') === 'trigger');
-        expect(arrow).not.toBeUndefined();
-        act(() => { arrow.querySelector('path:last-child').dispatchEvent(
-            new MouseEvent('click', { bubbles: true })); });
-        expect(fn_do_modal_confirmation).toHaveBeenCalled();
-        const m = js_opStore.fn_getSnapshot().op.missions.scout.report;
-        expect(m.trigger).toBe('manual');
     });
 });
 
