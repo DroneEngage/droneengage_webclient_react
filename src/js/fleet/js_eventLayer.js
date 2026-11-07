@@ -172,6 +172,7 @@ class CEventChipLayer {
             icon: L.divIcon({
                 className: 'de-event-chip-marker',
                 html: el.outerHTML,
+                iconSize: null,            // size to the chip, not 12x12
                 iconAnchor: [-10, 7],      // flag to the right of the point
             }),
             zIndexOffset: 1100,            // above unit markers (1000)
