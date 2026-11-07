@@ -54,6 +54,14 @@ class CUnitUiPrefs {
         const prefs = this.fn_getUnitPrefs(p_partyID);
         prefs[p_key] = p_value;
     }
+
+    /**
+     * Drop a unit's prefs entry (unit removed from the webclient).
+     * @param {string} p_partyID
+     */
+    fn_removeUnit(p_partyID) {
+        delete this.m_prefs[p_partyID];
+    }
 }
 
 export const js_unitUiPrefs = new CUnitUiPrefs();

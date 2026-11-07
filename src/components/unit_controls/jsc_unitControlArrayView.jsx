@@ -930,6 +930,22 @@ class ClssAndruavUnitListArray extends React.Component {
         });
     }
 
+    /**
+     * A unit was deleted from the webclient (EE_unitRemoved): drop its
+     * partyID so its row unmounts immediately.
+     */
+    fn_unitRemoved (p_andruavUnit)
+    {
+        if (this.m_flag_mounted === false)return ;
+
+        const c_partyID = p_andruavUnit?.getPartyID?.();
+        if (!c_partyID) return ;
+
+        this.setState({
+            andruavUnitPartyIDs: this.state.andruavUnitPartyIDs.filter(id => id !== c_partyID)
+        });
+    }
+
     fn_onPreferenceChanged()
     {
         if (this.m_flag_mounted === false)return ;
@@ -1083,6 +1099,7 @@ class ClssAndruavUnitListArray extends React.Component {
                 <EventBridge eventName={js_event.EE_onPreferenceChanged} onEvent={() => this.fn_onPreferenceChanged()} />
                 <EventBridge eventName={js_event.EE_onSocketStatus} onEvent={(params) => this.fn_onSocketStatus(params)} />
                 <EventBridge eventName={js_event.EE_unitAdded} onEvent={(p_andruavUnit) => this.fn_unitAdded(p_andruavUnit)} />
+                <EventBridge eventName={js_event.EE_unitRemoved} onEvent={(p_andruavUnit) => this.fn_unitRemoved(p_andruavUnit)} />
                 {unit}
             </div>
         );

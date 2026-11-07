@@ -31,6 +31,7 @@ const EVENT_LIST = Object.freeze({
 			"EE_onModuleUpdated",
 			"EE_onPreferenceChanged",
 			"EE_unitAdded",
+			"EE_unitRemoved",
 			"EE_unitUpdated",
 			"EE_OldModule",
 			"EE_unitHighlighted",

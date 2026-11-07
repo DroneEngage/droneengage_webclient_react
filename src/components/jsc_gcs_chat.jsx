@@ -316,6 +316,7 @@ class ClssGCSChat extends ClssDialogBase {
             <EventBridge eventName={js_event.EE_onChatMessage} onEvent={(data) => this.fn_onChatMessage(data)} />
             <EventBridge eventName={js_event.EE_onChatToggle} onEvent={(data) => this.fn_onChatToggle(data)} />
             <EventBridge eventName={js_event.EE_unitAdded} onEvent={(data) => this.fn_unitAdded(data)} />
+            <EventBridge eventName={js_event.EE_unitRemoved} onEvent={(data) => this.fn_unitOnlineChanged(data)} />
             <EventBridge eventName={js_event.EE_unitOnlineChanged} onEvent={(data) => this.fn_unitOnlineChanged(data)} />
             {this.state.isVisible === true && (
             <Draggable nodeRef={this.m_panelRef} handle=".js-draggable-handle" cancel=".gcs-chat-minimize-btn, button, input, select, textarea">

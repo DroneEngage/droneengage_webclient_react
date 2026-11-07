@@ -20,7 +20,9 @@ import {
   fn_changeUnitInfo,
   fn_gotoUnit,
   toggleVideo,
-  fn_changeUnitPathColor
+  fn_changeUnitPathColor,
+  fn_removeUnit,
+  fn_do_modal_confirmation
 } from '../../js/app/js_main.js'
 
 import { flightPath_colors } from '../../js/config/assets.js'
@@ -117,6 +119,23 @@ class ClssCtrlUnitMainBar extends React.Component {
     this.m_flag_mounted = false;
     for (const fn of this.m_unsubs) fn();
     this.m_unsubs = [];
+  }
+
+  /**
+   * Ask before deleting an offline unit and all of its local data; on YES
+   * the unit is dropped from the webclient (js_main.fn_removeUnit).
+   */
+  fn_onRemoveUnit(p_andruavUnit) {
+    const { t } = this.props;
+    fn_do_modal_confirmation(
+      t('unitBar:removeUnitTitle'),
+      t('unitBar:removeUnitBody', { name: p_andruavUnit.m_unitName }),
+      (p_ok) => {
+        if (p_ok === true) fn_removeUnit(p_andruavUnit);
+      },
+      'YES',
+      'bg-danger txt-theme-aware'
+    );
   }
 
   fn_toggleCamera(p_andruavUnit) {
@@ -381,6 +400,21 @@ class ClssCtrlUnitMainBar extends React.Component {
     let rows = [];
     let sys_id = '';
 
+    // Red "x" left of the unit name — only while the unit is offline. It
+    // lives in the main bar so it is reachable in both list and tabbed
+    // display modes of the unit card.
+    const v_offline = v_andruavUnit.m_IsDisconnectedFromGCS === true || v_andruavUnit.m_IsShutdown === true;
+    const v_removeIcon = v_offline === true ? (
+      <i
+        className="bi bi-x-circle-fill text-danger cursor_hand me-1"
+        title={t('unitBar:removeUnit')}
+        onClick={(e) => {
+          e.stopPropagation();
+          this.fn_onRemoveUnit(v_andruavUnit);
+        }}
+      ></i>
+    ) : null;
+
     if (v_andruavUnit.m_FCBParameters.m_systemID !== 0) {
       sys_id = ':' + v_andruavUnit.m_FCBParameters.m_systemID + ' ';
     }
@@ -435,6 +469,7 @@ class ClssCtrlUnitMainBar extends React.Component {
             title={module_version}
             onClick={() => fn_changeUnitInfo(v_andruavUnit)}
           >
+            {v_removeIcon}
             <strong>{v_andruavUnit.m_unitName} </strong>
             {sys_id}
             <span className={' ' + online_class}>{online_text}</span>
@@ -482,6 +517,7 @@ class ClssCtrlUnitMainBar extends React.Component {
             title={module_version}
             onClick={() => fn_changeUnitInfo(v_andruavUnit)}
           >
+            {v_removeIcon}
             <strong>{v_andruavUnit.m_unitName + ' '}</strong>
             <span className={' ' + online_class}>{online_text}</span>
             {this.fn_cpuBadgeVisible(v_andruavUnit) && (

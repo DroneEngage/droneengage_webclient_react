@@ -91,10 +91,27 @@ export class ClssAndruavUnitDropDownList extends React.Component {
         me.setState({ 'm_update': me.state.m_update+1});
     }
 
+    /**
+     * A unit was deleted from the webclient (EE_unitRemoved): repaint the
+     * options list and reset the selection if the removed unit was chosen.
+     */
+    fn_unitRemoved (me,p_andruavUnit)
+    {
+        if (me.m_flag_mounted === false)return ;
+
+        const c_partyID = p_andruavUnit?.getPartyID?.();
+        if ((c_partyID) && (me.state.m_selected_party_id === c_partyID))
+        {
+            me.state.m_selected_party_id = "0";
+        }
+
+        me.fn_unitOnlineChanged (me,p_andruavUnit);
+    }
+
     fn_unitAdded (me,p_andruavUnit)
     {
         if (me.m_flag_mounted === false)return ;
-    
+
         js_common.fn_console_log ("REACT:fn_unitAdded" );
 
         me.fn_unitOnlineChanged (me,p_andruavUnit);
@@ -191,6 +208,7 @@ export class ClssAndruavUnitDropDownList extends React.Component {
         return (
                 <div className={`form-group${this.props.className ? " " + this.props.className : ""}`}>
                     <EventBridge eventName={js_event.EE_unitAdded} onEvent={(p_andruavUnit) => this.fn_unitAdded(this, p_andruavUnit)} />
+                    <EventBridge eventName={js_event.EE_unitRemoved} onEvent={(p_andruavUnit) => this.fn_unitRemoved(this, p_andruavUnit)} />
                     <EventBridge eventName={js_event.EE_unitOnlineChanged} onEvent={(p_andruavUnit) => this.fn_unitOnlineChanged(this, p_andruavUnit)} />
                     <label htmlFor={this.key + 'combo_list'} className="col-3 txt-theme-aware al_r pe-2 "><small><b>{this.props.p_label}</b></small></label>
                     <select multiple="" className={'col-7 bg-dark ' + v_css_select} id={this.key + 'combo_list'} value={this.state.m_selected_party_id } onChange={(e) => this.fn_onSelectUnit(e)}>

@@ -106,6 +106,7 @@ const Mobile = () => {
     // socket, module) appear instantly.
     const immediateEvents = [
       js_event.EE_unitAdded,
+      js_event.EE_unitRemoved,
       js_event.EE_unitUpdated,
       js_event.EE_andruavUnitFlyingUpdated,
       js_event.EE_andruavUnitFightModeUpdated,

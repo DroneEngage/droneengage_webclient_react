@@ -209,6 +209,7 @@ export class ClssOpMapEditor {
         if (c_want) {
             this.m_unsubStore = js_opStore.fn_subscribe(this.f_onStore);
             js_eventEmitter.fn_subscribe(js_event.EE_unitAdded, this, this.f_onUnit);
+            js_eventEmitter.fn_subscribe(js_event.EE_unitRemoved, this, this.f_onUnit);
             js_eventEmitter.fn_subscribe(js_event.EE_unitUpdated, this, this.f_onUnit);
             js_eventEmitter.fn_subscribe(js_event.EE_unitNavUpdated, this, this.f_onUnit);
             js_eventEmitter.fn_subscribe(js_event.EE_opVerifyUpdated, this, this.f_onVerify);
@@ -236,6 +237,7 @@ export class ClssOpMapEditor {
                 this.m_unsubStore = null;
             }
             js_eventEmitter.fn_unsubscribe(js_event.EE_unitAdded, this);
+            js_eventEmitter.fn_unsubscribe(js_event.EE_unitRemoved, this);
             js_eventEmitter.fn_unsubscribe(js_event.EE_unitUpdated, this);
             js_eventEmitter.fn_unsubscribe(js_event.EE_unitNavUpdated, this);
             js_eventEmitter.fn_unsubscribe(js_event.EE_opVerifyUpdated, this);

@@ -2636,6 +2636,73 @@ class CAndruavMap3D {
         if (this.m_selectedAdsbIcao === icao) this.m_selectedAdsbIcao = null;
     }
 
+    /**
+     * Removes every 3D-map artefact belonging to a unit: the DOM marker,
+     * glTF model feature, tether/ground/altitude rings, path trail, mission
+     * graphics, destination + home markers, and the follow-cam target.
+     * Called when a unit is deleted from the webclient (the EE_unitRemoved
+     * path in js_main.fn_removeUnit); a unit that comes back online is
+     * re-synced from scratch by fn_syncUnit.
+     * @param {*} unit
+     */
+    fn_removeUnit(unit) {
+        const id = unit?.getPartyID?.();
+        if (!id) return;
+
+        const marker = this.m_markers.get(id);
+        if (marker) {
+            marker.remove();
+            this.m_markers.delete(id);
+        }
+
+        this.m_modelHitTester?.removeTarget(id);
+        if (this.m_unitModelFeatures.delete(id)) {
+            this.fn_flushUnitModels();
+        }
+
+        this.fn_clearFollowUnit(id);
+
+        // Tether / ground circle / altitude ring / path trail / mission
+        // line / drop lines / gate rings / mission ground circles — every
+        // per-unit layer+source pair gets removed from the map, then the
+        // tracking entry is dropped (unlike fn_clearDynamicLayerTracking,
+        // which keeps the entries for style-reload replay).
+        const layerSourcePairs = [
+            [this.m_tetherLayers, this.m_tetherSources],
+            [this.m_groundLayers, this.m_groundSources],
+            [this.m_altCircleLayers, this.m_altCircleSources],
+            [this.m_pathLayers, this.m_pathSources],
+            [this.m_missionLineLayers, this.m_missionLineSources],
+            [this.m_missionDropLayers, this.m_missionDropSources],
+            [this.m_missionGateLayers, this.m_missionGateSources],
+            [this.m_missionGroundLayers, this.m_missionGroundSources],
+        ];
+        for (const [layers, sources] of layerSourcePairs) {
+            this.fn_removeLayerAndSource(layers.get(id), sources.get(id));
+            layers.delete(id);
+            sources.delete(id);
+        }
+        this.m_pathData.delete(id);
+
+        // Mission waypoint markers + loiter rings + replay data.
+        const missionMarkers = this.m_missionMarkers.get(id);
+        if (missionMarkers) {
+            missionMarkers.forEach(m => m && m.remove());
+        }
+        this.m_missionMarkers.delete(id);
+        const circles = this.m_missionCircleIds.get(id);
+        if (circles) {
+            circles.forEach(({ sourceId, layerId }) => this.fn_removeLayerAndSource(layerId, sourceId));
+        }
+        this.m_missionCircleIds.delete(id);
+        this.m_missionSyncGeneration.delete(id);
+        this.m_missionData.delete(id);
+
+        // Destination + home markers carry their own layer/source cleanup.
+        this.fn_clearDestinationPoint(unit);
+        this.fn_clearHomePoint(unit);
+    }
+
     // ====================================================================
     //  3D tether line (drone → ground)
     //  A vertical line from the drone's 3D position straight down to the

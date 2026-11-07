@@ -8,5 +8,8 @@
   "changePathColor": "تغيير لون مسار الطائرة",
   "andruavBatteryTooltip": "{{temp}} {{charging}} {{level}}% : بطارية أندرويف",
   "fcbBatteryTooltip": "{{remaining}}% {{voltage}}V {{current}}A {{consumed}} mAh {{temp}}°C بطارية بوردة التحكم",
-  "networkSignal": "ديسيبل {{level}}  [{{networkName}}] {{networkType}}"
+  "networkSignal": "ديسيبل {{level}}  [{{networkName}}] {{networkType}}",
+  "removeUnit": "إزالة الوحدة",
+  "removeUnitTitle": "إزالة الوحدة",
+  "removeUnitBody": "إزالة الوحدة '{{name}}' من عميل الويب؟ سيتم حذف بطاقتها وبيانات الخريطة الخاصة بها. ستظهر مرة أخرى إذا اتصلت مجددًا."
 }

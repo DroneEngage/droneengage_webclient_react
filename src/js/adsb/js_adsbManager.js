@@ -126,6 +126,7 @@ class AdsbManager {
         js_eventEmitter.fn_subscribe(js_event.EE_onPreferenceChanged, this, this._boundOnPreferenceChanged);
         // Recompute swarm area when units are added/removed/updated.
         js_eventEmitter.fn_subscribe(js_event.EE_unitAdded, this, this._boundOnUnitsChanged);
+        js_eventEmitter.fn_subscribe(js_event.EE_unitRemoved, this, this._boundOnUnitsChanged);
         js_eventEmitter.fn_subscribe(js_event.EE_unitUpdated, this, this._boundOnUnitsChanged);
         js_eventEmitter.fn_subscribe(js_event.EE_unitNavUpdated, this, this._boundOnUnitNavUpdated);
     }

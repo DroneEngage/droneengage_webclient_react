@@ -189,6 +189,7 @@ export class ClssMapReadFc extends React.Component {
             <div className="ws-menu-form" data-role="map-read-fc">
                 {/* the default pick follows the list as drones appear and go offline */}
                 <EventBridge eventName={js_event.EE_unitAdded} onEvent={() => me.fn_repaint()} />
+                <EventBridge eventName={js_event.EE_unitRemoved} onEvent={() => me.fn_repaint()} />
                 <EventBridge eventName={js_event.EE_unitOnlineChanged} onEvent={() => me.fn_repaint()} />
                 <EventBridge eventName={js_event.EE_wpReadStatus} onEvent={(p) => me.fn_onWpReadStatus(p)} />
                 <EventBridge eventName={js_event.EE_msgFromUnit_WayPoints} onEvent={(p) => me.fn_onWayPoints(p)} />

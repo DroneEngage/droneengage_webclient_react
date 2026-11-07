@@ -129,6 +129,25 @@ class ClssAndruavUnitList extends React.Component {
         });
     }
 
+    /**
+     * A unit was deleted from the webclient (EE_unitRemoved): drop its
+     * partyID from the tab list, the keep-alive LRU and the active-tab
+     * pointer so the removed unit's panel unmounts immediately.
+     */
+    fn_unitRemoved (p_andruavUnit)
+    {
+        if (this.m_flag_mounted === false) return ;
+
+        const c_partyID = p_andruavUnit?.getPartyID?.();
+        if (!c_partyID) return ;
+
+        this.setState((prevState) => ({
+            andruavUnitPartyIDs: prevState.andruavUnitPartyIDs.filter(id => id !== c_partyID),
+            m_keepAlive: prevState.m_keepAlive.filter(id => id !== c_partyID),
+            m_active_partyID: prevState.m_active_partyID === c_partyID ? undefined : prevState.m_active_partyID,
+        }));
+    }
+
     fn_onSocketStatus (params) {
 
         if (this.m_flag_mounted === false) return ;
@@ -323,6 +342,7 @@ class ClssAndruavUnitList extends React.Component {
                         EE_onSocketStatus event like every other component. */}
                     <EventBridge eventName={js_event.EE_onSocketStatus} onEvent={(params) => this.fn_onSocketStatus(params)} />
                     <EventBridge eventName={js_event.EE_unitAdded} onEvent={(p_andruavUnit) => this.fn_unitAdded(p_andruavUnit)} />
+                    <EventBridge eventName={js_event.EE_unitRemoved} onEvent={(p_andruavUnit) => this.fn_unitRemoved(p_andruavUnit)} />
                     <EventBridge eventName={js_event.EE_onPreferenceChanged} onEvent={(p_andruavUnit) => this.fn_unitOnlineChanged(p_andruavUnit)} />
                     <EventBridge eventName={js_event.EE_unitHighlighted} onEvent={(p_andruavUnit) => this.fn_unitOnUnitHighlighted(p_andruavUnit)} />
                     {v_showCard === true

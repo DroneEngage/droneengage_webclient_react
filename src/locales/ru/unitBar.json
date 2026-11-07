@@ -8,5 +8,8 @@
   "changePathColor": "Изменить цвет траектории дрона",
   "andruavBatteryTooltip": "Батарея Andruav: {{level}}% {{charging}} {{temp}}",
   "fcbBatteryTooltip": "Батарея FCB: {{remaining}}% {{voltage}}В {{current}}А {{consumed}} мАч {{temp}}°C",
-  "networkSignal": "{{networkType}} [{{networkName}}] {{level}} дБм"
+  "networkSignal": "{{networkType}} [{{networkName}}] {{level}} дБм",
+  "removeUnit": "Удалить аппарат",
+  "removeUnitTitle": "Удалить аппарат",
+  "removeUnitBody": "Удалить аппарат '{{name}}' из веб-клиента? Его карточка и данные на карте будут удалены. Он появится снова при повторном подключении."
 }

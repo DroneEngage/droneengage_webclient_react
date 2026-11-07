@@ -8,5 +8,8 @@
   "changePathColor": "Changer la couleur du trajet du drone",
   "andruavBatteryTooltip": "Andruav batt: {{level}}% {{charging}} {{temp}}",
   "fcbBatteryTooltip": "FCB batt: {{remaining}}% {{voltage}}V {{current}}A {{consumed}} mAh {{temp}}°C",
-  "networkSignal": "{{networkType}} [{{networkName}}] {{level}} dBm"
+  "networkSignal": "{{networkType}} [{{networkName}}] {{level}} dBm",
+  "removeUnit": "Supprimer l'unité",
+  "removeUnitTitle": "Supprimer l'Unité",
+  "removeUnitBody": "Supprimer l'unité '{{name}}' du client web ? Sa carte et ses données de carte seront supprimées. Elle réapparaîtra si elle se reconnecte."
 }

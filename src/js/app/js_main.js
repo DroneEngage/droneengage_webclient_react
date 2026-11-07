@@ -1704,6 +1704,66 @@ export function fn_changeUnitInfo(p_andruavUnit) {
 	js_dialogs.fn_showUnitInfo(p_andruavUnit);
 }
 
+/**
+ * Removes an offline unit and all of its local session data from the
+ * webclient: map markers/layers (2D + 3D), the position-smoother entry,
+ * geofence attachments, RX/gamepad engagement and per-unit UI prefs.
+ * Triggered by the red "x" next to an offline unit's name in the unit
+ * card (jsc_ctrl_unit_main_bar). If the unit comes back online the normal
+ * message flow re-registers it from scratch via fn_getOrCreateUnit.
+ * Persisted user data (stored still images, op/plan role bindings) is kept.
+ */
+export function fn_removeUnit(p_andruavUnit) {
+	if (p_andruavUnit === null || p_andruavUnit === undefined) return;
+
+	const c_partyID = p_andruavUnit.getPartyID();
+	const v_unitList = js_session.fn_getAndruavUnitList();
+	if (v_unitList === null || v_unitList === undefined) return;
+
+	// Never drop a unit that still talks to us — the remove button is only
+	// shown for offline units, but re-check here in case it came back
+	// between render and click.
+	if ((p_andruavUnit.m_IsDisconnectedFromGCS !== true) && (p_andruavUnit.m_IsShutdown !== true)) return;
+
+	// 2D map: vehicle/home/destination markers, waypoints, flight path
+	js_unitLayerRegistry.fn_disposeUnitLayers(c_partyID);
+	// the mission polyline and the flight-path trail live on the unit
+	// object (outside the layer registry) — remove them explicitly
+	if (p_andruavUnit.m_wayPoint?.polylines !== null && p_andruavUnit.m_wayPoint?.polylines !== undefined) {
+		js_leafletmap.fn_hideItem(p_andruavUnit.m_wayPoint.polylines);
+	}
+	if (Array.isArray(p_andruavUnit.m_Nav_Info?.m_FlightPath)) {
+		for (const c_segment of p_andruavUnit.m_Nav_Info.m_FlightPath) {
+			if (c_segment !== null && c_segment !== undefined) {
+				js_leafletmap.fn_hideItem(c_segment);
+			}
+		}
+	}
+	// 3D map: marker, tether/rings, trail, mission, destination, home, model
+	js_map3d.fn_removeUnit(p_andruavUnit);
+	// interpolated-position cache
+	positionSmoother.fn_removeEntity('unit:' + c_partyID);
+	// detach the unit from every geofence's unit table
+	for (const c_fenceName of js_geoFenceRegistry.fn_keys()) {
+		js_geoFenceRegistry.fn_removeUnit(c_fenceName, c_partyID);
+	}
+	// close a map popup anchored to this unit, if one is open
+	const v_popupState = mapPopupService.fn_getState();
+	if ((v_popupState !== null) && (v_popupState.props?.p_unit === p_andruavUnit)) {
+		mapPopupService.fn_closePopup();
+	}
+	// release RX/gamepad engagement if this unit held it
+	v_unitList.disengageUnitRX(p_andruavUnit);
+	// per-unit UI prefs (speed-link, default radius/altitude)
+	js_unitUiPrefs.fn_removeUnit(c_partyID);
+	// the unit object itself (also clears the wp-read status entry)
+	v_unitList.Del(c_partyID);
+
+	js_speak.fn_speak(p_andruavUnit.m_unitName + " unit removed");
+
+	js_eventEmitter.fn_dispatch(js_event.EE_unitRemoved, p_andruavUnit);
+}
+
 export function fn_changeAltitude(p_andruavUnit, p_onApply) {
 	if (p_andruavUnit === null || p_andruavUnit === undefined) return;
 
