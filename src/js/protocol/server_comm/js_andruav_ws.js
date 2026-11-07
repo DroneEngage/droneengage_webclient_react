@@ -199,6 +199,13 @@ class CAndruavClientWS {
 
     API_sendCMD(p_target, msgType, msg) {
         try {
+            // Command gate: unit commands need an authenticated, registered
+            // session - a stale UI or unit object must not reach the bus
+            // after logout. SYS frames (auth, logout) go through sendex
+            // directly and are not gated here.
+            if (this.fn_isRegistered() !== true) {
+                return;
+            }
             let v_rountingMsg;
             if (p_target !== null && p_target !== undefined) {
                 v_rountingMsg = CMD_COMM_INDIVIDUAL;
@@ -224,6 +231,9 @@ class CAndruavClientWS {
 
 
     API_sendBinCMD(targetName, msgType, data) {
+        if (this.fn_isRegistered() !== true) {
+            return;
+        }
         let v_msgRouting;
         if (targetName !== null && targetName !== undefined) {
             v_msgRouting = CMD_COMM_INDIVIDUAL;
@@ -251,6 +261,20 @@ class CAndruavClientWS {
         this.socketConnectionDone = false;
 
         this._API_sendSYSCMD(js_andruavMessages.CONST_TYPE_AndruavSystem_LogoutCommServer, c_msg);
+
+        // Close locally as well: the server is supposed to close the socket
+        // after 9006, but a server that never acks would leave a live,
+        // fully-routed control channel behind after logout.
+        const Me = this;
+        setTimeout(() => {
+            try {
+                if (Me.ws) {
+                    Me.ws.close();
+                }
+            } catch (e) {
+                // ignore - socket may already be gone
+            }
+        }, 1000);
     };
 
     _API_sendSYSCMD(p_msgID, p_msg) {

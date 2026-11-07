@@ -9,6 +9,7 @@ import * as js_session from '../../../js/state/session.js';
 import {EVENTS as js_event} from '../../../js/events/js_eventList.js'
 import { subscribeUnitField } from '../../../js/store/unitStore.js';
 import * as js_andruavMessages from '../../../js/protocol/messages/js_andruavMessages'
+import { js_andruavAuth } from '../../../js/protocol/auth/js_andruav_auth'
 
 import {ClssCtrlGPIO_Port} from './jsc_ctrl_gpio_port.jsx'
 import {ClssCtrlGPIO_WellKnown} from './jsc_ctrl_gpio_wellknown.jsx'
@@ -33,7 +34,9 @@ export class ClssCtrlGPIO extends React.Component {
     componentDidMount() {
         this.m_flag_mounted = true;
         this.setState({ m_update: 1 });
-        js_session.fn_getAndruavFacade().API_requestGPIOStatus(this.props.p_unit); // retrieve the GPIO status.
+        if (js_andruavAuth.fn_logined() === true) {
+            js_session.fn_getAndruavFacade().API_requestGPIOStatus(this.props.p_unit); // retrieve the GPIO status.
+        }
         // Field-granular: re-render only when m_GPIOs.m_gpios changes,
         // replacing the coarse EE_unitGPIOUpdated trigger.
         const partyId = this.props.p_unit?.getPartyID();
@@ -114,6 +117,12 @@ export class ClssCtrlGPIO extends React.Component {
     
     render () 
     {
+        // control widgets are auth-gated - logged-out clients must not
+        // see or operate GPIO controls
+        if (js_andruavAuth.fn_logined() !== true) {
+            return null;
+        }
+
         const  v_andruavUnit = this.props.p_unit;
         const v_date = (new Date(v_andruavUnit.m_Messages.m_lastActiveTime));
         

@@ -2285,7 +2285,7 @@ var EVT_onClose = function () {
 		js_session.fn_setAndruavWS(null);
 	}
 
-	if (js_session.fn_getConnectState() === true) {
+	if (js_session.fn_getConnectState() === true && js_andruavAuth.fn_logined() === true) {
 
 		js_session.fn_setConnectRetries(js_session.fn_getConnectRetries() + 1);
 		if (js_session.fn_getConnectRetries() >= 5) {
@@ -3839,6 +3839,10 @@ export function fn_logout() {
 	js_andruavAuth.fn_retryLogin(false);
 	js_andruavAuth.fn_do_logoutAccount();
 	js_andruav_ws.AndruavClientWS.API_delMe();
+	// clear the session state and the unit list - stale unit objects must
+	// not stay reachable (and controllable) after logout
+	js_session.fn_setConnectState(false);
+	js_session.fn_getAndruavUnitList().fn_resetList();
 }
 
 export function fn_connect(p_email, p_access_code) {
