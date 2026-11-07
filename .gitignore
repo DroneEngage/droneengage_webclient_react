@@ -13,6 +13,7 @@ package-lock.json
 checks.json
 .vscode
 .windsurf
+.playwright-mcp
 wiki/local_wiki
 /ssl
 /local
