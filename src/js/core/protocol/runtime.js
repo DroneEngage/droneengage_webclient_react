@@ -38,6 +38,7 @@ import { js_factLog } from '../../fleet/js_factLog.js';
 import { js_allocCoord } from '../../fleet/js_allocCoord.js';
 import { js_runStore } from '../../fleet/js_runStore.js';
 import { js_gcsJournal } from '../../fleet/js_gcsJournal.js';
+import { js_eventLayer } from '../../fleet/js_eventLayer.js';
 import { js_opDeploy } from '../../plan/js_opDeploy.js';
 import { CONST_TYPE_AndruavMessage_CommSignalsStatus,
          CONST_TYPE_AndruavMessage_ExternalGeoFence,
@@ -162,6 +163,7 @@ export function fn_handleFrame(p_frame, evt) {
                 js_allocCoord.fn_noteEvent(ev.payload);   // P4B-05: the GCS allocation coordinator
                 js_runStore.fn_noteEvent(ev.payload);     // P6-06: timeline event marks
                 js_gcsJournal.fn_noteEvent(ev.payload);   // P6-08: the GCS journal (pins)
+                js_eventLayer.fn_noteEvent(ev.payload);   // event chips on the 2D map
                 continue;
             }
             if (ev.name === '__fleetWorld') {

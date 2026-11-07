@@ -44,6 +44,7 @@ import { mavlink20 } from '../js_mavlink_v2.js'
 import { notifyUnitFieldChanged } from '../store/unitStore.js'
 import { fn_initFacadeSubscriptions } from '../core/protocol/runtime.js'
 import { js_targetLayer } from '../fleet/js_targetLayer.js'
+import { js_eventLayer } from '../fleet/js_eventLayer.js'
 import { js_fleetRoster } from '../fleet/js_fleetRoster.js'
 import { js_layout } from '../state/layoutStore.js'
 import { js_unitUiPrefs } from '../state/unitUiPrefs.js'
@@ -78,6 +79,8 @@ $.fn.append = function ($el) {
 fn_initFacadeSubscriptions();
 // P4A-08: world-model target layer (repaints on EE_worldModelChanged)
 js_targetLayer.fn_init();
+// unit event chips on the 2D map (fed by the runtime's __fleetEvent)
+js_eventLayer.fn_init();
 
 // ---------------------------------------------------------------------------
 // MAVLink FCB field notification (temporary — until #prv_parseUnitMavlinkMessage

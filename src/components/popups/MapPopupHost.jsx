@@ -5,6 +5,7 @@ import { ClssMainContextMenu } from './jsc_main_context_menu.jsx';
 import { ClssWaypointStepContextMenu } from './jsc_waypoint_step_content_menu.jsx';
 import ClssMainUnitPopup from './jsc_main_unit_popup.jsx';
 import ClssTargetPopup from './jsc_target_popup.jsx';
+import ClssEventPopup from './jsc_event_popup.jsx';
 import ClssOpMapMenu from './jsc_op_map_menu.jsx';
 
 /**
@@ -29,6 +30,8 @@ function MapPopupContent({ kind, ...props }) {
             return <ClssMainUnitPopup {...props} />;
         case 'target':
             return <ClssTargetPopup {...props} />;
+        case 'fleet-event':
+            return <ClssEventPopup {...props} />;
         case 'op-map-menu':
             return <ClssOpMapMenu {...props} />;
         default:
