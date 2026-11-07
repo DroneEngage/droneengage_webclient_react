@@ -5,7 +5,6 @@
   "takePhoto": "Take Photo",
   "storedImages": "Stored images: {{count}}",
   "startLiveStream": "Start Live Stream",
-  "startRecordingOnDrone": "Start Recording on Drone",
   "changePathColor": "Change Drone Path Color",
   "andruavBatteryTooltip": "Andruav batt: {{level}}% {{charging}} {{temp}}",
   "fcbBatteryTooltip": "FCB batt: {{remaining}}% {{voltage}}V {{current}}A {{consumed}} mAh {{temp}}°C",

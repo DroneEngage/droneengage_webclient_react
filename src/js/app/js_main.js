@@ -1846,31 +1846,6 @@ function fn_retreiveCamerasList(p_andruavUnit) {
 
 
 /**
-   Switch Video OnOff
-*/
-export function toggleRecrodingVideo(p_andruavUnit) {
-
-	if (p_andruavUnit === null || p_andruavUnit === undefined) return;
-
-	function fn_callback(p_session) {
-		if ((p_session !== null && p_session !== undefined) && (p_session.status === 'connected')) {
-
-			if ((p_session.m_unit.fn_getIsDE() === false) && (p_session.m_unit.m_Video.m_videoTracks.length < 2)) {
-				// backward compatibility ANdruav style.
-				fn_VIDEO_Record(p_session, p_session.m_unit.m_Video.m_videoTracks[0].id, (p_session.m_unit.m_Video.m_videoTracks[0].r !== true));
-				return;
-			}
-			else {
-				js_dialogs.fn_showStream(p_session);
-			}
-		}
-	}
-
-	js_session.fn_getAndruavFacade().API_requestCameraList(p_andruavUnit, fn_callback);
-}
-
-
-/**
  * Changes the flight-path color of a single drone on the home map.
  * Updates the Leaflet style used for new path segments, restyles the
  * already-drawn Leaflet polylines, updates the 3D map trail layer color,

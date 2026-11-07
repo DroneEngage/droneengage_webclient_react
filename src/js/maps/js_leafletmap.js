@@ -607,7 +607,9 @@ class CLeafLetAndruavMap {
         this.m_Map = L.map(p_mapelement, {
             center: [51.505, -0.09],
             zoom: 13,
-            doubleClickZoom: false // Disable the default double-click zoom
+            doubleClickZoom: false, // Disable the default double-click zoom
+            zoomSnap: 0.5,
+            zoomDelta: 0.5
         });
 
         // Validate tile layer URL before using

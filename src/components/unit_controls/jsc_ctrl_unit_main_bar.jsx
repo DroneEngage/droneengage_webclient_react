@@ -20,7 +20,6 @@ import {
   fn_changeUnitInfo,
   fn_gotoUnit,
   toggleVideo,
-  toggleRecrodingVideo,
   fn_changeUnitPathColor
 } from '../../js/app/js_main.js'
 
@@ -65,7 +64,6 @@ class ClssCtrlUnitMainBar extends React.Component {
         'm_unitName',
         'm_FCBParameters.m_systemID',
         'm_Video.m_videoactiveTracks',
-        'm_Video.VideoRecording',
         'm_modules.m_list',
         'm_Permissions',
         'm_pathColor',
@@ -301,7 +299,6 @@ class ClssCtrlUnitMainBar extends React.Component {
     let online_text;
     let camera_class = ' bi bi-camera css_large_icon txt-theme-aware ';
     let video_class = ' bi bi-camera-video css_large_icon txt-theme-aware ';
-    let recvideo_class = ' bi bi-record-circle css_large_icon txt-theme-aware ';
     let v_battery_display_fcb = this.hlp_getFCBBatteryCSSClass(v_andruavUnit);
     let v_battery_display = this.hlp_getBatteryCSSClass(v_andruavUnit);
     const id = v_andruavUnit.getPartyID() + '_c_u_m_b';
@@ -339,16 +336,6 @@ class ClssCtrlUnitMainBar extends React.Component {
           video_class = 'bi bi-camera-video css_large_icon txt-theme-aware';
         }
       }
-      // recording is independent of streaming; a DE unit reports it per
-      // track ("r" in its camera list)
-      if (v_andruavUnit.fn_canVideo() === true) {
-        const v_tracks = v_andruavUnit.m_Video.m_videoTracks || [];
-        const v_recording = (v_andruavUnit.m_Video.VideoRecording === js_andruavUnit.CONST_VIDEORECORDING_ON)
-          || v_tracks.some((p_track) => p_track && p_track.r === true);
-        recvideo_class = 'bi bi-record-circle-fill css_large_icon cursor_hand '
-          + (v_recording ? 'text-danger' : 'text-primary');
-      }
-
       if (!v_andruavUnit.m_IsDisconnectedFromGCS && !v_andruavUnit.m_IsShutdown) {
         if (v_andruavUnit.m_SignalStatus.m_mobile === true) {
           let level = v_andruavUnit.m_SignalStatus.m_mobileSignalLevel;
@@ -438,13 +425,13 @@ class ClssCtrlUnitMainBar extends React.Component {
       rows.push(
         <div
           key={id + 'fc3'}
-          className="col col-sm-4 padding_zero d-flex align-items-center justify-content-end text-end"
+          className="col padding_zero d-flex align-items-center justify-content-end text-end"
           style={{ minWidth: 0 }}
           onClick={() => fn_gotoUnit(v_andruavUnit)}
         >
           <p
             id="id"
-            className={'cursor_hand text-right text-truncate w-100 mb-0 ' + online_class2}
+            className={'cursor_hand text-end text-truncate w-100 mb-0 ' + online_class2}
             title={module_version}
             onClick={() => fn_changeUnitInfo(v_andruavUnit)}
           >
@@ -485,13 +472,13 @@ class ClssCtrlUnitMainBar extends React.Component {
       rows.push(
         <div
           key={id + 'fc5'}
-          className="col col-sm-4 padding_zero d-flex align-items-center justify-content-end text-end"
+          className="col padding_zero d-flex align-items-center justify-content-end text-end"
           style={{ minWidth: 0 }}
           onClick={() => fn_gotoUnit(v_andruavUnit)}
         >
           <p
             id="id"
-            className={'cursor_hand text-right text-truncate w-100 mb-0 ' + online_class2}
+            className={'cursor_hand text-end text-truncate w-100 mb-0 ' + online_class2}
             title={module_version}
             onClick={() => fn_changeUnitInfo(v_andruavUnit)}
           >
@@ -534,11 +521,8 @@ class ClssCtrlUnitMainBar extends React.Component {
         <div key={id + '__3'} className="col-1 padding_zero d-none d-sm-flex justify-content-center align-items-center">
           <i className={video_class} title={t('unitBar:startLiveStream')} onClick={() => toggleVideo(v_andruavUnit)}></i>
         </div>
-        <div key={id + '__4'} className="col-1 padding_zero d-none d-sm-flex justify-content-center align-items-center">
-          <i className={recvideo_class} title={t('unitBar:startRecordingOnDrone')} onClick={() => toggleRecrodingVideo(v_andruavUnit)}></i>
-        </div>
         {rows}
-        <div key={id + '__6'} className="col-auto padding_zero d-none d-sm-flex justify-content-end align-items-center">
+        <div key={id + '__6'} className="col-auto  d-none d-sm-flex justify-content-end align-items-center me-2">
           <label
             className="px-1 py-0 txt-theme-aware border border-primary rounded text-center cursor_hand css_unitbar_pathcolor"
             title={t('unitBar:changePathColor')}
