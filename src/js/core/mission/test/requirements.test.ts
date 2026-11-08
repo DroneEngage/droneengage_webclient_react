@@ -167,6 +167,25 @@ describe('fn_deriveRequirements — home_guard', () => {
     it('reserves inputs (empty until MR-B)', () => {
         expect(sheet.inputs).toEqual([]);
     });
+
+    it('mirrors declared op.inputs into sheet.inputs (MP-0335/DE-0015)', () => {
+        // the input-version home_guard: '$input.strobe' where the pin sat
+        const c_op = JSON.parse(JSON.stringify(OP));
+        c_op.missions.drone_guard.warn.steps[0].with.pin = '$input.strobe';
+        c_op.missions.drone_guard.warn.on_exit[0].with.pin = '$input.strobe';
+        c_op.inputs = {
+            strobe: {
+                kind: 'gpio.output', role: 'drone_guard',
+                why: 'warn.flash — strobe pin on the bound unit',
+                default: 'strobe_light',
+            },
+        };
+        const c_sheet = fn_deriveRequirements(c_op as Operation);
+        expect(c_sheet.inputs).toEqual([
+            { name: 'strobe', kind: 'gpio.output', role: 'drone_guard',
+                why: 'warn.flash — strobe pin on the bound unit' },
+        ]);
+    });
 });
 
 describe('fn_deriveRequirements — every scenario derives', () => {
