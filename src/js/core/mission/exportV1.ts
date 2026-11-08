@@ -443,6 +443,8 @@ export function fn_exportPlanV1(p_op: unknown, p_binding: RoleBinding): ExportV1
     if (errors.length > 0) return { warnings, errors };
 
     // ---- encode + wrap -----------------------------------------------------
+    // TODO: expose params.event_scope as a text field in the operation params
+    // editor (GL-0020 named the old mission control bar) — codec pass-through only for now.
     const eventScope = typeof op.params?.event_scope === 'string'
         ? op.params.event_scope as string : undefined;
     const de_mission = fn_encodeDEMissionV1(items, eventScope);
