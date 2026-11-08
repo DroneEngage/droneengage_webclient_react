@@ -704,6 +704,7 @@
     "reqNoDutiesShort": "aucune · fonctionne sans surveillance",
     "reqDeclaredUnused": "déclaré dans requires — aucune étape ne l’utilise",
     "reqUsedUndeclared": "utilisé — non déclaré dans requires",
+    "reqDeclareCap": "ajouter à requires",
     "reqLaunchEnv": "enveloppe de lancement sans opérateur",
     "reqLimEndurance": "endurance",
     "reqLimRange": "portée",

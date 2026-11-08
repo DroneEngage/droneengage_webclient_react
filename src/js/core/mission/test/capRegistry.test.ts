@@ -546,6 +546,31 @@ describe('capRegistry — the phone namespace (AN-0122)', () => {
         expect(stub.command?.('phone.screen.went_on')).toBeUndefined();
     });
 
+    it('the stub types phone.torch as on-only and phone.strobe as pulse_ms + duty', () => {
+        const stub = fn_registryFromStub();
+        const torch = stub.action('phone.torch')!;
+        expect(Object.keys(torch.params!)).toEqual(['on']);
+        expect(fn_checkParams(torch, {}).errors).toEqual([]);
+        expect(fn_checkParams(torch, { on: 'x' }).errors).toHaveLength(1);
+        expect(fn_checkParams(torch, { on: true, pulse_ms: 40 }).errors[0].message).toBe('unknown param');
+
+        const strobe = stub.action('phone.strobe')!;
+        expect(Object.keys(strobe.params!)).toEqual(['pulse_ms', 'duty']);
+        expect(fn_checkParams(strobe, { pulse_ms: 200, duty: 25 }).errors).toEqual([]);
+        expect(fn_checkParams(strobe, { pulse_ms: 79, duty: 25 }).errors).toHaveLength(1);
+        expect(fn_checkParams(strobe, { pulse_ms: 200, duty: 101 }).errors).toHaveLength(1);
+    });
+
+    it('the stub answers unit-named actions in keyed namespaces only', () => {
+        const stub = fn_registryFromStub();
+        expect(stub.action('camera.back')?.src).toBe('unit_keyed');
+        expect(stub.action('phone.sms_send')?.src).toBe('unit_keyed');
+        expect(stub.action('camera.capture')?.src).toBeUndefined();
+        expect(stub.action('sound.nope')).toBeUndefined();
+        expect(stub.action('camera.back.capture')).toBeUndefined();
+        expect(stub.actions()).not.toContain('camera.back');
+    });
+
     it('a do phone.screen {on:true} passes capability validation with no bound unit', () => {
         const v = validateOperation(fn_phoneOp());
         expect(v.errors).toEqual([]);

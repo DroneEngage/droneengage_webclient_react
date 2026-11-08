@@ -704,6 +704,7 @@
     "reqNoDutiesShort": "لا شيء · تعمل دون إشراف",
     "reqDeclaredUnused": "معلَن في requires — لا خطوة تستخدمه",
     "reqUsedUndeclared": "مستخدَم — غير معلَن في requires",
+    "reqDeclareCap": "أضِف إلى requires",
     "reqLaunchEnv": "مظروف الإطلاق الآلي",
     "reqLimEndurance": "التحمل",
     "reqLimRange": "المدى",

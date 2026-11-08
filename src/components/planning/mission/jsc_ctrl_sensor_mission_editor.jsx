@@ -59,6 +59,12 @@ export class ClssSensorMissionEditor extends React.Component {
         return [...c_set].sort().filter((a) => !fn_capActionHidden(a));
     }
 
+    /** a new row's action: a catalog entry first — a bound unit's sorted list can start with a channel action */
+    fn_defaultAction() {
+        const c_actions = this.fn_actions();
+        return c_actions.find((a) => this.m_catalog.actions().includes(a)) ?? c_actions[0];
+    }
+
     fn_nextStepId(p_mis) {
         const c_used = new Set((p_mis?.steps ?? []).map((s) => s.id));
         for (let i = 1; ; ++i) {
@@ -100,7 +106,7 @@ export class ClssSensorMissionEditor extends React.Component {
         switch (p_kind) {
             case 'do':
                 if (c_actions.length === 0) return;   // the button is disabled anyway
-                c_step = { id: c_id, do: c_actions[0], timeout: 10, on_error: 'end' };
+                c_step = { id: c_id, do: this.fn_defaultAction(), timeout: 10, on_error: 'end' };
                 break;
             case 'gate':
                 c_step = { id: c_id, gate: { event: 'v1.0' }, timeout: 60, on_timeout: 'continue' };
@@ -111,7 +117,7 @@ export class ClssSensorMissionEditor extends React.Component {
             default:
                 c_step = { id: c_id, emit: 'v1.0' };
         }
-        js_operation.fn_addStep(this.props.p_role, this.props.p_missionId, c_step);
+        this.fn_editResult(js_operation.fn_addStep(this.props.p_role, this.props.p_missionId, c_step));
     }
 
     /** capability picker + the stored `with` form — shared by do/on_exit */
@@ -434,7 +440,7 @@ export class ClssSensorMissionEditor extends React.Component {
                         style={{ textDecoration: 'none' }}
                         title="add an on_exit action (runs when the pass exits)"
                         disabled={c_actions.length === 0}
-                        onClick={() => this.fn_patchMission({ on_exit: [...c_onExit, { do: c_actions[0] }] })}>+ on_exit</button>
+                        onClick={() => this.fn_patchMission({ on_exit: [...c_onExit, { do: this.fn_defaultAction() }] })}>+ on_exit</button>
                 </div>
             </div>
         );

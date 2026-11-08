@@ -245,7 +245,7 @@ class ClssCapParamForm extends React.Component {
                                     {name}{c_required && <span className="text-danger" title={t('required')}> *</span>}
                                 </span>
                                 <ClssCapParamControl p_name={name} p_param={c_param}
-                                    p_value={c_value[name]} p_onValue={(n, v) => this.fn_onValue(n, v)} p_t={t} />
+                                    p_value={c_value[name] ?? c_param?.default} p_onValue={(n, v) => this.fn_onValue(n, v)} p_t={t} />
                             </div>
                             {c_fieldErrors.map((e, i) => (
                                 <div key={i} className="text-danger" data-role="param-error"

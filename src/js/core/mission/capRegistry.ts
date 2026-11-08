@@ -19,7 +19,7 @@
  * Pure module — no DOM/session imports.
  */
 
-import { PHASE1_ACTIONS, PHASE1_EVENT_PATTERNS } from './capabilities.stub';
+import { PHASE1_ACTIONS, PHASE1_EVENT_PATTERNS, PHASE1_UNIT_KEYED_NAMESPACES } from './capabilities.stub';
 import { fn_isExpr } from './expr/expr';
 import type {
     CapAction, CapAdvert, CapBridgeEntry, CapEvent, CapEventPattern, CapParam,
@@ -31,9 +31,12 @@ import type { ValidationError } from './validate';
  * An action resolved through the registry. `src:'bridge'` marks a
  * bridge-only v1 namespace entry inside a unit registry: its params are
  * untyped name hints, exactly as the Phase-1 stub had them.
+ * `src:'unit_keyed'` marks a stub answer for a name the stub cannot list
+ * (PHASE1_UNIT_KEYED_NAMESPACES): untyped until a bound unit's advert
+ * checks it.
  */
 export interface CapRegistryAction extends CapAction {
-    src?: 'bridge';
+    src?: 'bridge' | 'unit_keyed';
 }
 
 export interface CapRegistry {
@@ -100,10 +103,11 @@ const BRIDGE_NAMESPACES = new Set(['telemetry', 'comm', 'swarm', 'p2p']);
  * value is untyped — `type` stays undefined and the param is treated as
  * optional (a hint list is not a contract).
  */
-function fn_hintParams(p_names: string[] | undefined): Record<string, CapParam> | undefined {
+function fn_hintParams(p_names: string[] | undefined,
+    p_typed?: Record<string, CapParam>): Record<string, CapParam> | undefined {
     if (p_names === undefined || p_names.length === 0) return undefined;
     const params: Record<string, CapParam> = {};
-    for (const n of p_names) params[n] = { optional: true } as CapParam;
+    for (const n of p_names) params[n] = p_typed?.[n] ?? { optional: true } as CapParam;
     return params;
 }
 
@@ -116,7 +120,7 @@ export function fn_registryFromStub(): CapRegistry {
     const actions = new Map<string, CapRegistryAction>();
     for (const name of Object.keys(PHASE1_ACTIONS)) {
         const action: CapRegistryAction = {};
-        const params = fn_hintParams(PHASE1_ACTIONS[name].params);
+        const params = fn_hintParams(PHASE1_ACTIONS[name].params, PHASE1_ACTIONS[name].typed);
         if (params !== undefined) action.params = params;
         actions.set(name, action);
     }
@@ -142,7 +146,11 @@ export function fn_registryFromStub(): CapRegistry {
     return {
         source: 'stub',
         namespaces: () => namespaces,
-        action: (name) => actions.get(name),
+        action: (name) => {
+            const c_parts = name.split('.');
+            return actions.get(name) ?? ((c_parts.length === 2 && PHASE1_UNIT_KEYED_NAMESPACES.has(c_parts[0]))
+                ? { src: 'unit_keyed' } : undefined);
+        },
         event: (name) => findPattern(name, 'fact'),
         command: (name) => findPattern(name, 'command'),
         resources: () => undefined,
@@ -203,7 +211,7 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
         for (const act of names ?? []) {
             const key = `${ns}.${act}`;
             const action: CapRegistryAction = { src: 'bridge' };
-            const params = fn_hintParams(PHASE1_ACTIONS[key]?.params);
+            const params = fn_hintParams(PHASE1_ACTIONS[key]?.params, PHASE1_ACTIONS[key]?.typed);
             if (params !== undefined) action.params = params;
             actions.set(key, action);
         }

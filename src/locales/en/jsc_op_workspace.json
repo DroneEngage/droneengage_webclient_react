@@ -704,6 +704,7 @@
     "reqNoDutiesShort": "none · runs unattended",
     "reqDeclaredUnused": "declared in requires — no step uses it",
     "reqUsedUndeclared": "used — not declared in requires",
+    "reqDeclareCap": "add to requires",
     "reqLaunchEnv": "unattended launch envelope",
     "reqLimEndurance": "endurance",
     "reqLimRange": "range",

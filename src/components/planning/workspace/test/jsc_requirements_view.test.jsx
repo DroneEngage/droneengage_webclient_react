@@ -104,6 +104,25 @@ test('adding a sound.say step adds sound with the step provenance', () => {
     expect(h.el.querySelector('[data-role="req-duty"][data-kind="start_mission"]')).not.toBeNull();
 });
 
+test('add to requires declares a used capability and clears the marker', () => {
+    const h = fn_mount();
+    const c_op2 = JSON.parse(JSON.stringify(C_OP));
+    c_op2.missions.eye.warn = {
+        trigger: 'manual', end: 'hold',
+        steps: [{ id: 'shout', do: 'sound.say', with: { text: 'GET OUT' } }],
+    };
+    act(() => { js_opStore.fn_dispatch({ type: 'commit', op: c_op2 }); });
+    // a declared capability offers no button
+    expect(h.el.querySelector('[data-role="req-declare"][data-ns="camera"]')).toBeNull();
+
+    act(() => { h.el.querySelector('[data-role="req-declare"][data-ns="sound"]').click(); });
+
+    expect(js_opStore.fn_getSnapshot().op.roles.eye.requires).toEqual(['camera', 'sound']);
+    const c_sound = h.el.querySelector('[data-role="req-cap"][data-ns="sound"]');
+    expect(c_sound.textContent).not.toContain('not declared in requires');
+    expect(h.el.querySelector('[data-role="req-declare"]')).toBeNull();
+});
+
 test('empty op shows the empty state', () => {
     act(() => { js_opStore.fn_dispatch({ type: 'reset' }); });
     const h = fn_mount();

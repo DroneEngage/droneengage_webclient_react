@@ -11,7 +11,9 @@
  * this file with the advertised-capability registry. Keep it a pure data
  * export so the swap is mechanical.
  */
-export const PHASE1_ACTIONS: Record<string, { params?: string[] }> = {
+import type { CapParam } from './capTypes';
+
+export const PHASE1_ACTIONS: Record<string, { params?: string[]; typed?: Record<string, CapParam> }> = {
     'camera.capture':        {},
     'camera.record':         { params: ['on'] },
     'visual_tracker.track':  { params: ['target'] },
@@ -30,11 +32,18 @@ export const PHASE1_ACTIONS: Record<string, { params?: string[] }> = {
     // PROTOCOL.md "Android unit namespaces"). The three default 'out'-
     // class resources are per-resource actions ({on, pulse_ms?}, exactly
     // like the advert); 'write'/'pulse' are the advert's reserved generic
-    // actions. Other per-resource names a unit configures (torch_strobe,
-    // …) and the AN-0128 sms surface resolve through the bound unit's
+    // actions. Other per-resource names a unit configures and the AN-0128 sms surface resolve through the bound unit's
     // advert, not this stub.
     'phone.screen':          { params: ['on', 'pulse_ms'] },
-    'phone.torch':           { params: ['on', 'pulse_ms'] },
+    'phone.torch':           { params: ['on'],
+                               typed: { on: { type: 'bool', default: true } } },
+    'phone.strobe':          { params: ['pulse_ms', 'duty'],
+                               typed: {
+                                   pulse_ms: { type: 'int', min: 80, max: 4000, unit: 'ms', default: 250,
+                                       desc: 'full period of one blink' },
+                                   duty: { type: 'int', min: 0, max: 100, unit: '%', default: 50,
+                                       desc: 'lit share of the period; 0 stops the strobe' },
+                               } },
     'phone.vibrate':         { params: ['on', 'pulse_ms'] },
     'phone.write':           { params: ['pin', 'value'] },
     'phone.pulse':           { params: ['pin', 'length_ms'] },
@@ -98,6 +107,15 @@ export const PHASE1_EVENT_NAMES: ReadonlySet<string> = new Set(Object.keys(PHASE
  * `gpio.write {pin}` (and the per-pin `gpio.<name>` actions a real
  * unit advertises).
  */
+/**
+ * Namespaces whose action names each unit configures (camera.<channel>,
+ * phone.<key>, phone.sms_send). The stub cannot list them, so an unlisted
+ * name here passes with a warning, and the bound unit's advert does the
+ * strict check at deploy. gpio stays strict: gpio.write is its action
+ * surface (MP-0320).
+ */
+export const PHASE1_UNIT_KEYED_NAMESPACES: ReadonlySet<string> = new Set(['camera', 'phone']);
+
 export const PHASE1_EVENT_PATTERNS: Record<string, Record<string, {
     kind?: 'fact' | 'command';
     res?: string[];

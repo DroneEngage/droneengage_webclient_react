@@ -77,6 +77,22 @@ function fn_downloadDemission(p_op) {
 
 /** one capability row: ns chip + what it needs, REQ markers, then who uses it. */
 class ClssReqCap extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { m_refused: null };
+    }
+
+    /** REQ-001's fix: the author declares the used capability on the role. */
+    fn_declare() {
+        const { p_roleName, p_cap } = this.props;
+        const c_requires = js_opStore.fn_getSnapshot().op?.roles?.[p_roleName]?.requires ?? [];
+        const c_res = js_opStore.fn_dispatch({
+            type: 'setRoleField', role: p_roleName, field: 'requires',
+            value: [...c_requires, p_cap.ns],
+        });
+        this.setState({ m_refused: c_res.ok === true ? null : (c_res.errors?.[0]?.message ?? '') });
+    }
+
     render() {
         const { p_cap } = this.props;
         const c_uses = p_cap.because.filter(
@@ -97,7 +113,15 @@ class ClssReqCap extends React.Component {
                 {c_uses.length === 0
                     ? <div className="req-warn">{fn_T('reqDeclaredUnused', 'declared in requires — no step uses it')}</div>
                     : (p_cap.declared !== true
-                        ? <div className="req-err">{fn_T('reqUsedUndeclared', 'used — not declared in requires')}</div>
+                        ? <div className="req-err">
+                            {fn_T('reqUsedUndeclared', 'used — not declared in requires')}
+                            <button type="button" className="btn btn-sm btn-outline-info py-0 ms-2"
+                                data-role="req-declare" data-ns={p_cap.ns}
+                                onClick={() => this.fn_declare()}>
+                                {fn_T('reqDeclareCap', 'add to requires')}</button>
+                            {this.state.m_refused !== null
+                                ? <div data-role="req-declare-refused">{this.state.m_refused}</div> : null}
+                        </div>
                         : null)}
                 {c_uses.length > 0
                     ? <div className="req-cap-because" data-role="req-cap-because">
@@ -182,7 +206,7 @@ class ClssReqRole extends React.Component {
                 <ul className="list-unstyled mb-0" data-role="req-caps">
                     {(p_role.capabilities ?? []).length === 0
                         ? <li className="req-muted">{fn_T('reqNoCaps', 'no module capabilities required')}</li>
-                        : p_role.capabilities.map((c) => <ClssReqCap key={c.ns} p_cap={c} />)}
+                        : p_role.capabilities.map((c) => <ClssReqCap key={c.ns} p_cap={c} p_roleName={p_name} />)}
                 </ul>
             </div>
         );

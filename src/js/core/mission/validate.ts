@@ -885,6 +885,8 @@ function fn_checkCapDo(p_do: unknown, p_with: unknown, path: string, ctx: EventC
         err(`${path}.do`, ctx.registry.source === 'unit'
             ? `unknown action '${p_do}' on unit ${ctx.registry.unit ?? 'unit'}`
             : `unknown action '${p_do}' (Phase 1 stub)`);
+    } else if (action.src === 'unit_keyed') {
+        warn(`${path}.do`, `action '${p_do}' is not in the catalog — the bound unit's advert checks it at deploy`);
     } else if (ctx.roleRequires !== undefined && !ctx.roleRequires.has(p_do.split('.')[0])) {
         warn(`${path}.do`, `action '${p_do}' uses capability '${p_do.split('.')[0]}' — the role does not list it in requires`);
     }

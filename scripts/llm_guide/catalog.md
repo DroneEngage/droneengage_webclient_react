@@ -122,13 +122,22 @@ compiler accept.
 - **safety:**
   - 'phone' is served by the app's own advert only — an old Andruav unit cannot fill it
 
+### phone.strobe
+
+- **what:** Blink the phone torch (camera flash LED) until a later phone.strobe with duty 0 stops it.
+- **needs:** a bound unit advertising 'phone' with a 'strobe' resource
+- **ask:**
+  - Which bound phone strobes its torch?
+  - How long is one full blink ('pulse_ms', 80..4000)?
+  - What share of the blink is lit ('duty', percent 0..100; 0 stops the strobe)?
+
 ### phone.torch
 
-- **what:** Switch or blink the phone torch (camera flash LED).
+- **what:** Switch the phone torch (camera flash LED) steady on or off. Its only param is 'on' (true or false).
 - **needs:** a bound unit advertising 'phone' with a 'torch' resource
 - **ask:**
   - Which bound phone drives its torch?
-  - Hold it ('on') or pulse it ('pulse_ms', 1..4000)?
+  - Torch on or off ('on': true/false)?
 
 ### phone.vibrate
 

@@ -1049,7 +1049,7 @@ export class ClssFlowView extends React.Component {
 
     /* ---------------- renderers ---------------- */
 
-    /** one event chip — '◂ name' waits on the event, 'name ▸' emits it. */
+    /** one event chip — '-->> name' waits on the event, '<<-- name' emits it. */
     const fn_renderPort = (p_port) => {
         const c_dead = p_port.liveness === 'dead';
         const c_cycle = c_layout?.arrows.some((a) => a.event === p_port.event && a.inCycle === true);
@@ -1062,7 +1062,9 @@ export class ClssFlowView extends React.Component {
                     : `${p_port.event}${p_port.sources.length > 0 ? ' ← ' + p_port.sources.join(', ') : ''}`)
                     + (c_dead ? ' — ' + fn_T('flowDeadTip', 'dead — no producer can ever fire this event') : '')
                     + (c_cycle === true ? ' — ' + fn_T('flowCycleTip', 'deadlock cycle') : '')}>
-                {p_port.dir === 'in' ? '>> ' : ''}{p_port.event}{p_port.dir === 'out' ? ' >>' : ''}
+                <i className={'bi me-1 ' + (p_port.dir === 'out' ? 'bi-arrow-left' : 'bi-arrow-right')}
+                    aria-hidden="true" />
+                {p_port.event}
                 {c_cycle === true && ' ⟳'}
             </span>
         );

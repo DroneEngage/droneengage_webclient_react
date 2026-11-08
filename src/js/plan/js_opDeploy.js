@@ -1203,7 +1203,15 @@ class ClssOpDeploy {
                     this.fn_syncArmed();
                 }
             } else if (Object.keys(c_binding).length > 0) {
-                this.fn_setDeploy({ binding: c_binding });
+                // a binding persisted under a different op keeps roles
+                // this document never declares — drop them (the bind
+                // grid only iterates op.roles, so they could never be
+                // unchecked and would block the deploy verdict)
+                const c_kept = Object.fromEntries(Object.entries(c_binding)
+                    .filter(([r]) => c_op.roles?.[r] !== undefined));
+                if (Object.keys(c_kept).length > 0) {
+                    this.fn_setDeploy({ binding: c_kept });
+                }
             }
             this.fn_persist();
             js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);

@@ -704,6 +704,7 @@
     "reqNoDutiesShort": "нет · работает без оператора",
     "reqDeclaredUnused": "объявлено в requires — ни один шаг не использует",
     "reqUsedUndeclared": "используется — не объявлено в requires",
+    "reqDeclareCap": "добавить в requires",
     "reqLaunchEnv": "конверт автономного запуска",
     "reqLimEndurance": "время полёта",
     "reqLimRange": "дальность",
