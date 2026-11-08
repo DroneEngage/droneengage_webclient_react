@@ -458,7 +458,6 @@ export class ClssFlowView extends React.Component {
         this.m_liveGraphRef = { current: { run: '', hash: '', builder: null } };
         this.m_runLoadedSelf = {};
         this.m_prevRunHash = undefined;
-        this.m_onResize = null;
         this.m_memos = {};
         const me = this;
         this.fn_set = (p_field, p_v) => me.setState(
@@ -504,10 +503,6 @@ export class ClssFlowView extends React.Component {
         // the snapshot row reply — rq-correlated (fn_rowPayload, same as templates)
         js_eventEmitter.fn_subscribe(js_event.EE_Mission_Loaded, this.m_runLoadedSelf,
             (_me, p_payload) => me.fn_onRunLoaded(p_payload));
-        // port geometry measure — runs on mount, on layout-affecting updates,
-        // and on window resize
-        this.m_onResize = () => me.fn_measure();
-        window.addEventListener('resize', this.m_onResize);
         this.fn_syncOnMountUpdate();
     }
 
@@ -520,10 +515,6 @@ export class ClssFlowView extends React.Component {
         for (const fn of this.m_unsubs) fn();
         this.m_unsubs = [];
         js_eventEmitter.fn_unsubscribe(js_event.EE_Mission_Loaded, this.m_runLoadedSelf);
-        if (this.m_onResize !== null) {
-            window.removeEventListener('resize', this.m_onResize);
-            this.m_onResize = null;
-        }
         // a pending timer must not fire setState on a dead view
         if (this.m_runLoadRef.current !== null) {
             clearTimeout(this.m_runLoadRef.current.timer);

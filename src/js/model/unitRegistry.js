@@ -26,7 +26,7 @@ export function fn_getOrCreateUnit(p_partyID, p_requestIdIfNew) {
         v_unit.m_IsMe = false;
         v_unit.m_defined = false;
         v_unit.setPartyID(p_partyID);
-        v_unit.m_index = js_session.fn_getAndruavUnitList().count;
+        v_unit.m_index = js_session.fn_getAndruavUnitList().m_indexCounter;
         js_session.fn_getAndruavUnitList().Add(v_unit.getPartyID(), v_unit);
 
         if (p_requestIdIfNew) {

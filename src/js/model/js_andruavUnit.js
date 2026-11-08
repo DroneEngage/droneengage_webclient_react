@@ -1613,7 +1613,10 @@ export class CAndruavUnitObject {
 class CAndruavUnitList {
   constructor() {
     this.List = new Map();
-    this.count = 0;
+    // ever-increasing source for m_index (map icon / path colour pick) —
+    // NOT a live unit count: Del must not decrement it or a re-registered
+    // unit collides with a survivor's index and shares its icon.
+    this.m_indexCounter = 0;
 
     this.m_currentEngagedUnitRX = null;
     Object.seal(this);
@@ -1671,15 +1674,14 @@ class CAndruavUnitList {
 
   Add(partyID, andruavUnit) {
     if (this.List.has(partyID)) return;
-    andruavUnit.m_index = this.count;
+    andruavUnit.m_index = this.m_indexCounter;
     this.List.set(partyID, andruavUnit);
-    this.count++;
+    this.m_indexCounter++;
   }
 
   Del(partyID) {
     if (this.List.has(partyID)) {
       this.List.delete(partyID);
-      this.count--;
       js_wpReadStatus.fn_clear(partyID);
     }
   }

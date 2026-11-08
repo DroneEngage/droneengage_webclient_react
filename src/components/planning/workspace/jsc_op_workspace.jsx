@@ -383,17 +383,19 @@ export class ClssOpWorkspace extends React.Component {
                             data-role="op-cloud-save" disabled={!c_canEdit}
                             title={fn_T('cloudSaveTip', 'save the operation to cloud storage')}
                             onClick={() => me.fn_onCloudSave()}>{fn_T('cloudSave', 'Save to cloud')}</button>
-                        <button type="button" className="dropdown-item small"
-                            data-role="op-load-file"
+                        {/* a label activates the input natively — no
+                         *  script .click() to lose in Chrome's gesture path */}
+                        <label className="dropdown-item small mb-0"
+                            data-role="op-load-file" role="menuitem"
                             title={fn_T('loadTip', 'load a .deop file')}
-                            onClick={() => me.m_loadFileRef.current?.click()}>{fn_T('load', 'Load')}</button>
+                            htmlFor="de-op-load-input">{fn_T('load', 'Load')}</label>
                         <button type="button" className="dropdown-item small"
                             data-role="op-load-cloud"
                             title={fn_T('loadCloudTip', 'load an operation from cloud storage')}
                             onClick={() => me.fn_onCloudLoad()}>{fn_T('cloudLoad', 'Cloud')}</button>
                     </div>
                 </span>
-                <input type="file" accept=".deop,.json,.de" className="hidden" ref={me.m_loadFileRef}
+                <input type="file" id="de-op-load-input" accept=".deop,.json,.de" className="hidden" ref={me.m_loadFileRef}
                     data-role="op-load-input" onChange={(e) => me.fn_onLoadFile(e)} />
                 <button type="button" className="btn btn-outline-secondary btn-sm py-0"
                     data-role="op-undo" disabled={!c_canUndo}
