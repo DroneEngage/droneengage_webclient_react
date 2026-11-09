@@ -32,7 +32,6 @@ DroneEngage WebClient is a browser-based Ground Control Station (GCS) for drone 
 - `src/js/js_mavlink_v2.js` - MAVLink protocol parsing
 - `src/js/js_leafletmap.js` - Leaflet map integration
 - `src/js/js_andruavUnit.js` - Drone unit management
-- `src/js/js_plan_mission.js` - Mission planning tools
 - `src/js/js_plan_fence.js` - Geofence tools
 - `src/js/js_siteConfig.js` - Site and runtime configuration
 - `public/config.json` - Runtime settings, server endpoints, feature flags
