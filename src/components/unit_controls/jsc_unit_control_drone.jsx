@@ -12,7 +12,7 @@ import { mavlink20 } from '../../js/js_mavlink_v2.js';
 
 import {
     fn_requestWayPoints,
-    fn_clearWayPoints, fn_putWayPoints
+    fn_clearWayPoints
 } from '../../js/app/js_main.js'
 import { js_unitUiPrefs } from '../../js/state/unitUiPrefs.js'
 import { fn_wpReadButtonView } from '../../js/services/waypoint/waypointReadStatus.js'
@@ -245,7 +245,6 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
         }
         // for now this feature is disabled.
         //res.btn_rx_class   = "hidden disabled"; 
-        res.btn_save_wp_class = "btn-danger  bi bi-journal-arrow-up";
         res.btn_clear_wp_class = "btn-danger bi bi-journal-x";
         res.btn_load_wp_class = "btn-primary  bi bi-journal-arrow-down";
 
@@ -540,21 +539,20 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
 
 
 
-        // R-WP / W-WP / C-WP work on the flight controller's own mission (the
-        // Mission Planner / v1 workflow). A v2 run flies that mission, so
-        // writing or clearing it is refused while the run is live; when a v2
-        // package is only loaded, W-WP/C-WP unload it (vehicle back to v1).
+        // R-WP / C-WP work on the flight controller's own mission (for example
+        // a Mission Planner upload). A v2 run flies that mission, so clearing
+        // it is refused while the run is live; when a v2 package is only
+        // loaded, C-WP unloads it.
         const c_sv = p_andruavUnit.m_Supervisor;
         const c_v2_live = (c_sv !== null && c_sv !== undefined && c_sv.eng === 'v2' &&
                            (c_sv.st === 'RUNNING' || c_sv.st === 'PAUSED'));
         const c_wpview = fn_wpReadButtonView(p_andruavUnit);
-        // R-WP / W-WP / C-WP are the v1 mission workflow — hidden when the
+        // R-WP / C-WP are the FC mission workflow — hidden when the
         // site flag DISABLE_MISSION_PLANNING is on.
         const c_mission_planning_enabled = js_siteConfig.CONST_FEATURE.DISABLE_MISSION_PLANNING !== true;
         ctrl2_1.push(<div key={p_andruavUnit.getPartyID() + "rc3"} id='rc33' className='col-12  al_l ctrldiv'><div className='btn-group w-100 d-flex flex-wrap css_ctrlbtn_rail'>
             {c_mission_planning_enabled === true && <React.Fragment>
             <button id='btn_refreshwp' key={this.key + 'btn_refreshwp'} type='button' disabled={c_wpview.busy} className={'btn btn-sm flgtctrlbtn ' + btn.btn_load_wp_class + c_wpview.cls} onClick={(e) => fn_requestWayPoints(p_andruavUnit, true)} title={c_wpview.title !== '' ? c_wpview.title : "Read the flight controller mission (whatever it holds - e.g. a Mission Planner upload)"}>{c_wpview.busy === true && <span className='spinner-border spinner-border-sm me-1'></span>}&nbsp;R-WP{c_wpview.label}</button>
-            <button id='btn_writewp' key={this.key + 'btn_writewp'} type='button' disabled={c_v2_live} className={'btn btn-sm flgtctrlbtn ' + cls_ctrl_wp + btn.btn_save_wp_class} onClick={(e) => fn_putWayPoints(p_andruavUnit, true)} title={c_v2_live ? "A v2 run is flying the FC mission - stop it in the Supervisor tab first" : "Write a mission file into the flight controller"}>&nbsp;W-WP</button>
             <button id='btn_clearwp' key={this.key + 'btn_clearwp'} type='button' disabled={c_v2_live} className={'btn btn-sm flgtctrlbtn ' + cls_ctrl_wp + btn.btn_clear_wp_class} onClick={(e) => fn_clearWayPoints(p_andruavUnit)} title={c_v2_live ? "A v2 run is flying the FC mission - stop it in the Supervisor tab first" : "Clear the flight controller mission"} >&nbsp;C-WP</button>
             </React.Fragment>}
             <button id='btn_webRX' key={this.key + 'btn_webRX'} type='button' className={'btn btn-sm flgtctrlbtn ' + btn.btn_rx_class} onClick={(e) => this.fn_webRX_toggle(p_andruavUnit)} title={`${btn.btn_rx_text}--${btn.btn_rx_title}`}>&nbsp;RX</button>

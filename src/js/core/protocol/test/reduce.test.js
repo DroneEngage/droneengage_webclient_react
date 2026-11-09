@@ -795,26 +795,7 @@ describe('TASK-02 fn_setByPath / fn_getByPath', () => {
         expect(fn_getByPath(obj, 'a.b')).toBe(2);
     });
 
-    // --- TASK-16: plan-hash echo on Error payloads ---
-
-    test('Error: ph/pm fields emit EE_unitDEPlanApplied', () => {
-        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
-            EN: 0, IT: 0, NT: 1, DS: 'mission saved successfully',
-            ph: 'e2554fc1', pm: 'fcb',
-        });
-        const msg = fn_decode(raw, 1);
-        const unit = makeUnit();
-        const result = fn_reduce(unit, msg);
-
-        expect(result.events).toHaveLength(2);
-        expect(result.events[0].name).toBe(js_event.EE_andruavUnitError);
-        expect(result.events[1].name).toBe(js_event.EE_unitDEPlanApplied);
-        expect(result.events[1].payload.hash).toBe('e2554fc1');
-        expect(result.events[1].payload.source).toBe('fcb');
-        expect(result.events[1].payload.unit).toBe(unit);
-    });
-
-    test('Error: without ph only EE_andruavUnitError is emitted', () => {
+    test('Error: only EE_andruavUnitError is emitted', () => {
         const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
             EN: 0, IT: 0, NT: 1, DS: 'some notice',
         });
@@ -990,18 +971,6 @@ describe('TASK-02 fn_setByPath / fn_getByPath', () => {
         expect(result.events[0].payload.err).toEqual({
             errorNo: 0, infoType: 0, notification_Type: 1, Description: 'some notice',
         });
-    });
-
-    test('Error: MI + ph still emits EE_unitDEPlanApplied after the CPU update', () => {
-        const raw = frame(CONST_TYPE_AndruavMessage_Error, 'u', {
-            EN: 30, IT: 33, NT: 4, DS: 'CPU super busy 96%',
-            MI: CONST_MESSAGE_ID_CPU_SUPER_BUSY, ph: 'e2554fc1', pm: 'comm',
-        });
-        const result = fn_reduce(makeUnit(), fn_decode(raw, 1));
-
-        expect(result.events.map(e => e.name)).toEqual([
-            js_event.EE_andruavUnitError, js_event.EE_unitUpdated, js_event.EE_unitDEPlanApplied,
-        ]);
     });
 });
 

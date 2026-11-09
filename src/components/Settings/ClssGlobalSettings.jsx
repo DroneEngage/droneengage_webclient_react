@@ -6,7 +6,6 @@ import { EVENTS as js_event } from '../../js/events/js_eventList.js';
 import {EventBridge} from '../../js/hooks/EventBridge.jsx';
 import { js_andruavAuth } from '../../js/protocol/auth/js_andruav_auth';
 import { ClssFireEvent } from '../micro_gadgets/jsc_mctrl_fire_event.jsx';
-import { setSelectedMissionFilePathToWrite } from '../../js/app/js_main.js';
 
 import ClssDefault from './ClssDefault.jsx';
 import ClssPreferences from './ClssPreferences.jsx';
@@ -20,7 +19,6 @@ class ClssGlobalSettings extends React.Component {
       isMinimized: false,
     };
     this.key = Math.random().toString();
-    this.mission_file_ref = React.createRef();
     this.defaultTabRef = React.createRef();
     // Event subscriptions are owned by EventBridge siblings rendered
     // below (see render()), which auto-unsubscribe on unmount via
@@ -58,10 +56,6 @@ class ClssGlobalSettings extends React.Component {
     this.setState({ m_update: this.state.m_update + 1 });
   }
 
-  fn_handleFileChange(e) {
-    setSelectedMissionFilePathToWrite(this.mission_file_ref.current.files);
-  }
-
   fn_onAuthStatus(res) {
     if (this.m_flag_mounted === false) return;
     this.setState({ m_update: this.state.m_update + 1 });
@@ -91,34 +85,7 @@ class ClssGlobalSettings extends React.Component {
   render() {
     const { t } = this.props;
     let v_gadgets = [];
-    let v_uploadFile = [];
     let v_telemetryModes = [];
-
-    v_uploadFile.push(
-      <div
-        key={this.key + 'v_uploadFile0'}
-        className="row width_100 margin_zero css_margin_top_small"
-        dir={this.props.i18n.language === 'ar' ? 'rtl' : 'ltr'}
-      >
-        <div key={this.key + 'v_uploadFile1'} className="col-12">
-          <div key={this.key + 'v_uploadFile2'} className="form-inline">
-            <div key={this.key + 'v_uploadFile3'} className="form-group">
-              <label htmlFor="btn_filesWP" className="user-select-none txt-theme-aware mt-2">
-                <small>{t('globalSettings:missionFileLabel')}</small>
-              </label>
-              <input
-                type="file"
-                id="btn_filesWP"
-                name="file"
-                className="form-control input-xs input-sm css_margin_left_5 line-height-normal"
-                ref={this.mission_file_ref}
-                onChange={(e) => this.fn_handleFileChange(e)}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-    );
 
     let cls_ctrl_wp = '';
     if (!js_andruavAuth.fn_do_canControlWP()) {
@@ -169,7 +136,6 @@ class ClssGlobalSettings extends React.Component {
                 {v_telemetryModes}
               </div>
               <div className={'tab-pane fade pt-2' + cls_ctrl_wp} id="settings_profile">
-                {v_uploadFile}
                 <ClssFireEvent
                   label={t('globalSettings:eventDroneEngageLabel')}
                   onClick={(value) => this.fn_fireDeEvent(value)}

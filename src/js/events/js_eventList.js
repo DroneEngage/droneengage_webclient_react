@@ -149,7 +149,6 @@ const EVENT_LIST = Object.freeze({
 
 		"EE_stillImagesChanged",
 		"EE_unitRemoteExecuteResult",
-		"EE_unitDEPlanApplied",
 		"EE_fleetRosterUpdated",
 		"EE_worldModelChanged",
 		"EE_allocUpdated",

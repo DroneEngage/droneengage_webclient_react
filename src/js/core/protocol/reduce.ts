@@ -1024,13 +1024,6 @@ function reduceError(unit: CAndruavUnit, msg: Message): ReduceResult {
         });
         events.push({ name: js_event.EE_unitUpdated, payload: unit });
     }
-    if (typeof p.ph === 'string') {
-        // plan-hash echo from de_mavlink ("fcb") or de_comm ("comm")
-        events.push({
-            name: js_event.EE_unitDEPlanApplied,
-            payload: { unit, hash: p.ph, source: p.pm },
-        });
-    }
     return {
         patches,
         events,

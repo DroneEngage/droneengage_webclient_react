@@ -337,8 +337,6 @@ Flight:
 Waypoints / missions:
 
 - `API_requestWayPoints(unit, enableFCB)` -> `RemoteExecute` (`GET_WAY_POINTS` or `RELOAD_WAY_POINTS_FROM_FCB`)
-- `API_uploadWayPoints(unit, eraseFirst, textMission)`
-- `API_uploadDEMission(unit, eraseFirst, jsonMission)`
 - `API_requestDeleteWayPoints(unit)` -> `RemoteExecute` (`CLEAR_WAY_POINTS`)
 
 GeoFence:

@@ -18,7 +18,6 @@
   "swarmHorizontalTitle": "Междронное расстояние (РОЙ)",
   "swarmVerticalLabel": "Верт. смещение",
   "swarmVerticalTitle": "Перепад высоты (РОЙ)",
-  "missionFileLabel": "Глобальный файл миссии",
   "eventDroneEngageLabel": "Событие DroneEngage №",
   "enableSpeechLabel": "Включить голос",
   "volumeLabel": "Громкость",

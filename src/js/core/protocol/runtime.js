@@ -24,7 +24,6 @@ import { notifyUnitFieldChanged } from '../../store/unitStore.js';
 import { js_eventEmitter } from '../../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../events/js_eventList.js';
 import { fn_unitError, fn_waypointsEvent } from '../../events/eventPayloads.js';
-import { fn_initPlanUploadTracker } from '../../plan/js_plan_upload_tracker.js';
 import * as js_andruav_facade from '../../protocol/server_comm/js_andruav_facade.js';
 import * as js_helpers from '../../helpers/js_helpers.js';
 import { js_geoFenceRegistry } from '../../services/geo/geoFenceRegistry.js';
@@ -231,9 +230,6 @@ export function fn_initFacadeSubscriptions() {
 
     // Dead-man switch Layer 3: startup audit of all message types.
     fn_auditMessageTypes();
-
-    // DE plan-hash confirmations (EE_unitDEPlanApplied subscription)
-    fn_initPlanUploadTracker();
 
     // From _fn_checkStatus in the parser.
     js_eventEmitter.fn_subscribe('__facadeGetHomeLocation', { __runtimeFacade: true }, (_me, unit) => {
