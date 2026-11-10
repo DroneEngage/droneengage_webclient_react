@@ -380,6 +380,13 @@ export const CONST_TYPE_AndruavMessage_Module_State = 6545;
 // the GCS wire) — replaces AI_Recognition_TargetLocation (1078).
 export const CONST_TYPE_AndruavMessage_AI_OBSERVATIONS = 6546;
 
+// GNSS / RTCM injection (MV-0023, design AN-0165): binary RTCM3 corrections
+// to de_mavlink, and the injection-chain state that de_mavlink reports.
+export const CONST_TYPE_AndruavMessage_RTCM_DATA = 6548;
+export const CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS = 6549;
+// GNSS fix to de_mavlink for GPS_INPUT (intermodule only, never on the GCS wire).
+export const CONST_TYPE_AndruavModule_GNSS_Fix = 9103;
+
 
 // System Messages
 export const CONST_TYPE_AndruavSystem_LoadTasks = 9001;
@@ -904,6 +911,9 @@ export const message_names = {
   6544: "Capability Result - 6544",
   6545: "Module State - 6545",
   6546: "AI Observations - 6546",
+  6548: "RTCM Data - 6548",
+  6549: "GNSS Inject Status - 6549",
+  9103: "GNSS Fix - 9103",
 };
 
 export const swarm_formation_names = {
