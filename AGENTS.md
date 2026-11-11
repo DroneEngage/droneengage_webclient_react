@@ -40,3 +40,14 @@ Read only the file(s) the task needs — each file covers one topic.
 | [`agents_notes.md`](.agents/wiki/agents_notes.md) | `js_mavlink_v2.js` regen rules, removed providers, task-spec pointers |
 
 See `../AGENTS.md` for the workspace architecture and config conventions.
+
+## Deploy rule (cloud.ardupilot.org shadow)
+
+When deploying to the shadow webclient (`/home/ap_cloud/de_server_shadow/webclient`),
+first bump `build_number` in `package.json` to `YYYYMMDD-NN` (today's date, increment
+the suffix for same-day rebuilds), then run `npm run build` locally, then rsync the
+FULL repo from local HEAD — `src/`, `build/`, `package.json`, `public/`, `server.js`,
+`webpack.config.js` — to the shadow path. Never sync only `build/` and leave `src/`
+at an old commit. A stale `src/` cannot reproduce the served `build/` and any later
+on-server build produces an ancient site. Verify remote `src/` git HEAD equals local
+HEAD after deploy. See the `de-cloud-deploy` skill for the full procedure.
