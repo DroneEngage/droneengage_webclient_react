@@ -151,7 +151,7 @@ class ClssMobileTelemetryPanel extends React.Component {
 
           {!isActive ? (
             <button className="mobile-sheet-btn primary full" onClick={() => this.fn_requestStatus()}>
-              {t('udpRefresh')}
+              {t('fcbRefresh')}
             </button>
           ) : (
             <>

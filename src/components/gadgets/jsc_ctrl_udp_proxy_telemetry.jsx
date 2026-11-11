@@ -301,7 +301,7 @@ class ClssCtrlUDPPoxyTelemetry extends React.Component {
               title={t('udpProxyTelemetry:refreshTitle')}
               onClick={() => this.fn_requestUdpProxyStatus(v_andruavUnit)}
             >
-              {t('udpProxyTelemetry:udpRefresh')}
+              {t('udpProxyTelemetry:fcbRefresh')}
             </p>
           </div>
         </div>
