@@ -3,6 +3,7 @@ import * as js_preferences from './preferences.js';
 import { CONST_DEFAULT_VOLUME } from '../config/constants.js';
 import * as js_common from '../helpers/js_common.js'
 import * as js_siteConfig from '../config/js_siteConfig.js';
+import { js_gamepadActionRegistry } from '../gamepad/js_gamepad_action_registry.js';
 import {
 	LS_LANG, LS_EMAIL, LS_LOGIN_NAME, LS_ACCESS_CODE, LS_UNIT_ID,
 	LS_UNIT_ID_SHARED, LS_WEB_GCS, LS_GROUP_NAME, LS_DISPLAY_MODE,
@@ -177,7 +178,14 @@ class CLocalStorage {
 
     fn_getGamePadConfig(config_index) {
         const value = js_localStorage._getValue(`${LS_GAME_PAD_CONFIG_PREFIX}${config_index}`, `{"functionMappings":{"THR":{"type":"axis","index":1},"ALE":{"type":"axis","index":3},"ELE":{"type":"axis","index":4},"RUD":{"type":"axis","index":0},"ARM":{"type":"button","index":2},"RTL":{"type":"button","index":0},"Land":{"type":"button","index":3},"Auto":{"type":"button","index":1}},"axisReversed":[1,1,1,1,1,1,1,1],"buttonsFunction":["RTL","Auto","ARM","Land","undefined","undefined","undefined","undefined","undefined","undefined","undefined"],"buttonTypes":["on/off","on/off","on/off","on/off", "on/off", "on/off", "on/off","on/off", "on/off","on/off", "on/off"], "mode":1}`);
-        return value;
+        // WC-0055: button bindings moved to {actionId, params} objects -
+        // normalize old function-name-string configs on read so every
+        // caller sees the new format.
+        try {
+            return JSON.stringify(js_gamepadActionRegistry.fn_normalizeGamePadConfig(JSON.parse(value)));
+        } catch (error) {
+            return value;
+        }
     }
 
 

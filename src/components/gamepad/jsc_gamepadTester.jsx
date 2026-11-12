@@ -1,5 +1,6 @@
 import React from 'react';
-import { v_gamepad_function_array, v_gamepad_button_function_array, v_gamepad_configuration, v_gamepad_button_types, GAMEPAD_HOME_GUIDE_BUTTON_INDEX, STICK_MODE_RUD, STICK_MODE_ELE, STICK_MODE_ALE, STICK_MODE_THR } from '../../js/config/gamepadMap.js';
+import { v_gamepad_function_array, v_gamepad_configuration, v_gamepad_button_types, GAMEPAD_HOME_GUIDE_BUTTON_INDEX, STICK_MODE_RUD, STICK_MODE_ELE, STICK_MODE_ALE, STICK_MODE_THR } from '../../js/config/gamepadMap.js';
+import { js_gamepadActionRegistry } from '../../js/gamepad/js_gamepad_action_registry.js';
 import * as js_siteConfig from '../../js/config/js_siteConfig.js';
 import { js_localStorage } from '../../js/state/js_localStorage.js';
 import { js_speak } from '../../js/js_speak.js';
@@ -150,7 +151,6 @@ export default class ClssGamepadTester extends React.Component {
     if (connectedGamepads.length > 0) {
       const firstGamepad = connectedGamepads[0];
       const newAxisFunctions = new Array(firstGamepad.axes.length).fill('undefined');
-      const newButtonFunctions = new Array(firstGamepad.buttons.length).fill('undefined');
       const newButtonTypes = new Array(firstGamepad.buttons.length).fill(v_gamepad_button_types[0]);
       const { selectedConfig, configPreferences } = this.state;
       const currentConfig = configPreferences[selectedConfig].functionMappings;
@@ -159,15 +159,23 @@ export default class ClssGamepadTester extends React.Component {
 
       Object.entries(currentConfig).forEach(([functionName, mapping]) => {
         const isAxisFunction = v_gamepad_function_array.includes(functionName);
-        const isButtonFunction = v_gamepad_button_function_array.includes(functionName);
         if (isAxisFunction && mapping.type === 'axis') {
           newAxisFunctions[mapping.index] = functionName;
-        } else if (isButtonFunction && mapping.type === 'button') {
-          newButtonFunctions[mapping.index] = functionName;
         }
       });
 
-      configPreferences[selectedConfig].buttonsFunction = newButtonFunctions;
+      // WC-0055: buttonsFunction stores {actionId, params} bindings (or
+      // null). Pad the saved array to the physical pad - it is never
+      // rebuilt from functionMappings so per-button params survive.
+      const savedBindings = configPreferences[selectedConfig].buttonsFunction || [];
+      const newButtonBindings = new Array(firstGamepad.buttons.length).fill(null);
+      savedBindings.forEach((binding, i) => {
+        if (i < newButtonBindings.length) {
+          newButtonBindings[i] = js_gamepadActionRegistry.fn_normalizeButtonBinding(binding);
+        }
+      });
+
+      configPreferences[selectedConfig].buttonsFunction = newButtonBindings;
       configPreferences[selectedConfig].buttonTypes = buttonTypes.length ? buttonTypes : newButtonTypes;
 
       const transformedAxes = firstGamepad.axes.map((value, i) => 
@@ -286,43 +294,41 @@ export default class ClssGamepadTester extends React.Component {
     });
   };
 
-  fn_assignFunctionToButton = (buttonIndex, functionName) => {
-    const functionIndex = v_gamepad_button_function_array.indexOf(functionName);
-    if (functionIndex === -1 && functionName !== 'undefined') return;
+  fn_assignFunctionToButton = (buttonIndex, actionId) => {
+    const isBound = actionId !== 'undefined';
+    if (isBound && js_gamepadActionRegistry.fn_getAction(actionId) === undefined) return;
     // the Home/Guide button must stay unbound
     if (buttonIndex === GAMEPAD_HOME_GUIDE_BUTTON_INDEX) return;
 
     this.setState(prevState => {
       const newConfigPreferences = { ...prevState.configPreferences };
       const currentConfig = { ...newConfigPreferences[prevState.selectedConfig] };
-      const newButtonFunctions = [...(currentConfig.buttonsFunction || [])];
-      newButtonFunctions[buttonIndex] = functionName;
+      const newButtonBindings = [...(currentConfig.buttonsFunction || [])];
+      newButtonBindings[buttonIndex] = isBound
+        ? js_gamepadActionRegistry.fn_makeButtonBinding(actionId, {})
+        : null;
       const currentMappings = { ...currentConfig.functionMappings };
 
       Object.keys(currentMappings).forEach(key => {
-        if (key === functionName) {
+        const mapping = currentMappings[key];
+        if (mapping && mapping.type === 'button' &&
+            (key === actionId || mapping.index === buttonIndex)) {
           delete currentMappings[key];
         }
       });
 
-      Object.keys(currentMappings).forEach(key => {
-        if (currentMappings[key].type === 'button' && currentMappings[key].index === buttonIndex) {
-          delete currentMappings[key];
-        }
-      });
-
-      if (functionName !== 'undefined') {
-        currentMappings[functionName] = { type: 'button', index: buttonIndex };
+      if (isBound) {
+        currentMappings[actionId] = { type: 'button', index: buttonIndex };
       }
 
       currentConfig.functionMappings = currentMappings;
-      currentConfig.buttonsFunction = newButtonFunctions;
+      currentConfig.buttonsFunction = newButtonBindings;
       newConfigPreferences[prevState.selectedConfig] = currentConfig;
 
       return { configPreferences: newConfigPreferences };
     }, () => {
       this.onDataChanged();
-      console.log(`Assigning function ${functionName} to button ${buttonIndex} in ${this.state.selectedConfig}`);
+      console.log(`Assigning action ${actionId} to button ${buttonIndex} in ${this.state.selectedConfig}`);
     });
   };
 
@@ -379,6 +385,7 @@ export default class ClssGamepadTester extends React.Component {
     const currentMode = configPreferences[selectedConfig].mode || 1;
     const buttonFunctions = configPreferences[selectedConfig].buttonsFunction || [];
     const buttonTypes = configPreferences[selectedConfig].buttonTypes || [];
+    const buttonActions = js_gamepadActionRegistry.fn_getActions();
 
     return (
       <div className="container">
@@ -501,6 +508,10 @@ export default class ClssGamepadTester extends React.Component {
                 {buttons.map((value, i) => {
                   const lastUpdate = this.state[`buttonLastUpdate_${i}`] || 0;
                   const opacity = lastUpdate ? Math.max(0, 1 - (currentTime - lastUpdate) / fadeDuration) : 0;
+                  const binding = buttonFunctions[i];
+                  const actionId = (binding !== null && typeof binding === 'object' && binding.actionId)
+                    ? binding.actionId
+                    : 'undefined';
 
                   return (
                     <div key={i} className="d-flex align-items-center mb-3">
@@ -512,15 +523,16 @@ export default class ClssGamepadTester extends React.Component {
                       </span>
                       <select
                         id={`1value`}
-                        value={buttonFunctions[i] || 'undefined'}
+                        value={actionId}
                         onChange={(e) => this.fn_assignFunctionToButton(i, e.target.value)}
                         disabled={i === GAMEPAD_HOME_GUIDE_BUTTON_INDEX}
                         title={i === GAMEPAD_HOME_GUIDE_BUTTON_INDEX ? 'Home/Guide button - cannot be assigned' : undefined}
-                        className={`form-control h-75 ${buttonFunctions[i] === 'undefined' ? '' : 'bg-success txt-theme-aware'} w-50`}
+                        className={`form-control h-75 ${actionId === 'undefined' ? '' : 'bg-success txt-theme-aware'} w-50`}
                       >
-                        {v_gamepad_button_function_array.map((func, idx) => (
-                          <option key={idx} value={func}>
-                            {func}
+                        <option value="undefined">undefined</option>
+                        {buttonActions.map((action) => (
+                          <option key={action.id} value={action.id}>
+                            {action.label}
                           </option>
                         ))}
                       </select>

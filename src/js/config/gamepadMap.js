@@ -4,7 +4,8 @@
 
 // GamePad Functions Assignment
 export const v_gamepad_function_array = ["undefined", "THR", "ALE", "RUD", "ELE", "SRV9", "SRV10", "SRV11", "SRV12", "SRV13", "SRV14", "SRV15", "SRV16"];
-export const v_gamepad_button_function_array = ["undefined", "ARM", "RTL", "Land", "Auto", "Brake", "Loiter", "Guided", "TGT", "SRV9", "SRV10", "SRV11", "SRV12", "SRV13", "SRV14", "SRV15", "SRV16"];
+// Button actions are no longer a fixed table - they live in the action
+// registry (src/js/gamepad/js_gamepad_action_registry.js, WC-0055).
 export const v_gamepad_configuration = ["1", "2", "3", "4", "5"];
 export const v_gamepad_button_types = ['on/off', 'press', 'long on/off'];
 export const v_total_gampad_buttons = 12;
@@ -50,8 +51,7 @@ export const GP_MIN_GAP_FAST_MS = 80;
 export const GP_HEARTBEAT_MS = 1000;
 
 Object.freeze({
-	v_gamepad_function_array, v_gamepad_button_function_array,
-	v_gamepad_configuration, v_gamepad_button_types, v_total_gampad_buttons,
+	v_gamepad_function_array, v_gamepad_configuration, v_gamepad_button_types, v_total_gampad_buttons,
 	GAMEPAD_HOME_GUIDE_BUTTON_INDEX,
 	STICK_LEFT_HORIZONTAL, STICK_LEFT_VERTICAL, STICK_RIGHT_HORIZONTAL, STICK_RIGHT_VERTICAL,
 	STICK_MODE_RUD, STICK_MODE_ELE, STICK_MODE_ALE, STICK_MODE_THR, STICK_MODE_AX1, STICK_MODE_AX2,
