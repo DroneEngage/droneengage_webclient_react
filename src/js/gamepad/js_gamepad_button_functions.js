@@ -37,8 +37,9 @@ class CGamePadButtonFunctions {
                     onPress: (unit) => js_session.fn_getAndruavFacade().API_do_FlightMode(unit, js_andruavUnit.CONST_FLIGHT_CONTROL_LOITER),
                 },
                 'TGT': {
-                    onPress: (unit) => js_session.fn_getAndruavFacade().API_SendTrackPoint(unit, 0.5, 0.5, 30),
-                    onRelease: (unit) => js_session.fn_getAndruavFacade().API_SendTrackPoint(unit, 0.5, 0.5, 30)
+                    // center of the normalized video frame, same 0.05
+                    // radius scale as a video click; fire once on press.
+                    onPress: (unit) => js_session.fn_getAndruavFacade().API_SendTrackPoint(unit, 0.5, 0.5, 0.05)
                 },
                 'SRV9': {
                     onPress: (unit) => js_session.fn_getAndruavFacade().API_do_ServoChannel(unit, "9", 9999),

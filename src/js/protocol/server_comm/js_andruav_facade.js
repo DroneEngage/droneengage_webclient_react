@@ -1484,7 +1484,7 @@ class CAndruavClientFacade {
     API_SendTrackPoint(p_andruavUnit, p_center_x, p_center_y, p_radius) {
         if (p_andruavUnit === null || p_andruavUnit === undefined) return;
 
-        const cmd = CCommandAPI.API_SendTrackPoint();
+        const cmd = CCommandAPI.API_SendTrackPoint(p_center_x, p_center_y, p_radius);
         js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), cmd.mt, cmd.ms);
     };
 
