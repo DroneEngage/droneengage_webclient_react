@@ -6,6 +6,8 @@
  *    CONST_GAMEPAD_REPEATED ms while held, and a release edge on up.
  *  - a repeat fire_event stays at 2 Hz or less (the repeat period is
  *    3000 ms, far below the 500 ms limit).
+ *  - WC-0061: the repeat period is clamped at 500 ms - a
+ *    CONST_GAMEPAD_REPEATED set lower still repeats at 2 Hz or less.
  *  - the configured shift button switches every other button to its
  *    page-2 binding while held; page 1 applies without it.
  *  - an old config with no second page loads with an empty
@@ -25,6 +27,7 @@ if (typeof window !== 'undefined' && !window.requestAnimationFrame) {
 }
 
 const { AndruavClientWS } = require('../../protocol/server_comm/js_andruav_ws.js');
+const js_andruavMessages = require('../../protocol/messages/js_andruavMessages.js');
 const js_session = require('../../state/session.js');
 const { js_localStorage } = require('../../state/js_localStorage.js');
 const { js_andruav_gamepad } = require('../js_andruav_gamepad.js');
@@ -160,6 +163,38 @@ describe('gamepad repeat and shift layer (WC-0059)', () => {
         expect(fires).toBeLessThanOrEqual(Math.floor(10 * 2) + 1);
         expect(js_operatorActions.fn_fireEvent).toHaveBeenCalledWith(
             'run-1', 'gp.test', { n: 1 }, C_PARTY);
+    });
+
+    test('a repeat button stays at 2 Hz or less when CONST_GAMEPAD_REPEATED is set below 500 ms (WC-0061)', () => {
+        const original = js_andruavMessages.CONST_GAMEPAD_REPEATED;
+        js_andruavMessages.CONST_GAMEPAD_REPEATED = 100; // below the 500 ms clamp
+        try {
+            js_localStorage.fn_setGamePadConfig(2, fn_config(
+                ['undefined', 'SRV9'],
+                ['on/off', 'repeat']));
+
+            const pad = fn_fakePad(0, 4);
+            js_andruav_gamepad.fn_addGamePad(js_andruav_gamepad, pad);
+
+            // press at t=0 -> one fire
+            fn_press(pad, 1, true);
+            js_andruav_gamepad.fn_universalPad(pad);
+            expect(v_facade.API_do_ServoChannel).toHaveBeenCalledTimes(1);
+
+            // hold for 2 s, polling every 100 ms - the unclamped period
+            // would fire on every poll (20 fires)
+            for (let t = 0; t < 20; ++t) {
+                jest.advanceTimersByTime(100);
+                js_andruav_gamepad.fn_universalPad(pad);
+            }
+
+            const fires = v_facade.API_do_ServoChannel.mock.calls.length;
+            // clamped at 500 ms: press + repeats at 0.5/1.0/1.5/2.0 s = 5
+            expect(fires).toBe(5);
+            expect(fires).toBeLessThanOrEqual(Math.floor(2 * 2) + 1);
+        } finally {
+            js_andruavMessages.CONST_GAMEPAD_REPEATED = original;
+        }
     });
 
     test('with the shift button held a button runs its page-2 action; without it page 1', () => {

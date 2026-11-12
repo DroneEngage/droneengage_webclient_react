@@ -31,6 +31,10 @@ const GAME_XBOX_360_MICROSOFT_PRODUCT = ["028e", "0ce6", "09cc", "05c4"];
 const GAME_PAD_WAILLY_PPM = 2;
 const GAME_COR_CTRL_MICROSOFT = 3;
 
+// WC-0061: held-repeat never runs faster than 2 Hz, even when
+// CONST_GAMEPAD_REPEATED is configured below this minimum.
+const CONST_GAMEPAD_REPEAT_MIN_MS = 500;
+
 class fn_Obj_padStatus {
     constructor() {
         this.p_ctrl_type = GAME_GENERIC;
@@ -481,6 +485,7 @@ class CAndruavGamePad {
             } else if (buttonType === v_gamepad_button_types[3]) {
                 // repeat: press edge on down, release edge on up, and a
                 // press edge every CONST_GAMEPAD_REPEATED ms while held.
+                const c_repeat_period = Math.max(CONST_GAMEPAD_REPEAT_MIN_MS, js_andruavMessages.CONST_GAMEPAD_REPEATED);
                 if (c_pressed && !button.m_lastPressed) {
                     button.m_pressed = true;
                     button.m_timestamp = c_now;
@@ -488,7 +493,7 @@ class CAndruavGamePad {
                     button.m_lastRepeatAt = c_now;
                     button_indicies.push(i);
                     js_common.fn_console_log(`Button ${i} repeat pressed`);
-                } else if (c_pressed && (c_now - (button.m_lastRepeatAt || 0)) >= js_andruavMessages.CONST_GAMEPAD_REPEATED) {
+                } else if (c_pressed && (c_now - (button.m_lastRepeatAt || 0)) >= c_repeat_period) {
                     button.m_lastRepeatAt = c_now;
                     button_indicies.push(i);
                     js_common.fn_console_log(`Button ${i} repeat fired`);
