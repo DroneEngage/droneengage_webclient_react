@@ -42,7 +42,10 @@ export const BUTTON_FUNTION_LAND = 3;
 export const GP_EPSILON_CHANGE = 0.02;
 export const GP_SUDDEN_CHANGE = 0.20;
 export const GP_MIN_GAP_FAST_MS = 80;
-export const GP_HEARTBEAT_MS = 2500;
+// Must stay clearly below the vehicle RC override timeout or the
+// vehicle releases control between heartbeats: de_mavlink fcb_main.cpp
+// RC_OVERRIDE_TIME / RCCHANNEL_OVERRIDES_TIMEOUT = 3 s default.
+export const GP_HEARTBEAT_MS = 1000;
 
 Object.freeze({
 	v_gamepad_function_array, v_gamepad_button_function_array,

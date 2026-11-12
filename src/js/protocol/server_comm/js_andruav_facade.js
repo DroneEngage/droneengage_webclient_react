@@ -69,6 +69,19 @@ class CAndruavClientFacade {
         this.fn_init();
 
         js_eventEmitter.fn_subscribe(js_event.EE_GamePad_Axes_Updated, this, this.#fn_sendAxes);
+        js_eventEmitter.fn_subscribe(js_event.EE_GamePad_Disconnected, this, this.#fn_gamePadDisconnected);
+
+        // A hidden tab stops requestAnimationFrame, so the gamepad freezes
+        // on its last axes while the send timer below keeps repeating them.
+        // Release RC control instead of streaming stale stick values.
+        this.fn_onVisibilityChange = () => {
+            if (document.hidden === true) {
+                this.#fn_releaseGamePadRX(this);
+            }
+        };
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', this.fn_onVisibilityChange);
+        }
     }
 
     static getInstance() {
@@ -99,9 +112,15 @@ class CAndruavClientFacade {
 
         // Safely unsubscribe from events
         try {
-            this.eventEmitter.fn_unsubscribe(js_event.EE_GamePad_Axes_Updated, this.#fn_sendAxes);
+            js_eventEmitter.fn_unsubscribe(js_event.EE_GamePad_Axes_Updated, this);
+            js_eventEmitter.fn_unsubscribe(js_event.EE_GamePad_Disconnected, this);
         } catch (error) {
-            this.common.fn_console_log(`Error during unsubscription: ${error.message}`);
+            js_common.fn_console_log(`Error during unsubscription: ${error.message}`);
+        }
+
+        if (typeof document !== 'undefined' && this.fn_onVisibilityChange) {
+            document.removeEventListener('visibilitychange', this.fn_onVisibilityChange);
+            this.fn_onVisibilityChange = null;
         }
 
         // Reset other resources
@@ -1838,6 +1857,29 @@ class CAndruavClientFacade {
         } else {
             p_me.v_sendAxes = true;
         }
+    }
+
+    // receives EE_GamePad_Disconnected - releases RC control only when the
+    // pad that went away is the active one feeding the channels.
+    #fn_gamePadDisconnected(p_me, p_gamepad) {
+        if (p_gamepad === null || p_gamepad === undefined) return;
+        if (p_gamepad.index !== js_preferences.fn_getActiveGamepadIndex()) return;
+        p_me.#fn_releaseGamePadRX(p_me);
+    }
+
+    // stops the RX send path and tells the engaged unit to release control.
+    // API_disengageRX sends RemoteControlSettings {b: CONST_RC_SUB_ACTION_RELEASED},
+    // clears the engaged-unit state and hides the gamepad panel, so a later
+    // pad reconnect cannot stream frames the vehicle now ignores.
+    #fn_releaseGamePadRX(p_me) {
+        const c_currentEngagedUnitRX = js_session.fn_getAndruavUnitList().getEngagedUnitRX();
+        if (c_currentEngagedUnitRX !== null && c_currentEngagedUnitRX !== undefined) {
+            p_me.API_disengageRX(c_currentEngagedUnitRX);
+        }
+        p_me.v_axes = null;
+        p_me.v_sendAxes = false;
+        p_me.lastSentAxes = null;
+        p_me.lastSentTime = 0;
     }
 }
 
