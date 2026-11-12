@@ -31,6 +31,14 @@ jest.mock('../../../../js/state/session.js', () => ({
     }),
 }));
 
+// the tab hides its controls when logged out (0e54fa95) - the tests run
+// as a logged-in client
+jest.mock('../../../../js/protocol/auth/js_andruav_auth.js', () => {
+    const actual = jest.requireActual('../../../../js/protocol/auth/js_andruav_auth.js');
+    actual.js_andruavAuth.fn_logined = () => true;
+    return actual;
+});
+
 function fn_makeUnit() {
     const unit = new CAndruavUnitObject();
     unit.init();
