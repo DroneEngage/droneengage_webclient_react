@@ -7,7 +7,7 @@ Note: this file has been auto-generated. DO NOT EDIT
 */
 var Long = require('long');
 
-var {mavlink20, MAVLink20Processor} = require('./mavlink.js');
+var {mavlink20, MAVLink20Processor} = require('./mavlink.mjs');
 
 // mock mav with sysid-42 and componentid=150
 let mav = new MAVLink20Processor(null, 42, 150);

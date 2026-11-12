@@ -2,7 +2,7 @@
 MAVLink v2 adapter for the DroneEngage webclient.
 
 The actual implementation is the auto-generated NextGen output in
-./mavlink_generated/mavlink.js (pymavlink mavgen_javascript.py, all.xml,
+./mavlink_generated/mavlink.mjs (pymavlink mavgen_javascript.py, all.xml,
 wire protocol 2.0). Regenerate it with ./mavlink_generated/regen.sh.
 
 The generated code stores message internals under underscore-prefixed names
@@ -13,12 +13,11 @@ this app was written against. Because getters live on the shared prototype,
 an own field of the same name (a real 'id' or 'name' payload field) shadows
 the getter and wins, so both readings stay correct.
 */
-// require() so webpack hands us the raw CommonJS exports object without
-// needing to statically detect export names in the generated file
-const generated = require('./mavlink_generated/mavlink.js');
+// the generated file is an ES module - import its named exports directly
+import { mavlink20 as _generated_mavlink20, MAVLink20Processor as _generated_MAVLink20Processor } from './mavlink_generated/mavlink.mjs';
 
-export const mavlink20 = generated.mavlink20;
-export const MAVLink20Processor = generated.MAVLink20Processor;
+export const mavlink20 = _generated_mavlink20;
+export const MAVLink20Processor = _generated_MAVLink20Processor;
 
 const compat = {
     id: '_id',
