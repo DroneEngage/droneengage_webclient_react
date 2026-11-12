@@ -13,6 +13,10 @@ class CGamePadButtonFunctions {
         // in the gamepad widget for button actions when no RC engage
         // exists. Session state only, never persisted.
         this.m_buttonsTargetParty = null;
+        // WC-0058: dry-run mode - button presses log what they would
+        // send and execute nothing.
+        this.m_dryRun = false;
+        this.m_dryRunLogs = [];
 
         js_eventEmitter.fn_subscribe(js_event.EE_GamePad_Button_Updated, this, this.#fn_sendButtons);
     }
@@ -42,6 +46,29 @@ class CGamePadButtonFunctions {
 
     fn_getButtonsTargetParty() {
         return this.m_buttonsTargetParty;
+    }
+
+    /**
+     * WC-0058: dry-run mode for the configurator - when on, a button
+     * press logs 'would send: <action> to <unit>' and sends nothing.
+     */
+    fn_setDryRun(p_enabled) {
+        this.m_dryRun = (p_enabled === true);
+        if (this.m_dryRun === false) this.m_dryRunLogs = [];
+    }
+
+    fn_isDryRun() {
+        return this.m_dryRun;
+    }
+
+    fn_getDryRunLogs() {
+        return this.m_dryRunLogs.slice();
+    }
+
+    #fn_dryRunLog(p_text) {
+        this.m_dryRunLogs.push(p_text);
+        if (this.m_dryRunLogs.length > 50) this.m_dryRunLogs.shift();
+        js_common.fn_console_log({ tag: 'DRY_RUN', text: p_text });
     }
 
     /**
@@ -90,6 +117,17 @@ class CGamePadButtonFunctions {
 
             // a dangerous action runs only on a long press
             if (action.safetyClass === 'dangerous' && edge !== GAMEPAD_ACTION_EDGE_LONG) return;
+
+            // WC-0058: dry-run logs the would-be send and stops here -
+            // no facade call, no toast, no vibration, no ack watch.
+            if (p_me.m_dryRun === true) {
+                const c_unitName = (typeof c_currentEngagedUnitRX.m_unitName === 'string' &&
+                    c_currentEngagedUnitRX.m_unitName !== '')
+                    ? c_currentEngagedUnitRX.m_unitName
+                    : c_currentEngagedUnitRX.getPartyID();
+                p_me.#fn_dryRunLog(`would send: ${binding.actionId} to ${c_unitName}`);
+                return;
+            }
 
             js_common.fn_console_log({ tag: 'BTN_ACTION', when: now, idx: buttonIndex, action: binding.actionId, edge: edge });
 

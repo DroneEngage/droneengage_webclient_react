@@ -1,6 +1,9 @@
 import React from 'react';
 import { v_gamepad_function_array, v_gamepad_configuration, v_gamepad_button_types, GAMEPAD_HOME_GUIDE_BUTTON_INDEX, STICK_MODE_RUD, STICK_MODE_ELE, STICK_MODE_ALE, STICK_MODE_THR } from '../../js/config/gamepadMap.js';
 import { js_gamepadActionRegistry } from '../../js/gamepad/js_gamepad_action_registry.js';
+import { fn_buttonName } from '../../js/gamepad/js_gamepad_presets.js';
+import { js_gamepadButtonFunctions } from '../../js/gamepad/js_gamepad_button_functions.js';
+import { fn_risingEdges, fn_computeConflicts } from '../../js/gamepad/js_gamepad_tester.js';
 import * as js_siteConfig from '../../js/config/js_siteConfig.js';
 import { js_localStorage } from '../../js/state/js_localStorage.js';
 import { js_speak } from '../../js/js_speak.js';
@@ -20,6 +23,12 @@ export default class ClssGamepadTester extends React.Component {
       axisFunctions: [],
       selectedConfig: '1',
       buttonPage: 1,
+      // WC-0058: bind-by-press, action search, dry-run and slot names
+      bindAction: null,
+      bindArmed: false,
+      actionSearch: '',
+      dryRun: false,
+      dryRunLogs: [],
       m_update: 1,
       configPreferences: {
         "1": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonsFunctionAlt: [], buttonTypes: [], shiftButton: null, mode: 1 },
@@ -31,6 +40,8 @@ export default class ClssGamepadTester extends React.Component {
     };
 
     this.txtSaveRef = React.createRef();
+    // WC-0058: previous raw pressed states for bind-by-press edges.
+    this.m_prevButtons = null;
   }
 
   componentDidMount() {
@@ -220,7 +231,16 @@ export default class ClssGamepadTester extends React.Component {
         }
       });
 
-      this.setState(newState);
+      // WC-0058: bind-by-press - while an action is armed, the next
+      // physical button press binds it on the current page.
+      const rising = fn_risingEdges(this.m_prevButtons, firstGamepad.buttons);
+      this.m_prevButtons = firstGamepad.buttons.map((b) => ({ pressed: b.pressed === true }));
+      if (this.state.bindArmed === true && this.state.bindAction !== null && rising.length > 0) {
+        this.setState({ bindArmed: false });
+        this.fn_assignFunctionToButton(rising[0], this.state.bindAction, this.state.buttonPage);
+      }
+
+      this.setState({ ...newState, dryRunLogs: js_gamepadButtonFunctions.fn_getDryRunLogs() });
     } else {
       this.setState({ gamepads: [], axes: [], buttons: [], axisFunctions: [] });
     }
@@ -378,6 +398,72 @@ export default class ClssGamepadTester extends React.Component {
     });
   };
 
+  // WC-0058: pick the action to bind, then arm bind-by-press - the
+  // next physical button press assigns it on the current page.
+  fn_setBindAction = (actionId) => {
+    this.setState({
+      bindAction: (actionId === 'undefined' || actionId === null) ? null : actionId,
+      bindArmed: false,
+    });
+  };
+
+  fn_toggleBindArmed = () => {
+    if (this.state.bindAction === null) return;
+    this.setState({ bindArmed: !this.state.bindArmed });
+  };
+
+  fn_toggleDryRun = () => {
+    const c_next = !this.state.dryRun;
+    js_gamepadButtonFunctions.fn_setDryRun(c_next);
+    this.setState({ dryRun: c_next, dryRunLogs: js_gamepadButtonFunctions.fn_getDryRunLogs() });
+  };
+
+  fn_setActionSearch = (text) => {
+    this.setState({ actionSearch: text });
+  };
+
+  fn_setSlotName = (name) => {
+    this.setState(prevState => {
+      const newConfigPreferences = { ...prevState.configPreferences };
+      const currentConfig = { ...newConfigPreferences[prevState.selectedConfig] };
+      currentConfig.slotName = name;
+      newConfigPreferences[prevState.selectedConfig] = currentConfig;
+      return { configPreferences: newConfigPreferences };
+    }, () => {
+      this.onDataChanged();
+    });
+  };
+
+  // WC-0058: edit one paramsSchema field of a binding.
+  fn_updateButtonParam = (buttonIndex, paramKey, rawValue, page) => {
+    const isAltPage = (page === 2);
+    this.setState(prevState => {
+      const newConfigPreferences = { ...prevState.configPreferences };
+      const currentConfig = { ...newConfigPreferences[prevState.selectedConfig] };
+      const bindingsKey = isAltPage ? 'buttonsFunctionAlt' : 'buttonsFunction';
+      const newBindings = [...(currentConfig[bindingsKey] || [])];
+      const binding = js_gamepadActionRegistry.fn_normalizeButtonBinding(newBindings[buttonIndex]);
+      if (binding === null) return null;
+      const params = { ...(binding.params || {}) };
+      const schema = (js_gamepadActionRegistry.fn_getAction(binding.actionId) || {}).paramsSchema || {};
+      const field = schema[paramKey] || {};
+      if (field.type === 'number') {
+        const c_num = parseFloat(rawValue);
+        if (!isNaN(c_num)) params[paramKey] = c_num;
+      } else if (field.type === 'object') {
+        try { params[paramKey] = JSON.parse(rawValue); } catch (e) { params[paramKey] = rawValue; }
+      } else {
+        params[paramKey] = rawValue;
+      }
+      newBindings[buttonIndex] = js_gamepadActionRegistry.fn_makeButtonBinding(binding.actionId, params);
+      currentConfig[bindingsKey] = newBindings;
+      newConfigPreferences[prevState.selectedConfig] = currentConfig;
+      return { configPreferences: newConfigPreferences };
+    }, () => {
+      this.onDataChanged();
+    });
+  };
+
   fn_assignButtonType = (buttonIndex, buttonType) => {
     if (!v_gamepad_button_types.includes(buttonType)) return;
     if (buttonIndex === GAMEPAD_HOME_GUIDE_BUTTON_INDEX) return;
@@ -437,7 +523,33 @@ export default class ClssGamepadTester extends React.Component {
       : buttonFunctions;
     const shiftButton = currentConfig.shiftButton;
     const buttonTypes = currentConfig.buttonTypes || [];
+    const slotName = currentConfig.slotName || '';
     const buttonActions = js_gamepadActionRegistry.fn_getActions();
+    // WC-0058: search filter + category grouping for the action picker
+    const actionSearch = (this.state.actionSearch || '').toLowerCase();
+    const visibleActions = buttonActions.filter((a) =>
+      actionSearch === '' || a.id.indexOf(actionSearch) !== -1 ||
+      a.label.toLowerCase().indexOf(actionSearch) !== -1);
+    const actionGroups = [];
+    visibleActions.forEach((a) => {
+      let g = actionGroups.find((x) => x.category === a.category);
+      if (g === undefined) { g = { category: a.category, actions: [] }; actionGroups.push(g); }
+      g.actions.push(a);
+    });
+    const conflicts = fn_computeConflicts(currentConfig);
+    // WC-0058: parameter form rows for bindings whose action has a schema
+    const paramRows = [];
+    [ ['buttonsFunction', 1], ['buttonsFunctionAlt', 2] ].forEach(([key, page]) => {
+      (currentConfig[key] || []).forEach((raw, i) => {
+        const binding = js_gamepadActionRegistry.fn_normalizeButtonBinding(raw);
+        if (binding === null) return;
+        const action = js_gamepadActionRegistry.fn_getAction(binding.actionId);
+        if (action === undefined || action.paramsSchema === undefined) return;
+        Object.keys(action.paramsSchema).forEach((paramKey) => {
+          paramRows.push({ index: i, page: page, action: action, paramKey: paramKey, binding: binding });
+        });
+      });
+    });
 
     return (
       <div className="container">
@@ -450,12 +562,24 @@ export default class ClssGamepadTester extends React.Component {
               onChange={this.handleConfigChange}
               className="ms-3 form-control-sm "
             >
-              {v_gamepad_configuration.map((config, idx) => (
+              {v_gamepad_configuration.map((config, idx) => {
+                const c_cfg = configPreferences[config] || {};
+                const c_name = c_cfg.slotName ? ` — ${c_cfg.slotName}` : '';
+                return (
                 <option key={idx} value={config}>
-                  {config}
+                  {config}{c_name}
                 </option>
-              ))}
+                );
+              })}
             </select>
+            <input
+              type="text"
+              className="form-control-sm ms-2"
+              style={{ width: '10em' }}
+              placeholder="Slot name"
+              value={slotName}
+              onChange={(e) => this.fn_setSlotName(e.target.value)}
+            />
           </div>
           <div className="col-6">
             <div className="btn-group" role="group">
@@ -502,6 +626,49 @@ export default class ClssGamepadTester extends React.Component {
               >
                 Page 2 (shift)
               </button>
+            </div>
+            <div className="ms-3 d-inline-block">
+              <select
+                className="form-control-sm d-inline-block"
+                style={{ width: '9em' }}
+                value={this.state.bindAction || 'undefined'}
+                onChange={(e) => this.fn_setBindAction(e.target.value)}
+                title="Action to bind"
+              >
+                <option value="undefined">Bind: none</option>
+                {buttonActions.map((a) => (
+                  <option key={a.id} value={a.id}>{a.label}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={`btn btn-sm ms-1 ${this.state.bindArmed ? 'btn-warning' : 'btn-outline-warning'}`}
+                disabled={this.state.bindAction === null}
+                onClick={this.fn_toggleBindArmed}
+                title="Arm bind-by-press: the next physical button press assigns the chosen action"
+              >
+                {this.state.bindArmed ? 'Press a button…' : 'Bind'}
+              </button>
+            </div>
+            <div className="ms-3 d-inline-block">
+              <input
+                type="text"
+                className="form-control-sm d-inline-block"
+                style={{ width: '10em' }}
+                placeholder="Search actions"
+                value={this.state.actionSearch}
+                onChange={(e) => this.fn_setActionSearch(e.target.value)}
+              />
+              <div className="form-check form-check-inline ms-2">
+                <input
+                  type="checkbox"
+                  className="form-check-input"
+                  id="dryRunToggle"
+                  checked={this.state.dryRun}
+                  onChange={this.fn_toggleDryRun}
+                />
+                <label className="form-check-label small" htmlFor="dryRunToggle">Dry run</label>
+              </div>
             </div>
             <button
               onClick={this.handleReset}
@@ -598,7 +765,7 @@ export default class ClssGamepadTester extends React.Component {
                         className={`me-2 font-monospace ${opacity > 0 ? 'text-success' : ''}`} 
                         style={{ transition: 'color 0.5s ease-out', opacity: opacity > 0 ? opacity : 1 }}
                       >
-                        Button {i}: {value}
+                        {fn_buttonName(gamepad.id, i)}: {value}
                       </span>
                       <select
                         id={`1value`}
@@ -609,10 +776,14 @@ export default class ClssGamepadTester extends React.Component {
                         className={`form-control h-75 ${actionId === 'undefined' ? '' : 'bg-success txt-theme-aware'} w-50`}
                       >
                         <option value="undefined">undefined</option>
-                        {buttonActions.map((action) => (
-                          <option key={action.id} value={action.id}>
-                            {action.label}
-                          </option>
+                        {actionGroups.map((g) => (
+                          <optgroup key={g.category} label={g.category}>
+                            {g.actions.map((action) => (
+                              <option key={action.id} value={action.id}>
+                                {action.label}{action.safetyClass === 'dangerous' ? ' (dangerous)' : ''}
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
                       </select>
                       <select
@@ -636,6 +807,50 @@ export default class ClssGamepadTester extends React.Component {
           ))
         ) : (
           <p>No gamepads detected</p>
+        )}
+        {conflicts.length > 0 && (
+          <div className="alert alert-warning py-1 px-2 mt-2" role="alert">
+            <strong>Conflicts:</strong>
+            <ul className="mb-0 ps-3">
+              {conflicts.map((c, idx) => <li key={idx}>{c}</li>)}
+            </ul>
+          </div>
+        )}
+        {paramRows.length > 0 && (
+          <div className="mt-2">
+            <h5>Action parameters</h5>
+            <div className="d-flex flex-wrap gap-3">
+              {paramRows.map((row) => {
+                const schema = row.action.paramsSchema[row.paramKey] || {};
+                const current = row.binding.params !== null && typeof row.binding.params === 'object'
+                  ? row.binding.params[row.paramKey] : undefined;
+                const display = (schema.type === 'object') ? JSON.stringify(current) : (current === undefined ? '' : current);
+                return (
+                  <div key={`${row.page}-${row.index}-${row.paramKey}`} className="d-flex align-items-center">
+                    <label className="me-1 small font-monospace">
+                      {row.action.label} p{row.page} b{row.index} {schema.label || row.paramKey}{schema.required ? ' *' : ''}:
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control form-control-sm"
+                      style={{ width: '12em' }}
+                      value={display}
+                      onChange={(e) => this.fn_updateButtonParam(row.index, row.paramKey, e.target.value, row.page)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {this.state.dryRun && (
+          <div className="mt-2">
+            <h5>Dry-run log</h5>
+            <div className="border rounded p-2 font-monospace small" style={{ maxHeight: '10em', overflowY: 'auto' }}>
+              {this.state.dryRunLogs.length === 0 && <div className="text-muted">No actions yet - press a bound button.</div>}
+              {this.state.dryRunLogs.map((line, idx) => <div key={idx}>{line}</div>)}
+            </div>
+          </div>
         )}
         <div className="d-flex justify-content-center mt-3">
           <img

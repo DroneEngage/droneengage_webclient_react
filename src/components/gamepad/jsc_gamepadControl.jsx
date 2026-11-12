@@ -3,7 +3,7 @@ import * as js_preferences from '../../js/state/preferences.js';
 import React    from 'react';
 
 
-import { STICK_MODE_MAPPING, STICK_MODE_MAPPING_NAMES } from '../../js/config/gamepadMap.js';
+import { STICK_MODE_MAPPING, STICK_MODE_MAPPING_NAMES, v_gamepad_configuration } from '../../js/config/gamepadMap.js';
 import {EVENTS as js_event} from '../../js/events/js_eventList.js'
 import {js_localStorage} from '../../js/state/js_localStorage.js'
 import {js_eventEmitter} from '../../js/events/js_eventEmitter.js'
@@ -462,6 +462,17 @@ export default class ClssGamePadControl extends React.Component {
             gamepad_title = v_controller.id.toString();
         }
 
+        // WC-0058: all config slots with their names - the name lives
+        // inside the stored config JSON so it travels with export/import.
+        const v_slot_items = v_gamepad_configuration.map((cfg) => {
+            let c_name = '';
+            try {
+                const c_raw = js_localStorage.fn_getGamePadConfig(cfg);
+                if (c_raw) c_name = JSON.parse(c_raw).slotName || '';
+            } catch (e) { /* unreadable config - show the bare index */ }
+            return { index: parseInt(cfg, 10), name: c_name };
+        });
+
         return (<React.Fragment><div id="modal_ctrl_gamepad" key={"m1_" + this.key} ref={this.rootRef} title="GamePad Control" className="css_ontop" onMouseOver={(e) => this.fn_onMouseOver(e)} onMouseOut={(e) => this.fn_onMouseOut(e)}>
   <EventBridge eventName={js_event.EE_GamePad_Connected} onEvent={(p_obj) => this.fn_gamePadConnected(p_obj)} />
   <EventBridge eventName={js_event.EE_GamePad_Disconnected} onEvent={(p_obj) => this.fn_gamePadDisconnected(p_obj)} />
@@ -497,18 +508,11 @@ export default class ClssGamePadControl extends React.Component {
           Settings {c_config_index}
         </button>
         <div className="dropdown-menu" aria-labelledby="btnRXIndexDrop">
-          <a className="dropdown-item" href="#" onClick={(e) => this.fn_changeConfig(1)}>
-            Settings 1
-          </a>
-          <a className="dropdown-item" href="#" onClick={(e) => this.fn_changeConfig(2)}>
-            Settings 2
-          </a>
-          <a className="dropdown-item" href="#" onClick={(e) => this.fn_changeConfig(3)}>
-            Settings 3
-          </a>
-          <a className="dropdown-item" href="#" onClick={(e) => this.fn_changeConfig(4)}>
-            Settings 4
-          </a>
+          {v_slot_items.map((slot) => (
+            <a key={slot.index} className="dropdown-item" href="#" onClick={(e) => this.fn_changeConfig(slot.index)}>
+              Settings {slot.index}{slot.name !== '' ? ' — ' + slot.name : ''}
+            </a>
+          ))}
         </div>
       </div>
     </div>
