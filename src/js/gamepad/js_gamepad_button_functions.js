@@ -1,9 +1,11 @@
 import * as js_session from '../state/session.js';
+import * as js_andruavUnit from '../model/js_andruavUnit.js';
 
 import { EVENTS as js_event } from '../events/js_eventList.js'
 import { js_eventEmitter } from '../events/js_eventEmitter.js'
 import * as js_common from '../helpers/js_common.js'
 import { js_gamepadActionRegistry, GAMEPAD_ACTION_EDGE_PRESS, GAMEPAD_ACTION_EDGE_RELEASE, GAMEPAD_ACTION_EDGE_LONG } from './js_gamepad_action_registry.js'
+import { js_gamepadFeedback } from './js_gamepad_feedback.js'
 
 class CGamePadButtonFunctions {
     constructor() {
@@ -90,8 +92,42 @@ class CGamePadButtonFunctions {
             if (action.safetyClass === 'dangerous' && edge !== GAMEPAD_ACTION_EDGE_LONG) return;
 
             js_common.fn_console_log({ tag: 'BTN_ACTION', when: now, idx: buttonIndex, action: binding.actionId, edge: edge });
+
+            // WC-0057: a release edge that does nothing still tells the
+            // operator (for example ARM never disarms).
+            if (edge === GAMEPAD_ACTION_EDGE_RELEASE) {
+                js_gamepadFeedback.fn_releaseNote(action);
+            } else {
+                js_gamepadFeedback.fn_actionFired(action, c_currentEngagedUnitRX);
+            }
             action.execute(c_currentEngagedUnitRX, binding.params, edge);
         });
+    }
+
+    /**
+     * WC-0057: the lit state a toggle button shows - the vehicle state
+     * from telemetry, not the local toggle state. ARM shows m_isArmed
+     * (AR), flight-mode actions show m_flightMode (FM); every other
+     * action falls back to the physical pressed state.
+     */
+    fn_buttonDisplayState(p_binding, p_button, p_unit) {
+        if (p_unit === null || p_unit === undefined || p_binding === null ||
+            typeof p_binding !== 'object') {
+            return (p_button !== null && p_button !== undefined) ? p_button.m_pressed === true : false;
+        }
+        const c_actionId = p_binding.actionId;
+        if (c_actionId === 'arm') return p_unit.m_isArmed === true;
+        const c_modeActions = {
+            rtl: js_andruavUnit.CONST_FLIGHT_CONTROL_RTL,
+            auto: js_andruavUnit.CONST_FLIGHT_CONTROL_AUTO,
+            brake: js_andruavUnit.CONST_FLIGHT_CONTROL_BRAKE,
+            guided: js_andruavUnit.CONST_FLIGHT_CONTROL_GUIDED,
+            loiter: js_andruavUnit.CONST_FLIGHT_CONTROL_LOITER,
+        };
+        if (c_modeActions[c_actionId] !== undefined) {
+            return p_unit.m_flightMode === c_modeActions[c_actionId];
+        }
+        return p_button.m_pressed === true;
     }
 
     fn_handleButtonPress() { }

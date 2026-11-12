@@ -72,6 +72,9 @@ class CGamePadActionRegistry {
 
     #fn_flightModeAction(p_mode) {
         return {
+            // WC-0057: the flight-mode telemetry field confirms the change.
+            ackField: 'm_flightMode',
+            ackValue: p_mode,
             execute: (unit, params, edge) => {
                 if (edge === GAMEPAD_ACTION_EDGE_RELEASE) return;
                 js_session.fn_getAndruavFacade().API_do_FlightMode(unit, p_mode);
@@ -87,6 +90,11 @@ class CGamePadActionRegistry {
                 category: C_CATEGORY_FLIGHT,
                 paramsSchema: {},
                 safetyClass: 'normal',
+                // WC-0057: AR telemetry confirms the arm; a release edge
+                // (the second press of an on/off button) does nothing.
+                ackField: 'm_isArmed',
+                ackValue: true,
+                releaseNote: 'ARM does not disarm',
                 execute: (unit, params, edge) => {
                     if (edge === GAMEPAD_ACTION_EDGE_RELEASE) return;
                     js_session.fn_getAndruavFacade().API_do_Arm(unit, true, false);

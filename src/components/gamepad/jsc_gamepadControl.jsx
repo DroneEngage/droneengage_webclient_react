@@ -11,12 +11,15 @@ import * as js_common from '../../js/helpers/js_common.js'
 
 import {js_andruav_gamepad} from '../../js/gamepad/js_andruav_gamepad.js'
 import {js_gamepadButtonFunctions} from '../../js/gamepad/js_gamepad_button_functions.js'
+import {js_gamepadActionRegistry} from '../../js/gamepad/js_gamepad_action_registry.js'
 import * as js_session from '../../js/state/session.js'
 
 import {fn_gotoUnit_byPartyID} from '../../js/app/js_main.js'
 
 import { ClssGamePadAxisControl } from './jsc_gamepad_axis.jsx';
 import { ClssGamePadButton } from './jsc_gamepad_button.jsx';
+import { ClssGamePadToasts } from './jsc_gamepadToasts.jsx';
+import { subscribeUnitField } from '../../js/store/unitStore.js';
 import {ClssSingleAxisProgressControl} from './jsc_gamepad_single_axis.jsx';
 import {EventBridge} from '../../js/hooks/EventBridge.jsx'
 
@@ -101,7 +104,7 @@ class ClssGamePadAxesControl extends React.Component {
     }
 }
 
-class ClssGamePadButtonControl extends React.Component {
+export class ClssGamePadButtonControl extends React.Component {
     
     
     constructor()
@@ -114,14 +117,37 @@ class ClssGamePadButtonControl extends React.Component {
         };
 
         this.m_flag_mounted = false;
+        this.m_unsubs = [];
 
         // Event subscriptions are owned by EventBridge siblings rendered
         // below (see render()), which auto-unsubscribe on unmount via
         // useEventSubscription.
     }
-    
+
     componentDidMount() {
         this.m_flag_mounted = true;
+        this.fn_subscribeUnitFields();
+    }
+
+    /**
+     * WC-0057: toggle buttons show the vehicle state - subscribe to the
+     * telemetry fields (AR arm, FM flight mode, C RC state) of the unit
+     * the buttons target so a change re-renders with no button press.
+     */
+    fn_subscribeUnitFields()
+    {
+        const c_unit = js_gamepadButtonFunctions.fn_resolveButtonsTargetUnit();
+        if (c_unit === null || c_unit === undefined ||
+            typeof c_unit.getPartyID !== 'function') return;
+        const c_party = c_unit.getPartyID();
+        const c_update = () => {
+            if (this.m_flag_mounted === false) return;
+            this.setState({'m_update': this.state.m_update +1});
+        };
+        ['m_isArmed', 'm_flightMode', 'm_Telemetry.manualTXBlockedSubAction']
+            .forEach((field) => {
+                this.m_unsubs.push(subscribeUnitField(c_party, field, c_update));
+            });
     }
 
     fn_gamePadButtonUpdated(p_obj)
@@ -130,9 +156,11 @@ class ClssGamePadButtonControl extends React.Component {
         this.setState({'m_update': this.state.m_update +1});
     }
 
-    
+
     componentWillUnmount ()
     {
+        this.m_unsubs.forEach((unsub) => unsub());
+        this.m_unsubs = [];
         // Unsubscription is handled automatically by the EventBridge
         // siblings (useEventSubscription) on unmount.
     }
@@ -150,13 +178,20 @@ class ClssGamePadButtonControl extends React.Component {
 
         const button_routing = c_padStatus.p_button_routing;
         const button_colors = ['#FF4444', '#375a7f', 'yellow', 'white'];
+        // WC-0057: the unit the buttons target - its telemetry drives the
+        // lit state of toggle buttons.
+        const c_unit = js_gamepadButtonFunctions.fn_resolveButtonsTargetUnit();
 
         return (
             <div className='gp_buttons bg-dark opacity-75'>
                 <EventBridge eventName={js_event.EE_GamePad_Button_Updated} onEvent={(p_obj) => this.fn_gamePadButtonUpdated(p_obj)} />
-                {c_padStatus.p_buttons.map((btn, i) => (
-                    <ClssGamePadButton key={'btn' + i} id={'btn' + i} btn={btn} t={i} function={button_routing[i] || 0} color_active={button_colors[i % button_colors.length]} color_inactive='none' p_pressed={btn.m_pressed === true}></ClssGamePadButton>
-                ))}
+                {c_padStatus.p_buttons.map((btn, i) => {
+                    const c_binding = js_gamepadActionRegistry.fn_normalizeButtonBinding(button_routing[i]);
+                    const c_lit = js_gamepadButtonFunctions.fn_buttonDisplayState(c_binding, btn, c_unit);
+                    return (
+                    <ClssGamePadButton key={'btn' + i} id={'btn' + i} btn={btn} t={i} function={(c_binding !== null) ? c_binding.actionId : 0} color_active={button_colors[i % button_colors.length]} color_inactive='none' p_pressed={btn.m_pressed === true} p_lit={c_lit}></ClssGamePadButton>
+                    );
+                })}
             </div>
         );
     }
@@ -427,7 +462,7 @@ export default class ClssGamePadControl extends React.Component {
             gamepad_title = v_controller.id.toString();
         }
 
-        return (<div id="modal_ctrl_gamepad" key={"m1_" + this.key} ref={this.rootRef} title="GamePad Control" className="css_ontop" onMouseOver={(e) => this.fn_onMouseOver(e)} onMouseOut={(e) => this.fn_onMouseOut(e)}>
+        return (<React.Fragment><div id="modal_ctrl_gamepad" key={"m1_" + this.key} ref={this.rootRef} title="GamePad Control" className="css_ontop" onMouseOver={(e) => this.fn_onMouseOver(e)} onMouseOut={(e) => this.fn_onMouseOut(e)}>
   <EventBridge eventName={js_event.EE_GamePad_Connected} onEvent={(p_obj) => this.fn_gamePadConnected(p_obj)} />
   <EventBridge eventName={js_event.EE_GamePad_Disconnected} onEvent={(p_obj) => this.fn_gamePadDisconnected(p_obj)} />
   <EventBridge eventName={js_event.EE_requestGamePad} onEvent={(p_andruavUnit) => this.fn_requestGamePad(p_andruavUnit)} />
@@ -540,7 +575,7 @@ export default class ClssGamePadControl extends React.Component {
       </button>
     </div>
   </div>
-</div>);
+</div><ClssGamePadToasts /></React.Fragment>);
     }
 }
 

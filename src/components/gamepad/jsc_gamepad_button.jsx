@@ -12,6 +12,7 @@ export class ClssGamePadButton extends React.Component {
 
     shouldComponentUpdate(nextProps, nextState) {
         return (this.props.p_pressed !== nextProps.p_pressed)
+            || (this.props.p_lit !== nextProps.p_lit)
             || (this.props.function !== nextProps.function);
     }
 
@@ -22,7 +23,11 @@ export class ClssGamePadButton extends React.Component {
                 <div className='hidden'></div>
             )
         }
-        const c_color = this.props.p_pressed === true ? this.props.color_active : this.props.color_inactive;
+        // WC-0057: p_lit is the vehicle-state lit flag for toggle
+        // buttons; it falls back to the physical pressed state.
+        const c_lit = (this.props.p_lit !== undefined && this.props.p_lit !== null)
+            ? this.props.p_lit : this.props.p_pressed === true;
+        const c_color = c_lit === true ? this.props.color_active : this.props.color_inactive;
         js_common.fn_console_log("button " + this.props.color_active);
         return (
             <div key={this.key } title={this.props.function}>

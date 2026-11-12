@@ -224,12 +224,20 @@ class CAndruavGamePad {
         return Object.keys(this.v_controllers).length > 0;
     }
 
-    fn_makeVibration(p_duration) {
+    /**
+     * WC-0057: p_padIndex selects the pad to vibrate - it defaults to the
+     * active gamepad so feedback reaches the pad the operator holds,
+     * not always pad 0.
+     */
+    fn_makeVibration(p_duration, p_padIndex) {
         if (isNaN(p_duration)) return;
         p_duration = Math.min(Math.max(p_duration, 0), 2000);
 
+        const c_index = (typeof p_padIndex === 'number' && !isNaN(p_padIndex))
+            ? p_padIndex
+            : js_preferences.fn_getActiveGamepadIndex();
         const pads = navigator.getGamepads();
-        const gamepad = pads[0];
+        const gamepad = pads[c_index];
 
         if (!gamepad) return;
 
