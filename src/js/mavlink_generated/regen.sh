@@ -29,10 +29,14 @@ set -e
 MAVLINK_ROOT="${1:-$(cd "$(dirname "$0")/../../../.." && pwd)/mavlink}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
+# mavgen only keeps a name that already ends in .js - generate mavlink.js
+# (+ mavlink.tests.js) and rename the module to .mjs afterwards.
 python3 "$MAVLINK_ROOT/pymavlink/tools/mavgen.py" \
     --lang=JavaScript_NextGen --wire-protocol=2.0 \
-    --output="$DIR/mavlink.mjs" \
+    --output="$DIR/mavlink.js" \
     "$MAVLINK_ROOT/message_definitions/v1.0/all.xml"
+
+mv "$DIR/mavlink.js" "$DIR/mavlink.mjs"
 
 # keep the vendored runtime deps reachable as plain node_modules lookups
 mkdir -p "$DIR/node_modules"
@@ -119,6 +123,19 @@ for name in ('mavlink20', 'MAVLinkSigning', 'MAVLink20Processor'):
 
 open(path, 'w', encoding='utf-8').write(src)
 print('patched dependency + export blocks in', path)
+PYEOF
+
+# the generated test script requires the module by name - point it at .mjs
+python3 - "$DIR/mavlink.tests.js" <<'PYEOF'
+import sys
+path = sys.argv[1]
+src = open(path, encoding='utf-8').read()
+old = "require('./mavlink.js')"
+new = "require('./mavlink.mjs')"
+if old not in src:
+    sys.exit('PATCH FAILED: tests require not found in ' + path)
+open(path, 'w', encoding='utf-8').write(src.replace(old, new, 1))
+print('patched tests require in', path)
 PYEOF
 
 echo "done."
