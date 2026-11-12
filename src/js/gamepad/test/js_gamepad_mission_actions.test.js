@@ -147,12 +147,30 @@ describe('gamepad mission actions (WC-0056)', () => {
             getEngagedUnitRX: () => c_engaged,
             fn_getUnit: (party) => (party === C_PARTY ? c_unit : undefined),
         });
-        js_runStore.fn_runOfParty.mockReturnValue(null);
-        js_runStore.fn_activeRun.mockReturnValue('run-active');
+        js_runStore.fn_runOfParty.mockReturnValue('run-engaged');
 
         fn_dispatchButton({ actionId: 'fire_event', params: { event: 'e', payload: {} } },
             true, false);
         expect(js_operatorActions.fn_fireEvent).toHaveBeenCalledWith(
-            'run-active', 'e', {}, 'party-engaged');
+            'run-engaged', 'e', {}, 'party-engaged');
+    });
+
+    test('a unit without a run does not use the active run of another unit (DE-0156)', () => {
+        js_runStore.fn_runOfParty.mockImplementation((party) => (party === 'party-B' ? 'run-B' : null));
+        js_runStore.fn_activeRun.mockReturnValue('run-B');
+
+        fn_dispatchButton({ actionId: 'pause', params: {} }, true, false);
+        fn_dispatchButton({ actionId: 'fire_event', params: { event: 'e', payload: {} } },
+            true, false);
+        expect(js_operatorActions.fn_pause).not.toHaveBeenCalled();
+        expect(js_operatorActions.fn_fireEvent).not.toHaveBeenCalled();
+    });
+
+    test('a unit with a run still uses its own run (DE-0156)', () => {
+        js_runStore.fn_runOfParty.mockImplementation((party) => (party === C_PARTY ? 'run-A' : null));
+        js_runStore.fn_activeRun.mockReturnValue('run-B');
+
+        fn_dispatchButton({ actionId: 'pause', params: {} }, true, false);
+        expect(js_operatorActions.fn_pause).toHaveBeenCalledWith(C_PARTY, 'run-A');
     });
 });

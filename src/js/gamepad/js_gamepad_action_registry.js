@@ -298,14 +298,14 @@ class CGamePadActionRegistry {
 
     /**
      * Resolves the run a unit's button actions journal to: the run the
-     * party last announced, else the newest active run. Null when no
-     * run is known - mission actions then do nothing.
+     * party last announced. There is no fallback to another unit's run.
+     * Null when the unit has no run - mission actions then do nothing.
      */
     static fn_resolveRun(p_unit) {
         if (p_unit === null || p_unit === undefined ||
             typeof p_unit.getPartyID !== 'function') return null;
         const v_party = p_unit.getPartyID();
-        const v_run = fn_runStore().fn_runOfParty(v_party) ?? fn_runStore().fn_activeRun();
+        const v_run = fn_runStore().fn_runOfParty(v_party);
         return (typeof v_run === 'string' && v_run !== '') ? v_run : null;
     }
 
