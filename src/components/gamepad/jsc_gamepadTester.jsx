@@ -1,5 +1,5 @@
 import React from 'react';
-import { v_gamepad_function_array, v_gamepad_button_function_array, v_gamepad_configuration, v_gamepad_button_types, STICK_MODE_RUD, STICK_MODE_ELE, STICK_MODE_ALE, STICK_MODE_THR } from '../../js/config/gamepadMap.js';
+import { v_gamepad_function_array, v_gamepad_button_function_array, v_gamepad_configuration, v_gamepad_button_types, GAMEPAD_HOME_GUIDE_BUTTON_INDEX, STICK_MODE_RUD, STICK_MODE_ELE, STICK_MODE_ALE, STICK_MODE_THR } from '../../js/config/gamepadMap.js';
 import * as js_siteConfig from '../../js/config/js_siteConfig.js';
 import { js_localStorage } from '../../js/state/js_localStorage.js';
 import { js_speak } from '../../js/js_speak.js';
@@ -289,6 +289,8 @@ export default class ClssGamepadTester extends React.Component {
   fn_assignFunctionToButton = (buttonIndex, functionName) => {
     const functionIndex = v_gamepad_button_function_array.indexOf(functionName);
     if (functionIndex === -1 && functionName !== 'undefined') return;
+    // the Home/Guide button must stay unbound
+    if (buttonIndex === GAMEPAD_HOME_GUIDE_BUTTON_INDEX) return;
 
     this.setState(prevState => {
       const newConfigPreferences = { ...prevState.configPreferences };
@@ -326,6 +328,7 @@ export default class ClssGamepadTester extends React.Component {
 
   fn_assignButtonType = (buttonIndex, buttonType) => {
     if (!v_gamepad_button_types.includes(buttonType)) return;
+    if (buttonIndex === GAMEPAD_HOME_GUIDE_BUTTON_INDEX) return;
 
     this.setState(prevState => {
       const newConfigPreferences = { ...prevState.configPreferences };
@@ -511,6 +514,8 @@ export default class ClssGamepadTester extends React.Component {
                         id={`1value`}
                         value={buttonFunctions[i] || 'undefined'}
                         onChange={(e) => this.fn_assignFunctionToButton(i, e.target.value)}
+                        disabled={i === GAMEPAD_HOME_GUIDE_BUTTON_INDEX}
+                        title={i === GAMEPAD_HOME_GUIDE_BUTTON_INDEX ? 'Home/Guide button - cannot be assigned' : undefined}
                         className={`form-control h-75 ${buttonFunctions[i] === 'undefined' ? '' : 'bg-success txt-theme-aware'} w-50`}
                       >
                         {v_gamepad_button_function_array.map((func, idx) => (
@@ -523,6 +528,7 @@ export default class ClssGamepadTester extends React.Component {
                         id={`2value`}
                         value={buttonTypes[i] || v_gamepad_button_types[0]}
                         onChange={(e) => this.fn_assignButtonType(i, e.target.value)}
+                        disabled={i === GAMEPAD_HOME_GUIDE_BUTTON_INDEX}
                         className="form-control h-75 ms-2 bg-primary txt-theme-aware w-25"
                       >
                         {v_gamepad_button_types.map((type, idx) => (

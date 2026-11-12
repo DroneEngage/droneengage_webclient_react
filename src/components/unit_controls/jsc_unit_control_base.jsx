@@ -84,7 +84,7 @@ export class ClssAndruavUnitBase extends React.Component {
     fn_releaseTXCtrl(p_andruavUnit) {
         p_andruavUnit.m_Telemetry.m_rxEngaged = false;
         js_session.fn_getAndruavFacade().API_TXCtrl(p_andruavUnit, js_andruavMessages.CONST_RC_SUB_ACTION_RELEASED);
-        js_eventEmitter.fn_dispatch(js_event.EE_requestGamePadRelease, p_andruavUnit);  // Fixed event name for clarity
+        js_eventEmitter.fn_dispatch(js_event.EE_releaseGamePad, p_andruavUnit);
     }
 
     fn_displayParamsDialog(p_andruavUnit) {

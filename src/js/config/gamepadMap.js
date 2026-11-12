@@ -8,6 +8,8 @@ export const v_gamepad_button_function_array = ["undefined", "ARM", "RTL", "Land
 export const v_gamepad_configuration = ["1", "2", "3", "4", "5"];
 export const v_gamepad_button_types = ['on/off', 'press', 'long on/off'];
 export const v_total_gampad_buttons = 12;
+// Standard pad index of the Home/Guide button - it must stay unbound.
+export const GAMEPAD_HOME_GUIDE_BUTTON_INDEX = 16;
 
 export const STICK_LEFT_HORIZONTAL = 0;
 export const STICK_LEFT_VERTICAL = 1;
@@ -50,6 +52,7 @@ export const GP_HEARTBEAT_MS = 1000;
 Object.freeze({
 	v_gamepad_function_array, v_gamepad_button_function_array,
 	v_gamepad_configuration, v_gamepad_button_types, v_total_gampad_buttons,
+	GAMEPAD_HOME_GUIDE_BUTTON_INDEX,
 	STICK_LEFT_HORIZONTAL, STICK_LEFT_VERTICAL, STICK_RIGHT_HORIZONTAL, STICK_RIGHT_VERTICAL,
 	STICK_MODE_RUD, STICK_MODE_ELE, STICK_MODE_ALE, STICK_MODE_THR, STICK_MODE_AX1, STICK_MODE_AX2,
 	STICK_MODE_MAPPING, STICK_MODE_MAPPING_NAMES,

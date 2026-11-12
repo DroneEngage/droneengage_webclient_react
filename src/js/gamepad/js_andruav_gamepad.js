@@ -38,8 +38,10 @@ class fn_Obj_padStatus {
         /**
          * IMPORTANT
          * THIS IS TRUE VALUES OF VIRTUAL GAMEPAD REGARDLESS OF MODE [RUD, THR, ALE, ELE]
+         * Rudder starts neutral (0) and throttle low (-1) so a config with
+         * no RUD mapping does not command a full yaw deflection.
          */
-        this.p_unified_virtual_axis = [-1, 0, 0, 0]; // Rudder, Throttle, Aileron, Elevator
+        this.p_unified_virtual_axis = [0, -1, 0, 0]; // Rudder, Throttle, Aileron, Elevator
         this.p_gamepad_mode_index = 0;
         /**
         * p_button_routing index represents buttons on the virtual GamePad on screen.
@@ -59,6 +61,9 @@ class fn_Obj_padStatus {
         this.p_other_channel_routing = [];
         this.p_axesChanged = false;
         this.p_axesOtherChanged = false;
+        // physical button count of the pad - button arrays are sized to it
+        // in fn_addGamePad so D-pad and extra buttons are read too.
+        this.p_button_count = v_total_gampad_buttons;
         this.p_button_type = new Array(v_total_gampad_buttons).fill('on/off'); // Initialize button types
     }
 }
@@ -152,6 +157,12 @@ class CAndruavGamePad {
         padStatus.p_button_routing = padStatus.p_button_routing.map(item => item === 'undefined' ? 0 : item);
         padStatus.p_button_type = buttonTypes || padStatus.p_button_type;
 
+        // config arrays can be shorter than the physical pad - pad them so
+        // buttons past the config length are still read (unmapped ones skip).
+        const buttonCount = padStatus.p_button_count || v_total_gampad_buttons;
+        while (padStatus.p_button_routing.length < buttonCount) padStatus.p_button_routing.push(0);
+        while (padStatus.p_button_type.length < buttonCount) padStatus.p_button_type.push('on/off');
+
         const mappings = [
             { key: 'RUD', index: functions_per_mode.RUD },
             { key: 'THR', index: functions_per_mode.THR },
@@ -188,8 +199,7 @@ class CAndruavGamePad {
             const padStatus = p_me.v_controllers[index];
             p_me.fn_updatePadConfig(padStatus);
         }
-        console.log("js_event.EE_GAMEPAD_CONTROL_UPDATE:", js_event.EE_GAMEPAD_CONTROL_UPDATE);
-        js_eventEmitter.fn_dispatch(js_event.EE_GAMEPAD_CONTROL_UPDATE);
+        js_eventEmitter.fn_dispatch(js_event.EE_GamePad_Control_Update);
     }
 
     fn_getGamePad(index) {
@@ -244,6 +254,20 @@ class CAndruavGamePad {
         me.v_controllers[p_gamepad.index] = v_padStatus;
         v_padStatus.p_connected = true;
         v_padStatus.p_vibration = !!p_gamepad.vibrationActuator;
+
+        // size the per-button state arrays to the physical pad so buttons
+        // past v_total_gampad_buttons (D-pad on index 12-15, Home on 16)
+        // are read instead of silently dropped.
+        const buttonCount = (p_gamepad.buttons !== null && p_gamepad.buttons !== undefined)
+            ? p_gamepad.buttons.length
+            : v_total_gampad_buttons;
+        v_padStatus.p_button_count = buttonCount;
+        v_padStatus.p_buttons = new Array(buttonCount).fill().map(() => ({
+            m_pressed: false,
+            m_timestamp: 0,
+            m_longPress: false
+        }));
+        v_padStatus.p_button_type = new Array(buttonCount).fill('on/off');
 
         me.fn_updatePadConfig(v_padStatus);
 
@@ -380,7 +404,7 @@ class CAndruavGamePad {
         );
 
         for (let i = 0; i < maxButtons; ++i) {
-            if (c_padStatus.p_button_routing[i] === 0) continue; // skip unmapped button.
+            if (!c_padStatus.p_button_routing[i]) continue; // skip unmapped button.
             const c_pressed = p_gamepad.buttons[i].pressed;
             const button = c_padStatus.p_buttons[i];
             const buttonType = c_padStatus.p_button_type[i] || 'on/off';

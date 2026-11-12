@@ -55,6 +55,13 @@ class CEventEmitter {
      * @param {*} p_data - The data to pass to the event listeners.
      */
     fn_dispatch(p_event, p_data) {
+        // Dev-mode guard: js_event.X resolves to undefined for a name that
+        // was never added to js_eventList.js - the dispatch then reaches no
+        // subscriber and fails silently. Warn so the typo is visible.
+        if (process.env.NODE_ENV !== 'production'
+            && (typeof p_event !== 'string' || p_event.length === 0)) {
+            console.warn(`[js_eventEmitter] fn_dispatch called with an invalid event name (${String(p_event)}) - no subscriber can receive it`);
+        }
         if (this.m_batchedEventNames.has(p_event)) {
             this._fn_enqueueBatched(p_event, p_data);
             return;

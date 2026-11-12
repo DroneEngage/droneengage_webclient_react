@@ -139,28 +139,22 @@ class ClssGamePadButtonControl extends React.Component {
     render()
     {
         const c_padStatus = js_andruav_gamepad.fn_getGamePad(this.props.p_index);
-        const button_routing = c_padStatus.p_button_routing;
 
-        if (c_padStatus== null)
+        if (c_padStatus == null)
         {
             return (<div className='gp_buttons'><EventBridge eventName={js_event.EE_GamePad_Button_Updated} onEvent={(p_obj) => this.fn_gamePadButtonUpdated(p_obj)} /></div>);
 
         }
 
+        const button_routing = c_padStatus.p_button_routing;
+        const button_colors = ['#FF4444', '#375a7f', 'yellow', 'white'];
+
         return (
             <div className='gp_buttons bg-dark opacity-75'>
                 <EventBridge eventName={js_event.EE_GamePad_Button_Updated} onEvent={(p_obj) => this.fn_gamePadButtonUpdated(p_obj)} />
-                <ClssGamePadButton id='btn0'  btn={c_padStatus.p_buttons[0]}  t='A' function={button_routing[0]}     color_active={"#FF4444"}        color_inactive='none' p_pressed={c_padStatus.p_buttons[0].m_pressed}></ClssGamePadButton>
-                <ClssGamePadButton id='btn1'  btn={c_padStatus.p_buttons[1]}  t='R' function={button_routing[1]}     color_active={"#375a7f"}        color_inactive='none' p_pressed={c_padStatus.p_buttons[1].m_pressed}></ClssGamePadButton>
-                <ClssGamePadButton id='btn2'  btn={c_padStatus.p_buttons[2]}  t='L' function={button_routing[2]}     color_active='yellow'             color_inactive='none' p_pressed={c_padStatus.p_buttons[2].m_pressed}></ClssGamePadButton>
-                <ClssGamePadButton id='btn3'  btn={c_padStatus.p_buttons[3]}  t='X' function={button_routing[3]}     color_active={"#375a7f"}        color_inactive='none' p_pressed={c_padStatus.p_buttons[3].m_pressed}></ClssGamePadButton>
-                <ClssGamePadButton id='btn4'  btn={c_padStatus.p_buttons[4]}  t='Y' function={button_routing[4]}     color_active='yellow'             color_inactive='none' p_pressed={c_padStatus.p_buttons[4].m_pressed}></ClssGamePadButton>
-                <ClssGamePadButton id='btn5'  btn={c_padStatus.p_buttons[5]}  t='R' function={button_routing[5]}     color_active='white'              color_inactive='none' p_pressed={c_padStatus.p_buttons[5].m_pressed}></ClssGamePadButton>
-                <ClssGamePadButton id='btn6'  btn={c_padStatus.p_buttons[6]}  t='Y' function={button_routing[6]}     color_active='yellow'             color_inactive='none' p_pressed={c_padStatus.p_buttons[6].m_pressed}></ClssGamePadButton>
-                <ClssGamePadButton id='btn7'  btn={c_padStatus.p_buttons[7]}  t='R' function={button_routing[7]}     color_active='white'              color_inactive='none' p_pressed={c_padStatus.p_buttons[7].m_pressed}></ClssGamePadButton>
-                <ClssGamePadButton id='btn8'  btn={c_padStatus.p_buttons[8]}  t='R' function={button_routing[8]}     color_active='white'              color_inactive='none' p_pressed={c_padStatus.p_buttons[8].m_pressed}></ClssGamePadButton>
-                <ClssGamePadButton id='btn9'  btn={c_padStatus.p_buttons[9]}  t='R' function={button_routing[9]}     color_active='white'              color_inactive='none' p_pressed={c_padStatus.p_buttons[9].m_pressed}></ClssGamePadButton>
-                <ClssGamePadButton id='btn10' btn={c_padStatus.p_buttons[10]} t='R' function={button_routing[10]}    color_active='white'              color_inactive='none' p_pressed={c_padStatus.p_buttons[10].m_pressed}></ClssGamePadButton>
+                {c_padStatus.p_buttons.map((btn, i) => (
+                    <ClssGamePadButton key={'btn' + i} id={'btn' + i} btn={btn} t={i} function={button_routing[i] || 0} color_active={button_colors[i % button_colors.length]} color_inactive='none' p_pressed={btn.m_pressed === true}></ClssGamePadButton>
+                ))}
             </div>
         );
     }

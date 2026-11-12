@@ -11,7 +11,8 @@ export class ClssGamePadButton extends React.Component {
     };
 
     shouldComponentUpdate(nextProps, nextState) {
-        return this.props.p_pressed !== nextProps.p_pressed;
+        return (this.props.p_pressed !== nextProps.p_pressed)
+            || (this.props.function !== nextProps.function);
     }
 
     render() {
