@@ -158,6 +158,17 @@ app.get('/how_to_build_a_mission/*', fn_llmGuideRateLimit, (req, res) => {
 });
 // ─── end public LLM guide endpoints ──────────────────────────────────────────
 
+// The build stamp written by scripts/write_version_json.js (npm postbuild) —
+// deploy probes read it to name the served commit. no-store: it must never
+// be cached, or a stale stamp would misreport what runs. Registered before
+// express.static so the header always applies.
+app.get('/version.json', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'build', 'version.json'), (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: 'no build stamp' });
+  });
+});
+
 app.use(express.static(path.join(__dirname, 'build')));
 
 // ─── OpenSky proxy ───────────────────────────────────────────────────────────
