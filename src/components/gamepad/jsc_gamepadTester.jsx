@@ -19,13 +19,14 @@ export default class ClssGamepadTester extends React.Component {
       buttons: [],
       axisFunctions: [],
       selectedConfig: '1',
+      buttonPage: 1,
       m_update: 1,
       configPreferences: {
-        "1": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonTypes: [], mode: 1 },
-        "2": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonTypes: [], mode: 1 },
-        "3": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonTypes: [], mode: 1 },
-        "4": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonTypes: [], mode: 1 },
-        "5": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonTypes: [], mode: 1 },
+        "1": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonsFunctionAlt: [], buttonTypes: [], shiftButton: null, mode: 1 },
+        "2": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonsFunctionAlt: [], buttonTypes: [], shiftButton: null, mode: 1 },
+        "3": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonsFunctionAlt: [], buttonTypes: [], shiftButton: null, mode: 1 },
+        "4": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonsFunctionAlt: [], buttonTypes: [], shiftButton: null, mode: 1 },
+        "5": { functionMappings: {}, axisReversed: [1,1,1,1,1,1,1,1], buttonsFunction: [], buttonsFunctionAlt: [], buttonTypes: [], shiftButton: null, mode: 1 },
       },
     };
 
@@ -56,6 +57,12 @@ export default class ClssGamepadTester extends React.Component {
         }
         if (!updatedConfigs[config].buttonTypes) {
           updatedConfigs[config].buttonTypes = [];
+        }
+        if (!Array.isArray(updatedConfigs[config].buttonsFunctionAlt)) {
+          updatedConfigs[config].buttonsFunctionAlt = [];
+        }
+        if (updatedConfigs[config].shiftButton === undefined) {
+          updatedConfigs[config].shiftButton = null;
         }
       }
     });
@@ -176,6 +183,16 @@ export default class ClssGamepadTester extends React.Component {
       });
 
       configPreferences[selectedConfig].buttonsFunction = newButtonBindings;
+      // WC-0059: pad the second binding page the same way - entries are
+      // {actionId, params} bindings or null.
+      const savedAltBindings = configPreferences[selectedConfig].buttonsFunctionAlt || [];
+      const newAltBindings = new Array(firstGamepad.buttons.length).fill(null);
+      savedAltBindings.forEach((binding, i) => {
+        if (i < newAltBindings.length) {
+          newAltBindings[i] = js_gamepadActionRegistry.fn_normalizeButtonBinding(binding);
+        }
+      });
+      configPreferences[selectedConfig].buttonsFunctionAlt = newAltBindings;
       configPreferences[selectedConfig].buttonTypes = buttonTypes.length ? buttonTypes : newButtonTypes;
 
       const transformedAxes = firstGamepad.axes.map((value, i) => 
@@ -226,7 +243,7 @@ export default class ClssGamepadTester extends React.Component {
     this.setState(prevState => ({
       configPreferences: {
         ...prevState.configPreferences,
-        [selectedConfig]: { functionMappings: {}, axisReversed: [], buttonsFunction: [], buttonTypes: [], mode: 1 },
+        [selectedConfig]: { functionMappings: {}, axisReversed: [], buttonsFunction: [], buttonsFunctionAlt: [], buttonTypes: [], shiftButton: null, mode: 1 },
       },
       axisFunctions: prevState.axisFunctions.map(() => 'undefined'),
     }), () => {
@@ -294,41 +311,70 @@ export default class ClssGamepadTester extends React.Component {
     });
   };
 
-  fn_assignFunctionToButton = (buttonIndex, actionId) => {
+  fn_assignFunctionToButton = (buttonIndex, actionId, page) => {
     const isBound = actionId !== 'undefined';
     if (isBound && js_gamepadActionRegistry.fn_getAction(actionId) === undefined) return;
     // the Home/Guide button must stay unbound
     if (buttonIndex === GAMEPAD_HOME_GUIDE_BUTTON_INDEX) return;
+    const isAltPage = (page === 2);
 
     this.setState(prevState => {
       const newConfigPreferences = { ...prevState.configPreferences };
       const currentConfig = { ...newConfigPreferences[prevState.selectedConfig] };
-      const newButtonBindings = [...(currentConfig.buttonsFunction || [])];
+      const bindingsKey = isAltPage ? 'buttonsFunctionAlt' : 'buttonsFunction';
+      const newButtonBindings = [...(currentConfig[bindingsKey] || [])];
       newButtonBindings[buttonIndex] = isBound
         ? js_gamepadActionRegistry.fn_makeButtonBinding(actionId, {})
         : null;
-      const currentMappings = { ...currentConfig.functionMappings };
+      currentConfig[bindingsKey] = newButtonBindings;
 
-      Object.keys(currentMappings).forEach(key => {
-        const mapping = currentMappings[key];
-        if (mapping && mapping.type === 'button' &&
-            (key === actionId || mapping.index === buttonIndex)) {
-          delete currentMappings[key];
+      // the functionMappings mirror tracks page 1 only - the second
+      // page lives in buttonsFunctionAlt.
+      if (!isAltPage) {
+        const currentMappings = { ...currentConfig.functionMappings };
+
+        Object.keys(currentMappings).forEach(key => {
+          const mapping = currentMappings[key];
+          if (mapping && mapping.type === 'button' &&
+              (key === actionId || mapping.index === buttonIndex)) {
+            delete currentMappings[key];
+          }
+        });
+
+        if (isBound) {
+          currentMappings[actionId] = { type: 'button', index: buttonIndex };
         }
-      });
 
-      if (isBound) {
-        currentMappings[actionId] = { type: 'button', index: buttonIndex };
+        currentConfig.functionMappings = currentMappings;
       }
 
-      currentConfig.functionMappings = currentMappings;
-      currentConfig.buttonsFunction = newButtonBindings;
       newConfigPreferences[prevState.selectedConfig] = currentConfig;
 
       return { configPreferences: newConfigPreferences };
     }, () => {
       this.onDataChanged();
-      console.log(`Assigning action ${actionId} to button ${buttonIndex} in ${this.state.selectedConfig}`);
+      console.log(`Assigning action ${actionId} to ${isAltPage ? 'page-2' : 'page-1'} button ${buttonIndex} in ${this.state.selectedConfig}`);
+    });
+  };
+
+  fn_setButtonPage = (page) => {
+    this.setState({ buttonPage: page });
+  };
+
+  fn_setShiftButton = (buttonIndex) => {
+    const shiftButton = (buttonIndex === '' || buttonIndex === null || buttonIndex === undefined)
+      ? null : parseInt(buttonIndex, 10);
+
+    this.setState(prevState => {
+      const newConfigPreferences = { ...prevState.configPreferences };
+      const currentConfig = { ...newConfigPreferences[prevState.selectedConfig] };
+      currentConfig.shiftButton = (isNaN(shiftButton)) ? null : shiftButton;
+      newConfigPreferences[prevState.selectedConfig] = currentConfig;
+      return { configPreferences: newConfigPreferences };
+    }, () => {
+      this.onDataChanged();
+      const savedConfig = this.state.configPreferences[this.state.selectedConfig];
+      console.log(`Shift button set to ${savedConfig !== undefined ? savedConfig.shiftButton : 'none'} in ${this.state.selectedConfig}`);
     });
   };
 
@@ -379,12 +425,18 @@ export default class ClssGamepadTester extends React.Component {
   };
 
   render() {
-    const { gamepads, axes, buttons, axisFunctions, selectedConfig, configPreferences } = this.state;
+    const { gamepads, axes, buttons, axisFunctions, selectedConfig, configPreferences, buttonPage } = this.state;
     const fadeDuration = 1000;
     const currentTime = new Date().getTime();
     const currentMode = configPreferences[selectedConfig].mode || 1;
-    const buttonFunctions = configPreferences[selectedConfig].buttonsFunction || [];
-    const buttonTypes = configPreferences[selectedConfig].buttonTypes || [];
+    const currentConfig = configPreferences[selectedConfig];
+    const buttonFunctions = currentConfig.buttonsFunction || [];
+    // WC-0059: page 2 is the shift-layer binding page.
+    const buttonBindings = (buttonPage === 2)
+      ? (currentConfig.buttonsFunctionAlt || [])
+      : buttonFunctions;
+    const shiftButton = currentConfig.shiftButton;
+    const buttonTypes = currentConfig.buttonTypes || [];
     const buttonActions = js_gamepadActionRegistry.fn_getActions();
 
     return (
@@ -423,6 +475,33 @@ export default class ClssGamepadTester extends React.Component {
                 <a className="dropdown-item" href="#" onClick={(e) => this.handleModeChange(3)}>Mode 3</a>
                 <a className="dropdown-item" href="#" onClick={(e) => this.handleModeChange(4)}>Mode 4</a>
               </div>
+            </div>
+            <select
+              value={shiftButton === null || shiftButton === undefined ? '' : shiftButton}
+              onChange={(e) => this.fn_setShiftButton(e.target.value)}
+              className="ms-3 form-control-sm w-auto d-inline-block"
+              title="Shift button - while held, buttons use the page-2 bindings"
+            >
+              <option value="">Shift: none</option>
+              {buttons.map((value, i) => (
+                <option key={i} value={i}>Shift: Button {i}</option>
+              ))}
+            </select>
+            <div className="btn-group ms-3" role="group" aria-label="Button binding page">
+              <button
+                type="button"
+                className={`btn btn-sm ${buttonPage === 1 ? 'btn-primary' : 'btn-outline-primary'}`}
+                onClick={() => this.fn_setButtonPage(1)}
+              >
+                Page 1
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${buttonPage === 2 ? 'btn-primary' : 'btn-outline-primary'}`}
+                onClick={() => this.fn_setButtonPage(2)}
+              >
+                Page 2 (shift)
+              </button>
             </div>
             <button
               onClick={this.handleReset}
@@ -508,7 +587,7 @@ export default class ClssGamepadTester extends React.Component {
                 {buttons.map((value, i) => {
                   const lastUpdate = this.state[`buttonLastUpdate_${i}`] || 0;
                   const opacity = lastUpdate ? Math.max(0, 1 - (currentTime - lastUpdate) / fadeDuration) : 0;
-                  const binding = buttonFunctions[i];
+                  const binding = buttonBindings[i];
                   const actionId = (binding !== null && typeof binding === 'object' && binding.actionId)
                     ? binding.actionId
                     : 'undefined';
@@ -524,7 +603,7 @@ export default class ClssGamepadTester extends React.Component {
                       <select
                         id={`1value`}
                         value={actionId}
-                        onChange={(e) => this.fn_assignFunctionToButton(i, e.target.value)}
+                        onChange={(e) => this.fn_assignFunctionToButton(i, e.target.value, buttonPage)}
                         disabled={i === GAMEPAD_HOME_GUIDE_BUTTON_INDEX}
                         title={i === GAMEPAD_HOME_GUIDE_BUTTON_INDEX ? 'Home/Guide button - cannot be assigned' : undefined}
                         className={`form-control h-75 ${actionId === 'undefined' ? '' : 'bg-success txt-theme-aware'} w-50`}

@@ -368,6 +368,17 @@ class CGamePadActionRegistry {
                 (p_entry) => this.fn_normalizeButtonBinding(p_entry));
         }
 
+        // WC-0059: the second binding page normalizes like page 1; old
+        // configs get an empty page. shiftButton is the modifier index
+        // or null.
+        c_config.buttonsFunctionAlt = Array.isArray(c_config.buttonsFunctionAlt)
+            ? c_config.buttonsFunctionAlt.map(
+                (p_entry) => this.fn_normalizeButtonBinding(p_entry))
+            : [];
+        c_config.shiftButton = (typeof c_config.shiftButton === 'number' &&
+            isFinite(c_config.shiftButton) && c_config.shiftButton >= 0)
+            ? c_config.shiftButton : null;
+
         if (c_config.functionMappings !== null && typeof c_config.functionMappings === 'object') {
             const c_mappings = {};
             for (const v_key of Object.keys(c_config.functionMappings)) {

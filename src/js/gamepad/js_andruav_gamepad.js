@@ -49,10 +49,15 @@ class fn_Obj_padStatus {
         * the source physical GamePad.
         */
         this.p_button_routing = new Array(10).fill(0); // Preallocate and initialize
+        // WC-0059: second binding page - used while the shift button is held.
+        this.p_button_routing_alt = [];
+        // index of the button that acts as the shift modifier, -1 = none.
+        this.p_shift_button = -1;
         this.p_buttons = new Array(v_total_gampad_buttons).fill().map(() => ({
             m_pressed: false,
             m_timestamp: 0,
-            m_longPress: false
+            m_longPress: false,
+            m_lastRepeatAt: 0
         }));
         this.p_connected = false;
         this.p_vibration = false;
@@ -148,7 +153,7 @@ class CAndruavGamePad {
         const json_config = JSON.parse(config);
         if (!json_config?.functionMappings) return false;
 
-        const { functionMappings, mode, axisReversed, buttonsFunction, buttonTypes } = json_config;
+        const { functionMappings, mode, axisReversed, buttonsFunction, buttonTypes, buttonsFunctionAlt, shiftButton } = json_config;
         padStatus.p_gamepad_mode_index = mode - 1;
         const functions_per_mode = STICK_MODE_MAPPING[padStatus.p_gamepad_mode_index];
 
@@ -156,12 +161,21 @@ class CAndruavGamePad {
         padStatus.p_button_routing = buttonsFunction || padStatus.p_button_routing;
         padStatus.p_button_routing = padStatus.p_button_routing.map(item => item === 'undefined' ? 0 : item);
         padStatus.p_button_type = buttonTypes || padStatus.p_button_type;
+        // WC-0059: second binding page (buttonsFunctionAlt) and the shift
+        // modifier index. Old configs normalize to an empty page and no
+        // modifier in fn_normalizeGamePadConfig.
+        padStatus.p_button_routing_alt = (Array.isArray(buttonsFunctionAlt))
+            ? buttonsFunctionAlt.map(item => item === 'undefined' ? 0 : item)
+            : [];
+        padStatus.p_shift_button = (typeof shiftButton === 'number' && isFinite(shiftButton) && shiftButton >= 0)
+            ? shiftButton : -1;
 
         // config arrays can be shorter than the physical pad - pad them so
         // buttons past the config length are still read (unmapped ones skip).
         const buttonCount = padStatus.p_button_count || v_total_gampad_buttons;
         while (padStatus.p_button_routing.length < buttonCount) padStatus.p_button_routing.push(0);
         while (padStatus.p_button_type.length < buttonCount) padStatus.p_button_type.push('on/off');
+        while (padStatus.p_button_routing_alt.length < buttonCount) padStatus.p_button_routing_alt.push(0);
 
         const mappings = [
             { key: 'RUD', index: functions_per_mode.RUD },
@@ -265,7 +279,8 @@ class CAndruavGamePad {
         v_padStatus.p_buttons = new Array(buttonCount).fill().map(() => ({
             m_pressed: false,
             m_timestamp: 0,
-            m_longPress: false
+            m_longPress: false,
+            m_lastRepeatAt: 0
         }));
         v_padStatus.p_button_type = new Array(buttonCount).fill('on/off');
 
@@ -403,12 +418,28 @@ class CAndruavGamePad {
             c_padStatus.p_button_type.length
         );
 
+        // WC-0059: the shift modifier gives a second binding page while
+        // it is held. Its state comes from the raw pad so the modifier
+        // works even when the button itself has no binding.
+        const shiftIndex = c_padStatus.p_shift_button;
+        const shiftActive = (shiftIndex >= 0 && shiftIndex < len &&
+            p_gamepad.buttons[shiftIndex] !== null && p_gamepad.buttons[shiftIndex] !== undefined &&
+            p_gamepad.buttons[shiftIndex].pressed === true);
+
         for (let i = 0; i < maxButtons; ++i) {
-            if (!c_padStatus.p_button_routing[i]) continue; // skip unmapped button.
+            const page1 = c_padStatus.p_button_routing[i];
+            // the shift button itself always uses page 1 - its second
+            // page entry is ignored.
+            const page2 = (i !== shiftIndex && c_padStatus.p_button_routing_alt !== undefined)
+                ? c_padStatus.p_button_routing_alt[i]
+                : null;
+            if (!page1 && !page2) continue; // skip unmapped button.
             const c_pressed = p_gamepad.buttons[i].pressed;
             const button = c_padStatus.p_buttons[i];
             const buttonType = c_padStatus.p_button_type[i] || 'on/off';
-            button.m_assigned_function = c_padStatus.p_button_routing[i];
+            // while shift is held a button with a second-page binding
+            // uses it; an empty second page falls back to page 1.
+            button.m_assigned_function = (shiftActive && page2) ? page2 : page1;
 
             if (buttonType === v_gamepad_button_types[0]) {
                 // toggle: Toggles state on each press
@@ -438,6 +469,28 @@ class CAndruavGamePad {
                     button.m_longPress = true;
                     button_indicies.push(i);
                     js_common.fn_console_log(`Button ${i} long press toggled to ${button.m_pressed ? 'on' : 'off'}`);
+                }
+            } else if (buttonType === v_gamepad_button_types[3]) {
+                // repeat: press edge on down, release edge on up, and a
+                // press edge every CONST_GAMEPAD_REPEATED ms while held.
+                if (c_pressed && !button.m_lastPressed) {
+                    button.m_pressed = true;
+                    button.m_timestamp = c_now;
+                    button.m_longPress = false;
+                    button.m_lastRepeatAt = c_now;
+                    button_indicies.push(i);
+                    js_common.fn_console_log(`Button ${i} repeat pressed`);
+                } else if (c_pressed && (c_now - (button.m_lastRepeatAt || 0)) >= js_andruavMessages.CONST_GAMEPAD_REPEATED) {
+                    button.m_lastRepeatAt = c_now;
+                    button_indicies.push(i);
+                    js_common.fn_console_log(`Button ${i} repeat fired`);
+                } else if (!c_pressed && button.m_lastPressed) {
+                    button.m_pressed = false;
+                    button.m_timestamp = c_now;
+                    button.m_longPress = false;
+                    button.m_lastRepeatAt = 0;
+                    button_indicies.push(i);
+                    js_common.fn_console_log(`Button ${i} repeat released`);
                 }
             }
 

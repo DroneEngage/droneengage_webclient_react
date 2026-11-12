@@ -7,7 +7,7 @@ export const v_gamepad_function_array = ["undefined", "THR", "ALE", "RUD", "ELE"
 // Button actions are no longer a fixed table - they live in the action
 // registry (src/js/gamepad/js_gamepad_action_registry.js, WC-0055).
 export const v_gamepad_configuration = ["1", "2", "3", "4", "5"];
-export const v_gamepad_button_types = ['on/off', 'press', 'long on/off'];
+export const v_gamepad_button_types = ['on/off', 'press', 'long on/off', 'repeat'];
 export const v_total_gampad_buttons = 12;
 // Standard pad index of the Home/Guide button - it must stay unbound.
 export const GAMEPAD_HOME_GUIDE_BUTTON_INDEX = 16;
