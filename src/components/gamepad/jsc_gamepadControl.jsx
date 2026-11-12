@@ -10,6 +10,8 @@ import {js_eventEmitter} from '../../js/events/js_eventEmitter.js'
 import * as js_common from '../../js/helpers/js_common.js'
 
 import {js_andruav_gamepad} from '../../js/gamepad/js_andruav_gamepad.js'
+import {js_gamepadButtonFunctions} from '../../js/gamepad/js_gamepad_button_functions.js'
+import * as js_session from '../../js/state/session.js'
 
 import {fn_gotoUnit_byPartyID} from '../../js/app/js_main.js'
 
@@ -358,6 +360,41 @@ export default class ClssGamePadControl extends React.Component {
         window.open('/gamepad','_blank');
     }
 
+    /**
+     * WC-0056: buttons-only target - used for button actions when no
+     * unit holds the RC engage. '' means auto (RC-engaged unit only).
+     */
+    fn_buttonsTargetParty()
+    {
+        return js_gamepadButtonFunctions.fn_getButtonsTargetParty() || '';
+    }
+
+    fn_onButtonsTargetChange(p_party)
+    {
+        js_gamepadButtonFunctions.fn_setButtonsTargetParty(
+            (p_party === '') ? null : p_party);
+        if (this.m_flag_mounted === false)return ;
+        this.setState({'m_update': this.state.m_update +1});
+    }
+
+    fn_buttonsTargetOptions()
+    {
+        const c_list = js_session.fn_getAndruavUnitList();
+        if (c_list === null || c_list === undefined ||
+            typeof c_list.fn_getUnitsArray !== 'function') return [];
+        return c_list.fn_getUnitsArray()
+            .filter((u) => u !== null && u !== undefined && typeof u.getPartyID === 'function')
+            .map((u) => ({ party: u.getPartyID(), name: u.m_unitName || u.getPartyID() }));
+    }
+
+    fn_buttonsTargetLabel()
+    {
+        const c_party = this.fn_buttonsTargetParty();
+        if (c_party === '') return 'Buttons: RC unit';
+        const c_opt = this.fn_buttonsTargetOptions().find((o) => o.party === c_party);
+        return 'Buttons: ' + (c_opt !== undefined ? c_opt.name : c_party);
+    }
+
     render()
     {
         const c_config_index = js_localStorage.fn_getGamePadConfigIndex();
@@ -455,6 +492,31 @@ export default class ClssGamePadControl extends React.Component {
           G-Pad {js_preferences.fn_getActiveGamepadIndex()}
         </button>
         <div className="dropdown-menu" aria-labelledby="btnGamePadDrop">{gamepads}</div>
+      </div>
+    </div>
+    <div role="group" aria-label="Buttons target">
+      <div role="group">
+        <button
+          id="btnButtonsTargetDrop"
+          type="button"
+          className="btn btn-sm btn-info dropdown-toggle"
+          title="Buttons-only target - used for button actions when no unit holds the RC engage"
+          data-bs-toggle="dropdown"
+          aria-haspopup="true"
+          aria-expanded="false"
+        >
+          {this.fn_buttonsTargetLabel()}
+        </button>
+        <div className="dropdown-menu" aria-labelledby="btnButtonsTargetDrop">
+          <a className="dropdown-item" href="#" onClick={(e) => this.fn_onButtonsTargetChange('')}>
+            RC-engaged unit
+          </a>
+          {this.fn_buttonsTargetOptions().map((o) => (
+            <a key={o.party} className="dropdown-item" href="#" onClick={(e) => this.fn_onButtonsTargetChange(o.party)}>
+              {o.name}
+            </a>
+          ))}
+        </div>
       </div>
     </div>
     <div>

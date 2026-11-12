@@ -89,13 +89,14 @@ describe('gamepad action registry (WC-0055)', () => {
 
     test('registry lists the 16 existing actions with the required fields', () => {
         const v_actions = js_gamepadActionRegistry.fn_getActions();
-        expect(v_actions).toHaveLength(16);
+        // WC-0056 added six mission actions; the WC-0055 set stays intact
+        expect(v_actions.length).toBeGreaterThanOrEqual(16);
 
         const v_ids = v_actions.map((a) => a.id).sort();
-        expect(v_ids).toEqual([
+        expect(v_ids).toEqual(expect.arrayContaining([
             'arm', 'auto', 'brake', 'guided', 'land', 'loiter', 'rtl', 'srv10',
             'srv11', 'srv12', 'srv13', 'srv14', 'srv15', 'srv16', 'srv9', 'tgt',
-        ]);
+        ]));
 
         v_actions.forEach((action) => {
             expect(typeof action.id).toBe('string');

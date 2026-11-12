@@ -26,6 +26,18 @@
 import * as js_andruavUnit from '../model/js_andruavUnit.js'
 import * as js_session from '../state/session.js';
 
+// WC-0056: js_operatorActions and js_runStore pull in the Andruav
+// facade and the gamepad singleton - importing them at module load
+// would create a cycle through js_localStorage (which imports this
+// registry for config normalization). They are required lazily inside
+// the mission actions, at button-press time.
+function fn_operatorActions() {
+    return require('../fleet/js_operatorActions.js').js_operatorActions;
+}
+function fn_runStore() {
+    return require('../fleet/js_runStore.js').js_runStore;
+}
+
 export const GAMEPAD_ACTION_EDGE_PRESS = 'press';
 export const GAMEPAD_ACTION_EDGE_RELEASE = 'release';
 export const GAMEPAD_ACTION_EDGE_LONG = 'long';
@@ -33,6 +45,7 @@ export const GAMEPAD_ACTION_EDGE_LONG = 'long';
 const C_CATEGORY_FLIGHT = 'flight';
 const C_CATEGORY_TRACKING = 'tracking';
 const C_CATEGORY_SERVO = 'servo';
+const C_CATEGORY_MISSION = 'mission';
 
 // legacy function-name strings (pre-WC-0055 configs) -> action id.
 // All current ids are the lowercased legacy names; the map stays
@@ -143,6 +156,95 @@ class CGamePadActionRegistry {
                     js_session.fn_getAndruavFacade().API_SendTrackPoint(unit, 0.5, 0.5, 0.05);
                 }
             },
+            {
+                id: 'fire_event',
+                label: 'Fire Event',
+                category: C_CATEGORY_MISSION,
+                paramsSchema: {
+                    event: { type: 'string', required: true, label: 'Event name' },
+                    payload: { type: 'object', label: 'Payload' },
+                },
+                safetyClass: 'normal',
+                execute: (unit, params, edge) => {
+                    if (edge === GAMEPAD_ACTION_EDGE_RELEASE) return;
+                    const v_run = CGamePadActionRegistry.fn_resolveRun(unit);
+                    if (v_run === null) return;
+                    fn_operatorActions().fn_fireEvent(
+                        v_run,
+                        (params !== null && typeof params.event === 'string') ? params.event : '',
+                        (params !== null && typeof params.payload === 'object') ? params.payload : {},
+                        unit.getPartyID());
+                }
+            },
+            {
+                id: 'pause',
+                label: 'Pause',
+                category: C_CATEGORY_MISSION,
+                paramsSchema: {},
+                safetyClass: 'normal',
+                execute: (unit, params, edge) => {
+                    if (edge === GAMEPAD_ACTION_EDGE_RELEASE) return;
+                    const v_run = CGamePadActionRegistry.fn_resolveRun(unit);
+                    if (v_run === null) return;
+                    fn_operatorActions().fn_pause(unit.getPartyID(), v_run);
+                }
+            },
+            {
+                id: 'hold',
+                label: 'Hold',
+                category: C_CATEGORY_MISSION,
+                paramsSchema: {},
+                safetyClass: 'normal',
+                execute: (unit, params, edge) => {
+                    if (edge === GAMEPAD_ACTION_EDGE_RELEASE) return;
+                    const v_run = CGamePadActionRegistry.fn_resolveRun(unit);
+                    if (v_run === null) return;
+                    fn_operatorActions().fn_hold(unit.getPartyID(), v_run);
+                }
+            },
+            {
+                id: 'resume',
+                label: 'Resume',
+                category: C_CATEGORY_MISSION,
+                paramsSchema: {},
+                safetyClass: 'normal',
+                execute: (unit, params, edge) => {
+                    if (edge === GAMEPAD_ACTION_EDGE_RELEASE) return;
+                    const v_run = CGamePadActionRegistry.fn_resolveRun(unit);
+                    if (v_run === null) return;
+                    fn_operatorActions().fn_resume(unit.getPartyID(), v_run);
+                }
+            },
+            {
+                id: 'end_mission',
+                label: 'End Mission',
+                category: C_CATEGORY_MISSION,
+                paramsSchema: {},
+                safetyClass: 'dangerous',
+                execute: (unit, params, edge) => {
+                    if (edge !== GAMEPAD_ACTION_EDGE_LONG) return;
+                    const v_run = CGamePadActionRegistry.fn_resolveRun(unit);
+                    if (v_run === null) return;
+                    fn_operatorActions().fn_endMission(unit.getPartyID(), v_run);
+                }
+            },
+            {
+                id: 'next_waypoint',
+                label: 'Next Waypoint',
+                category: C_CATEGORY_MISSION,
+                paramsSchema: {},
+                safetyClass: 'normal',
+                execute: (unit, params, edge) => {
+                    if (edge === GAMEPAD_ACTION_EDGE_RELEASE) return;
+                    const v_run = CGamePadActionRegistry.fn_resolveRun(unit);
+                    if (v_run === null) return;
+                    // journals an OPERATOR line through fn_svAction; the
+                    // supervisor answers with its own result or refusal.
+                    fn_operatorActions().fn_svAction(
+                        unit.getPartyID(), v_run, 'next_waypoint', {},
+                        'next_waypoint');
+                }
+            },
         ];
 
         for (let i = 9; i <= 16; ++i) {
@@ -184,6 +286,19 @@ class CGamePadActionRegistry {
 
     fn_getActions() {
         return Array.from(this.m_actions.values());
+    }
+
+    /**
+     * Resolves the run a unit's button actions journal to: the run the
+     * party last announced, else the newest active run. Null when no
+     * run is known - mission actions then do nothing.
+     */
+    static fn_resolveRun(p_unit) {
+        if (p_unit === null || p_unit === undefined ||
+            typeof p_unit.getPartyID !== 'function') return null;
+        const v_party = p_unit.getPartyID();
+        const v_run = fn_runStore().fn_runOfParty(v_party) ?? fn_runStore().fn_activeRun();
+        return (typeof v_run === 'string' && v_run !== '') ? v_run : null;
     }
 
     /**

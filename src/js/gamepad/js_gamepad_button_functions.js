@@ -7,6 +7,11 @@ import { js_gamepadActionRegistry, GAMEPAD_ACTION_EDGE_PRESS, GAMEPAD_ACTION_EDG
 
 class CGamePadButtonFunctions {
     constructor() {
+        // WC-0056: buttons-only target - the party id the operator picked
+        // in the gamepad widget for button actions when no RC engage
+        // exists. Session state only, never persisted.
+        this.m_buttonsTargetParty = null;
+
         js_eventEmitter.fn_subscribe(js_event.EE_GamePad_Button_Updated, this, this.#fn_sendButtons);
     }
 
@@ -25,8 +30,38 @@ class CGamePadButtonFunctions {
         }
     }
 
+    /**
+     * WC-0056: the operator's buttons-only target - a party id or null.
+     * Used only when no unit holds the RC engage.
+     */
+    fn_setButtonsTargetParty(p_party) {
+        this.m_buttonsTargetParty = (typeof p_party === 'string' && p_party !== '') ? p_party : null;
+    }
+
+    fn_getButtonsTargetParty() {
+        return this.m_buttonsTargetParty;
+    }
+
+    /**
+     * Resolves the unit button actions run against: the RC-engaged unit
+     * first, else the buttons-only target. Null when neither exists.
+     */
+    fn_resolveButtonsTargetUnit() {
+        const c_list = js_session.fn_getAndruavUnitList();
+        const c_engaged = (c_list !== null && c_list !== undefined) ? c_list.getEngagedUnitRX() : null;
+        if (c_engaged !== null && c_engaged !== undefined) return c_engaged;
+
+        if (this.m_buttonsTargetParty !== null &&
+            c_list !== null && c_list !== undefined &&
+            typeof c_list.fn_getUnit === 'function') {
+            const c_unit = c_list.fn_getUnit(this.m_buttonsTargetParty);
+            if (c_unit !== null && c_unit !== undefined) return c_unit;
+        }
+        return null;
+    }
+
     #fn_sendButtons(p_me, p_packet) {
-        const c_currentEngagedUnitRX = js_session.fn_getAndruavUnitList().getEngagedUnitRX();
+        const c_currentEngagedUnitRX = p_me.fn_resolveButtonsTargetUnit();
 
         if (!c_currentEngagedUnitRX) return;
 
