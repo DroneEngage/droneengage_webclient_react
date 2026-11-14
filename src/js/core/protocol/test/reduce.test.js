@@ -40,6 +40,7 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_DE_Supervisor_Journal,
          CONST_TYPE_AndruavMessage_Unit_Capabilities,
          CONST_TYPE_AndruavMessage_PRECLAND_STATUS,
+         CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS,
          CONST_TYPE_LinearFence,
          CONST_TYPE_PolygonFence,
          CONST_TYPE_CylinderFence,
@@ -291,6 +292,96 @@ describe('TASK-02 fn_decode + fn_reduce (no socket, no DOM)', () => {
 
     test('PRECLAND_STATUS: missing state field is dropped', () => {
         const raw = frame(CONST_TYPE_AndruavMessage_PRECLAND_STATUS, 'u', { b: 10 });
+        const msg = fn_decode(raw, 1);
+        const result = fn_reduce(makeUnit(), msg);
+        expect(result.events).toHaveLength(0);
+    });
+
+    test('GNSS_INJECT_STATUS: fix-path fields map to the model + event', () => {
+        const unit = makeUnit();
+        const payload = {
+            src: 'bus', fix: 4, ns: 12, fc_gps: 1, gid: 0,
+            inj: 'active', fin: 1200, fout: 11800, age: 95, err: 'x',
+            ntrip: 'connected', ntrip_err: 'e', ntrip_bps: 320,
+        };
+        const raw = frame(CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS,
+                          'party-test', payload);
+        const msg = fn_decode(raw, 1);
+        const result = fn_reduce(unit, msg);
+        expect(result.patches).toHaveLength(0);
+        expect(result.events[0].name).toBe(js_event.EE_unitGnssInjectStatusChanged);
+        expect(result.events[0].method).toBe('m_gnss_inject.fn_updateGnssInjectStatus');
+        expect(result.events[0].methodArg).toEqual(payload);
+        expect(result.events[0].notifyFields).toContain('m_gnss_inject.m_inject_state');
+        expect(result.events[0].notifyFields).toContain('m_gnss_inject.m_gps_input_rate_hz');
+
+        unit.m_gnss_inject.fn_updateGnssInjectStatus(msg.payload);
+        const g = unit.m_gnss_inject;
+        expect(g.m_valid_unit_feedback).toBe(true);
+        expect(g.m_src).toBe('bus');
+        expect(g.m_fix_type).toBe(4);
+        expect(g.m_sats).toBe(12);
+        expect(g.m_fc_gps).toBe(1);
+        expect(g.m_gps_id).toBe(0);
+        expect(g.m_inject_state).toBe('active');
+        expect(g.m_fixes_in).toBe(1200);
+        expect(g.m_frames_out).toBe(11800);
+        expect(g.m_fix_age_ms).toBe(95);
+        expect(g.m_err).toBe('x');
+        expect(g.m_ntrip_state).toBe('connected');
+        expect(g.m_ntrip_err).toBe('e');
+        expect(g.m_ntrip_bps).toBe(320);
+    });
+
+    test('GNSS_INJECT_STATUS: rtcm-path fields map every rtcm_* field', () => {
+        const unit = makeUnit();
+        const raw = frame(CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS,
+                          'party-test', {
+            src: 'bus', inj: 'active', rtcm_in: 2280, rtcm_frames: 5,
+            rtcm_blocks: 17, rtcm_drops: 0, rtcm_bps: 360, err: 'y',
+            ntrip: 'connecting',
+        });
+        const msg = fn_decode(raw, 1);
+        const result = fn_reduce(unit, msg);
+        expect(result.events[0].method).toBe('m_gnss_inject.fn_updateGnssInjectStatus');
+
+        unit.m_gnss_inject.fn_updateGnssInjectStatus(msg.payload);
+        const g = unit.m_gnss_inject;
+        expect(g.m_valid_unit_feedback).toBe(true);
+        expect(g.m_rtcm_state).toBe('active');
+        expect(g.m_rtcm_in).toBe(2280);
+        expect(g.m_rtcm_frames).toBe(5);
+        expect(g.m_rtcm_blocks).toBe(17);
+        expect(g.m_rtcm_drops).toBe(0);
+        expect(g.m_rtcm_bps).toBe(360);
+        expect(g.m_rtcm_err).toBe('y');
+        expect(g.m_ntrip_state).toBe('connecting');
+        // rtcm-path messages must not clobber the fix-path block
+        expect(g.m_inject_state).toBeNull();
+    });
+
+    test('GNSS_INJECT_STATUS: GPS_INPUT rate derives from fout deltas', () => {
+        const unit = makeUnit();
+        const g = unit.m_gnss_inject;
+        g.fn_updateGnssInjectStatus({ inj: 'active', fout: 100 });
+        const past = Date.now() - 2000;
+        g.m_last_fout_ts = past;      // pretend the first update was 2 s ago
+        g.fn_updateGnssInjectStatus({ inj: 'active', fout: 120 });
+        expect(g.m_gps_input_rate_hz).toBeCloseTo(10, 1);
+    });
+
+    test('GNSS_INJECT_STATUS: malformed payload is dropped', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS,
+                          'u', 'not-an-object');
+        const msg = fn_decode(raw, 1);
+        const result = fn_reduce(makeUnit(), msg);
+        expect(result.patches).toHaveLength(0);
+        expect(result.events).toHaveLength(0);
+    });
+
+    test('GNSS_INJECT_STATUS: missing inj field is dropped', () => {
+        const raw = frame(CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS,
+                          'u', { rtcm_in: 10 });
         const msg = fn_decode(raw, 1);
         const result = fn_reduce(makeUnit(), msg);
         expect(result.events).toHaveLength(0);

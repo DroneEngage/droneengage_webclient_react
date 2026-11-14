@@ -269,6 +269,99 @@ class C_Precland {
   }
 }
 
+/**
+ * WC-0048: merged view of the two 6549 (GNSS_INJECT_STATUS) senders in
+ * de_mavlink. The fix path sends src/fix/ns/fc_gps/gid/inj/fin/fout/age/err;
+ * the RTCM path sends inj/rtcm_x/err; both can carry ntrip/ntrip_err/ntrip_bps.
+ */
+class C_GnssInject {
+  constructor(p_parent) {
+    this.m_parent = p_parent;
+    this.m_valid_unit_feedback = false;
+    this.m_last_update = 0;
+    // GPS_INPUT path
+    this.m_src = null;
+    this.m_fix_type = null;
+    this.m_sats = null;
+    this.m_fc_gps = null;
+    this.m_gps_id = null;
+    this.m_inject_state = null;
+    this.m_fixes_in = null;
+    this.m_frames_out = null;
+    this.m_fix_age_ms = null;
+    this.m_gps_input_rate_hz = null;
+    this.m_err = null;
+    // RTCM path
+    this.m_rtcm_state = null;
+    this.m_rtcm_in = null;
+    this.m_rtcm_frames = null;
+    this.m_rtcm_blocks = null;
+    this.m_rtcm_drops = null;
+    this.m_rtcm_bps = null;
+    this.m_rtcm_err = null;
+    // NTRIP client
+    this.m_ntrip_state = null;
+    this.m_ntrip_err = null;
+    this.m_ntrip_bps = null;
+    // rate derivation for fout
+    this.m_last_fout = null;
+    this.m_last_fout_ts = 0;
+  }
+
+  fn_updateGnssInjectStatus(status) {
+    if (status === null || status === undefined) return;
+    this.m_valid_unit_feedback = true;
+    this.m_last_update = Date.now();
+
+    // fix-path status: carries fin/fout/age or fix
+    if (status.fin != null || status.fout != null || status.age != null ||
+        status.fix != null) {
+      if (status.src != null) this.m_src = status.src;
+      this.m_fix_type = (status.fix != null) ? status.fix : null;
+      this.m_sats = (status.ns != null) ? status.ns : null;
+      this.m_fc_gps = (status.fc_gps != null) ? status.fc_gps : null;
+      this.m_gps_id = (status.gid != null) ? status.gid : null;
+      if (status.inj != null) this.m_inject_state = status.inj;
+      if (status.fin != null) this.m_fixes_in = status.fin;
+      if (status.fout != null) {
+        const now = Date.now();
+        if (this.m_last_fout != null && status.fout >= this.m_last_fout) {
+          const elapsed_s = (now - this.m_last_fout_ts) / 1000;
+          if (elapsed_s > 0.5) {
+            this.m_gps_input_rate_hz =
+                (status.fout - this.m_last_fout) / elapsed_s;
+          }
+        }
+        this.m_last_fout = status.fout;
+        this.m_last_fout_ts = now;
+        this.m_frames_out = status.fout;
+      }
+      this.m_fix_age_ms = (status.age != null) ? status.age : null;
+      this.m_err = (status.err != null) ? status.err : null;
+    }
+
+    // rtcm-path status: carries rtcm_* counters
+    if (status.rtcm_in != null || status.rtcm_frames != null ||
+        status.rtcm_blocks != null) {
+      if (status.inj != null) this.m_rtcm_state = status.inj;
+      this.m_rtcm_in = (status.rtcm_in != null) ? status.rtcm_in : null;
+      this.m_rtcm_frames =
+          (status.rtcm_frames != null) ? status.rtcm_frames : null;
+      this.m_rtcm_blocks =
+          (status.rtcm_blocks != null) ? status.rtcm_blocks : null;
+      this.m_rtcm_drops =
+          (status.rtcm_drops != null) ? status.rtcm_drops : null;
+      this.m_rtcm_bps = (status.rtcm_bps != null) ? status.rtcm_bps : null;
+      this.m_rtcm_err = (status.err != null) ? status.err : null;
+    }
+
+    // NTRIP: both senders may carry it
+    if (status.ntrip != null) this.m_ntrip_state = status.ntrip;
+    this.m_ntrip_err = (status.ntrip_err != null) ? status.ntrip_err : null;
+    this.m_ntrip_bps = (status.ntrip_bps != null) ? status.ntrip_bps : null;
+  }
+}
+
 class C_Obstacles {
   constructor(p_parent) {
     this.m_parent = p_parent;
@@ -1481,6 +1574,7 @@ export class CAndruavUnitObject {
     this.m_tracker = new C_Tracker(this);
     this.m_tracker_ai = new C_TRACKER_AI(this);
     this.m_precland = new C_Precland(this);
+    this.m_gnss_inject = new C_GnssInject(this);
     this.m_DetectedTargets = new C_DetectedTargets(this);
 
     this.m_Swarm = new C_Swarm(this);

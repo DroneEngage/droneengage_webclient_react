@@ -1,0 +1,9 @@
+{
+  "title": "GNSS Inject",
+  "gpsInput": "GPS",
+  "gpsInputTitle": "GPS_INPUT injection to the FC: state and send rate",
+  "rtcm": "RTCM",
+  "rtcmTitle": "RTCM corrections to the FC as GPS_RTCM_DATA",
+  "ntrip": "NTRIP",
+  "ntripTitle": "NTRIP caster link in de_mavlink"
+}

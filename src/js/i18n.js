@@ -41,6 +41,12 @@ import ru_jsc_ctrl_udp_proxy_telemetry from '../locales/ru/jsc_ctrl_udp_proxy_te
 import ar_jsc_ctrl_udp_proxy_telemetry from '../locales/ar/jsc_ctrl_udp_proxy_telemetry.json';
 import fr_jsc_ctrl_udp_proxy_telemetry from '../locales/fr/jsc_ctrl_udp_proxy_telemetry.json';
 
+import en_jsc_ctrl_gnss_inject_status from '../locales/en/jsc_ctrl_gnss_inject_status.json';
+import es_jsc_ctrl_gnss_inject_status from '../locales/es/jsc_ctrl_gnss_inject_status.json';
+import ru_jsc_ctrl_gnss_inject_status from '../locales/ru/jsc_ctrl_gnss_inject_status.json';
+import ar_jsc_ctrl_gnss_inject_status from '../locales/ar/jsc_ctrl_gnss_inject_status.json';
+import fr_jsc_ctrl_gnss_inject_status from '../locales/fr/jsc_ctrl_gnss_inject_status.json';
+
 import en_jsc_ctrl_swarm from '../locales/en/jsc_ctrl_swarm.json';
 import es_jsc_ctrl_swarm from '../locales/es/jsc_ctrl_swarm.json';
 import ru_jsc_ctrl_swarm from '../locales/ru/jsc_ctrl_swarm.json';
@@ -126,6 +132,7 @@ i18n
         ctrlLayout: en_jsc_ctrlLayoutControl,
         unit_control_imu: en_jsc_unit_control_imu,
         udpProxyTelemetry: en_jsc_ctrl_udp_proxy_telemetry,
+        gnssInjectStatus: en_jsc_ctrl_gnss_inject_status,
         swarmCtrl: en_jsc_ctrl_swarm,
         depilotCtrl: en_jsc_ctrl_depilot,
         globalSettings: en_jsc_global_settings,
@@ -146,6 +153,7 @@ i18n
         ctrlLayout: es_jsc_ctrlLayoutControl,
         unit_control_imu: es_jsc_unit_control_imu,
         udpProxyTelemetry: es_jsc_ctrl_udp_proxy_telemetry,
+        gnssInjectStatus: es_jsc_ctrl_gnss_inject_status,
         swarmCtrl: es_jsc_ctrl_swarm,
         depilotCtrl: es_jsc_ctrl_depilot,
         globalSettings: es_jsc_global_settings,
@@ -166,6 +174,7 @@ i18n
         ctrlLayout: ar_jsc_ctrlLayoutControl,
         unit_control_imu: ar_jsc_unit_control_imu,
         udpProxyTelemetry: ar_jsc_ctrl_udp_proxy_telemetry,
+        gnssInjectStatus: ar_jsc_ctrl_gnss_inject_status,
         swarmCtrl: ar_jsc_ctrl_swarm,
         depilotCtrl: ar_jsc_ctrl_depilot,
         globalSettings: ar_jsc_global_settings,
@@ -186,6 +195,7 @@ i18n
         ctrlLayout: fr_jsc_ctrlLayoutControl,
         unit_control_imu: fr_jsc_unit_control_imu,
         udpProxyTelemetry: fr_jsc_ctrl_udp_proxy_telemetry,
+        gnssInjectStatus: fr_jsc_ctrl_gnss_inject_status,
         swarmCtrl: fr_jsc_ctrl_swarm,
         depilotCtrl: fr_jsc_ctrl_depilot,
         globalSettings: fr_jsc_global_settings,
@@ -206,6 +216,7 @@ i18n
         ctrlLayout: ru_jsc_ctrlLayoutControl,
         unit_control_imu: ru_jsc_unit_control_imu,
         udpProxyTelemetry: ru_jsc_ctrl_udp_proxy_telemetry,
+        gnssInjectStatus: ru_jsc_ctrl_gnss_inject_status,
         swarmCtrl: ru_jsc_ctrl_swarm,
         depilotCtrl: ru_jsc_ctrl_depilot,
         globalSettings: ru_jsc_global_settings,

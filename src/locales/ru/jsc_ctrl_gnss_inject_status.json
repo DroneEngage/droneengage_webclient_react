@@ -1,0 +1,9 @@
+{
+  "title": "GNSS-инъекция",
+  "gpsInput": "GPS",
+  "gpsInputTitle": "Инъекция GPS_INPUT в полётный контроллер: состояние и частота отправки",
+  "rtcm": "RTCM",
+  "rtcmTitle": "Поправки RTCM в полётный контроллер как GPS_RTCM_DATA",
+  "ntrip": "NTRIP",
+  "ntripTitle": "Связь с NTRIP caster в de_mavlink"
+}

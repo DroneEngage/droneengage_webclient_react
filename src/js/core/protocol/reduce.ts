@@ -38,6 +38,7 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_TELNET_STATUS,
          CONST_TYPE_AndruavMessage_Error,
          CONST_TYPE_AndruavMessage_GEOFenceHit,
+         CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS,
          CONST_TYPE_AndruavMessage_MODULE_HEALTH_STATUS,
          CONST_TYPE_AndruavMessage_P2P_InRange_Node,
          CONST_TYPE_AndruavMessage_P2P_InRange_BSSID,
@@ -96,7 +97,8 @@ import type {
     GeoFenceAttachStatusPayload, WayPointsPayload, SearchTargetListPayload,
     TargetTrackingLocationPayload, CameraListPayload, SoundListPayload,
     ConfigStatusPayload, SignalingPayload, IDPayload, GimbalOrientation,
-    PreclandStatusPayload, SupervisorStatusPayload, SupervisorJournalPayload,
+    PreclandStatusPayload, GnssInjectStatusPayload,
+    SupervisorStatusPayload, SupervisorJournalPayload,
     UnitCapabilitiesPayload, RosterPayload,
 } from './messages';
 import type { CAndruavUnit } from '../model/unit';
@@ -197,6 +199,8 @@ export function fn_reduce(unit: CAndruavUnit, msg: Message): ReduceResult | null
             return reduceViewlinkStatus(unit, msg);
         case CONST_TYPE_AndruavMessage_PRECLAND_STATUS:
             return reducePreclandStatus(unit, msg);
+        case CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS:
+            return reduceGnssInjectStatus(unit, msg);
         case CONST_TYPE_AndruavMessage_GeoFence:
             return reduceGeoFence(unit, msg);
         case CONST_TYPE_AndruavMessage_ExternalGeoFence:
@@ -263,6 +267,7 @@ export function fn_isMigrated(type: number): boolean {
         || type === CONST_TYPE_AndruavMessage_RemoteExecute_Result
         || type === CONST_TYPE_AndruavMessage_Viewlink_STATUS
         || type === CONST_TYPE_AndruavMessage_PRECLAND_STATUS
+        || type === CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS
         || type === CONST_TYPE_AndruavMessage_GeoFence
         || type === CONST_TYPE_AndruavMessage_ExternalGeoFence
         || type === CONST_TYPE_AndruavMessage_GeoFenceAttachStatus
@@ -467,6 +472,55 @@ function reducePreclandStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
                 'm_precland.m_calib_views_cap',
                 'm_precland.m_calib_views_total',
                 'm_precland.m_calib_rms',
+            ],
+        }],
+    };
+}
+
+// ---------------------------------------------------------------------------
+// GNSS_INJECT_STATUS (6549) — de_mavlink GNSS injection status. Calls
+// unit.m_gnss_inject.fn_updateGnssInjectStatus(payload) then dispatches
+// EE_unitGnssInjectStatusChanged. Two senders share the type: the fix
+// path carries fin/fout/age/fix, the RTCM path carries rtcm_*; both may
+// carry ntrip/ntrip_err/ntrip_bps. The model merges them.
+// ---------------------------------------------------------------------------
+function reduceGnssInjectStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
+    const p = msg.payload as GnssInjectStatusPayload;
+    if (p === null || typeof p !== 'object' || typeof p.inj !== 'string') {
+        // Malformed payload — drop it rather than corrupting unit state.
+        return { patches: [], events: [] };
+    }
+    return {
+        patches: [],
+        events: [{
+            name: js_event.EE_unitGnssInjectStatusChanged,
+            payload: unit,
+            method: 'm_gnss_inject.fn_updateGnssInjectStatus',
+            methodArg: msg.payload,
+            notifyFields: [
+                'm_gnss_inject.m_valid_unit_feedback',
+                'm_gnss_inject.m_last_update',
+                'm_gnss_inject.m_src',
+                'm_gnss_inject.m_fix_type',
+                'm_gnss_inject.m_sats',
+                'm_gnss_inject.m_fc_gps',
+                'm_gnss_inject.m_gps_id',
+                'm_gnss_inject.m_inject_state',
+                'm_gnss_inject.m_fixes_in',
+                'm_gnss_inject.m_frames_out',
+                'm_gnss_inject.m_fix_age_ms',
+                'm_gnss_inject.m_gps_input_rate_hz',
+                'm_gnss_inject.m_err',
+                'm_gnss_inject.m_rtcm_state',
+                'm_gnss_inject.m_rtcm_in',
+                'm_gnss_inject.m_rtcm_frames',
+                'm_gnss_inject.m_rtcm_blocks',
+                'm_gnss_inject.m_rtcm_drops',
+                'm_gnss_inject.m_rtcm_bps',
+                'm_gnss_inject.m_rtcm_err',
+                'm_gnss_inject.m_ntrip_state',
+                'm_gnss_inject.m_ntrip_err',
+                'm_gnss_inject.m_ntrip_bps',
             ],
         }],
     };

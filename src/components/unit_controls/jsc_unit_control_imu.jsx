@@ -10,6 +10,7 @@ import { hlp_getFlightMode, fn_switchGPS, fn_openFenceManager, fn_isBadFencing }
 import * as js_andruavUnit from '../../js/model/js_andruavUnit.js';
 import * as js_andruavMessages from '../../js/protocol/messages/js_andruavMessages';
 import ClssCtrlUDPPoxyTelemetry from '../gadgets/jsc_ctrl_udp_proxy_telemetry.jsx';
+import ClssCtrlGnssInjectStatus from '../gadgets/jsc_ctrl_gnss_inject_status.jsx';
 import { ClssCtrlHUD } from '../gadgets/jsc_ctrl_hudControl.jsx';
 import { ClssCtrlDirections } from '../gadgets/jsc_ctrl_directions_control.jsx';
 import ClssCtrlSWARM from '../gadgets/jsc_ctrl_swarm.jsx';
@@ -366,6 +367,10 @@ class ClssCtrlDroneIMU extends React.Component {
                     <div key={'telem' + v_andruavUnit.getPartyID()} className="col-6 col-sm-3 padding_zero css_user_select_text css_border_right_faint css_padding_horizontal_5">
                         <ClssCtrlUDPPoxyTelemetry key={'ctele' + v_andruavUnit.getPartyID()} p_unit={v_andruavUnit} />
                     </div>
+                    {v_andruavUnit.m_gnss_inject?.m_valid_unit_feedback === true &&
+                    <div key={'gnssinj' + v_andruavUnit.getPartyID()} className="col-6 col-sm-3 padding_zero css_user_select_text css_border_right_faint css_padding_horizontal_5">
+                        <ClssCtrlGnssInjectStatus key={'cgnss' + v_andruavUnit.getPartyID()} p_unit={v_andruavUnit} />
+                    </div>}
                     <div key={'swarm' + v_andruavUnit.getPartyID()} className="col-6 col-sm-2 padding_zero css_padding_horizontal_5">
                         <ClssCtrlSWARM key={'cswarm' + v_andruavUnit.getPartyID()} className="row padding_zero" p_unit={v_andruavUnit} />
                     </div>

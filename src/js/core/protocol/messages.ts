@@ -161,6 +161,34 @@ export interface PreclandStatusPayload {
     j?: number;                 // calibration RMS px (on completion)
 }
 
+/**
+ * CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS (6549) — GNSS injection
+ * status. Two de_mavlink senders share the type: the fix path reports
+ * src/fix/ns/fc_gps/gid/inj/fin/fout/age/err, the RTCM path reports
+ * inj/rtcm_x/err; both may carry ntrip/ntrip_err/ntrip_bps. The model
+ * merges both into one C_GnssInject block.
+ */
+export interface GnssInjectStatusPayload {
+    src?: string;               // fix source tag | "bus" | "serial" | "none"
+    fix?: number;               // fix type of the injected fix
+    ns?: number;                // satellites visible
+    fc_gps?: number;            // FC GPS type of the GPS_INPUT slot
+    gid?: number;               // GPS_INPUT gps_id
+    inj?: string;               // inject state: idle|active|timeout|error
+    fin?: number;               // fixes received
+    fout?: number;              // GPS_INPUT frames sent
+    age?: number;               // last fix age, ms
+    err?: string;               // non-secret error text
+    rtcm_in?: number;           // RTCM bytes in
+    rtcm_frames?: number;       // RTCM3 frames parsed
+    rtcm_blocks?: number;       // GPS_RTCM_DATA blocks sent
+    rtcm_drops?: number;        // bytes dropped (parse + FC-down)
+    rtcm_bps?: number;          // RTCM bytes/sec to the FC
+    ntrip?: string;             // off|connecting|connected|auth_error|no_data|error
+    ntrip_err?: string;         // last NTRIP error code
+    ntrip_bps?: number;         // caster bytes/sec in
+}
+
 /** A single detected P2P node entry. */
 export interface P2PNodeEntry {
     m: string;                  // mac

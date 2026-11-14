@@ -1,0 +1,9 @@
+{
+  "title": "حقن GNSS",
+  "gpsInput": "GPS",
+  "gpsInputTitle": "حقن GPS_INPUT في وحدة التحكم بالطيران: الحالة ومعدل الإرسال",
+  "rtcm": "RTCM",
+  "rtcmTitle": "تصحيحات RTCM إلى وحدة التحكم بالطيران كـ GPS_RTCM_DATA",
+  "ntrip": "NTRIP",
+  "ntripTitle": "رابط NTRIP caster في de_mavlink"
+}
