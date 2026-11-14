@@ -308,6 +308,8 @@ class ClssCtrlDroneIMU extends React.Component {
                         <span className="t_label"><i className={gps.m_gps_source}></i> GPS</span>
                         <span className="t_value">{' ' + gps.m_gps_text + ' ' + gps.m_gps_text2}</span>
                         <span className="t_sub">{gps.m_gps_status}</span>
+                        {v_andruavUnit.m_gnss_inject?.m_valid_unit_feedback === true &&
+                        <ClssCtrlGnssInjectStatus key={'cgnss' + v_andruavUnit.getPartyID()} p_unit={v_andruavUnit} />}
                     </div>
                     <ClssCtrlDistanceToMeControl key="DFM" p_unit={v_andruavUnit} p_tile={true} />
                     <div
@@ -367,10 +369,6 @@ class ClssCtrlDroneIMU extends React.Component {
                     <div key={'telem' + v_andruavUnit.getPartyID()} className="col-6 col-sm-3 padding_zero css_user_select_text css_border_right_faint css_padding_horizontal_5">
                         <ClssCtrlUDPPoxyTelemetry key={'ctele' + v_andruavUnit.getPartyID()} p_unit={v_andruavUnit} />
                     </div>
-                    {v_andruavUnit.m_gnss_inject?.m_valid_unit_feedback === true &&
-                    <div key={'gnssinj' + v_andruavUnit.getPartyID()} className="col-6 col-sm-3 padding_zero css_user_select_text css_border_right_faint css_padding_horizontal_5">
-                        <ClssCtrlGnssInjectStatus key={'cgnss' + v_andruavUnit.getPartyID()} p_unit={v_andruavUnit} />
-                    </div>}
                     <div key={'swarm' + v_andruavUnit.getPartyID()} className="col-6 col-sm-2 padding_zero css_padding_horizontal_5">
                         <ClssCtrlSWARM key={'cswarm' + v_andruavUnit.getPartyID()} className="row padding_zero" p_unit={v_andruavUnit} />
                     </div>

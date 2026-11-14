@@ -3,8 +3,9 @@ import { withTranslation } from 'react-i18next';
 import { subscribeUnitField } from '../../js/store/unitStore.js'
 
 /**
- * WC-0048: GNSS injection status (message 6549). Small read-only panel for
- * the IMU row: GPS_INPUT state and rate, the RTCM correction rate to the
+ * WC-0048: GNSS injection status (message 6549). Rendered inside the GPS
+ * tile of the IMU rail so the tile grows taller when a unit reports
+ * injection status: GPS_INPUT state and rate, the RTCM correction rate to the
  * FC, and the NTRIP caster link state. Renders nothing until the unit
  * sends its first 6549, so non-GNSS units show no gadget at all.
  * Stale detection mirrors m_last_update (~1 s status cadence).
@@ -127,18 +128,16 @@ class ClssCtrlGnssInjectStatus extends React.Component {
     }
 
     return (
-      <div className="row al_l css_margin_zero css_user_select_text">
-        <div className="col-12 padding_zero">
-          <p className={'si-07x css_margin_zero user-select-none txt-theme-aware' + v_fade}>
-            {t('title')}
-          </p>
-          <p className={'si-07x css_margin_zero css_user_select_text ' + v_gps_class + v_fade}
-             title={v_gps_title}>
-            {t('gpsInput') + ' ' + v_gps_state + v_gps_rate}
-          </p>
-          {v_rtcm_text}
-          {v_ntrip_text}
-        </div>
+      <div className="css_gnss_inject_block css_user_select_text">
+        <p className={'si-07x css_margin_zero user-select-none txt-theme-aware' + v_fade}>
+          {t('title')}
+        </p>
+        <p className={'si-07x css_margin_zero css_user_select_text ' + v_gps_class + v_fade}
+           title={v_gps_title}>
+          {t('gpsInput') + ' ' + v_gps_state + v_gps_rate}
+        </p>
+        {v_rtcm_text}
+        {v_ntrip_text}
       </div>
     );
   }
