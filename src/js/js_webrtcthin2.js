@@ -262,6 +262,19 @@ class AndruavStream {
     if (!talk) return;
 
     talk.isClosed = true;
+
+    // GL-0251/GL-0252 voice chat cleanup: silence the remote audio element
+    // and release the local microphone capture if this was a talk session.
+    if (talk.audioElement) {
+      talk.audioElement.pause();
+      talk.audioElement.srcObject = null;
+      talk.audioElement = null;
+    }
+    if (talk.localStream) {
+      talk.localStream.getTracks().forEach((track) => track.stop());
+      talk.localStream = null;
+    }
+
     talk.onDisconnected(talk);
     talk.pc.close();
     talk.setStatus("closed");
@@ -275,6 +288,20 @@ class AndruavStream {
    * @param {MediaStreamTrackEvent} mediaStreamEvent - The media stream track event.
    */
   onAddTrack(talk, mediaStreamEvent) {
+    // GL-0251 voice chat: a channel=mic conversation carries only an audio
+    // track - no video surface and no frame-rate monitoring for it.
+    if (mediaStreamEvent.track.kind === 'audio') {
+      js_common.fn_console_log(`WEBRTC: remote audio track on channel ${talk.targetVideoTrack}`);
+      const audioElement = document.createElement('audio');
+      audioElement.autoplay = true;
+      audioElement.srcObject = new MediaStream([mediaStreamEvent.track]);
+      talk.audioElement = audioElement;
+      audioElement.play().catch((e) => {
+        this.debugError(`audio playback for ${talk.targetVideoTrack}: ${e.message}`);
+      });
+      return;
+    }
+
     const stream = mediaStreamEvent.streams[0];
     js_common.fn_console_log(`WEBRTC: TRACK-muted: ${stream.getVideoTracks()[0]?.muted}`);
 
@@ -350,6 +377,15 @@ class AndruavStream {
       talk.onOrphanDisconnect = dialConfig.onOrphanDisconnect ?? talk.onOrphanDisconnect;
       talk.onRemoveStream = dialConfig.onRemovestream ?? talk.onRemoveStream;
 
+      // GL-0252: a push-to-talk session adds its captured local audio
+      // track before the unit's offer arrives - the answer then carries
+      // an audio m-line back to channel=spk.
+      talk.localStream = dialConfig.localStream ?? null;
+      if (talk.localStream) {
+        talk.localStream.getTracks().forEach((track) => {
+          talk.pc.addTrack(track, talk.localStream);
+        });
+      }
 
       talk.pc.onremovetrack = (event) => talk.onRemoveStream(event);
       talk.pc.ontrack = (mediaStreamEvent) => {
@@ -363,6 +399,84 @@ class AndruavStream {
     }
 
     return talk;
+  }
+
+  /**
+   * GL-0251 push-to-listen: dials the unit microphone on channel=mic.
+   * The remote audio track is attached to an audio element in onAddTrack.
+   * @param {string} number - The unit's party id.
+   * @param {object} [callbacks] - Optional joinStream callbacks.
+   * @returns {CTalk} The conversation.
+   */
+  startListening(number, callbacks = {}) {
+    js_common.fn_console_log(`WEBRTC: startListening on channel mic for ${number}`);
+    return this.joinStream({
+      ...callbacks,
+      number: number,
+      targetVideoTrack: 'mic',
+    });
+  }
+
+  /**
+   * GL-0251 push-to-listen release: hangs up the mic conversation. The
+   * remote audio element is silenced in closeConversation.
+   * @param {string} number - The unit's party id (unused, kept for symmetry).
+   */
+  stopListening(number) { // eslint-disable-line no-unused-vars
+    js_common.fn_console_log('WEBRTC: stopListening on channel mic');
+    const talk = this.conversations['mic'];
+    if (talk) {
+      talk.hangup(true);
+    }
+  }
+
+  /**
+   * GL-0252 push-to-talk: captures the GCS microphone and dials the unit
+   * speaker on channel=spk. The browser permission prompt resolves or
+   * rejects here - on deny nothing is dialed and onError is reported.
+   * @param {string} number - The unit's party id.
+   * @param {object} [callbacks] - Optional joinStream callbacks; onError
+   *   is called with the getUserMedia failure.
+   * @returns {Promise<CTalk|null>} The conversation, or null on mic deny.
+   */
+  async startTalking(number, callbacks = {}) {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      const e = new Error('getUserMedia is not available in this browser');
+      this.debugError(e.message);
+      callbacks.onError?.(null, e);
+      return null;
+    }
+
+    let localStream;
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      this.debugError(`microphone permission: ${e.message}`);
+      callbacks.onError?.(null, e);
+      return null;
+    }
+
+    js_common.fn_console_log(`WEBRTC: startTalking on channel spk for ${number}`);
+    const talk = this.joinStream({
+      ...callbacks,
+      number: number,
+      targetVideoTrack: 'spk',
+      localStream: localStream,
+    });
+    return talk;
+  }
+
+  /**
+   * GL-0252 push-to-talk release: hangs up and stops the local microphone
+   * track (the capture device light goes off).
+   * @param {string} number - The unit's party id (unused, kept for symmetry).
+   */
+  stopTalking(number) { // eslint-disable-line no-unused-vars
+    js_common.fn_console_log('WEBRTC: stopTalking on channel spk');
+    const talk = this.conversations['spk'];
+    if (talk) {
+      talk.hangup(true);
+    }
   }
 
   /**
