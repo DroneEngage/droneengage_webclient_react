@@ -32,6 +32,7 @@ import { ClssCtrlExperimental } from '../modules/experimental/jsc_ctrl_experimen
 import { ClssCtrlArdupilotFlightController } from '../flight_controllers/jsc_ctrl_ardupilot_flightControl.jsx'
 import { ClssCtrlPx4FlightControl } from '../flight_controllers/jsc_ctrl_px4_flightControl.jsx'
 import { ClssCtrlAUDIO } from '../gadgets/jsc_ctrl_audio.jsx'
+import { ClssCtrlVOICE } from '../gadgets/jsc_ctrl_voice.jsx'
 import { ClssCtrlTelnet } from '../modules/telnet/jsc_ctrl_telnet.jsx'
 import ClssCtrlDroneIMU from './jsc_unit_control_imu.jsx'
 import { ClssAndruavUnitBase } from './jsc_unit_control_base.jsx'
@@ -97,6 +98,9 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
             // TASK-P2-12: the Supervisor tab appears when the first 1087
             // report arrives (m_Supervisor.eng === 'v2').
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_Supervisor', () => this.fn_update()));
+            // VC-6: the Voice tab appears when the unit's capability
+            // registry (1089) first advertises microphone/speaker.
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Capabilities', () => this.fn_update()));
         }
     }
 
@@ -336,6 +340,21 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
             </li>);
         }
 
+        // VC-6 voice chat: a tab next to Audio (SAY) - shown only when the
+        // unit advertises a voice namespace (microphone or speaker) in its
+        // capability registry. The SAY tab above stays separate.
+        {
+            const v_caps = v_andruavUnit.m_Capabilities?.caps ?? {};
+            const v_has_voice = (this.state.tab_module === true)
+                && ((v_caps['microphone'] !== null && v_caps['microphone'] !== undefined)
+                    || (v_caps['speaker'] !== null && v_caps['speaker'] !== undefined));
+            if (v_has_voice === true) {
+                container_tabs.push(<li key={v_andruavUnit.getPartyID() + 'li7voice'} className="nav-item">
+                    <a className="nav-link user-select-none bi bi-headset txt-theme-aware " data-bs-toggle="tab" href={"#voice" + v_andruavUnit.getPartyID()} title='Voice'></a>
+                </li>);
+            }
+        }
+
         // TASK-P2-12: Supervisor panel — v2 engine only; a v1 unit never
         // reports m_Supervisor so the tab stays hidden (not module-gated:
         // the supervisor lives in de_comm, not in the module list).
@@ -427,6 +446,19 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
             container_controls.push(<div key={v_andruavUnit.getPartyID() + 'myTabClssCtrlTELNET'} className="tab-pane fade pt-2" id={"telnet" + v_andruavUnit.getPartyID()}>
                 <ClssCtrlTelnet p_unit={v_andruavUnit} />
             </div>);
+        }
+
+        // VC-6 voice chat pane (the tab gate above uses the same caps check).
+        {
+            const v_caps = v_andruavUnit.m_Capabilities?.caps ?? {};
+            const v_has_voice = (this.state.tab_module === true)
+                && ((v_caps['microphone'] !== null && v_caps['microphone'] !== undefined)
+                    || (v_caps['speaker'] !== null && v_caps['speaker'] !== undefined));
+            if (v_has_voice === true) {
+                container_controls.push(<div key={v_andruavUnit.getPartyID() + 'myTabClssCtrlVOICE'} className="tab-pane fade pt-2" id={"voice" + v_andruavUnit.getPartyID()}>
+                    <ClssCtrlVOICE p_unit={v_andruavUnit} />
+                </div>);
+            }
         }
 
         // TASK-P2-12: Supervisor panel (v2 only — see the tab gate above).
