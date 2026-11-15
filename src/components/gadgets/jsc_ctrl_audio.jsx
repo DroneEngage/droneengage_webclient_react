@@ -75,6 +75,10 @@ export class ClssCtrlAUDIO extends React.Component {
         js_session.fn_getAndruavFacade().API_soundPlayFile(p_andruavUnit, p_file);
     }
 
+    fn_stopFile(p_andruavUnit) {
+        js_session.fn_getAndruavFacade().API_soundStopFile(p_andruavUnit);
+    }
+
     render() {
         let css_txt_channel_ws_offline = ' txt-theme-aware bg-danger ';
         const v_andruavUnit = this.props.p_unit;
@@ -159,6 +163,7 @@ export class ClssCtrlAUDIO extends React.Component {
                                         ))}
                                     </select>
                                     <p key={v_andruavUnit.getPartyID() + 'audio_2215'} className={css_txt_channel_ws_offline + ' rounded-3 cursor_hand al_c m-1'} title='Play selected sound on the unit' onClick={() => this.fn_playFile(v_andruavUnit)}>Play</p>
+                                    <p key={v_andruavUnit.getPartyID() + 'audio_2216'} className={css_txt_channel_ws_offline + ' rounded-3 cursor_hand al_c m-1'} title='Stop sound playback on the unit' onClick={() => this.fn_stopFile(v_andruavUnit)}>Stop</p>
                                 </div>
                             </div>
                         </div>
