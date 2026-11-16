@@ -32,7 +32,7 @@ import { ClssCtrlExperimental } from '../modules/experimental/jsc_ctrl_experimen
 import { ClssCtrlArdupilotFlightController } from '../flight_controllers/jsc_ctrl_ardupilot_flightControl.jsx'
 import { ClssCtrlPx4FlightControl } from '../flight_controllers/jsc_ctrl_px4_flightControl.jsx'
 import { ClssCtrlAUDIO } from '../gadgets/jsc_ctrl_audio.jsx'
-import { ClssCtrlVOICE } from '../gadgets/jsc_ctrl_voice.jsx'
+import ClssCtrlVOICE from '../gadgets/jsc_ctrl_voice.jsx'
 import { ClssCtrlTelnet } from '../modules/telnet/jsc_ctrl_telnet.jsx'
 import ClssCtrlDroneIMU from './jsc_unit_control_imu.jsx'
 import { ClssAndruavUnitBase } from './jsc_unit_control_base.jsx'

@@ -264,6 +264,22 @@ export class CCommandAPI {
         return msg;
     }
 
+    static API_soundStopFile(p_andruavUnit) {
+        if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+
+        const msg =
+        {
+            'mt': js_andruavMessages.CONST_TYPE_AndruavMessage_SOUND_PLAY_FILE,
+            'ms': {
+                // no 'f' field: an older sound module ignores the command
+                // instead of playing the file again
+                'a': 'stop'
+            }
+        };
+
+        return msg;
+    }
+
     static API_scanP2P() {
         const msg =
         {
