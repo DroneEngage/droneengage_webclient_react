@@ -507,6 +507,8 @@ class ClssOpDeploy {
             verifyOk: js_opVerify.fn_gate().ok && js_opVerify.fn_dynRunning() !== true,
             allReady: c_session !== null && c_session.fn_units().length > 0
                 && c_session.fn_units().every((u) => u.phase === 'ready'),
+            fsFlagged: c_session !== null
+                && c_session.fn_units().some((u) => u.fs !== undefined && u.fs.gcs === 0),
             allStarted: c_session !== null && c_session.fn_allStarted(),
         };
     }

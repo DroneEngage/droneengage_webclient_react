@@ -64,6 +64,10 @@ export interface DeployUnitState {
     launchEnvelopeHash?: string;
     /** P4F-04 — the freshest grant fold ({a:"grant"} or status.launch) */
     grant?: LaunchGrantState;
+    /** D4 — ready.fs / status.launch.fs: the FC failsafe report; gcs===0 flags an unclean ready */
+    fs?: { gcs?: number | null; thr?: number | null; bl?: number | null; bc?: number | null };
+    /** D4 — ready.warn / status.launch.warn: degraded-but-not-refusing warnings */
+    fsWarn?: string[];
 }
 
 export interface DeploySessionData {
@@ -137,6 +141,7 @@ export class CDeploySession {
     fn_noteReply(party: string, msg: {
         a?: string; run?: string; hash?: string; why?: string; st?: string; role?: string;
         site_auto_launch?: boolean; launch?: unknown; grant?: string; left_s?: number; uses_left?: number;
+        fs?: unknown; warn?: unknown;
     }): boolean {
         if (msg === null || typeof msg !== 'object' || typeof msg.a !== 'string') return false;
         const u = this.fn_unit(party);
@@ -150,6 +155,9 @@ export class CDeploySession {
                 // P4F-04 — additive launch fields on the ready reply
                 u.siteAutoLaunch = typeof msg.site_auto_launch === 'boolean' ? msg.site_auto_launch : undefined;
                 u.launchEnvelopeHash = fn_readyEnvelopeHash(msg.launch);
+                // D4 — additive failsafe fields on the ready reply
+                u.fs = fn_deployFs(msg.fs);
+                u.fsWarn = fn_stringArray(msg.warn);
                 u.why = undefined;
                 return true;
             case 'fail':
@@ -190,7 +198,13 @@ export class CDeploySession {
         // state ('none' clears any grant this run had).
         const l = msg.launch;
         if (l !== null && typeof l === 'object') {
-            const ls = l as { grant?: string; id?: string; why?: string; left_s?: number; uses_left?: number };
+            const ls = l as { grant?: string; id?: string; why?: string; left_s?: number; uses_left?: number;
+                              fs?: unknown; warn?: unknown };
+            // D4 — the launch block carries the FC failsafe report
+            const fs = fn_deployFs(ls.fs);
+            if (fs !== undefined) u.fs = fs;
+            const warn = fn_stringArray(ls.warn);
+            if (warn !== undefined) u.fsWarn = warn;
             if (typeof ls.grant === 'string') {
                 if (ls.grant === 'none') {
                     u.grant = undefined;
@@ -235,7 +249,8 @@ export class CDeploySession {
     /** every unit READY and armed (unless its role is arm-exempt, S12). */
     fn_canStart(): boolean {
         return this.m_s.units.length > 0 &&
-            this.m_s.units.every((u) => u.phase === 'ready' && (u.armed || !u.needsArm));
+            this.m_s.units.every((u) => u.phase === 'ready' && (u.armed || !u.needsArm)
+                && u.fs?.gcs !== 0);   // D4: a disabled GCS failsafe is not a clean ready
     }
 
     /** why START is disabled - one line per blocker, for the dialog. */
@@ -246,6 +261,8 @@ export class CDeploySession {
                 out.push(`${u.party}: ${u.phase}${u.why ? ` (${u.why})` : ''}`);
             } else if (u.needsArm && !u.armed) {
                 out.push(`${u.party}: not armed`);
+            } else if (u.fs?.gcs === 0) {
+                out.push(`${u.party}: gcs failsafe disabled (FS_GCS_ENABLE=0)`);
             }
         }
         return out;
@@ -346,6 +363,20 @@ const GRANT_ST = new Set(['valid', 'void', 'used', 'rejected']);
 
 function fn_isGrantSt(v: unknown): v is LaunchGrantState['st'] {
     return typeof v === 'string' && GRANT_ST.has(v);
+}
+
+/** D4 — ready.fs / status.launch.fs -> the FC failsafe report (undefined when absent). */
+function fn_deployFs(fs: unknown): DeployUnitState['fs'] {
+    if (fs === null || typeof fs !== 'object') return undefined;
+    const f = fs as { gcs?: unknown; thr?: unknown; bl?: unknown; bc?: unknown };
+    const num = (v: unknown): number | null | undefined =>
+        (typeof v === 'number' ? v : (v === null ? null : undefined));
+    return { gcs: num(f.gcs), thr: num(f.thr), bl: num(f.bl), bc: num(f.bc) };
+}
+
+/** a wire string[] field -> a string[] (undefined when not an array). */
+function fn_stringArray(v: unknown): string[] | undefined {
+    return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : undefined;
 }
 
 /** ready.launch -> the unit's reported envelope hash (undefined when absent). */
