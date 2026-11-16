@@ -10,7 +10,7 @@
  * (see OPERATION_V2.md appendix "Canonical JSON and hashing").
  */
 import { fn_utf8Bytes, fn_sha256Hex } from '../sha256';
-import { fn_packageHash, fn_packageWire } from '../packageHash';
+import { fn_packageHash, fn_packageWire, fn_opHash } from '../packageHash';
 import { fn_canonicalJson } from '../canonicalJson';
 import type { Package } from '../types';
 
@@ -156,5 +156,56 @@ describe('fn_packageHash', () => {
         expect(w.hash).toBe('sha256:' + fn_sha256Hex(w.pkg));
         expect(w.hash).toBe(fn_packageHash(GOLDEN_PKG));
         expect(w.pkg.includes('"hash"')).toBe(false);
+    });
+});
+
+
+/* ------------------------------------------------------------------ *
+ *  fn_opHash — MP-0429 (D2): display-only fields stay out of the hash  *
+ * ------------------------------------------------------------------ */
+
+const GOLDEN_OP = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'd2 test',
+    roles: { solo: { count: 1, vehicle: 'copter' } },
+    missions: {
+        solo: {
+            main: {
+                trigger: 'op.start',
+                end: 'hold',
+                steps: [{ id: 't', nav: 'takeoff', alt: 30 }],
+            },
+        },
+    },
+};
+
+describe('fn_opHash', () => {
+    it('ignores mission color (MP-0429 D2): a pinned colour cannot abort a live run', () => {
+        /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+        const pinned: any = JSON.parse(JSON.stringify(GOLDEN_OP));
+        pinned.missions.solo.main.color = '#3366ff';
+        // the op the session was bound to has no colour; the saved doc
+        // has one - both must hash the same
+        expect(fn_opHash(pinned)).toBe(fn_opHash(GOLDEN_OP));
+    });
+
+    it('ignores colours on some missions only', () => {
+        /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+        const two: any = JSON.parse(JSON.stringify(GOLDEN_OP));
+        two.missions.solo.second = { ...two.missions.solo.main, color: '#ff0000' };
+        two.missions.solo.main.color = '#00ff00';
+        /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+        const bare: any = JSON.parse(JSON.stringify(two));
+        delete bare.missions.solo.main.color;
+        delete bare.missions.solo.second.color;
+        expect(fn_opHash(two)).toBe(fn_opHash(bare));
+    });
+
+    it('still changes when a hashed field changes', () => {
+        /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+        const other: any = JSON.parse(JSON.stringify(GOLDEN_OP));
+        other.missions.solo.main.steps[0].alt = 35;
+        expect(fn_opHash(other)).not.toBe(fn_opHash(GOLDEN_OP));
     });
 });

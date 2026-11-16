@@ -29,6 +29,7 @@
  *   A   loading a different operation aborts a live run of the old op.
  */
 import * as js_session from '../state/session.js';
+import { js_dialogs } from '../app/dialogService.js';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_operation } from './js_operation.js';
@@ -91,6 +92,8 @@ class ClssOpDeploy {
     constructor() {
         /** active deploy session (null until PREPARE went out) */
         this.m_session = null;
+        /** D2 (MP-0429) — one pending 'abort the run?' ask at a time */
+        this.m_abortAskPending = false;
         this.m_timer = null;
         this.m_compile = null;   // last fn_compileAll() result for the wizard
         this.m_archived = false; // cloud archive already done for this run
@@ -127,11 +130,7 @@ class ClssOpDeploy {
             if (this.m_session !== null) {
                 const c_hash = (c_state.op !== null) ? this.fn_safeOpHash(c_state.op) : '';
                 if (c_hash !== this.m_session.fn_data().opHash) {
-                    this.fn_sendAbort('operation changed');
-                    this.m_session = null;
-                    this.m_fleetStart = null;
-                    this.m_archived = false;
-                    this.fn_grantClearAll();
+                    this.fn_askAbortOnOpChange();
                 }
             }
             this.fn_restore();
@@ -140,6 +139,56 @@ class ClssOpDeploy {
             this.m_lastDeploy = c_state.deploy;
             this.fn_persist();
         }
+    }
+
+    /**
+     * D2 (MP-0429) — a hash-moving edit during a live session asks the
+     * operator before the ABORT goes out. Confirming aborts as before;
+     * declining undoes the edit so the workspace doc matches the op the
+     * run is bound to. When the change cannot be undone (a fresh 'load'
+     * leaves no undo step) the run still aborts - a diverged doc next to
+     * a live run is exactly what P6-05's abort exists to prevent.
+     */
+    fn_askAbortOnOpChange() {
+        if (this.m_abortAskPending === true) return;
+        const me = this;
+        this.m_abortAskPending = true;
+        js_dialogs.fn_showConfirmationDialog({
+            p_title: 'Abort the live run?',
+            p_message: 'The operation changed - the live run is bound to the old version. Abort the run, or undo the change?',
+            p_yesCaption: 'ABORT',
+            p_noCaption: 'UNDO',
+            p_style: 'bg-danger txt-theme-aware',
+            p_callback: function (p_approved) {
+                me.m_abortAskPending = false;
+                if (me.m_session === null) return;
+                const c_op = js_opStore.fn_getSnapshot().op;
+                const c_differs = (c_op === null)
+                    || me.fn_safeOpHash(c_op) !== me.m_session.fn_data().opHash;
+                if (!c_differs) return;
+                if (p_approved === true) {
+                    me.fn_sendAbort('operation changed');
+                    me.m_session = null;
+                    me.m_fleetStart = null;
+                    me.m_archived = false;
+                    me.fn_grantClearAll();
+                    return;
+                }
+                // declined: undo the edit; if nothing was undone the doc
+                // stays diverged and the abort has to stand
+                const c_undo = js_opStore.fn_dispatch({ type: 'undo' });
+                const c_op2 = js_opStore.fn_getSnapshot().op;
+                const c_restored = c_undo.changed === true && c_op2 !== null
+                    && me.fn_safeOpHash(c_op2) === me.m_session.fn_data().opHash;
+                if (!c_restored) {
+                    me.fn_sendAbort('operation changed');
+                    me.m_session = null;
+                    me.m_fleetStart = null;
+                    me.m_archived = false;
+                    me.fn_grantClearAll();
+                }
+            },
+        });
     }
 
     /** fn_opHash wrapped — a hashing hiccup must never break deploy state. */

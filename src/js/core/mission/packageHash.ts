@@ -37,7 +37,32 @@ export function fn_packageHash(p_pkg: Package): string {
 export function fn_opHash(p_op: unknown): string {
     const rest = Object.assign({}, p_op) as Record<string, unknown>;
     delete rest.hash;
+    // MP-0429 (D2) — a mission's `color` is display-only: pinning the
+    // shown colours on save must not change the hash a live session is
+    // bound to, or the deploy watcher ABORTs the run for it
+    if (rest.missions !== undefined) rest.missions = fn_missionsWithoutColor(rest.missions);
     return 'sha256:' + fn_sha256Hex(fn_canonicalJson(rest));
+}
+
+/** D2 — missions.<role>.<id> minus the display-only `color` field. */
+function fn_missionsWithoutColor(p_missions: unknown): unknown {
+    if (p_missions === null || typeof p_missions !== 'object') return p_missions;
+    const c_out: Record<string, unknown> = {};
+    for (const [c_role, c_lib] of Object.entries(p_missions as Record<string, unknown>)) {
+        if (c_lib === null || typeof c_lib !== 'object') { c_out[c_role] = c_lib; continue; }
+        const c_stripped: Record<string, unknown> = {};
+        for (const [c_mid, c_m] of Object.entries(c_lib as Record<string, unknown>)) {
+            if (c_m !== null && typeof c_m === 'object' && 'color' in c_m) {
+                const c_copy = Object.assign({}, c_m) as Record<string, unknown>;
+                delete c_copy.color;
+                c_stripped[c_mid] = c_copy;
+            } else {
+                c_stripped[c_mid] = c_m;
+            }
+        }
+        c_out[c_role] = c_stripped;
+    }
+    return c_out;
 }
 
 /**
