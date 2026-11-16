@@ -14,7 +14,8 @@
 
 import { validateOperation, ValidationError, fn_missionIsSensor } from './validate';
 import { fn_registryFromStub, type CapRegistry } from './capRegistry';
-import { fn_opHash, fn_packageHash } from './packageHash';
+import { fn_packageHash } from './packageHash';
+import { fn_runOpHash } from './runOpHash';
 import { fn_makeDiag, Diag } from './errors';
 import { fn_compileNavStep, fn_compileSetStep, fn_frame, Emitted } from './compileNav';
 import { fn_expandPatterns } from './patterns/expandPatterns';
@@ -556,12 +557,14 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
     }
     const authoredOp = c_resolved.op;
 
-    // P4A-02 — hash the AUTHORED operation doc once (the `pattern` step is
-    // what is saved and shown in the editor); every bound package carries
-    // it so vehicles prove they fly the same op version.
+    // P4A-02 — hash the resolved operation doc once (places/inputs are
+    // stripped here and by the caller, so the helper is idempotent);
+    // every bound package carries it so vehicles prove they fly the same
+    // op version. MP-0437 (D10): fn_runOpHash is the one run identity —
+    // every other caller must reproduce exactly this value.
     let opHash: string;
     try {
-        opHash = fn_opHash(authoredOp);
+        opHash = fn_runOpHash(authoredOp);
     } catch (e) {
         err('op', `operation is not hashable (non-JSON value: ${e instanceof Error ? e.message : String(e)})`);
         return { ok: false, errors, warnings, ...provenance };

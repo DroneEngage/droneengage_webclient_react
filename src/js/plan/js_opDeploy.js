@@ -40,7 +40,8 @@ import { js_fleetRoster } from '../fleet/js_fleetRoster.js';
 import { js_gcsJournal } from '../fleet/js_gcsJournal.js';
 import { js_opStore } from '../core/mission/workspace/opStore';
 import { compileOperation } from '../core/mission/compile';
-import { fn_packageWire, fn_opHash } from '../core/mission/packageHash';
+import { fn_packageWire } from '../core/mission/packageHash';
+import { fn_runOpHash } from '../core/mission/runOpHash';
 import { fn_registryFromUnitCaps, fn_registryFromStub } from '../core/mission/capRegistry';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../core/mission/vehicleClass';
 import {
@@ -191,9 +192,11 @@ class ClssOpDeploy {
         });
     }
 
-    /** fn_opHash wrapped — a hashing hiccup must never break deploy state. */
+    /** the run identity (MP-0437/D10): the hash the packages carry —
+     *  authored doc plus the deploy's bound input values. A hashing
+     *  hiccup must never break deploy state. */
     fn_safeOpHash(p_op) {
-        try { return fn_opHash(p_op); } catch (e) { return ''; }
+        try { return fn_runOpHash(p_op, this.fn_deploy()?.inputs); } catch (e) { return ''; }
     }
 
     // ------------------------------------------------------------ vehicles

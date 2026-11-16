@@ -22,7 +22,8 @@
  * Envelopes arriving before their trigger is seen are buffered as
  * orphans and replayed when the trigger envelope arrives.
  */
-import { fn_opHash } from '../core/mission/packageHash';
+import { fn_runOpHash } from '../core/mission/runOpHash';
+import { js_opStore } from '../core/mission/workspace/opStore';
 import { fn_sha256Hex } from '../core/mission/sha256';
 import { fn_allocAssign } from '../core/mission/alloc/assign';
 import { fn_buildInstCtx, fn_evalTemplateExpr } from '../core/mission/instantiate';
@@ -122,7 +123,9 @@ class CAllocCoord {
         this.m_op_ref = op;
         let oh = '';
         if (op !== null && op !== undefined) {
-            try { oh = fn_opHash(op); } catch (e) { oh = ''; }
+            // MP-0437/D10 — the run identity, same hash the packages carry
+            try { oh = fn_runOpHash(op, js_opStore.fn_getSnapshot().deploy?.inputs); }
+            catch (e) { oh = ''; }
         }
         if (oh !== this.m_oh) this.fn_reset();
         this.m_oh = oh;

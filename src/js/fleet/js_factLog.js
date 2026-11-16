@@ -22,7 +22,8 @@
 import { fn_coverAdd, fn_coverCount, fn_coverDigest, fn_coverEncode,
          fn_coverHave, fn_coverMissing,
          fn_coverParseHave } from '../core/mission/factCover';
-import { fn_opHash } from '../core/mission/packageHash';
+import { fn_runOpHash } from '../core/mission/runOpHash';
+import { js_opStore } from '../core/mission/workspace/opStore';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_operation } from '../plan/js_operation.js';
@@ -63,7 +64,9 @@ class CFactLog {
             return;
         }
         let oh = '';
-        try { oh = fn_opHash(op); } catch (e) { oh = ''; }
+        // MP-0437/D10 — the run identity, same hash the packages carry
+        try { oh = fn_runOpHash(op, js_opStore.fn_getSnapshot().deploy?.inputs); }
+        catch (e) { oh = ''; }
         const sticky = new Set();
         if (op.events !== null && typeof op.events === 'object') {
             for (const [name, decl] of Object.entries(op.events)) {

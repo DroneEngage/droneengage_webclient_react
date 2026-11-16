@@ -49,7 +49,7 @@ import { js_replayStore } from '../../../js/fleet/js_replayStore.js';
 import { js_replayCollect } from '../../../js/fleet/js_replayCollect.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
-import { fn_opHash } from '../../../js/core/mission/packageHash';
+import { fn_runOpHash } from '../../../js/core/mission/runOpHash';
 import { fn_opWithDetached, CONST_DETACHED_ROLE } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_opsnapMissionId, fn_shortHash } from '../../../js/core/mission/replay/collect';
 import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
@@ -656,8 +656,11 @@ export class ClssFlowView extends React.Component {
     })();
     const c_runHash = (typeof c_activeRun?.operation_hash === 'string') ? c_activeRun.operation_hash : '';
     const c_view = c_state.view;                  // OpRunView | null — run-bound read-only mode
-    const c_wsHash = this.fn_memo('mm1', [c_op], () => {
-        try { return (c_op !== null) ? fn_opHash(c_op) : ''; } catch (e) { return ''; }
+    const c_wsHash = this.fn_memo('mm1', [c_op, c_state.deploy], () => {
+        try {
+            // MP-0437/D10 — the run identity, same hash the packages carry
+            return (c_op !== null) ? fn_runOpHash(c_op, c_state.deploy?.inputs) : '';
+        } catch (e) { return ''; }
     });
     // the live run's plan is not what the workspace shows — offer the load
     const c_runOffer = c_runHash !== '' && c_view === null
@@ -732,11 +735,13 @@ export class ClssFlowView extends React.Component {
         && c_activeRun !== null && c_runHash !== ''
         && c_runHash === c_wsHash;
 
-    const c_opGraph = this.fn_memo('mm3', [c_op, c_replayBound, c_liveBound], () => {
+    const c_opGraph = this.fn_memo('mm3', [c_op, c_replayBound, c_liveBound, c_state.deploy], () => {
         if (c_op === null || (c_replayBound !== true && c_liveBound !== true)) {
             return null;
         }
-        try { return fn_opGraph(c_op); } catch (e) { return null; }
+        // MP-0437/D10 — the graph's op_hash is the run identity
+        try { return fn_opGraph(c_op, undefined, { inputs: c_state.deploy?.inputs }); }
+        catch (e) { return null; }
     });
 
     /** live builds stay incremental — the builder appends per flush. */

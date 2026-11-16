@@ -29,7 +29,7 @@ import { js_allocCoord } from '../../../js/fleet/js_allocCoord.js'
 import '../../../js/plan/js_opChecks.js'   // U3 — live checks into state.checks
 import '../../../js/plan/js_op_fence_view.js'   // draws op.fences while the Map editor is not active
 import '../../../js/plan/js_op_alloc_view.js'   // draws assigned allocation sectors on the map
-import { fn_opHash } from '../../../js/core/mission/packageHash'
+import { fn_runOpHash } from '../../../js/core/mission/runOpHash'
 import {
     fn_do_modal_alert,
     fn_do_modal_cloud_missions,
@@ -185,7 +185,10 @@ export class ClssOpWorkspace extends React.Component {
                 if (missionName === '') return;
 
                 let c_opHash = null;
-                try { c_opHash = fn_opHash(c_op2); } catch (e) { c_opHash = null; }
+                // MP-0437/D10 — archive the run identity so a run-view
+                // hash match finds this snapshot
+                try { c_opHash = fn_runOpHash(c_op2, js_opStore.fn_getSnapshot().deploy?.inputs); }
+                catch (e) { c_opHash = null; }
 
                 me.m_cloudSaveRq = 'rq' + Math.random().toString(36).slice(2) + Date.now().toString(36);
                 js_session.fn_getAndruavFacade().API_saveMission('_general_', js_operation.m_cloudId, missionName, c_op2, {

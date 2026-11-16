@@ -32,7 +32,7 @@ import type {
     Operation, OperationEnd, Mission, Step, EventDecl, Phase, OpFence, TriggerRef, HandlerKey,
 } from '../types';
 import type { Finding } from '../verify/types';
-import { fn_opHash } from '../packageHash';
+import { fn_runOpHash } from '../runOpHash';
 import { fn_renamePlaceRefs } from '../places/usage';
 import type { RoleBinding } from '../deploy/deployTypes';
 import {
@@ -1272,7 +1272,10 @@ export class ClssOpStore {
                 let c_deploy = fn_initialDeploy();
                 if (c_stored !== null && this.m_state.deploy.opHash !== '') {
                     try {
-                        if (fn_opHash(c_stored) === this.m_state.deploy.opHash) {
+                        // MP-0437/D10 — opHash is the run identity; the
+                        // stored doc resolves with the deploy's bound inputs
+                        if (fn_runOpHash(c_stored, this.m_state.deploy.inputs) ===
+                            this.m_state.deploy.opHash) {
                             c_deploy = this.m_state.deploy;
                         }
                     } catch (e) { /* a hashing hiccup never blocks a load */ }
@@ -1314,7 +1317,9 @@ export class ClssOpStore {
                     try {
                         // a view of the prepared op keeps the binding —
                         // the lane chips then show the live assignment
-                        if (fn_opHash(c_stored) === this.m_state.deploy.opHash) {
+                        // MP-0437/D10 — opHash is the run identity
+                        if (fn_runOpHash(c_stored, this.m_state.deploy.inputs) ===
+                            this.m_state.deploy.opHash) {
                             c_deploy = this.m_state.deploy;
                         }
                     } catch (e) { /* a hashing hiccup never blocks a view */ }

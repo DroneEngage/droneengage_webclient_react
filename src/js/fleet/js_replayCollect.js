@@ -56,7 +56,8 @@ import {
     fn_journalRowUnit, fn_journalDocFromRow,
 } from '../core/mission/replay/collect';
 import { fn_mergeReplay } from '../core/mission/replay/merge';
-import { fn_opHash } from '../core/mission/packageHash';
+import { fn_runOpHash } from '../core/mission/runOpHash';
+import { js_opStore } from '../core/mission/workspace/opStore';
 import { fn_opGraph } from '../core/mission/graph/opGraph';
 import { fn_runGraphReplay } from '../core/mission/graph/runGraph';
 import {
@@ -578,8 +579,10 @@ class CReplayCollect {
         const c_op = js_operation.m_operation;
         if (c_op === null || c_op === undefined) return null;
         try {
-            if (fn_opHash(c_op) !== hash) return null;
-            return fn_opGraph(c_op);
+            // MP-0437/D10 — the run identity, same hash the packages carry
+            const c_inputs = js_opStore.fn_getSnapshot().deploy?.inputs;
+            if (fn_runOpHash(c_op, c_inputs) !== hash) return null;
+            return fn_opGraph(c_op, undefined, { inputs: c_inputs });
         } catch (e) {
             return null;
         }

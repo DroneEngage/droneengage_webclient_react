@@ -39,7 +39,7 @@ import { fn_predictTimeline } from '../../../js/core/mission/graph/predict';
 import {
     fn_collabTimes, fn_collabFromRun, fn_planTimes, fn_collabDeltas,
 } from '../../../js/core/mission/graph/collabRun';
-import { fn_opHash } from '../../../js/core/mission/packageHash';
+import { fn_runOpHash } from '../../../js/core/mission/runOpHash';
 import {
     fn_timelineRows, fn_timelineExtent, fn_runBanner,
 } from '../../../js/core/mission/run/runView';
@@ -215,7 +215,9 @@ export class ClssRunTimeline extends React.Component {
         if (this.m_opg === null || this.m_opg.op !== c_op) {
             let c_graph = null;
             if (c_op !== null) {
-                try { c_graph = fn_opGraph(c_op); } catch { c_graph = null; }
+                // MP-0437/D10 — the graph's op_hash is the run identity
+                try { c_graph = fn_opGraph(c_op, undefined, { inputs: st.deploy?.inputs }); }
+                catch { c_graph = null; }
             }
             this.m_opg = { op: c_op, graph: c_graph };
         }
@@ -244,10 +246,12 @@ export class ClssRunTimeline extends React.Component {
         const c_want = c_hash.startsWith('sha256:') ? c_hash.slice(7) : c_hash;
         if (c_op !== null && c_want !== '') {
             try {
-                const c_have = fn_opHash(c_op).slice('sha256:'.length);
+                // MP-0437/D10 — the run identity decides the match
+                const c_inputs = js_opStore.fn_getSnapshot().deploy?.inputs;
+                const c_have = fn_runOpHash(c_op, c_inputs).slice('sha256:'.length);
                 if (c_have === c_want ||
                     (c_want.length >= 16 && c_have.startsWith(c_want))) {
-                    const c_graph = fn_opGraph(c_op);
+                    const c_graph = fn_opGraph(c_op, undefined, { inputs: c_inputs });
                     c_m = {
                         graph: c_graph,
                         collab: fn_collabGraph(c_graph),

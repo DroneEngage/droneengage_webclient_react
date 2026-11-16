@@ -179,7 +179,9 @@ function fn_flaggedMessages(p_collab, p_findings) {
  *  only, never written into the op. Exported for the tests. */
 export function fn_storyModel(p_op, p_findings, p_overrides) {
     try {
-        const graph = fn_opGraph(p_op);
+        // MP-0437/D10 — the graph's op_hash is the run identity
+        const graph = fn_opGraph(p_op, undefined,
+            { inputs: js_opStore.fn_getSnapshot().deploy?.inputs });
         const collab = fn_collabGraph(graph);
         const pred = fn_predictTimeline(p_op, undefined, graph, undefined, p_overrides);
         const times = fn_messageTimes(collab, pred);

@@ -20,7 +20,7 @@ import { fn_runBanner } from '../../../js/core/mission/run/runView';
 import { js_fleetClock } from '../../../js/fleet/js_fleetClock.js';
 import { js_operatorActions } from '../../../js/fleet/js_operatorActions.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
-import { fn_opHash } from '../../../js/core/mission/packageHash';
+import { fn_runOpHash } from '../../../js/core/mission/runOpHash';
 import { fn_shortHash } from '../../../js/core/mission/replay/collect';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 
@@ -86,7 +86,9 @@ export class ClssRunBanner extends React.Component {
         const st = js_opStore.fn_getSnapshot();
         const op = (st !== null && st !== undefined) ? st.op : null;
         if (op === null || op === undefined) return true;
-        try { return fn_opHash(op) !== p_runHash; } catch (e) { return true; }
+        // MP-0437/D10 — the run identity: bound inputs decide the hash
+        // the packages carry, so a place/input doc no longer mismatch-flags
+        try { return fn_runOpHash(op, st.deploy?.inputs) !== p_runHash; } catch (e) { return true; }
     }
 
     /** the typed-ABORT abort: 1094 {a:"abort"} to every run unit. */

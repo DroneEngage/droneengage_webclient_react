@@ -23,7 +23,7 @@ import { fn_replayRun } from '../../../js/core/mission/replay/merge';
 import { fn_buildReport } from '../../../js/core/mission/replay/report';
 import { fn_runGraphReplay } from '../../../js/core/mission/graph/runGraph';
 import { fn_runGraphCompleteness } from '../../../js/core/mission/graph/completeness';
-import { fn_opHash } from '../../../js/core/mission/packageHash';
+import { fn_runOpHash } from '../../../js/core/mission/runOpHash';
 import { fn_opGraph } from '../../../js/core/mission/graph/opGraph';
 import { fn_collabGraph } from '../../../js/core/mission/graph/collab';
 import { fn_predictTimeline } from '../../../js/core/mission/graph/predict';
@@ -139,12 +139,13 @@ export class ClssReplayView extends React.Component {
          * hash matches the run, the observed-only graph otherwise. */
         let c_collabOpts = {};
         try {
-            const c_op = js_opStore.fn_getSnapshot()?.op ?? null;
+            const c_state = js_opStore.fn_getSnapshot();
+            const c_op = c_state?.op ?? null;
             if (c_op !== null &&
                 typeof c_model.operation_hash === 'string' &&
                 c_model.operation_hash !== '' &&
-                fn_opHash(c_op) === c_model.operation_hash) {
-                const g = fn_opGraph(c_op);
+                fn_runOpHash(c_op, c_state?.deploy?.inputs) === c_model.operation_hash) {
+                const g = fn_opGraph(c_op, undefined, { inputs: c_state?.deploy?.inputs });
                 const collab = fn_collabGraph(g);
                 const join = fn_collabTimes(collab, c_runG);
                 const pred = fn_predictTimeline(c_op, undefined, g);

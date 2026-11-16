@@ -75,7 +75,7 @@ import {
     fn_buildInstCtx, fn_evalTemplateExpr, fn_instantiate,
     type InstCtx,
 } from '../instantiate';
-import { fn_opHash } from '../packageHash';
+import { fn_runOpHash } from '../runOpHash';
 import { fn_missionIsSensor } from '../validate';
 import {
     fn_airframeFor, fn_homeLeg, fn_rolePackage, fn_roleVehicle,
@@ -144,7 +144,8 @@ export function fn_dynSeed(p_op: Operation, p_ctx: VerifyCtx): number {
         return p_ctx.seed >>> 0;
     }
     try {
-        return parseInt(fn_opHash(p_op).slice(7, 15), 16) >>> 0;
+        // MP-0437/D10 — the run identity is the seed source
+        return parseInt(fn_runOpHash(p_op).slice(7, 15), 16) >>> 0;
     } catch (e) {
         return 0;
     }

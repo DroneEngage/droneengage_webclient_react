@@ -30,7 +30,7 @@ import { fn_exportPlanV1 } from '../core/mission/exportV1';
 import { fn_importPlanV1 } from '../core/mission/importV1';
 import { js_opStore } from '../core/mission/workspace/opStore';
 import { fn_opGraph, OPGRAPH_SCHEMA } from '../core/mission/graph/opGraph';
-import { fn_opHash } from '../core/mission/packageHash';
+import { fn_runOpHash } from '../core/mission/runOpHash';
 import { fn_opsnapMissionId, fn_opgraphMissionId } from '../core/mission/replay/collect';
 import * as js_session from '../state/session.js';
 import { EVENTS as js_event } from '../events/js_eventList.js'
@@ -162,7 +162,10 @@ class ClssOperation {
         const c_op = (p_opts !== null && typeof p_opts === 'object') ? p_opts.op : null;
         if (c_op === null || c_op === undefined) return false;
         let c_opHash = null;
-        try { c_opHash = fn_opHash(c_op); } catch (e) { c_opHash = null; }
+        // MP-0437/D10 — pin artifacts to the run identity: the deploy's
+        // bound inputs decide the hash the packages carry
+        try { c_opHash = fn_runOpHash(c_op, js_opStore.fn_getSnapshot().deploy?.inputs); }
+        catch (e) { c_opHash = null; }
         if (c_opHash === null) return false;
         if (typeof p_opts.opHash === 'string' && p_opts.opHash !== c_opHash) return false;
 
@@ -240,7 +243,9 @@ class ClssOperation {
             || typeof c_facade.API_saveMission !== 'function') return;
         let c_graph = null;
         try {
-            c_graph = fn_opGraph(c_pending.op, c_pending.packages ?? undefined);
+            // MP-0437/D10 — the graph's op_hash is the run identity
+            c_graph = fn_opGraph(c_pending.op, c_pending.packages ?? undefined,
+                { inputs: js_opStore.fn_getSnapshot().deploy?.inputs });
         } catch (e) { c_graph = null; }
         if (c_graph === null) return;
         c_facade.API_saveMission('_general_', c_pending.graphId,

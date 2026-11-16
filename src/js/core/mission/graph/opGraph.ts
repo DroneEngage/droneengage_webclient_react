@@ -53,7 +53,7 @@
 import { PHASE1_EVENT_NAMES } from '../capabilities.stub';
 import { fn_missionIsSensor } from '../validate';
 import { fn_canonicalJson } from '../canonicalJson';
-import { fn_opHash } from '../packageHash';
+import { fn_runOpHash } from '../runOpHash';
 import type { Finding, VerifyCtx } from '../verify/types';
 import {
     fn_eventGraph, fn_eventLiveness, type EventStrength,
@@ -235,6 +235,12 @@ export interface OpGraph {
 /** verify context plus the findings the cycles read (LIV-003). */
 export interface OpGraphCtx extends VerifyCtx {
     findings?: Finding[];
+    /**
+     * MP-0437/D10 — the deploy's bound input values; the graph's
+     * op_hash resolves the run identity with them so it matches the
+     * hash the compiled packages carry.
+     */
+    inputs?: Record<string, unknown>;
 }
 
 /** node id of mission <mid> on <role>. */
@@ -754,9 +760,17 @@ export function fn_opGraph(p_op: Operation, p_packages?: Record<string, Package>
 
     return {
         schema: OPGRAPH_SCHEMA, gen: OPGRAPH_GEN,
-        op: p_op.op, op_hash: fn_opHash(p_op),
+        // MP-0437/D10 — the run identity; an op that cannot resolve
+        // (work in progress, unbound input) carries no run hash —
+        // '' can never false-match a package op_hash
+        op: p_op.op, op_hash: fn_graphOpHash(p_op, ctx.inputs),
         nodes, edges, events, cycles,
     };
+}
+
+/** the graph's op identity: the run hash, or '' when it cannot resolve. */
+function fn_graphOpHash(p_op: Operation, p_inputs?: Record<string, unknown>): string {
+    try { return fn_runOpHash(p_op, p_inputs); } catch (e) { return ''; }
 }
 
 /** canonical-JSON string of the graph — the stored/persisted form. */

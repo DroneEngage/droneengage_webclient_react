@@ -30,7 +30,8 @@ import { fn_wmCompute, fn_wmDiff, fn_wmDigestInput, fn_wmDetectionFromEvent,
          WM_MAX_DETECTIONS, WM_MAX_TOMBSTONES,
          WM_MERGE_MIN_M, WM_MIN_UNC_M } from '../core/mission/worldModel';
 import { fn_sha256Hex } from '../core/mission/sha256';
-import { fn_opHash } from '../core/mission/packageHash';
+import { fn_runOpHash } from '../core/mission/runOpHash';
+import { js_opStore } from '../core/mission/workspace/opStore';
 import { js_eventEmitter } from '../events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../events/js_eventList.js';
 import { js_operation } from '../plan/js_operation.js';
@@ -72,7 +73,9 @@ class CWorldModelStore {
             return;
         }
         let oh = '';
-        try { oh = fn_opHash(op); } catch (e) { oh = ''; }
+        // MP-0437/D10 — the run identity, same hash the packages carry
+        try { oh = fn_runOpHash(op, js_opStore.fn_getSnapshot().deploy?.inputs); }
+        catch (e) { oh = ''; }
         const decls = {};
         const serves_decls = {};
         const classes_decls = {};
