@@ -15,8 +15,10 @@
  * per sector and claim conflicts (two parties claiming one index).
  *
  * aid derivation is byte-identical to de_comm (sv_core.cpp):
- *   aid = sha256("<mid>|<mid>|<eid|0>").slice(0,16)
+ *   aid = sha256("<run>|<mid>|<mid>|<eid|0>").slice(0,16)
  * eid is the trigger envelope id; 'op.start'/'manual' triggers use '0'.
+ * The run id scopes the aid (D8): a second run of the same op gets fresh
+ * allocation states instead of the previous run's stale rows.
  * Envelopes arriving before their trigger is seen are buffered as
  * orphans and replayed when the trigger envelope arrives.
  */
@@ -81,8 +83,9 @@ class CAllocCoord {
         this.m_oh = '';
         /** trigger event name -> [{mid, spec}] of allocated templates. */
         this.m_templates = {};
-        /** aid -> {mid, spec} for non-event triggers (eid '0'). */
-        this.m_static_aids = {};
+        /** [{mid, spec, gen}] for non-event triggers (eid '0') - their
+         *  aid carries the run so it is derived lazily per envelope. */
+        this.m_static = [];
         /** aid -> allocation state. */
         this.m_allocs = {};
         /** aid -> envelopes seen before the aid was known. */
@@ -124,7 +127,7 @@ class CAllocCoord {
         if (oh !== this.m_oh) this.fn_reset();
         this.m_oh = oh;
         this.m_templates = {};
-        this.m_static_aids = {};
+        this.m_static = [];
         if (op === null || op === undefined) return;
         const missions = (op.missions !== null && typeof op.missions === 'object')
             ? op.missions : {};
@@ -137,7 +140,7 @@ class CAllocCoord {
                 const trig = fn_triggerEvent(m.trigger);
                 const gen = (m.gen !== null && typeof m.gen === 'object') ? m.gen : null;
                 if (trig === null) {
-                    this.m_static_aids[this.fn_aid(mid, '0')] = { mid, spec: m.allocate, gen };
+                    this.m_static.push({ mid, spec: m.allocate, gen });
                 } else {
                     (this.m_templates[trig] ??= []).push({ mid, spec: m.allocate, gen });
                 }
@@ -150,7 +153,7 @@ class CAllocCoord {
             if (st.timer !== null) clearTimeout(st.timer);
         }
         this.m_templates = {};
-        this.m_static_aids = {};
+        this.m_static = [];
         this.m_allocs = {};
         this.m_orphans = {};
         this.m_seen = new Set();
@@ -163,9 +166,9 @@ class CAllocCoord {
             ? ws.partyID : 'gcs';
     }
 
-    /** aid = first 16 hex of sha256("<mid>|<mid>|<eid>") - matches de_comm. */
-    fn_aid(p_mid, p_eid) {
-        return fn_sha256Hex(p_mid + '|' + p_mid + '|' + p_eid).slice(0, 16);
+    /** aid = first 16 hex of sha256("<run>|<mid>|<mid>|<eid>") - matches de_comm. */
+    fn_aid(p_run, p_mid, p_eid) {
+        return fn_sha256Hex(p_run + '|' + p_mid + '|' + p_mid + '|' + p_eid).slice(0, 16);
     }
 
     /* --------------------------------------------------------- intake */
@@ -213,7 +216,7 @@ class CAllocCoord {
      *  the vehicle's aid) and replay orphans that arrived first. */
     fn_begin(p_tm, p_env) {
         const eid = (typeof p_env.id === 'string' && p_env.id !== '') ? p_env.id : '0';
-        const aid = this.fn_aid(p_tm.mid, eid);
+        const aid = this.fn_aid(p_env.run, p_tm.mid, eid);
         let st = this.m_allocs[aid];
         if (st !== undefined) { st.event = p_env; return; }
         st = this.fn_create(aid, p_env.run, p_tm.mid, p_tm.spec, p_env, p_tm.gen);
@@ -291,9 +294,12 @@ class CAllocCoord {
         if (aid === '') return null;
         let st = this.m_allocs[aid];
         if (st !== undefined) return st;
-        const lazy = this.m_static_aids[aid];
-        if (lazy !== undefined) {
-            return this.fn_create(aid, p_env.run, lazy.mid, lazy.spec, null, lazy.gen);
+        // a non-event trigger's aid is run-scoped (D8) - derive it from
+        // this envelope's run and match against the static table
+        for (const lazy of this.m_static) {
+            if (this.fn_aid(p_env.run, lazy.mid, '0') === aid) {
+                return this.fn_create(aid, p_env.run, lazy.mid, lazy.spec, null, lazy.gen);
+            }
         }
         this.fn_orphan(p_env);
         return null;

@@ -111,7 +111,7 @@ beforeEach(() => {
 test('three bidders -> one prec:2 assign with three sectors after the window', async () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_bid(aid, 'u3', [30.0, 31.0]));
     fn_note(fn_bid(aid, 'u1', [30.0, 31.02]));
     fn_note(fn_bid(aid, 'u2', [30.02, 31.0]));
@@ -138,7 +138,7 @@ test('three bidders -> one prec:2 assign with three sectors after the window', a
 test('a bid before its trigger is buffered and joined when the trigger arrives', async () => {
     // compute the aid the trigger will produce, bid "early"
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_bid(aid, 'u1', [30.0, 31.0]));
     expect(js_allocCoord.fn_allocations().length).toBe(0);   // orphan
 
@@ -153,7 +153,7 @@ test('a bid before its trigger is buffered and joined when the trigger arrives',
 test('a vehicle-coordinator assign suppresses the GCS publish', async () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_bid(aid, 'u1', [30.0, 31.0]));
     fn_note(fn_env('sys.alloc.assign',
         { aid, prec: 1, coord: 'u1', bidset: ['u1'], bidset_hash: 'x',
@@ -171,7 +171,7 @@ test('coordination off: bids are still tracked but nothing is published', async 
     js_allocCoord.fn_setCoordinate(false);
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_bid(aid, 'u1', [30.0, 31.0]));
     fn_note(fn_bid(aid, 'u2', [30.02, 31.0]));
 
@@ -185,7 +185,7 @@ test('coordination off: bids are still tracked but nothing is published', async 
 test('two claims on one index surface as a conflict', () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_env('sys.alloc.claim', { aid, index: 0, party: 'u1', bidset_hash: 'h' }, { src: 'u1' }));
     fn_note(fn_env('sys.alloc.claim', { aid, index: 0, party: 'u2', bidset_hash: 'h' }, { src: 'u2' }));
 
@@ -199,7 +199,7 @@ test('two claims on one index surface as a conflict', () => {
 test('a release clears the claim for that index', () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_env('sys.alloc.claim', { aid, index: 0, party: 'u1', bidset_hash: 'h' }, { src: 'u1' }));
     fn_note(fn_env('sys.alloc.release', { aid, index: 0, party: 'u1' }, { src: 'u1' }));
 
@@ -231,7 +231,7 @@ function fn_progress(p_aid, p_party, p_index, p_done, p_total, p_over) {
 test('P4B-06 progress merges done lanes and reports the % complete', () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_claim(aid, 'u1', 0));
     fn_note(fn_progress(aid, 'u1', 0, ['lane0', 'lane1_a'], 4));
     fn_note(fn_progress(aid, 'u1', 0, ['lane2'], 4));
@@ -249,7 +249,7 @@ test('P4B-06 progress merges done lanes and reports the % complete', () => {
 test('P4B-06 the final progress message marks the sector complete', () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_claim(aid, 'u1', 0));
     fn_note(fn_progress(aid, 'u1', 0, ['lane0', 'lane1'], 2, { complete: true }));
 
@@ -262,7 +262,7 @@ test('P4B-06 the final progress message marks the sector complete', () => {
 test('P4B-06 a voluntary release keeps done lanes and orphans the sector', () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_claim(aid, 'u1', 0));
     fn_note(fn_progress(aid, 'u1', 0, ['lane0'], 4));
     fn_note(fn_env('sys.alloc.release',
@@ -280,7 +280,7 @@ test('P4B-06 a voluntary release keeps done lanes and orphans the sector', () =>
 test('P4B-06 a takeover claim after release is not a conflict and merges skip lanes', () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_claim(aid, 'u1', 0));
     fn_note(fn_env('sys.alloc.release',
         { aid, index: 0, party: 'u1', done: ['lane0'], reason: 'mission_end' },
@@ -299,7 +299,7 @@ test('P4B-06 a takeover claim after release is not a conflict and merges skip la
 test('P4B-06 a roster-lost owner orphans the sector; the next claim takes over', () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_claim(aid, 'u1', 0));
     fn_note(fn_progress(aid, 'u1', 0, ['lane0'], 3));
     c_roster['u1'] = { state: 'lost' };
@@ -320,7 +320,7 @@ test('P4B-06 a roster-lost owner orphans the sector; the next claim takes over',
 test('P4B-06 an alive owner again clears the orphan flag', () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_claim(aid, 'u1', 0));
     c_roster['u1'] = { state: 'lost' };
     expect(js_allocCoord.fn_allocations()[0].sectors[0].orphan).toBe(true);
@@ -332,7 +332,7 @@ test('P4B-06 an alive owner again clears the orphan flag', () => {
 test('P4B-06 a completed sector is never orphan even when the owner is lost', () => {
     const trigger = fn_env('found', { pos: [30.01, 31.01] });
     fn_note(trigger);
-    const aid = js_allocCoord.fn_aid('sweep', trigger.id);
+    const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
     fn_note(fn_claim(aid, 'u1', 0));
     fn_note(fn_progress(aid, 'u1', 0, ['lane0'], 1, { complete: true }));
     c_roster['u1'] = { state: 'lost' };
