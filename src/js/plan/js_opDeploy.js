@@ -444,18 +444,28 @@ class ClssOpDeploy {
                     message: cls.error ?? `role '${roleName}' has no bound vehicle` });
                 continue;
             }
-            // the role compiles against the first bound unit's capability
-            // registry (the fleet package is shared; same-class rule keeps
-            // the fleet homogeneous)
-            const firstUnit = js_session.fn_getAndruavUnitList()?.fn_getUnit(parties[0]);
-            const registry = (firstUnit?.m_Capabilities)
-                ? fn_registryFromUnitCaps(firstUnit.m_Capabilities, parties[0])
-                : fn_registryFromStub();
-            const res = compileOperation(c_resolvedOp, { role: roleName, vehicle: cls.cls },
-                { fleet: true, registry });
-            if (!res.ok || res.package === undefined) {
+            // every bound unit compiles against its own capability
+            // registry (MP-0441/D14): the fleet package is shared and the
+            // same-class rule keeps the fleet homogeneous, but a mixed
+            // fleet can still carry an action a later unit cannot run
+            const c_unitList = js_session.fn_getAndruavUnitList();
+            let res = null;
+            let c_allUnitsOk = true;
+            for (const party of parties) {
+                const unit = c_unitList?.fn_getUnit(party);
+                const registry = (unit?.m_Capabilities)
+                    ? fn_registryFromUnitCaps(unit.m_Capabilities, party)
+                    : fn_registryFromStub();
+                const c_unitRes = compileOperation(c_resolvedOp, { role: roleName, vehicle: cls.cls },
+                    { fleet: true, registry });
+                if (res === null) res = c_unitRes;
+                if (!c_unitRes.ok || c_unitRes.package === undefined) {
+                    c_allUnitsOk = false;
+                    out.errors.push(...c_unitRes.errors);
+                }
+            }
+            if (!c_allUnitsOk || res === null) {
                 out.ok = false;
-                out.errors.push(...res.errors);
                 continue;
             }
             const wire = fn_packageWire(res.package);
