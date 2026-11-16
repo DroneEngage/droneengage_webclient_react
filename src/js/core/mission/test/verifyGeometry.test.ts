@@ -9,7 +9,7 @@
  */
 
 import {
-    fn_verifyOperation, fn_verifyPackage,
+    fn_verifyOperation, fn_verifyPackage, fn_deployVerdict,
 } from '../verify/index';
 import {
     fn_missionItems, fn_sampleLeg, fn_ptSegDistXy, fn_segSegDistXy,
@@ -569,5 +569,65 @@ describe('TASK-P5-04 GEO rules', () => {
         // count warns (3 reserved + max_n 6 > count 8)
         expect(RULE(geo, 'GEO-007')).toHaveLength(1);
         expect(RULE(geo, 'GEO-LAYERS')).toHaveLength(1);
+    });
+});
+
+
+/* ------------------------------------------------------------------ *
+ *  MP-0428 (D1) — '@name' positions reach the geometry rules          *
+ * ------------------------------------------------------------------ */
+
+describe('MP-0428 D1 — place-referenced positions are checked', () => {
+
+    // a keep-inside circle around [30.05,31.05]; 'pad' is bound far
+    // outside it — the authored step carries only the ref
+    const fn_placedOp = (): Operation => fn_op({
+        places: {
+            pad: { type: 'point', hint: 'staging', pos: [30.0, 31.0, 40] },
+            gap: { type: 'point' },                       // unbound
+        },
+        fences: [{
+            id: 'keep', shape: 'circle', keep: 'inside', hard: true,
+            center: [30.05, 31.05], radius_m: 200,
+        }],
+        missions: {
+            solo: {
+                main: {
+                    trigger: 'op.start', end: 'hold',
+                    steps: [
+                        { id: 't', nav: 'takeoff', alt: 40, pos: [30.05, 31.05] },
+                        { id: 'w', nav: 'wp', pos: '@pad' },
+                        { id: 'g', nav: 'wp', pos: '@gap' },
+                    ],
+                },
+            },
+        },
+    });
+
+    test("a step at '@name' outside a keep-inside fence gives a GEO-001 error", () => {
+        const findings = fn_verifyOperation(fn_placedOp());
+        const g1 = RULE(findings, 'GEO-001').filter((f) => f.sev === 'error');
+        expect(g1.some((f) => f.where?.step === 'w')).toBe(true);
+        // the finding path is the authored step's pos, not a resolved copy
+        expect(g1.some((f) => f.path === 'missions.solo.main.steps[1].pos')).toBe(true);
+    });
+
+    test("the leg to the resolved position crosses the fence (GEO-002)", () => {
+        const findings = fn_verifyOperation(fn_placedOp());
+        const g2 = RULE(findings, 'GEO-002').filter((f) => f.sev === 'error');
+        expect(g2.length).toBeGreaterThan(0);
+    });
+
+    test('the deploy gate blocks the operation', () => {
+        const findings = fn_verifyOperation(fn_placedOp());
+        const verdict = fn_deployVerdict(findings, new Set());
+        expect(verdict.ok).toBe(false);
+        expect(verdict.errors.some((e) => e.message.startsWith('GEO-001'))).toBe(true);
+    });
+
+    test('an unbound place ref stays silent for GEO - PLC owns it', () => {
+        const findings = fn_verifyOperation(fn_placedOp());
+        const g1 = RULE(findings, 'GEO-001').filter((f) => f.where?.step === 'g');
+        expect(g1).toHaveLength(0);
     });
 });

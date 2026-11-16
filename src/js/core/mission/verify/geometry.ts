@@ -53,6 +53,7 @@ import {
     fn_segmentsCrossXy, type LatLng, type Xy,
 } from '../geo/geoCore';
 import { fn_expandPatternStep, fn_stepPos } from '../patterns/expandPatterns';
+import { fn_resolvePlaces } from '../places/resolve';
 import { fn_verifyGeoLayers } from './geoLayers';
 import { fn_registerRule } from './registry';
 import type {
@@ -497,6 +498,33 @@ function fn_fenceEdgeDist(p_f: OpFence, p_p: LatLng): number | null {
 }
 
 /* ------------------------------------------------------------------ *
+ *  D1 (MP-0428) — the rules see the place-resolved doc                *
+ * ------------------------------------------------------------------ */
+
+/**
+ * A step position given as '@name' has no coordinates in the authored
+ * doc, so every check below skipped it — a far keep-inside fence saw
+ * nothing. The rules run on the compiler's own place-resolved copy
+ * (fn_resolvePlaces); step indices are unchanged, so every finding path
+ * still points at the authored step that carries the ref. Refs that do
+ * not resolve stay strings and are skipped exactly like a missing pos —
+ * the validator/PLC findings own them. One resolution per validated
+ * document (WeakMap) keeps the rules on a single copy.
+ */
+const G_RESOLVED = new WeakMap<Operation, Operation>();
+function fn_geoDoc(p_input: unknown): Operation {
+    const op = p_input as Operation;
+    if (op.places === undefined || op.places === null
+        || Object.keys(op.places).length === 0) return op;
+    const cached = G_RESOLVED.get(op);
+    if (cached !== undefined) return cached;
+    const resolved = fn_resolvePlaces(op).op ?? op;
+    G_RESOLVED.set(op, resolved);
+    return resolved;
+}
+
+
+/* ------------------------------------------------------------------ *
  *  The rules                                                          *
  * ------------------------------------------------------------------ */
 
@@ -506,7 +534,7 @@ fn_registerRule({
     title: 'positioned item inside area and fences',
     level: 'op',
     run(input, ctx, emit) {
-        const op = input as Operation;
+        const op = fn_geoDoc(input);
         const area = (Array.isArray(op.area) && op.area.length >= 3)
             ? fn_polyToEnu(op.area as LatLng[]) : null;
         const hasFences = (ctx.fences ?? op.fences ?? []).length > 0;
@@ -543,7 +571,7 @@ fn_registerRule({
     title: 'legs stay inside area / fences',
     level: 'op',
     run(input, ctx, emit) {
-        const op = input as Operation;
+        const op = fn_geoDoc(input);
         const area = (Array.isArray(op.area) && op.area.length >= 3)
             ? fn_polyToEnu(op.area as LatLng[]) : null;
         const hasFences = (ctx.fences ?? op.fences ?? []).length > 0;
@@ -590,7 +618,7 @@ fn_registerRule({
     title: 'AGL vs DEM terrain (min_agl_m)',
     level: 'op',
     run(input, ctx, emit) {
-        const op = input as Operation;
+        const op = fn_geoDoc(input);
         const dem = ctx.dem;
         if (dem === undefined) return;   // GEO-000 reports "terrain not checked"
         const minAgl = fn_param(op, 'min_agl_m', MIN_AGL_M_DEFAULT);
@@ -739,7 +767,7 @@ fn_registerRule({
     title: 'static flight paths of different roles too close',
     level: 'op',
     run(input, ctx, emit) {
-        const op = input as Operation;
+        const op = fn_geoDoc(input);
         const hsep = fn_param(op, 'min_hsep_m', MIN_HSEP_M_DEFAULT);
         const vsep = fn_param(op, 'min_vsep_m', MIN_VSEP_M_DEFAULT);
 
@@ -907,7 +935,7 @@ fn_registerRule({
     title: 'hold radius smaller than the fence-edge distance',
     level: 'op',
     run(input, ctx, emit) {
-        const op = input as Operation;
+        const op = fn_geoDoc(input);
         const hasFences = (ctx.fences ?? op.fences ?? []).length > 0;
         const hasArea = Array.isArray(op.area) && op.area.length >= 3;
         if (!hasFences && !hasArea) return;
@@ -955,7 +983,7 @@ fn_registerRule({
     title: 'static unit position unknown at plan time',
     level: 'op',
     run(input, ctx, emit) {
-        const op = input as Operation;
+        const op = fn_geoDoc(input);
         for (const [name, role] of Object.entries(op.roles ?? {})) {
             if (role === null || typeof role !== 'object' || role.vehicle !== 'static') continue;
             emit({
@@ -988,7 +1016,7 @@ fn_registerRule({
     level: 'op',
     run(input, ctx, emit) {
         if (ctx.dem !== undefined) return;
-        const op = input as Operation;
+        const op = fn_geoDoc(input);
         // only meaningful when something could fly — an all-static op
         // has no terrain to clear
         const flies = Object.values(op.roles ?? {}).some(
