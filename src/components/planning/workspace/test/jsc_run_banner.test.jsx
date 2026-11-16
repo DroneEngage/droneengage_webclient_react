@@ -15,6 +15,7 @@ import { js_runStore } from '../../../../js/fleet/js_runStore.js';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_operation } from '../../../../js/plan/js_operation.js';
 import { fn_opHash } from '../../../../js/core/mission/packageHash';
+import { fn_runOpHash } from '../../../../js/core/mission/runOpHash';
 
 jest.mock('../../../../js/app/js_main.js', () => ({
     fn_do_modal_alert: jest.fn(),
@@ -108,5 +109,41 @@ describe('ClssRunBanner — the op_hash chip (SG-03)', () => {
         act(() => { js_operation.fn_loadFromText(JSON.stringify(c_other), 't.deop'); });
         act(() => { root.render(<ClssRunBanner p_run={c_run} />); });
         expect(view.querySelector('[data-role="run-ophash-mismatch"]')).not.toBeNull();
+    });
+});
+
+const OP_PLACES = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'banner_places',
+    places: { pad: { type: 'point', hint: 'home', pos: [30.0444, 31.2357, 30] } },
+    inputs: { strobe: { kind: 'gpio.output', role: 'solo', why: 'strobe pin', default: 'strobe_light' } },
+    roles: { solo: { count: 1, vehicle: 'copter' } },
+    missions: {
+        solo: {
+            main: {
+                trigger: 'manual', end: 'hold',
+                steps: [{ id: 'w', nav: 'wp', pos: '@pad' }],
+            },
+            warn: {
+                trigger: 'manual', end: 'hold',
+                steps: [{ id: 'f', do: 'gpio.write', with: { pin: '$input.strobe', value: 1 } }],
+            },
+        },
+    },
+};
+
+describe('ClssRunBanner — an op with places and inputs (MP-0437 D10)', () => {
+    test('the run hash equals the package op_hash -> no false mismatch chip', () => {
+        const c_hash = fn_runOpHash(OP_PLACES);
+        // the authored-doc hash is a different identity for this op
+        expect(fn_opHash(OP_PLACES)).not.toBe(c_hash);
+        const c_run = fn_seedRun(c_hash, 'banner_places');
+        const { view, root } = renderBanner(c_run);
+        let c_lr = null; act(() => { c_lr = js_operation.fn_loadFromText(JSON.stringify(OP_PLACES), 't.deop'); });
+        expect(c_lr.ok).toBe(true);
+        act(() => { root.render(<ClssRunBanner p_run={c_run} />); });
+        expect(view.querySelector('[data-role="run-ophash-short"]')).not.toBeNull();
+        expect(view.querySelector('[data-role="run-ophash-mismatch"]')).toBeNull();
     });
 });

@@ -237,7 +237,14 @@ export class ClssDeployWizard extends React.Component {
         const c_next = { ...(c_deploy?.inputs ?? {}) };
         if (p_value === '') delete c_next[p_name];
         else c_next[p_name] = p_value;
-        js_opDeploy.fn_setDeploy({ inputs: c_next });
+        // the run identity depends on the inputs: refresh opHash in the same patch
+        const c_op = js_opStore.fn_getSnapshot()?.op;
+        const c_patch = { inputs: c_next };
+        if (c_op) {
+            const c_h = js_opDeploy.fn_safeOpHash(c_op, c_next);
+            if (c_h !== '') c_patch.opHash = c_h;
+        }
+        js_opDeploy.fn_setDeploy(c_patch);
     }
 
     fn_onBack() {

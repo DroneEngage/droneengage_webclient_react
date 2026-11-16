@@ -195,8 +195,8 @@ class ClssOpDeploy {
     /** the run identity (MP-0437/D10): the hash the packages carry —
      *  authored doc plus the deploy's bound input values. A hashing
      *  hiccup must never break deploy state. */
-    fn_safeOpHash(p_op) {
-        try { return fn_runOpHash(p_op, this.fn_deploy()?.inputs); } catch (e) { return ''; }
+    fn_safeOpHash(p_op, p_inputs) {
+        try { return fn_runOpHash(p_op, p_inputs ?? this.fn_deploy()?.inputs); } catch (e) { return ''; }
     }
 
     // ------------------------------------------------------------ vehicles
@@ -1186,13 +1186,16 @@ class ClssOpDeploy {
             const c_state = js_opStore.fn_getSnapshot();
             const c_op = c_state.op;
             if (c_op === null) return false;
-            const c_opHash = this.fn_safeOpHash(c_op);
+            // the record's own inputs give the run identity: after a
+            // reload the store inputs are empty (MP-0437 review)
+            const c_rawW = window.sessionStorage?.getItem(C_WIZARD_KEY);
+            const c_hasRec = typeof c_rawW === 'string' && c_rawW !== '';
+            const c_rec = c_hasRec ? JSON.parse(c_rawW) : null;
+            const c_wiz = c_hasRec ? fn_deployRestore(c_rec) : null;
+            const c_opHash = this.fn_safeOpHash(c_op, c_wiz?.inputs);
             if (c_opHash === '') return false;
 
-            const c_rawW = window.sessionStorage?.getItem(C_WIZARD_KEY);
-            if (typeof c_rawW === 'string' && c_rawW !== '') {
-                const c_rec = JSON.parse(c_rawW);
-                const c_wiz = fn_deployRestore(c_rec);
+            if (c_hasRec) {
                 if (c_wiz.opHash === c_opHash) {
                     const c_binding = fn_deploySanitizeBinding(c_rec.binding);
                     this.fn_setDeploy({ binding: c_binding, ...c_wiz });
