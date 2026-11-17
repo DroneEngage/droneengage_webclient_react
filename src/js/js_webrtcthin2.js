@@ -388,14 +388,21 @@ class AndruavStream {
     if (talk && dialConfig.localStream && talk.localStream !== dialConfig.localStream) {
       const previousStream = talk.localStream;
       talk.localStream = dialConfig.localStream;
+      let needsRenegotiation = false;
       talk.localStream.getTracks().forEach((track) => {
         const sender = talk.pc.getSenders().find((s) => s.track && s.track.kind === track.kind);
         if (sender) {
           sender.replaceTrack(track);
         } else {
           talk.pc.addTrack(track, talk.localStream);
+          needsRenegotiation = true;
         }
       });
+      // DE-0198: addTrack on a connected call adds a new m-line/sender, so the
+      // remote side only gets the audio after a new offer/answer round.
+      if (needsRenegotiation) {
+        this.renegotiate(talk);
+      }
       if (previousStream) {
         previousStream.getTracks().forEach((track) => track.stop());
       }
@@ -587,6 +594,23 @@ class AndruavStream {
       if (sdpType === "offer") {
         await this.createAnswer(pc, talk);
       }
+    } catch (e) {
+      this.debugError(e);
+      talk.onError(talk, e);
+    }
+  }
+
+  /**
+   * DE-0198: sends a new SDP offer on a connected call after a track was added.
+   * The answer is applied by addSdpOffer (the one-answer guard is reset here).
+   * @param {CTalk} talk - The CTalk instance.
+   */
+  async renegotiate(talk) {
+    try {
+      talk.answer = false;
+      const offer = await talk.pc.createOffer();
+      await talk.pc.setLocalDescription(offer);
+      this.transmit(talk.number, talk.targetVideoTrack, talk.pc.localDescription);
     } catch (e) {
       this.debugError(e);
       talk.onError(talk, e);
