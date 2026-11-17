@@ -357,6 +357,18 @@ class AndruavStream {
     const isLive = talk && talk.status === "connected" && !talk.isClosed;
     if (talk && !isLive) {
       talk.setStatus("cancelled");
+      // DE-0176: a stale talk can still hold a remote audio element (mic
+      // channel) or a local mic capture (spk channel) - closeConversation()
+      // is not reached here, so release both before dropping the entry.
+      if (talk.audioElement) {
+        talk.audioElement.pause();
+        talk.audioElement.srcObject = null;
+        talk.audioElement = null;
+      }
+      if (talk.localStream) {
+        talk.localStream.getTracks().forEach((track) => track.stop());
+        talk.localStream = null;
+      }
       try {
         talk.pc.close();
       } catch (ex) {
