@@ -339,3 +339,17 @@ test('P4B-06 a completed sector is never orphan even when the owner is lost', ()
 
     expect(js_allocCoord.fn_allocations()[0].sectors[0].orphan).toBe(false);
 });
+
+/**
+ * DE-0183 — a runless envelope must derive the same aid the C++ twin
+ * derives for an empty run (sha256("|mid|mid|eid")[:16]), not hash the
+ * text "undefined".
+ */
+test('a runless envelope derives the C++ empty-run aid', () => {
+    const c_expected = require('../../core/mission/sha256').fn_sha256Hex('|m1|m1|0').slice(0, 16);
+    js_allocCoord.m_allocs = {};   // earlier suites fill the states map to the cap
+    js_allocCoord.fn_begin({ mid: 'm1', spec: {}, gen: null }, { run: undefined });
+    expect(js_allocCoord.m_allocs[c_expected]).toBeDefined();
+    expect(js_allocCoord.m_allocs[c_expected].aid).toBe(c_expected);
+    delete js_allocCoord.m_allocs[c_expected];
+});

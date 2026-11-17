@@ -219,10 +219,13 @@ class CAllocCoord {
      *  the vehicle's aid) and replay orphans that arrived first. */
     fn_begin(p_tm, p_env) {
         const eid = (typeof p_env.id === 'string' && p_env.id !== '') ? p_env.id : '0';
-        const aid = this.fn_aid(p_env.run, p_tm.mid, eid);
+        // DE-0183: a missing run hashes as "" like the C++ twin's empty
+        // string - "undefined" in the concat produced a different aid
+        const run = (typeof p_env.run === 'string') ? p_env.run : '';
+        const aid = this.fn_aid(run, p_tm.mid, eid);
         let st = this.m_allocs[aid];
         if (st !== undefined) { st.event = p_env; return; }
-        st = this.fn_create(aid, p_env.run, p_tm.mid, p_tm.spec, p_env, p_tm.gen);
+        st = this.fn_create(aid, run, p_tm.mid, p_tm.spec, p_env, p_tm.gen);
         if (st === null) return;
         const orphans = this.m_orphans[aid];
         if (orphans !== undefined) {
@@ -299,9 +302,10 @@ class CAllocCoord {
         if (st !== undefined) return st;
         // a non-event trigger's aid is run-scoped (D8) - derive it from
         // this envelope's run and match against the static table
+        const run = (typeof p_env.run === 'string') ? p_env.run : '';
         for (const lazy of this.m_static) {
-            if (this.fn_aid(p_env.run, lazy.mid, '0') === aid) {
-                return this.fn_create(aid, p_env.run, lazy.mid, lazy.spec, null, lazy.gen);
+            if (this.fn_aid(run, lazy.mid, '0') === aid) {
+                return this.fn_create(aid, run, lazy.mid, lazy.spec, null, lazy.gen);
             }
         }
         this.fn_orphan(p_env);
