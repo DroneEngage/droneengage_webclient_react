@@ -1403,12 +1403,15 @@ the `end` rule, the `peer_lost` handler, or a reference to a fleet-produced
 | has `fleet` | `de.package/2.2` |
 | has `templates` | `de.package/2.3` |
 | has `fleet.event_target_classes` | `de.package/2.4` |
+| a sensor mission has a `perceive` step | `de.package/2.5` |
+| a sensor mission has a `track` step | `de.package/2.6` |
 
 `2.2` **iff** `fleet` exists — sensor + fleet is still `2.2`, never a new
 version. `2.3` adds generated-mission templates, `2.4` adds the B4-02
-accepted-label map — each bumps only when the feature is present, and an
-old de_comm's exact-match check rejects a newer schema rather than
-half-running an op it cannot read.
+accepted-label map, `2.5` adds the sensor `perceive` step (MP-0215) and
+`2.6` adds the sensor `track` step (MP-0217) — each bumps only when the
+feature is present, and an old de_comm's exact-match check rejects a
+newer schema rather than half-running an op it cannot read.
 
 ### Manifest rows for conditions
 
