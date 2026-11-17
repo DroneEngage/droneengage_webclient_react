@@ -366,6 +366,29 @@ class AndruavStream {
       talk = null;
     }
 
+    // DE-0175: a join on an already connected talk skips the `!talk` block
+    // below, so a fresh localStream (a second push-to-talk press on a live
+    // spk call) was never added to the connection or stored - the capture
+    // kept running after release and the mic light stayed on. Attach the
+    // new tracks to the existing senders (replaceTrack needs no
+    // renegotiation), store the stream so closeConversation stops it on
+    // release, and stop the previous capture so one mic stays live.
+    if (talk && dialConfig.localStream && talk.localStream !== dialConfig.localStream) {
+      const previousStream = talk.localStream;
+      talk.localStream = dialConfig.localStream;
+      talk.localStream.getTracks().forEach((track) => {
+        const sender = talk.pc.getSenders().find((s) => s.track && s.track.kind === track.kind);
+        if (sender) {
+          sender.replaceTrack(track);
+        } else {
+          talk.pc.addTrack(track, talk.localStream);
+        }
+      });
+      if (previousStream) {
+        previousStream.getTracks().forEach((track) => track.stop());
+      }
+    }
+
     if (!talk) {
       talk = this.getConversation(dialConfig.number, dialConfig.targetVideoTrack);
 
