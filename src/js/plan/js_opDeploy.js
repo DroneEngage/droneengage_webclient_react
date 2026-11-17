@@ -1163,6 +1163,13 @@ class ClssOpDeploy {
         try {
             const data = {
                 binding: c_deploy.binding,
+                // a full restart loses the wizard record AND the store
+                // inputs; the blob must carry the run's inputs or the
+                // restore hash is made from empty inputs and never
+                // matches a session that ran with non-default values
+                ...(c_deploy.inputs !== undefined
+                    && Object.keys(c_deploy.inputs).length > 0
+                        ? { inputs: c_deploy.inputs } : {}),
                 // P4F-04 — grants are never persisted; a restored unit's
                 // grant state comes back from the unit's replies only.
                 session: this.m_session ? fn_sanitizeSession(this.m_session.fn_data()) : null,
@@ -1192,11 +1199,14 @@ class ClssOpDeploy {
             const c_hasRec = typeof c_rawW === 'string' && c_rawW !== '';
             const c_rec = c_hasRec ? JSON.parse(c_rawW) : null;
             const c_wiz = c_hasRec ? fn_deployRestore(c_rec) : null;
-            const c_opHash = this.fn_safeOpHash(c_op, c_wiz?.inputs);
-            if (c_opHash === '') return false;
 
             if (c_hasRec) {
-                if (c_wiz.opHash === c_opHash) {
+                const c_opHash = this.fn_safeOpHash(c_op, c_wiz?.inputs);
+                // an unhashable or non-matching record does not end the
+                // restore — fn_persist writes an (empty) record on every
+                // deploy change, so a stale/initial record is normal and
+                // the legacy blob below is the browser-restart source
+                if (c_opHash !== '' && c_wiz.opHash === c_opHash) {
                     const c_binding = fn_deploySanitizeBinding(c_rec.binding);
                     this.fn_setDeploy({ binding: c_binding, ...c_wiz });
                     this.m_archived = c_rec.archived === true;
@@ -1247,6 +1257,12 @@ class ClssOpDeploy {
             if (c_rawL === null) return false;
             const data = JSON.parse(c_rawL);
             const c_binding = fn_deploySanitizeBinding(data.binding);
+            // the blob's own inputs give the run identity after a browser
+            // restart — hashing with the empty store inputs loses every
+            // session that ran with non-default values, and an input with
+            // no authored default throws instead of matching
+            const c_opHash = this.fn_safeOpHash(c_op, data.inputs);
+            if (c_opHash === '') return false;
             if (data.session !== null && typeof data.session === 'object') {
                 const c_sess = data.session;
                 if (c_sess.opHash === c_opHash) {
@@ -1264,6 +1280,10 @@ class ClssOpDeploy {
                         step: this.m_session.fn_allStarted() ? 'run' : 'prepare',
                         run: c_sess.run ?? '',
                         opHash: c_opHash, tStart: c_sess.tStart ?? 0,
+                        // keep the run's inputs on the deploy record —
+                        // without them the next fn_persist writes a blob
+                        // the NEXT restart cannot match
+                        ...(data.inputs !== undefined ? { inputs: data.inputs } : {}),
                     });
                     this.fn_armTimer();
                     this.fn_sendStatus();

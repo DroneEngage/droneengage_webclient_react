@@ -51,3 +51,41 @@ test('a record with a picked input restores after a reload (empty store inputs)'
     expect(c_d.binding).toEqual({ solo: ['u1'] });
     expect(c_d.inputs).toEqual(c_inputs);
 });
+
+const PERSIST = 'de_op_deploy_v1';
+
+/**
+ * DE-0196 — the legacy localStorage blob restores a run that used a
+ * non-default input after a FULL browser restart (no wizard record).
+ * Before the fix fn_restore hashed with the empty store inputs: the
+ * opHash never matched, and a no-default input threw -> false.
+ */
+test('legacy blob with a picked input restores after a browser restart', () => {
+    const c_inputs = { strobe: 'aux_light' };
+    const c_hash = fn_runOpHash(OP, c_inputs);
+    // browser restart: sessionStorage is empty, only the blob survives
+    window.localStorage.setItem(PERSIST, JSON.stringify({
+        binding: { solo: ['u1'] },
+        inputs: c_inputs,
+        session: {
+            op: OP.op, opHash: c_hash, run: 'r1',
+            binding: { solo: ['u1'] }, packages: {},
+            units: [{ party: 'u1', role: 'solo', phase: 'started', armed: false }],
+            tStart: 999,
+        },
+    }));
+    js_opStore.fn_dispatch({ type: 'load', op: OP });
+    expect(js_opDeploy.fn_restore()).toBe(true);
+    const c_d = js_opStore.fn_getSnapshot().deploy;
+    expect(c_d.opHash).toBe(c_hash);
+    expect(c_d.step).toBe('run');
+});
+
+test('fn_persist stores the deploy inputs in the localStorage blob', () => {
+    const c_inputs = { strobe: 'aux_light' };
+    js_opStore.fn_dispatch({ type: 'load', op: OP });
+    js_opDeploy.fn_setDeploy({ inputs: c_inputs });
+    js_opDeploy.fn_persist();
+    const data = JSON.parse(window.localStorage.getItem(PERSIST));
+    expect(data.inputs).toEqual(c_inputs);
+});
