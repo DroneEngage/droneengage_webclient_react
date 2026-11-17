@@ -339,6 +339,46 @@ describe('P4F-04 launch grants — reducer', () => {
     });
 });
 
+describe('D4/DE-0193 — failsafe warn fold', () => {
+    it('a ready reply with fs and no warn clears the old warn list', () => {
+        const s = mkSession([{ party: 'U1', role: 'r' }]);
+        s.fn_noteReply('U1', { a: 'ready', run: 'run-1', fs: { gcs: 1 }, warn: ['old'] });
+        expect(s.fn_unit('U1')?.fsWarn).toEqual(['old']);
+        s.fn_noteReply('U1', { a: 'ready', run: 'run-1', fs: { gcs: 0 } });
+        expect(s.fn_unit('U1')?.fs?.gcs).toBe(0);
+        expect(s.fn_unit('U1')?.fsWarn).toBeUndefined();
+    });
+
+    it('status.launch with fs and no warn clears the old warn list', () => {
+        const s = mkSession([{ party: 'U1', role: 'r' }]);
+        s.fn_noteReply('U1', {
+            a: 'status', run: 'run-1', st: 'READY',
+            launch: { fs: { gcs: 1 }, warn: ['stale'] },
+        });
+        expect(s.fn_unit('U1')?.fsWarn).toEqual(['stale']);
+        // the next report has fs but no warn - the old list must not linger
+        s.fn_noteReply('U1', {
+            a: 'status', run: 'run-1', st: 'READY',
+            launch: { fs: { gcs: 1 } },
+        });
+        expect(s.fn_unit('U1')?.fs?.gcs).toBe(1);
+        expect(s.fn_unit('U1')?.fsWarn).toBeUndefined();
+    });
+
+    it('a launch block without fs or warn leaves the warn list alone', () => {
+        const s = mkSession([{ party: 'U1', role: 'r' }]);
+        s.fn_noteReply('U1', {
+            a: 'status', run: 'run-1', st: 'READY',
+            launch: { fs: { gcs: 1 }, warn: ['keep'] },
+        });
+        s.fn_noteReply('U1', {
+            a: 'status', run: 'run-1', st: 'READY',
+            launch: { grant: 'none' },
+        });
+        expect(s.fn_unit('U1')?.fsWarn).toEqual(['keep']);
+    });
+});
+
 describe('P4F-04 launch grants — never stored', () => {
     it('fn_sanitizeSession strips grant state; the live data keeps it', () => {
         const s = mkSession([{ party: 'U1', role: 'amb' }]);

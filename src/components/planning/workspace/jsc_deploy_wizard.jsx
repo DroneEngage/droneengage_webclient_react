@@ -818,11 +818,11 @@ export class ClssDeployWizard extends React.Component {
                 <strong>{fn_T('prepareTitle', 'Prepare')}</strong>
                 {this.fn_renderPackages(c_session)}
                 {this.fn_renderMatrix(c_session)}
-                {c_session !== null && !c_gates.allReady && c_blockers.length > 0 && (
+                {c_session !== null && (!c_gates.allReady || c_gates.fsFlagged) && c_blockers.length > 0 && (
                     <div className="alert alert-warning py-1 small" data-role="prepare-blockers">
                         {c_blockers.map((b, i) => (<div key={i}>{b}</div>))}
                     </div>)}
-                {c_gates.allReady && (
+                {c_gates.allReady && !c_gates.fsFlagged && (
                     <div className="alert alert-success py-1 small" data-role="prepare-ready">
                         {fn_T('allReady', 'all vehicles READY — continue to START')}
                         {js_opDeploy.m_archived === true && ` · ${fn_T('archived', 'archived')}`}

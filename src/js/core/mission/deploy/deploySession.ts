@@ -200,11 +200,14 @@ export class CDeploySession {
         if (l !== null && typeof l === 'object') {
             const ls = l as { grant?: string; id?: string; why?: string; left_s?: number; uses_left?: number;
                               fs?: unknown; warn?: unknown };
-            // D4 — the launch block carries the FC failsafe report
+            // D4 — the launch block carries the FC failsafe report.
+            // DE-0193 — when fs is present warn is authoritative:
+            // de_mavlink omits it when empty, so an absent warn clears
+            // the old list instead of keeping a stale one.
             const fs = fn_deployFs(ls.fs);
             if (fs !== undefined) u.fs = fs;
             const warn = fn_stringArray(ls.warn);
-            if (warn !== undefined) u.fsWarn = warn;
+            if (warn !== undefined || fs !== undefined) u.fsWarn = warn;
             if (typeof ls.grant === 'string') {
                 if (ls.grant === 'none') {
                     u.grant = undefined;
