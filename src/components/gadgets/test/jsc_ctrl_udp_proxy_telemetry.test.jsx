@@ -11,19 +11,29 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../js/i18n.js';
 import ClssCtrlUDPPoxyTelemetry from '../jsc_ctrl_udp_proxy_telemetry.jsx';
+import { AndruavClientFacade } from '../../../js/protocol/server_comm/js_andruav_facade.js';
 
 // the control reads unit fields off the unit object and re-renders via
 // subscribeUnitField — the store is stubbed, fixtures set the fields on
 // the unit directly
 jest.mock('../../../js/store/unitStore.js', () => ({
     subscribeUnitField: () => () => {},
+    notifyUnitFieldChanged: () => {},
 }));
 jest.mock('../../../js/hooks/useEventSubscription.js', () => ({
     useEventSubscription: () => {},
 }));
 
-// the 9021 send would reach js_andruav_ws — capture it at the facade
+// DE-0062: the real facade is under test - js_andruav_ws spins up its
+// singleton at module load, so stub the two send entry points
+jest.mock('../../../js/protocol/server_comm/js_andruav_ws.js', () => ({
+    AndruavClientWS: { API_sendCMD: jest.fn(), _API_sendSYSCMD: jest.fn() },
+}));
+
+// the 9021 send would reach js_andruav_ws — capture it at the facade.
+// fn_getAndruavUnitList feeds the REAL facade's fn_onUdpProxyPeer (DE-0062)
 const mock_sent = [];
+const mock_units = {};
 jest.mock('../../../js/state/session.js', () => ({
     fn_getAndruavFacade: () => ({
         API_udpProxyPeerRequest: (unit, act, extra) => mock_sent.push({ unit, act, extra }),
@@ -31,6 +41,9 @@ jest.mock('../../../js/state/session.js', () => ({
         API_adjustTelemetryDataRate: () => {},
         API_pauseTelemetry: () => {},
         API_resumeTelemetry: () => {},
+    }),
+    fn_getAndruavUnitList: () => ({
+        fn_getUnit: (pid) => mock_units[pid],
     }),
 }));
 
@@ -75,6 +88,7 @@ function fn_render(p_unit) {
 
 beforeEach(() => {
     mock_sent.length = 0;
+    for (const k of Object.keys(mock_units)) delete mock_units[k];
     mock_can_control = true;
     mock_reject_longer = 600;
     document.body.innerHTML = '';
@@ -179,6 +193,48 @@ test('a refused reply shows a visible message', () => {
     const err = container.querySelector('#udpproxy_gcs_error');
     expect(err).not.toBeNull();
     expect(err.textContent).toContain('relay_unavailable');
+});
+
+// --- DE-0062: the real facade clears the badge ------------------------
+// These feed the real fn_onUdpProxyPeer (js_andruav_facade.js:927): a
+// switched push clears the waiting attempt, and a reply carrying the
+// pinned row resets it - the badge must be gone in both cases.
+
+test('a switched push through fn_onUdpProxyPeer clears the waiting badge', () => {
+    const { container, root, unit } = fn_with_attempt();
+    expect(container.querySelector('#udpproxy_gcs_attempt')).not.toBeNull();
+    mock_units['unit1'] = unit;
+    act(() => {
+        AndruavClientFacade.fn_onUdpProxyPeer({
+            tg_unit: 'unit1', act: 'switched',
+            from_ip: '10.5.5.5', from_port: 14550, reason: 'approved',
+        });
+    });
+    expect(unit.m_Telemetry.m_udpProxy_gcs_attempt).toBeNull();
+    act(() => {
+        root.render(<ClssCtrlUDPPoxyTelemetry p_unit={unit} />);
+    });
+    expect(container.querySelector('#udpproxy_gcs_attempt')).toBeNull();
+    // the new holder became the visible pin
+    expect(container.querySelector('#udpproxy_gcs_pinned').textContent).toContain('10.5.5.5');
+});
+
+test('a reply with pinned data through fn_onUdpProxyPeer resets the waiting badge', () => {
+    const { container, root, unit } = fn_with_attempt();
+    expect(container.querySelector('#udpproxy_gcs_attempt')).not.toBeNull();
+    mock_units['unit1'] = unit;
+    act(() => {
+        AndruavClientFacade.fn_onUdpProxyPeer({
+            tg_unit: 'unit1',
+            pinned: { gcs: { ip: '10.6.6.6', port: 14550 } },
+        });
+    });
+    expect(unit.m_Telemetry.m_udpProxy_gcs_attempt).toBeNull();
+    act(() => {
+        root.render(<ClssCtrlUDPPoxyTelemetry p_unit={unit} />);
+    });
+    expect(container.querySelector('#udpproxy_gcs_attempt')).toBeNull();
+    expect(container.querySelector('#udpproxy_gcs_pinned').textContent).toContain('10.6.6.6');
 });
 
 // --- GL-0113: auto-switch notice, Kick, Change port -------------------
