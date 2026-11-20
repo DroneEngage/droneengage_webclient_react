@@ -388,24 +388,35 @@ class AndruavStream {
     if (talk && dialConfig.localStream && talk.localStream !== dialConfig.localStream) {
       const previousStream = talk.localStream;
       talk.localStream = dialConfig.localStream;
-      let needsRenegotiation = false;
-      talk.localStream.getTracks().forEach((track) => {
-        const sender = talk.pc.getSenders().find((s) => s.track && s.track.kind === track.kind);
-        if (sender) {
-          sender.replaceTrack(track);
-        } else {
-          talk.pc.addTrack(track, talk.localStream);
-          needsRenegotiation = true;
+      const attachedTalk = talk;
+      // The swap is async: replaceTrack must be awaited so a failure reaches
+      // onError and renegotiate does not run on a broken sender.
+      (async () => {
+        let needsRenegotiation = false;
+        try {
+          for (const track of attachedTalk.localStream.getTracks()) {
+            const sender = attachedTalk.pc.getSenders().find((s) => s.track && s.track.kind === track.kind);
+            if (sender) {
+              await sender.replaceTrack(track);
+            } else {
+              attachedTalk.pc.addTrack(track, attachedTalk.localStream);
+              needsRenegotiation = true;
+            }
+          }
+        } catch (e) {
+          attachedTalk.onError(attachedTalk, e);
+          return;
+        } finally {
+          if (previousStream) {
+            previousStream.getTracks().forEach((track) => track.stop());
+          }
         }
-      });
-      // DE-0198: addTrack on a connected call adds a new m-line/sender, so the
-      // remote side only gets the audio after a new offer/answer round.
-      if (needsRenegotiation) {
-        this.renegotiate(talk);
-      }
-      if (previousStream) {
-        previousStream.getTracks().forEach((track) => track.stop());
-      }
+        // DE-0198: addTrack on a connected call adds a new m-line/sender, so the
+        // remote side only gets the audio after a new offer/answer round.
+        if (needsRenegotiation) {
+          this.renegotiate(attachedTalk);
+        }
+      })();
     }
 
     if (!talk) {
