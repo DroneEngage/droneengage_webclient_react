@@ -131,11 +131,13 @@ export function fn_defaultBidders(p_n: number, p_ref: LatLng): PreviewBidder[] {
     return out;
 }
 
-/** allocate.region/clip evaluation: 'op.area' or a "${…}" expression. */
-function fn_allocPoly(p_src: string | undefined, p_ctx: InstCtx, p_area: LatLng[] | null)
+/** allocate.region/clip evaluation: 'op.area', an inline polygon or a
+ *  "${…}" expression. */
+function fn_allocPoly(p_src: string | LatLng[] | undefined, p_ctx: InstCtx, p_area: LatLng[] | null)
     : LatLng[] | null {
     if (p_src === undefined || p_src === '') return null;
     if (p_src === 'op.area') return p_area;
+    if (Array.isArray(p_src)) return p_src;
     const r = fn_evalTemplateExpr(p_src, p_ctx);
     return (r.ok === true && Array.isArray(r.value)) ? (r.value as LatLng[]) : null;
 }

@@ -353,3 +353,40 @@ test('a runless envelope derives the C++ empty-run aid', () => {
     expect(js_allocCoord.m_allocs[c_expected].aid).toBe(c_expected);
     delete js_allocCoord.m_allocs[c_expected];
 });
+
+/**
+ * DE-0003 — allocate.region/clip accept an inline [[lat,lng],...]
+ * polygon: constant geometry evaluated once, the same result the
+ * 'op.area' literal resolves to.
+ */
+test('an inline polygon region produces the same assign as op.area', async () => {
+    const alloc = C_OP.missions.scout.sweep.allocate;
+    const keep = alloc.region;
+    alloc.region = [[30, 31], [30, 31.02], [30.02, 31.02], [30.02, 31]];
+    alloc.clip = [[30, 31], [30, 31.05], [30.05, 31.05], [30.05, 31]];
+    js_allocCoord.fn_syncOperation(true);
+    const oh = { oh: fn_opHash(C_OP) };
+    try {
+        const trigger = fn_env('found', { pos: [30.01, 31.01] }, oh);
+        fn_note(trigger);
+        const aid = js_allocCoord.fn_aid(trigger.run, 'sweep', trigger.id);
+        fn_note(fn_bid(aid, 'u1', [30.0, 31.0], oh));
+        fn_note(fn_bid(aid, 'u2', [30.02, 31.0], oh));
+
+        await fn_sleep(120);
+
+        expect(c_sent.length).toBe(1);
+        expect(c_sent[0].name).toBe('sys.alloc.assign');
+        expect(c_sent[0].p.sectors.length).toBe(2);
+    } finally {
+        alloc.region = keep;
+        delete alloc.clip;
+        js_allocCoord.fn_syncOperation(true);
+    }
+});
+
+test('a non-polygon inline region reports the same region error as a bad expression', () => {
+    const r = js_allocCoord.fn_evalPoly([[1], [2], [3]], {});
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('alloc: region is not a polygon');
+});

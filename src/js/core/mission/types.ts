@@ -641,8 +641,8 @@ export interface OnExitAction {
 export interface AllocSpec {
     policy: 'partition';
     split: 'strips' | 'grid';
-    region: string | PlaceRef;
-    clip?: string | PlaceRef;
+    region: PointsField;
+    clip?: PointsField;
     /** maximum bidders (sectors). */
     max_n: number;
     /** seconds a bid stays open. */

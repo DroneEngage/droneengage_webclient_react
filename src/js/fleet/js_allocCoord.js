@@ -481,7 +481,8 @@ class CAllocCoord {
             return;
         }
         let clip = null;
-        if (typeof p_st.spec.clip === 'string' && p_st.spec.clip !== '') {
+        if (p_st.spec.clip !== undefined && p_st.spec.clip !== null
+            && p_st.spec.clip !== '') {
             const c = this.fn_evalPoly(p_st.spec.clip, ctx);
             if (c.ok !== true) {
                 p_st.error = c.error;
@@ -524,8 +525,16 @@ class CAllocCoord {
     /** {ok:true, poly|null} | {ok:false, error} — null value is allowed
      *  (an empty clip), an eval error or a non-polygon value is not. */
     fn_evalPoly(p_src, p_ctx) {
-        if (typeof p_src !== 'string' || p_src === '') {
+        if (p_src === undefined || p_src === null || p_src === '') {
             return { ok: false, error: 'alloc: no region' };
+        }
+        if (typeof p_src !== 'string') {
+            // DE-0003: an inline [[lat,lng],...] polygon is constant
+            // geometry - evaluated once, no template context
+            if (!fn_isPoly(p_src)) {
+                return { ok: false, error: 'alloc: region is not a polygon' };
+            }
+            return { ok: true, poly: p_src };
         }
         const r = fn_evalTemplateExpr(p_src, p_ctx);
         if (r.ok !== true) return { ok: false, error: 'EXPR_ERR ' + r.error + ' ' + r.path };
