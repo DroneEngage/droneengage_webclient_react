@@ -1314,7 +1314,7 @@ export class ClssOpMapEditor {
         c_map.pm.disableDraw();
         c_map.pm.enableDraw(p_shape, {
             tooltips: true,
-            pathOptions: { deOpMapEdit: 'fence', color: '#f57c00' },
+            pathOptions: { deOpMapEdit: 'fence', ...fn_opFencePathStyle(undefined) },
         });
     }
 
@@ -1506,7 +1506,7 @@ export class ClssOpMapEditor {
             const c_area = fn_mapArea(c_op);
             if (c_area !== null) c_add(L.polygon(c_area.map(fn_ll), c_ghost), c_area);
             for (const c_f of fn_mapFences(c_op)) {
-                const c_st = { ...fn_opFencePathStyle(c_f), dashArray: '6 4', pmIgnore: true, interactive: false };
+                const c_st = { ...fn_opFencePathStyle(c_f), pmIgnore: true, interactive: false };
                 if (c_f.shape === 'circle' && Array.isArray(c_f.center)) {
                     c_add(L.circle(fn_ll(c_f.center), { ...c_st, radius: c_f.radius_m ?? 0 }), [c_f.center]);
                 } else if (Array.isArray(c_f.points)) {
