@@ -110,6 +110,18 @@
             "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
             "description": "Declared event names are dotted namespaces, e.g. person.candidate. Also the shape of capability action ids used in actions[].do."
         },
+        "inputRef": {
+            "type": "string",
+            "pattern": "^\\$input\\.[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+            "description": "MP-0419 (D-0031) — a '$input.<name>' output-role reference: the deploy Bind step resolves it to a concrete '<ns>.<key>' action on the bound unit; the compiled package carries the literal."
+        },
+        "doAction": {
+            "anyOf": [
+                { "$ref": "#/$defs/eventName" },
+                { "$ref": "#/$defs/inputRef" }
+            ],
+            "description": "An action row's `do`: a literal capability action id, or MP-0419 a '$input.<name>' output role (kind '*.<class>') bound at deploy."
+        },
         "v1EventName": {
             "type": "string",
             "pattern": "^v1\\.[0-9]+$",
@@ -156,7 +168,8 @@
             "additionalProperties": true,
             "description": "MP-0333 — one bind-time input declaration. kind is '<ns>.<resource-class>' against the PF-02 advert surface (the bound unit must advertise ns AND carry a resources[key] of that class); role names the role whose bound unit supplies the value; why is the provenance text the sheet/picker shows; default is a literal candidate key used when the binder leaves the input untouched — absent = required (resolve refuses).",
             "properties": {
-                "kind":    { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$" },
+                "kind":    { "type": "string", "pattern": "^([a-z][a-z0-9_]*|\\*)\\.[a-z][a-z0-9_]*$",
+                             "description": "'<ns>.<resource-class>' against the PF-02 advert surface, or MP-0419 '*.<class>' — an any-namespace output role referenced by an action `do` ref." },
                 "role":    { "$ref": "#/$defs/stepId" },
                 "why":     { "type": "string" },
                 "default": { "type": "string" }
@@ -519,7 +532,7 @@
             "additionalProperties": true,
             "properties": {
                 "on":   { "$ref": "#/$defs/actionOn" },
-                "do":   { "$ref": "#/$defs/eventName", "description": "Capability action id (dotted namespace). Checked against the capability stub list in TASK-05; in Phase 1 any well-formed name passes." },
+                "do":   { "$ref": "#/$defs/doAction", "description": "Capability action id (dotted namespace) — or MP-0419 a '$input.<name>' output role bound at deploy. Checked against the capability stub list in TASK-05; in Phase 1 any well-formed name passes." },
                 "with": { "type": "object" },
                 "approval": { "$ref": "#/$defs/approval",
                               "description": "P4B-09 — action approval gate (payload.* defaults to 'operator'); a gated action must be anchored on a hold item (loiter_time) — validator-enforced." }
@@ -530,7 +543,7 @@
             "required": ["do"],
             "additionalProperties": true,
             "properties": {
-                "do":   { "$ref": "#/$defs/eventName", "description": "Capability action id run when a sensor mission's pass exits (before repeat/end)." },
+                "do":   { "$ref": "#/$defs/doAction", "description": "Capability action id run when a sensor mission's pass exits (before repeat/end) — or MP-0419 a '$input.<name>' output role bound at deploy." },
                 "with": { "type": "object" }
             }
         },
@@ -654,7 +667,7 @@
                 "gate":          { "$ref": "#/$defs/gateSpec" },
                 "emit":          { "type": "string" },
                 "branch":        { "$ref": "#/$defs/branchSpec" },
-                "do":            { "$ref": "#/$defs/eventName", "description": "Capability action id — a sensor-mission step kind (no FC item)." },
+                "do":            { "$ref": "#/$defs/doAction", "description": "Capability action id — a sensor-mission step kind (no FC item); or MP-0419 a '$input.<name>' output role bound at deploy." },
                 "perceive":      { "$ref": "#/$defs/perceiveSpec" },
                 "track":         { "$ref": "#/$defs/trackSpec" },
                 "with":          { "type": "object" },

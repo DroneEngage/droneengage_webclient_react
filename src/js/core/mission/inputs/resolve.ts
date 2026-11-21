@@ -27,7 +27,7 @@ import { fn_makeDiag } from '../errors';
 import type { ValidationError } from '../validate';
 import type { Operation, OpInput } from '../types';
 import {
-    fn_isInputRef, fn_inputRefName, fn_inputSlot, fn_scanInputRefs,
+    fn_isInputRef, fn_inputRefName, fn_inputSlot, fn_inputDoSlot, fn_scanInputRefs,
 } from './inputs';
 
 export interface InputResolveResult {
@@ -107,8 +107,8 @@ export function fn_resolveInputs(
     const sites: { path: string; name?: string; malformed: boolean }[] = [];
     fn_scanInputRefs(out, '', sites);
     for (const s of sites) {
-        if (s.malformed || !fn_inputSlot(s.path)) {
-            err(s.path, `'$input.' reference outside an action 'with' resource param (E_INPUT_SLOT)`);
+        if (s.malformed || (!fn_inputSlot(s.path) && !fn_inputDoSlot(s.path))) {
+            err(s.path, `'$input.' reference outside an action 'with' resource param or 'do' slot (E_INPUT_SLOT)`);
         } else if (s.name !== undefined && !chosen.has(s.name)) {
             err(s.path, `input ref '$input.${s.name}' is not declared in op.inputs (E_INPUT_UNKNOWN)`);
         }

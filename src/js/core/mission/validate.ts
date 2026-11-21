@@ -30,8 +30,9 @@ import {
 import { OP_EVENT_NAMES, SYS_EVENT_PAYLOADS, type Operation } from './types';
 import { fn_dropRetiredPlaceHints } from './places/places';
 import {
-    fn_inputSlot, fn_scanInputRefs, INPUT_RESOURCE_PARAMS, RE_INPUT_KIND,
-    RE_INPUT_NAME, type InputRefSite,
+    fn_inputDoSlot, fn_inputKindWildcard, fn_inputSlot, fn_isInputRef,
+    fn_scanInputRefs, INPUT_RESOURCE_PARAMS, RE_INPUT_ACTION_KIND,
+    RE_INPUT_KIND, RE_INPUT_NAME, type InputRefSite,
 } from './inputs/inputs';
 
 export interface ValidationError {
@@ -879,7 +880,12 @@ function fn_checkCapDo(p_do: unknown, p_with: unknown, path: string, ctx: EventC
     p_exprRoots?: ReadonlySet<string>): void {
     const action = (typeof p_do === 'string' && RE_EVENT.test(p_do))
         ? ctx.registry.action(p_do) : undefined;
-    if (typeof p_do !== 'string' || !RE_EVENT.test(p_do)) {
+    if (fn_isInputRef(p_do)) {
+        // MP-0419 (D-0031) — an output-role '$input.' ref binds a concrete
+        // '<ns>.<key>' action at deploy; the resolved literal is checked
+        // when the resolved op compiles. The ref's declared/kind checks
+        // run in the input-site pass (INP-*).
+    } else if (typeof p_do !== 'string' || !RE_EVENT.test(p_do)) {
         err(`${path}.do`, `action id '${JSON.stringify(p_do)}' must match ${RE_EVENT.source} (capability namespace, e.g. camera.capture)`);
     } else if (action === undefined) {
         err(`${path}.do`, ctx.registry.source === 'unit'
@@ -2774,8 +2780,9 @@ function fn_validateInputs(doc: Record<string, unknown>, roleNames: ReadonlySet<
                     continue;
                 }
                 fn_warnUnknownKeys(decl, INPUT_KEYS, ipath, warn);
-                if (typeof decl.kind !== 'string' || !RE_INPUT_KIND.test(decl.kind)) {
-                    err(`${ipath}.kind`, `input kind must be '<ns>.<resource-class>' matching ${RE_INPUT_KIND.source} (INP-005)`);
+                if (typeof decl.kind !== 'string'
+                    || (!RE_INPUT_KIND.test(decl.kind) && !RE_INPUT_ACTION_KIND.test(decl.kind))) {
+                    err(`${ipath}.kind`, `input kind must be '<ns>.<resource-class>' matching ${RE_INPUT_KIND.source} or '*.<resource-class>' matching ${RE_INPUT_ACTION_KIND.source} (INP-005)`);
                 }
                 if (typeof decl.role !== 'string' || !RE_ID.test(decl.role)) {
                     err(`${ipath}.role`, `input role must be a role name matching ${RE_ID.source} (INP-005)`);
@@ -2794,7 +2801,8 @@ function fn_validateInputs(doc: Record<string, unknown>, roleNames: ReadonlySet<
     }
 
     // '$input.<name>' references — whole-string values on action `with`
-    // resource params only (the INPUT_RESOURCE_PARAMS vocabulary)
+    // resource params (the INPUT_RESOURCE_PARAMS vocabulary) and, for
+    // '*.<class>' output roles, the action `do` leaf itself (MP-0419)
     const sites: InputRefSite[] = [];
     fn_scanInputRefs(doc, '', sites);
     const used = new Set<string>();
@@ -2803,15 +2811,28 @@ function fn_validateInputs(doc: Record<string, unknown>, roleNames: ReadonlySet<
             err(s.path, `'$input.' refs are whole values only — no interpolation (INP-004)`);
             continue;
         }
-        if (!fn_inputSlot(s.path)) {
-            err(s.path, `'$input.${s.name}' is only allowed inside an action 'with' resource param (${[...INPUT_RESOURCE_PARAMS].join('/')}) (INP-003)`);
+        const isDoSlot = fn_inputDoSlot(s.path);
+        if (!fn_inputSlot(s.path) && !isDoSlot) {
+            err(s.path, `'$input.${s.name}' is only allowed inside an action 'with' resource param (${[...INPUT_RESOURCE_PARAMS].join('/')}) or as an action 'do' output role (INP-003)`);
             continue;
         }
-        if (s.name !== undefined && !declared.has(s.name)) {
+        if (s.name === undefined || !declared.has(s.name)) {
             err(s.path, `input ref '$input.${s.name}' is not declared in op.inputs (INP-001)`);
             continue;
         }
-        if (s.name !== undefined) used.add(s.name);
+        // MP-0419 (D-0031) kind/slot coupling: a `do` ref names a
+        // '*.<class>' output role (resolves to '<ns>.<key>'); a `with`
+        // ref names a concrete '<ns>.<class>' resource (a bare key).
+        const decl = (inputs as Record<string, unknown>)[s.name];
+        const wildcard = fn_isObject(decl)
+            && typeof decl.kind === 'string' && fn_inputKindWildcard(decl.kind);
+        if (isDoSlot !== wildcard) {
+            err(s.path, isDoSlot
+                ? `do: '$input.${s.name}' must name an output-role input — kind '*.<resource-class>' (INP-006)`
+                : `with param '$input.${s.name}' names a '*.<class>' output role — it resolves to '<ns>.<key>', not a bare resource key (INP-006)`);
+            continue;
+        }
+        used.add(s.name);
     }
     for (const name of declared) {
         if (!used.has(name)) {

@@ -10,6 +10,12 @@
  * lifts into detail.resources): a gpio pin, a sound clip, a camera
  * channel. Everywhere else the marker is a malformed/misplaced ref.
  *
+ * MP-0419 (D-0031) adds output roles: kind '*.<resource-class>' names an
+ * any-namespace resource, and the ref is legal as an action row's `do`
+ * value. The bound unit's '<ns>.<key>' candidates come from every
+ * namespace it advertises (gpio.camera_flash on a Pi, phone.torch on a
+ * phone); the resolved literal keeps the wire format unchanged.
+ *
  * Pure module — no DOM, no network, no clock, no mutation of the input.
  */
 
@@ -27,6 +33,18 @@ export const RE_INPUT_NAME = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
 
 /** an input kind: '<ns>.<resource-class>' — exactly two segments (/1). */
 export const RE_INPUT_KIND = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
+
+/**
+ * MP-0419 (D-0031) — an output-role kind: '*.<resource-class>', any
+ * namespace. Legal only on inputs referenced by an action `do` slot —
+ * the bound value is a qualified '<ns>.<key>' (gpio.camera_flash), not
+ * a bare resource key.
+ */
+export const RE_INPUT_ACTION_KIND = /^\*\.[a-z][a-z0-9_]*$/;
+
+export function fn_inputKindWildcard(p_kind: string): boolean {
+    return RE_INPUT_ACTION_KIND.test(p_kind);
+}
 
 /**
  * The `with` param names that address a named resource on the unit —
@@ -111,20 +129,51 @@ export function fn_inputSlot(p_path: string): boolean {
 }
 
 /**
+ * MP-0419 (D-0031) — is `p_path` an action `do` leaf? The same action
+ * positions fn_inputSlot covers, on the `do` member itself:
+ * steps[].do, steps[].actions[].do, lane_actions.{start,end}[].do,
+ * each_point.actions[].do, on_exit[].do. A ref here names an output
+ * role — its input must carry the '*.<class>' kind.
+ */
+const RE_DO_SLOT = /^missions\.[^.]+\.[^.]+\.(?:steps\[\d+\](?:\.actions\[\d+\]|\.lane_actions\.(?:start|end)\[\d+\])?|each_point\.actions\[\d+\]|on_exit\[\d+\])\.do$/;
+
+export function fn_inputDoSlot(p_path: string): boolean {
+    return RE_DO_SLOT.test(p_path);
+}
+
+/**
  * The candidate resource keys a unit offers for an input kind
  * '<ns>.<resource-class>' — keys of the advert's PF-02 `resources` map
  * whose class matches, sorted. undefined when the unit does not
  * advertise the namespace or the advert carries no resources map
  * (nothing to check a value against — caller skips the class check).
+ *
+ * MP-0419 (D-0031): a wildcard kind '*.<class>' scans EVERY advertised
+ * namespace and returns qualified '<ns>.<key>' pairs (the picker's
+ * output-role list) — empty list when the unit carries no advert with
+ * a resources map, so the deploy gate can still flag a bad pick.
  */
 export function fn_inputCandidates(p_caps: CapCapsMap | undefined, p_kind: string): string[] | undefined {
+    const cls = p_kind.substring(p_kind.indexOf('.') + 1);
+    if (fn_inputKindWildcard(p_kind)) {
+        const out: string[] = [];
+        for (const [ns, e] of Object.entries(p_caps ?? {})) {
+            if (e === null || (e as CapBridgeEntry).src === 'bridge') continue;
+            const res = (e as CapReportEntry).advert?.resources;
+            if (res === undefined || res === null) continue;
+            for (const key of Object.keys(res)) {
+                if (res[key] === cls) out.push(`${ns}.${key}`);
+            }
+        }
+        return out.sort();
+    }
     const m = RE_INPUT_KIND.exec(p_kind);
     if (m === null) return undefined;
     const ns = p_kind.split('.')[0];
-    const cls = p_kind.substring(ns.length + 1);
+    const clsConcrete = p_kind.substring(ns.length + 1);
     const e = p_caps?.[ns];
     if (e === undefined || e === null || (e as CapBridgeEntry).src === 'bridge') return undefined;
     const res = (e as CapReportEntry).advert?.resources;
     if (res === undefined || res === null) return undefined;
-    return Object.keys(res).filter((k) => res[k] === cls).sort();
+    return Object.keys(res).filter((k) => res[k] === clsConcrete).sort();
 }

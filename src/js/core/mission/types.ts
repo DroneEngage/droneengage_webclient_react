@@ -226,8 +226,11 @@ export interface OpAssumption {
  * a camera channel) resolved at bind, never compiled raw.
  * `kind` is '<ns>.<resource-class>' against the PF-02 advert surface —
  * the bound unit must advertise `ns` AND carry a resources[key] entry
- * of that class. `role` names the role whose bound unit supplies the
- * value; `why` is the provenance text the sheet/picker shows.
+ * of that class — or MP-0419 '*.<class>', an any-namespace output role
+ * an action `do` slot references (the bound value is the qualified
+ * '<ns>.<key>' action, e.g. gpio.camera_flash). `role` names the role
+ * whose bound unit supplies the value; `why` is the provenance text the
+ * sheet/picker shows.
  * `default` is a literal candidate key used when the binder leaves the
  * input untouched — absent = required (the resolve pass refuses).
  * Stripped by the resolve pass — never on the wire.
