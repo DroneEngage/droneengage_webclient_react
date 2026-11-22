@@ -49,9 +49,10 @@ export interface CapRegistry {
     action(p_name: string): CapRegistryAction | undefined;
     /** "<ns>.<ev>" → advert event declaration; a "<ns>.<key>.<verb>"
      *  name resolves through the advert's kind:"fact" event_patterns
-     *  (PF-02; unit registry only). */
+     *  (PF-02), so the result may carry the pattern's kind/res fields —
+     *  kind absent still means 'fact'. */
     // eslint-disable-next-line no-unused-vars -- type signature params are documentation
-    event(p_name: string): CapEvent | undefined;
+    event(p_name: string): CapEventPattern | undefined;
     /**
      * TASK-PF-02 — "<ns>.<key>.<verb>" → the matching kind:"command"
      * event_pattern (unit registry only). Emit steps and CAP-007 use
