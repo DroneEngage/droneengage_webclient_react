@@ -207,6 +207,16 @@ validation error when written differently (the full machine form is
   `on_timeout` sit beside `gate`, never inside it; `on_timeout` is
   `rtl|land|continue` (`end` sensor-only, `hold` flight-only) or a
   branch `{goto: <step>}`.
+- **An SMS wait is a fact gate, and it needs two bounds.** A gate on a
+  `phone.sms_<kw>.received` fact waits for a text that may arrive
+  early or never. Declare the event `persist:"run"` and give the gate
+  `max_age_s` (a text received longer ago does not release the wait)
+  plus a step-level `timeout` + `on_timeout` (a text that never
+  arrives must not hold the mission forever):
+  `{gate: {event: "phone.sms_go.received", max_age_s: 60},
+  timeout: 300, on_timeout: "continue"}`. The keyword is configured on
+  the phone — never invent one; the interview asks which configured
+  keyword the wait uses.
 - **`fences`** entries are `{keep: "inside"|"outside", place: "@name"}`
   — `inside` confines the role to the polygon, `outside` keeps it out.
 - **Capability ids, templates, event names.** Only what the catalog,

@@ -268,6 +268,18 @@ const CAP_GUIDE: Record<string, { what: string; needs: string; ask: CatalogQuest
         ],
         safety: ['never invent a resource name — outputs are per-unit; read the unit advert'],
     },
+    'phone.sms_send': {
+        what: "Send a text message (SMS) from the bound phone to a contact the operator configured on it. The phone rate-limits sends, so a mission loop cannot text without limit.",
+        needs: "a bound unit advertising 'phone' with the sms_send action (the operator configures the contact allow-list on the phone)",
+        ask: [
+            { q: "Which contact receives the text ('contact' — a NAME from the phone's configured allow-list, never a number)?" },
+            { q: "Exact text to send ('text') — ask the user, do not paraphrase?" },
+        ],
+        safety: [
+            'never invent a contact name — contacts are per-unit configured; ask the user or read the unit advert',
+            'a number is refused — contact is always the configured name',
+        ],
+    },
     'detect.detected': {
         what: "Module event: a perceiver reported a detection (geo-projected). Feeds the world model; declared with 'target' it becomes a confirmed target class.",
         needs: "a bound unit whose perceiver publishes detections (de_perceive / geo projector; no FC needed — a static unit may be the source)",
@@ -333,6 +345,32 @@ const CAP_GUIDE: Record<string, { what: string; needs: string; ask: CatalogQuest
     },
 };
 
+/**
+ * AN-0129 — dynamic event surfaces no concrete stub id can name. A
+ * `*.<verb>` fact pattern (PHASE1_EVENT_PATTERNS) resolves
+ * `<ns>.<key>.<verb>` names whose key the unit configures — the sms
+ * keyword lives in the phone's settings, not in the plan — so the
+ * catalog documents the name SHAPE the author writes instead of a
+ * fixed id. These entries render after the stub module events.
+ */
+const PATTERN_EVENT_ENTRIES: CatalogEntry[] = [
+    {
+        id: 'phone.sms_<kw>.received',
+        kind: 'event',
+        what: "Module event: an allow-listed contact texted 'ATT:<KW>:<pin>' to the bound phone and the configured keyword <kw> matched — e.g. keyword 'go' fires 'phone.sms_go.received' (payload contact, age_s). Declared sticky it stays latched, so a gate on it should carry max_age_s.",
+        needs: "a bound unit advertising 'phone' with a 'sms_<kw>' resource — the keyword list is configured on the phone",
+        ask: [
+            { q: "Which sms keyword does the wait use ('sms_<kw>' — the keyword must be configured on the bound phone)?" },
+            { q: "How old may the matching text be ('max_age_s' on the gate, seconds)?", def: '60' },
+            { q: "What happens when no text arrives in time ('timeout' + 'on_timeout' on the gate step)?" },
+        ],
+        safety: [
+            'never invent a keyword — sms_<kw> resources are per-unit configured; ask the user or read the unit advert',
+            'a gate that waits on a text needs max_age_s (the fact latches) and a timeout',
+        ],
+    },
+];
+
 /** Fallback questions for a stub id without a curated entry. */
 function fn_fallbackAsk(p_id: string): CatalogQuestion[] {
     const out: CatalogQuestion[] = [
@@ -374,6 +412,7 @@ export function fn_catalogEntries(): CatalogEntry[] {
             safety: guide?.safety ?? [],
         });
     }
+    entries.push(...PATTERN_EVENT_ENTRIES);
     return entries;
 }
 

@@ -122,6 +122,17 @@ compiler accept.
 - **safety:**
   - 'phone' is served by the app's own advert only — an old Andruav unit cannot fill it
 
+### phone.sms_send
+
+- **what:** Send a text message (SMS) from the bound phone to a contact the operator configured on it. The phone rate-limits sends, so a mission loop cannot text without limit.
+- **needs:** a bound unit advertising 'phone' with the sms_send action (the operator configures the contact allow-list on the phone)
+- **ask:**
+  - Which contact receives the text ('contact' — a NAME from the phone's configured allow-list, never a number)?
+  - Exact text to send ('text') — ask the user, do not paraphrase?
+- **safety:**
+  - never invent a contact name — contacts are per-unit configured; ask the user or read the unit advert
+  - a number is refused — contact is always the configured name
+
 ### phone.strobe
 
 - **what:** Blink the phone torch (camera flash LED) until a later phone.strobe with duty 0 stops it.
@@ -307,6 +318,18 @@ compiler accept.
 - **needs:** a bound unit advertising 'sdr' (de_sdr) running a scan
 - **ask:**
   - Which signal/band triggers the plan — tie it to a sdr.scan step on the same unit?
+
+### phone.sms_<kw>.received
+
+- **what:** Module event: an allow-listed contact texted 'ATT:<KW>:<pin>' to the bound phone and the configured keyword <kw> matched — e.g. keyword 'go' fires 'phone.sms_go.received' (payload contact, age_s). Declared sticky it stays latched, so a gate on it should carry max_age_s.
+- **needs:** a bound unit advertising 'phone' with a 'sms_<kw>' resource — the keyword list is configured on the phone
+- **ask:**
+  - Which sms keyword does the wait use ('sms_<kw>' — the keyword must be configured on the bound phone)?
+  - How old may the matching text be ('max_age_s' on the gate, seconds)? _(default: 60)_
+  - What happens when no text arrives in time ('timeout' + 'on_timeout' on the gate step)?
+- **safety:**
+  - never invent a keyword — sms_<kw> resources are per-unit configured; ask the user or read the unit advert
+  - a gate that waits on a text needs max_age_s (the fact latches) and a timeout
 
 ## Library templates (de.template/1 built-ins)
 

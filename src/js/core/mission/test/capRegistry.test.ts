@@ -564,7 +564,7 @@ describe('capRegistry — the phone namespace (AN-0122)', () => {
     it('the stub answers unit-named actions in keyed namespaces only', () => {
         const stub = fn_registryFromStub();
         expect(stub.action('camera.back')?.src).toBe('unit_keyed');
-        expect(stub.action('phone.sms_send')?.src).toBe('unit_keyed');
+        expect(stub.action('phone.gadget')?.src).toBe('unit_keyed');
         expect(stub.action('camera.capture')?.src).toBeUndefined();
         expect(stub.action('sound.nope')).toBeUndefined();
         expect(stub.action('camera.back.capture')).toBeUndefined();
@@ -630,5 +630,131 @@ describe('capRegistry — the phone namespace (AN-0122)', () => {
             registries: { ph1: fn_phoneCaps() },
         });
         expect(errs(phoneBound)).toEqual([]);
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  AN-0129 — the phone sms surface                                     *
+ * ------------------------------------------------------------------ */
+
+describe('capRegistry — the phone sms surface (AN-0129)', () => {
+    /**
+     * The andruav_phone sms surface (PhoneProvider AN-0128): keyword
+     * resources sms_<kw> of class 'sms', the *.received fact pattern
+     * {contact, age_s} and the rate-limited sms_send {contact, text}
+     * action. p_no_sms builds the variant missing the sms_go resource.
+     */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const fn_smsCaps = (p_no_sms: boolean): UnitCapabilities => ({
+        caps: {
+            phone: {
+                ch: 'p1', module: 'andruav_phone', ver: '1.0.0',
+                advert: {
+                    schema: 'de.cap/1', ns: 'phone', module: 'andruav_phone', ver: '1.0.0',
+                    actions: {
+                        sms_send: {
+                            params: {
+                                contact: { type: 'string' },
+                                text: { type: 'string' },
+                            },
+                        },
+                    },
+                    resources: p_no_sms ? { screen: 'out' } : { screen: 'out', sms_go: 'sms' },
+                    event_patterns: {
+                        '*.received': {
+                            kind: 'fact', res: ['sms'],
+                            payload: {
+                                contact: { type: 'string' },
+                                age_s: { type: 'int' },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        state: {}, t: 1,
+    } as UnitCapabilities);
+
+    /** A static sensor op: the gate waits on the sms_go fact, then emits. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const fn_smsOp = (): any => ({
+        fileType: 'de_operation', schema: 'de.operation/2', op: 'sms_gate',
+        roles: { handset: { count: 1, vehicle: 'static', requires: ['phone'] } },
+        events: {
+            'phone.sms_go.received': {
+                persist: 'run',
+                payload: { contact: 'string', age_s: 'number' },
+            },
+            'phone.probe_done': {},
+        },
+        missions: {
+            handset: {
+                wait_go: {
+                    trigger: 'op.start',
+                    steps: [
+                        { id: 'g', gate: { event: 'phone.sms_go.received', max_age_s: 60 },
+                          timeout: 300, on_timeout: 'end' },
+                        { id: 'e', emit: 'phone.probe_done' },
+                    ],
+                    end: 'hold',
+                },
+            },
+        },
+    });
+
+    it('the stub resolves the sms fact and the sms_send action', () => {
+        const stub = fn_registryFromStub();
+        const ev = stub.event('phone.sms_go.received');
+        expect(ev?.kind).toBe('fact');
+        expect(ev?.payload?.contact?.type).toBe('string');
+        expect(ev?.payload?.age_s?.type).toBe('int');
+        // the stub has no resources map — every keyword resolves here;
+        // a bound unit's advert does the strict class check
+        expect(stub.event('phone.sms_abort.received')).not.toBeUndefined();
+        // a fact name is not a command and an unknown verb resolves nothing
+        expect(stub.command?.('phone.sms_go.received')).toBeUndefined();
+        expect(stub.event('phone.sms_go.bogus')).toBeUndefined();
+        const send = stub.action('phone.sms_send');
+        expect(send).not.toBeUndefined();
+        expect(Object.keys(send!.params!)).toEqual(['contact', 'text']);
+    });
+
+    it('a gate {event: phone.sms_go.received, max_age_s: 60} validates with no bound unit', () => {
+        const v = validateOperation(fn_smsOp());
+        expect(v.errors).toEqual([]);
+        expect(v.warnings).toEqual([]);
+    });
+
+    it('phone.sms_send needs contact + text; a missing contact fails', () => {
+        const stub = fn_registryFromStub();
+        const send = stub.action('phone.sms_send')!;
+        expect(fn_checkParams(send, { contact: 'ops', text: 'go home' }).errors).toEqual([]);
+        const noContact = fn_checkParams(send, { text: 'go home' }).errors;
+        expect(noContact).toEqual([
+            { path: 'contact', message: 'missing required param' },
+        ]);
+        // a do step on the op validates the same way — the typed `with`
+        // check runs against a bound unit's advert (the stub stays untyped)
+        const reg = fn_registryFromUnitCaps(fn_smsCaps(false), 'ph1');
+        const op = fn_smsOp();
+        op.missions.handset.wait_go.steps = [
+            { id: 's', do: 'phone.sms_send', with: { contact: 'ops', text: 'go home' } },
+        ];
+        expect(validateOperation(op, { registry: reg }).errors).toEqual([]);
+        op.missions.handset.wait_go.steps = [
+            { id: 's', do: 'phone.sms_send', with: { text: 'go home' } },
+        ];
+        expect(validateOperation(op, { registry: reg }).errors
+            .some((e: { path: string }) => e.path.endsWith('.with.contact'))).toBe(true);
+    });
+
+    it('a bound phone advert without the sms_go resource does not resolve the fact', () => {
+        const reg = fn_registryFromUnitCaps(fn_smsCaps(true), 'ph1');
+        expect(reg.event('phone.sms_go.received')).toBeUndefined();
+        // the advertised resources still resolve; the action checks params
+        const withRes = fn_registryFromUnitCaps(fn_smsCaps(false), 'ph1');
+        expect(withRes.event('phone.sms_go.received')).not.toBeUndefined();
+        expect(fn_checkParams(withRes.action('phone.sms_send')!,
+            { contact: 'ops', text: 'hi' }).errors).toEqual([]);
     });
 });

@@ -32,8 +32,10 @@ export const PHASE1_ACTIONS: Record<string, { params?: string[]; typed?: Record<
     // PROTOCOL.md "Android unit namespaces"). The three default 'out'-
     // class resources are per-resource actions ({on, pulse_ms?}, exactly
     // like the advert); 'write'/'pulse' are the advert's reserved generic
-    // actions. Other per-resource names a unit configures and the AN-0128 sms surface resolve through the bound unit's
-    // advert, not this stub.
+    // actions. Other per-resource names a unit configures resolve through
+    // the bound unit's advert, not this stub. AN-0129 — the AN-0128 sms
+    // surface: sms_send takes a contact NAME from the unit's configured
+    // allow-list (never a number) and the text; both are required.
     'phone.screen':          { params: ['on', 'pulse_ms'] },
     'phone.torch':           { params: ['on'],
                                typed: { on: { type: 'bool', default: true } } },
@@ -47,6 +49,12 @@ export const PHASE1_ACTIONS: Record<string, { params?: string[]; typed?: Record<
     'phone.vibrate':         { params: ['on', 'pulse_ms'] },
     'phone.write':           { params: ['pin', 'value'] },
     'phone.pulse':           { params: ['pin', 'length_ms'] },
+    'phone.sms_send':        { params: ['contact', 'text'],
+                               typed: {
+                                   contact: { type: 'string',
+                                       desc: 'configured contact name (never a number)' },
+                                   text: { type: 'string' },
+                               } },
     // v1 module commands carried by legacy de_plan files (TASK-07 importer).
     // Namespaces follow the module that actually serves the wire message —
     // none of these are served by a p2p module.
@@ -138,8 +146,11 @@ export const PHASE1_EVENT_PATTERNS: Record<string, Record<string, {
     // facts went_on/went_off {v, src}. Output keys are unit-configured
     // (screen/torch/vibrate by default), so no `resources` map is stubbed
     // — every key resolves here and the bound unit's advert does the
-    // strict class check, the same rule as gpio pins. The AN-0128 sms
-    // fact surface (*.received) is not stubbed.
+    // strict class check, the same rule as gpio pins. AN-0129 — the
+    // AN-0128 sms fact surface: a `sms_<kw>` keyword the operator
+    // configured on the phone fires `phone.sms_<kw>.received` when a
+    // matching text arrives; the advert gates the verb on class 'sms'
+    // and the payload mirrors it.
     phone: {
         '*.on':       { kind: 'command', res: ['out'] },
         '*.off':      { kind: 'command', res: ['out'] },
@@ -148,5 +159,7 @@ export const PHASE1_EVENT_PATTERNS: Record<string, Record<string, {
                         payload: { ms: { type: 'int', optional: true, min: 1, max: 4000 } } },
         '*.went_on':  { kind: 'fact', payload: { v: { type: 'int' }, src: { type: 'string' } } },
         '*.went_off': { kind: 'fact', payload: { v: { type: 'int' }, src: { type: 'string' } } },
+        '*.received': { kind: 'fact', res: ['sms'],
+                        payload: { contact: { type: 'string' }, age_s: { type: 'int' } } },
     },
 };
