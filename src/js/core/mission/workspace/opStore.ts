@@ -371,6 +371,64 @@ function fn_triggerType(p_trigger: unknown): 'op.start' | 'manual' | 'event' {
 }
 
 /**
+ * P4B-01 — 'when'/'once_per' ride the trigger object form; a bare event
+ * string is promoted so they have a place. Shared by the document path
+ * and the detached draft bucket — the bucket skips the document rules,
+ * never the stored shape.
+ */
+function fn_applyTriggerRefinements(p_m: Mission, p_ch: Record<string, unknown>): void {
+    if (p_ch.when === undefined && p_ch.once_per === undefined) return;
+    const c_t0 = p_m.trigger;
+    const c_ev = (typeof c_t0 === 'object' && c_t0 !== null)
+        ? (c_t0 as TriggerRef).event
+        : (typeof c_t0 === 'string' && c_t0 !== 'manual' && c_t0 !== 'op.start')
+            ? c_t0 : undefined;
+    if (c_ev === undefined) return;
+    const c_tr: TriggerRef = (typeof c_t0 === 'object' && c_t0 !== null)
+        ? { ...(c_t0 as TriggerRef) } : { event: c_ev };
+    if (p_ch.when !== undefined) {
+        if (p_ch.when === null) delete c_tr.when;
+        else c_tr.when = String(p_ch.when);
+    }
+    if (p_ch.once_per !== undefined) {
+        if (p_ch.once_per === null) delete c_tr.once_per;
+        else c_tr.once_per = p_ch.once_per as TriggerRef['once_per'];
+    }
+    p_m.trigger = c_tr;
+}
+
+/**
+ * Fold the stray trigger fields a raw draft merge left back into the
+ * trigger object (`trigger:'event'` + top-level event/when/once_per —
+ * a shape fn_opTrigger reads as the event named 'event'). No-op on a
+ * clean mission — the same ref comes back so structural sharing holds.
+ */
+function fn_healTriggerShape(p_m: Mission): Mission {
+    const c_raw = p_m as unknown as Record<string, unknown>;
+    if (c_raw.event === undefined && c_raw.when === undefined && c_raw.once_per === undefined) {
+        return p_m;
+    }
+    const c_m: Mission = { ...p_m };
+    const c_mRaw = c_m as unknown as Record<string, unknown>;
+    if (c_m.trigger === 'event' && typeof c_mRaw.event === 'string') {
+        c_m.trigger = { event: c_mRaw.event };
+    }
+    delete c_mRaw.event;
+    for (const k of ['when', 'once_per'] as const) {
+        const c_v = c_mRaw[k];
+        delete c_mRaw[k];
+        if (c_v === undefined) continue;
+        const c_t = c_m.trigger;
+        if (typeof c_t === 'object' && c_t !== null) {
+            c_m.trigger = { ...(c_t as TriggerRef), [k]: c_v } as TriggerRef;
+        } else if (typeof c_t === 'string' && c_t !== 'manual' && c_t !== 'op.start') {
+            c_m.trigger = { event: c_t, [k]: c_v } as TriggerRef;
+        }
+    }
+    return c_m;
+}
+
+/**
  * A reducer's output: the next document and/or detached bucket, or a
  * single path-addressed refusal. `op` absent means the document is
  * untouched (a detached-only edit skips validation and never sets
@@ -579,13 +637,43 @@ export class ClssOpStore {
                 return { path: 'detached', message: `no detached mission '${p_a.id}'` };
             }
             const c_ch = p_a.changes ?? {};
-            const c_m: Mission = { ...c_m0 };
+            /* the trigger family is a stored shape, not a document rule —
+             * the views send {trigger:'event', event, when, once_per} while
+             * the doc keeps them inside `trigger`; a raw merge strands the
+             * event name in a field fn_opTrigger cannot read back (the
+             * picker shows 'event' no matter what is picked). Heal the
+             * stray fields an old merge left, then apply this edit in the
+             * canonical shape. */
+            const c_m: Mission = { ...fn_healTriggerShape(c_m0) };
             const c_mRaw = c_m as unknown as Record<string, unknown>;
             for (const k of Object.keys(c_ch)) {
-                if (k === 'name' || k === 'color') continue;
+                if (k === 'name' || k === 'color' || k === 'trigger'
+                    || k === 'event' || k === 'when' || k === 'once_per'
+                    || k === 'priority') continue;
                 if (c_ch[k] === null) delete c_mRaw[k];
                 else c_mRaw[k] = c_ch[k];
             }
+            /* the priority input sends a string — the document path coerces
+             * it; a draft keeps the same numeric shape so graph readers see
+             * a number (an unparseable value stays raw — a rule, not a
+             * shape, and the document rules apply on attach) */
+            if (c_ch.priority === null) delete c_mRaw.priority;
+            else if (c_ch.priority !== undefined) {
+                const c_n = Number(c_ch.priority);
+                if (Number.isInteger(c_n)) c_m.priority = c_n;
+                else c_mRaw.priority = c_ch.priority;
+            }
+            if (c_ch.trigger !== undefined) {
+                if (c_ch.trigger === 'event') {
+                    const c_ev = String(c_ch.event ?? '').trim();
+                    const c_t0 = c_m.trigger;
+                    c_m.trigger = (typeof c_t0 === 'object' && c_t0 !== null)
+                        ? { ...(c_t0 as TriggerRef), event: c_ev } : { event: c_ev };
+                } else {
+                    c_m.trigger = c_ch.trigger as Mission['trigger'];
+                }
+            }
+            fn_applyTriggerRefinements(c_m, c_ch);
             if (c_ch.color !== undefined) {
                 if (c_ch.color === null) delete (c_m as { color?: unknown }).color;
                 else if (typeof c_ch.color !== 'string' || !RE_MISSION_COLOR.test(c_ch.color)) {
@@ -683,26 +771,7 @@ export class ClssOpStore {
         }
         // P4B-01 — trigger refinements ride the event-object form; a bare
         // event string is promoted so 'when'/'once_per' have a place.
-        if (c_ch.when !== undefined || c_ch.once_per !== undefined) {
-            const c_t0 = c_m.trigger;
-            const c_ev = (typeof c_t0 === 'object' && c_t0 !== null)
-                ? (c_t0 as TriggerRef).event
-                : (typeof c_t0 === 'string' && c_t0 !== 'manual' && c_t0 !== 'op.start')
-                    ? c_t0 : undefined;
-            if (c_ev !== undefined) {
-                const c_tr: TriggerRef = (typeof c_t0 === 'object' && c_t0 !== null)
-                    ? { ...(c_t0 as TriggerRef) } : { event: c_ev };
-                if (c_ch.when !== undefined) {
-                    if (c_ch.when === null) delete c_tr.when;
-                    else c_tr.when = String(c_ch.when);
-                }
-                if (c_ch.once_per !== undefined) {
-                    if (c_ch.once_per === null) delete c_tr.once_per;
-                    else c_tr.once_per = c_ch.once_per as TriggerRef['once_per'];
-                }
-                c_m.trigger = c_tr;
-            }
-        }
+        fn_applyTriggerRefinements(c_m, c_ch);
 
         c_lib[p_a.id] = c_m;
 
@@ -872,8 +941,11 @@ export class ClssOpStore {
             }
             const c_det = { ...c_det0 };
             delete c_det[p_a.id];
+            // a draft corrupted by the old raw merge lands in the document
+            // clean — the document rules never see the stray-field shape
+            const c_mClean = fn_healTriggerShape(c_mission);
             return {
-                op: { ...c_op, missions: { ...c_op.missions, [p_a.to]: { ...c_libTo, [p_a.id]: c_mission } } },
+                op: { ...c_op, missions: { ...c_op.missions, [p_a.to]: { ...c_libTo, [p_a.id]: c_mClean } } },
                 detached: c_det,
             };
         }

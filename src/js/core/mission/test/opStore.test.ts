@@ -968,5 +968,135 @@ describe('detached missions (draft bucket)', () => {
         expect(fn_det(c_s).m).toBeUndefined();
         expect(c_s.fn_getSnapshot().op?.missions?.solo?.m).toBeDefined();
     });
+
+    test('event trigger edits keep the object shape — the picker reflects the pick', () => {
+        const c_s = fn_loaded();
+        c_s.fn_dispatch({
+            type: 'addMission', role: DET, id: 'm1',
+            mission: { trigger: 'manual', steps: [] } as unknown as Mission,
+        });
+        // the flow view sends {trigger:'event', event:<name>} — the draft
+        // must store {event:<name>} so fn_opTrigger reads the name back
+        expect(c_s.fn_dispatch({
+            type: 'updateMission', role: DET, id: 'm1',
+            changes: { trigger: 'event', event: 'mark.hit' },
+        }).ok).toBe(true);
+        expect(fn_det(c_s).m1.trigger).toEqual({ event: 'mark.hit' });
+        // a second pick replaces the name and leaves no stray 'event' field
+        c_s.fn_dispatch({
+            type: 'updateMission', role: DET, id: 'm1',
+            changes: { trigger: 'event', event: 'relay.done' },
+        });
+        const c_m1 = fn_det(c_s).m1 as unknown as Record<string, unknown>;
+        expect(c_m1.trigger).toEqual({ event: 'relay.done' });
+        expect(Object.prototype.hasOwnProperty.call(c_m1, 'event')).toBe(false);
+        // when/once_per ride inside the trigger object, not the mission
+        c_s.fn_dispatch({
+            type: 'updateMission', role: DET, id: 'm1', changes: { once_per: 'run' },
+        });
+        c_s.fn_dispatch({
+            // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
+            type: 'updateMission', role: DET, id: 'm1', changes: { when: '${event.ok}' },
+        });
+        expect(fn_det(c_s).m1.trigger).toEqual(
+            // eslint-disable-next-line no-template-curly-in-string -- literal op syntax
+            { event: 'relay.done', once_per: 'run', when: '${event.ok}' });
+        // and back to manual — refinements drop with the trigger form
+        c_s.fn_dispatch({
+            type: 'updateMission', role: DET, id: 'm1', changes: { trigger: 'manual' },
+        });
+        expect(fn_det(c_s).m1.trigger).toBe('manual');
+    });
+
+    test('a stray field left by the old raw merge heals on the next edit', () => {
+        const c_s = fn_loaded();
+        // the corrupted shape the raw merge wrote: trigger:'event' plus a
+        // top-level 'event' field fn_opTrigger cannot read
+        c_s.fn_dispatch({
+            type: 'addMission', role: DET, id: 'm1',
+            mission: { trigger: 'event', event: 'mark.hit', once_per: 'run', steps: [] } as unknown as Mission,
+        });
+        c_s.fn_dispatch({
+            type: 'updateMission', role: DET, id: 'm1', changes: { color: '#101010' },
+        });
+        const c_m1 = fn_det(c_s).m1 as unknown as Record<string, unknown>;
+        expect(c_m1.trigger).toEqual({ event: 'mark.hit', once_per: 'run' });
+        expect(Object.prototype.hasOwnProperty.call(c_m1, 'event')).toBe(false);
+        expect(Object.prototype.hasOwnProperty.call(c_m1, 'once_per')).toBe(false);
+    });
+
+    test('a corrupted draft attaches into the document clean', () => {
+        const c_s = fn_loaded();
+        // sys.peer_lost is a reserved name — it validates undeclared
+        c_s.fn_dispatch({
+            type: 'addMission', role: DET, id: 'm1',
+            mission: { trigger: 'event', event: 'sys.peer_lost', end: 'hold',
+                steps: [{ id: 'w', nav: 'wp', pos: [30, 31, 40] }] } as unknown as Mission,
+        });
+        expect(c_s.fn_dispatch({
+            type: 'moveMissionToRole', role: DET, id: 'm1', to: 'solo',
+        }).ok).toBe(true);
+        const c_m1 = c_s.fn_getSnapshot().op?.missions?.solo?.m1 as unknown as Record<string, unknown>;
+        expect(c_m1.trigger).toEqual({ event: 'sys.peer_lost' });
+        expect(Object.prototype.hasOwnProperty.call(c_m1, 'event')).toBe(false);
+    });
+
+    /* The updateMission change keys the views dispatch
+     * (jsc_flow_view.jsx, jsc_map_missions_panel.jsx,
+     * jsc_ctrl_sensor_mission_editor.jsx): trigger+event, when, once_per,
+     * priority, end, approval, repeat_min_s, on_exit, color, name.
+     * Intentional differences from the document path — a draft skips the
+     * document RULES, never the stored SHAPE: no RE_EVENT refusal, no
+     * one-op.start-per-role rule, no op.events declaration, end:null
+     * drops the field instead of refusing, and no post-edit validation. */
+    test('every key a view can send keeps the document-path shape', () => {
+        const c_s = fn_loaded();
+        c_s.fn_dispatch({
+            type: 'addMission', role: DET, id: 'm1',
+            mission: { trigger: 'manual', end: 'hold', steps: [] } as unknown as Mission,
+        });
+        const U = (changes: Record<string, unknown>) => c_s.fn_dispatch(
+            { type: 'updateMission', role: DET, id: 'm1', changes }).ok;
+        const M = () => fn_det(c_s).m1 as unknown as Record<string, unknown>;
+
+        // the number input sends a string — the draft stores a number,
+        // the same coercion the document path does
+        expect(U({ priority: '7' })).toBe(true);
+        expect(M().priority).toBe(7);
+
+        // end/approval/repeat_min_s/on_exit are top-level mission fields —
+        // stored verbatim, dropped on null, exactly like the document path
+        expect(U({ end: 'rtl' })).toBe(true);
+        expect(M().end).toBe('rtl');
+        expect(U({ end: null })).toBe(true);      // draft allows the incomplete mission
+        expect(M().end).toBeUndefined();
+        expect(U({ approval: { auto_with_veto: 60 } })).toBe(true);
+        expect(M().approval).toEqual({ auto_with_veto: 60 });
+        expect(U({ approval: 'auto' })).toBe(true);
+        expect(M().approval).toBe('auto');
+        expect(U({ approval: null })).toBe(true);
+        expect(M().approval).toBeUndefined();
+        expect(U({ repeat_min_s: 60, on_exit: [{ do: 'led.on' }] })).toBe(true);
+        expect(M().repeat_min_s).toBe(60);
+        expect(M().on_exit).toEqual([{ do: 'led.on' }]);
+        expect(U({ repeat_min_s: null, on_exit: null })).toBe(true);
+        expect(M().repeat_min_s).toBeUndefined();
+        expect(M().on_exit).toBeUndefined();
+
+        // color validates like the document path; null clears
+        expect(U({ color: '#112233' })).toBe(true);
+        expect(M().color).toBe('#112233');
+        expect(U({ color: 'red' })).toBe(false);
+        expect(M().color).toBe('#112233');
+        expect(U({ color: null })).toBe(true);
+        expect(M().color).toBeUndefined();
+
+        // name renames the bucket key, same as the library key on the
+        // document path (branches/phases cannot point at a draft — nothing
+        // else to rewrite)
+        expect(U({ name: 'path_b' })).toBe(true);
+        expect(fn_det(c_s).path_b).toBeDefined();
+        expect(fn_det(c_s).m1).toBeUndefined();
+    });
 });
 
