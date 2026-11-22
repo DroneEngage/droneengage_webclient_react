@@ -867,4 +867,26 @@ class CAndruavClientWS {
     }
 
 };
-export const AndruavClientWS = CAndruavClientWS.getInstance();
+
+// WC-0066: build the singleton on first use, not at module eval.
+// ws, facade, parser and js_main import each other in a cycle; running
+// getInstance() at eval time called fn_init() - which touches
+// js_andruav_parser / js_andruav_facade - while those exports could
+// still sit in TDZ, leaving AndruavClientWS itself in TDZ and killing
+// every later connect. The proxy forwards each access to getInstance(),
+// so the first property read (always at call time, after every module
+// in the cycle has evaluated) builds the instance.
+export const AndruavClientWS = new Proxy({}, {
+    get(p_target, p_prop) {
+        const v_instance = CAndruavClientWS.getInstance();
+        const v_value = v_instance[p_prop];
+        return (typeof v_value === 'function') ? v_value.bind(v_instance) : v_value;
+    },
+    set(p_target, p_prop, p_value) {
+        CAndruavClientWS.getInstance()[p_prop] = p_value;
+        return true;
+    },
+    has(p_target, p_prop) {
+        return p_prop in CAndruavClientWS.getInstance();
+    },
+});
