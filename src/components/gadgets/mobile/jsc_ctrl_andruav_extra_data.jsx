@@ -97,7 +97,10 @@ class ClssAndruavExtraData extends React.Component {
         const level = sig.m_mobileSignalLevel;
         const networkType = sig.m_mobileNetworkType;
         const networkTypeRank = sig.m_mobileNetworkTypeRank;
-        const signalClass = this.fn_getSignalClass(level, networkTypeRank);
+        // 0 is the no-data sentinel (reduce clamps invalid dBm to it) - show
+        // an em-dash instead of a raw number that can overflow the cell.
+        const levelValid = (typeof level === 'number') && (level < 0);
+        const signalClass = levelValid ? this.fn_getSignalClass(level, networkTypeRank) : 'text-secondary';
 
         const networkName = js_helpers.v_NETWORK_TYPE[networkType] || 'Unknown';
         const networkGen = js_helpers.v_NETWORK_G_TYPE[networkTypeRank] || 'NA';
@@ -108,11 +111,11 @@ class ClssAndruavExtraData extends React.Component {
         return (
             <div key={this.key + 'extra_data'} className='row css_margin_zero padding_zero border-top border-secondary'>
                 <div key={this.key + 'extra_data_1'} className="col-4">
-                    <p key={this.key + 'extra_data_1p'} className="textunit_w135 user-select-all m-0 no-wrap">
+                    <p key={this.key + 'extra_data_1p'} className="textunit_w135 user-select-all m-0 no-wrap overflow-hidden">
                         <span>
                             <small>
                                 <b>{t('signal_colon')}&nbsp;</b>
-                                <span className={signalClass}><b>{level} dBm</b></span>
+                                <span className={signalClass}><b>{levelValid ? `${level} dBm` : '—'}</b></span>
                                 &nbsp;<span className='text-warning'>{networkGen}</span>
                                 &nbsp;<span className='text-info'>[{networkName}]</span>
                             </small>
@@ -121,7 +124,7 @@ class ClssAndruavExtraData extends React.Component {
                 </div>
 
                 <div key={this.key + 'extra_data_2'} className="col-4">
-                    <p key={this.key + 'extra_data_2p'} className="textunit_w135 user-select-all m-0 no-wrap">
+                    <p key={this.key + 'extra_data_2p'} className="textunit_w135 user-select-all m-0 no-wrap overflow-hidden">
                         <span>
                             <small>
                                 <b>{t('operator_colon')}&nbsp;</b>
@@ -135,7 +138,7 @@ class ClssAndruavExtraData extends React.Component {
                 </div>
 
                 <div key={this.key + 'extra_data_3'} className="col-4">
-                    <p key={this.key + 'extra_data_3p'} className="textunit_w135 user-select-all m-0 no-wrap">
+                    <p key={this.key + 'extra_data_3p'} className="textunit_w135 user-select-all m-0 no-wrap overflow-hidden">
                         <span>
                             <small>
                                 <b>{t('data_state_colon')}&nbsp;</b>

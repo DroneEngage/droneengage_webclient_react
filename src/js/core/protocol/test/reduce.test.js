@@ -181,7 +181,7 @@ describe('TASK-02 fn_decode + fn_reduce (no socket, no DOM)', () => {
 
     test('CommSignalsStatus: mobile signal fields, no events', () => {
         const raw = frame(CONST_TYPE_AndruavMessage_CommSignalsStatus, 'u', {
-            r: 4, s: 'LTE', op: 'Carrier', c: 'us', ds: 'connected',
+            r: -87, s: 'LTE', op: 'Carrier', c: 'us', ds: 'connected',
         });
         const msg = fn_decode(raw, 1);
         const result = fn_reduce(makeUnit(), msg);
@@ -189,13 +189,29 @@ describe('TASK-02 fn_decode + fn_reduce (no socket, no DOM)', () => {
         result.patches.forEach(p => { byPath[p.path] = p.value; });
 
         expect(byPath['m_SignalStatus.m_mobile']).toBe(true);
-        expect(byPath['m_SignalStatus.m_mobileSignalLevel']).toBe(4);
+        expect(byPath['m_SignalStatus.m_mobileSignalLevel']).toBe(-87);
         expect(byPath['m_SignalStatus.m_mobileNetworkType']).toBe('LTE');
         expect(byPath['m_SignalStatus.m_operatorName']).toBe('Carrier');
         expect(byPath['m_SignalStatus.m_countryIso']).toBe('us');
         expect(byPath['m_SignalStatus.m_dataState']).toBe('connected');
         // rank is computed by runtime (needs js_helpers), not reduce
         expect(result.events).toHaveLength(0);
+    });
+
+    test('CommSignalsStatus: invalid dBm clamps to the 0 no-data sentinel', () => {
+        // Android's CellSignalStrength.UNAVAILABLE reaches the wire as
+        // Integer.MAX_VALUE; any non-negative r means "no reading" (WC-0067).
+        for (const r of [2147483647, 0, 4, NaN, Infinity, 'oops', undefined]) {
+            const raw = frame(CONST_TYPE_AndruavMessage_CommSignalsStatus, 'u', { r, s: 0 });
+            const result = fn_reduce(makeUnit(), fn_decode(raw, 1));
+            const patch = result.patches.find(p => p.path === 'm_SignalStatus.m_mobileSignalLevel');
+            expect(patch.value).toBe(0);
+        }
+        // a real dBm reading (always negative) passes through untouched
+        const raw = frame(CONST_TYPE_AndruavMessage_CommSignalsStatus, 'u', { r: -95, s: 0 });
+        const result = fn_reduce(makeUnit(), fn_decode(raw, 1));
+        const patch = result.patches.find(p => p.path === 'm_SignalStatus.m_mobileSignalLevel');
+        expect(patch.value).toBe(-95);
     });
 
     test('Communication_Line_Status: websocket + p2p fields', () => {

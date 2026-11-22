@@ -370,8 +370,14 @@ function reduceCommSignalsStatus(unit: CAndruavUnit, msg: Message): ReduceResult
     const p = msg.payload as CommSignalsStatusPayload;
     const patches: FieldPatch[] = [];
 
+    // p.r is dBm, so a real reading is always negative. Senders emit
+    // sentinel values when the modem has no reading (Android's
+    // CellSignalStrength.UNAVAILABLE reaches the wire as Integer.MAX_VALUE).
+    // The APK contract treats 0 as "no data" (C_SignalStatus init), so clamp
+    // every invalid value to it instead of leaking the sentinel downstream.
+    const v_level = (typeof p.r === 'number' && Number.isFinite(p.r) && p.r < 0) ? p.r : 0;
     patches.push({ path: 'm_SignalStatus.m_mobile', value: true });
-    patches.push({ path: 'm_SignalStatus.m_mobileSignalLevel', value: p.r });
+    patches.push({ path: 'm_SignalStatus.m_mobileSignalLevel', value: v_level });
     patches.push({ path: 'm_SignalStatus.m_mobileNetworkType', value: p.s });
     if (p.op != null) patches.push({ path: 'm_SignalStatus.m_operatorName', value: p.op });
     if (p.c != null) patches.push({ path: 'm_SignalStatus.m_countryIso', value: p.c });
