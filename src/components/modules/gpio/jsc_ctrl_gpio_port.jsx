@@ -151,8 +151,8 @@ export class ClssCtrlGPIO_Port extends React.Component {
                 {/* PWM Mode Inputs */}
                 {pin_mode === 2 && gpio_type !== 1 && (
                     <div className="col-6">
-                        <div className='row align-items-center'>
-                            <div className="form-group col-5">
+                        <div className='row align-items-end'>
+                            <div className="form-group col-4">
                                 <label htmlFor={"frq_" + this.key}>Duty Cycle</label>
                                 <input
                                     type="range"
@@ -178,10 +178,10 @@ export class ClssCtrlGPIO_Port extends React.Component {
                                     onChange={(e) => this.fn_onPWMFrequencyChange(e)}
                                 />
                             </div>
-                            <div className="form-group col-3">
+                            <div className="form-group col-4">
                                 <button
                                     key={'btn_apply' + this.key}
-                                    className='btn btn-primary btn-sm w-100 mt-4'
+                                    className='btn btn-primary btn-sm w-100 text-nowrap'
                                     title='apply'
                                     onClick={this.fn_onApplyFrequency}
                                 >
