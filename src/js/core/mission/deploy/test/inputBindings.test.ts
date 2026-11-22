@@ -138,6 +138,69 @@ describe('fn_checkInputBindings — the deploy gate', () => {
     });
 });
 
+/**
+ * MP-0419 (D-0031) — an op whose `do` slot is an output-role ref. The
+ * bound unit's advert carries the action `flash` with one param
+ * `speed`; the row's `with` adds `bogus` to fail E_INPUT_PARAM.
+ */
+const OP_ACTION = {
+    fileType: 'de_operation',
+    schema: 'de.operation/2',
+    op: 'out_guard',
+    roles: {
+        drone_guard: { count: 1, vehicle: 'copter', requires: ['gpio'] },
+    },
+    inputs: {
+        act: {
+            kind: '*.output',
+            role: 'drone_guard',
+            why: 'output action on the bound unit',
+        },
+    },
+    missions: {
+        drone_guard: {
+            warn: {
+                trigger: 'manual',
+                steps: [
+                    { id: 'flash', do: '$input.act', with: { speed: 4, bogus: 1 } },
+                ],
+                end: 'hold',
+            },
+        },
+    },
+} as unknown as Operation;
+
+const VEHICLE_ACTION: DeployVehicle = {
+    party: 'guard1',
+    name: 'guard unit',
+    online: true,
+    vehicleClass: 'copter',
+    isStatic: false,
+    armed: true,
+    caps: {
+        gpio: {
+            ch: 'h', module: 'de_rpi_gpio', ver: '1.0',
+            advert: {
+                schema: 'de.cap/1', ns: 'gpio', module: 'de_rpi_gpio', ver: '1.0',
+                resources: { flash: 'output' },
+                actions: {
+                    flash: { params: { speed: { type: 'int' } } },
+                },
+            },
+        },
+    } as any,
+};
+
+describe('fn_checkInputBindings — E_INPUT_PARAM (MP-0419 / MP-0474)', () => {
+    it('a with param the action does not advertise fails on the ".with" path', () => {
+        const errs = fn_checkInputBindings(OP_ACTION, BINDING, { act: 'gpio.flash' }, [VEHICLE_ACTION]);
+        expect(errs).toHaveLength(1);
+        expect(errs[0].message).toContain('E_INPUT_PARAM');
+        expect(errs[0].message).toContain('bogus');
+        expect(errs[0].path).toBe('missions.drone_guard.warn.steps[0].with');
+    });
+});
+
 describe('fn_deployResolveInputs — the chosen value reaches the package', () => {
     it('the picked pin compiles into the package', () => {
         const r = fn_deployResolveInputs(OP, BINDING, { strobe: 'aux_light' }, [VEHICLE]);

@@ -186,7 +186,7 @@ export function fn_checkInputBindings(
         if (actDef === undefined || actDef === null) continue;
         const params = actDef.params ?? {};
         for (const row of rows) {
-            const withPath = row.path.substring(0, row.path.length - 3) + 'with';
+            const withPath = row.path.substring(0, row.path.length - 2) + 'with';
             const withObj = (row.withObj !== null && typeof row.withObj === 'object' && !Array.isArray(row.withObj))
                 ? row.withObj as Record<string, unknown> : {};
             for (const key of Object.keys(withObj)) {
