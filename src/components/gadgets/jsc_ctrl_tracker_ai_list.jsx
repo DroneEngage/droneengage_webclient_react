@@ -302,7 +302,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
                                 id={"btnGroupDrop2"+ key}
                                 type="button"
                                 className={"btn  btn-sm dropdown-toggle " + v_follower_class}
-                                data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false"></button>
+                                data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-haspopup="true" aria-expanded="false"></button>
                             <div
                                 key={'aiq_121' + key}
                                 className="dropdown-menu"
