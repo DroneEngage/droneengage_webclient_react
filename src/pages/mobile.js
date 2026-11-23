@@ -16,6 +16,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import ReactDOM from 'react-dom';
 import { useTranslation, withTranslation } from 'react-i18next';
 
+import * as js_helpers from '../js/helpers/js_helpers.js';
 import * as js_siteConfig from '../js/config/js_siteConfig.js';
 import { js_eventEmitter } from '../js/events/js_eventEmitter';
 import { EVENTS as js_event } from '../js/events/js_eventList.js';
@@ -54,6 +55,25 @@ function fn_copyNotifications() {
   navigator.clipboard.writeText(text);
 }
 
+
+/** Maps m_mobileSignalLevel (dBm, negative; 0 is the no-data sentinel) to
+ *  the bi-reception-0..4 icon scale. Thresholds mirror the generation
+ *  bands of fn_getSignalClass in jsc_ctrl_andruav_extra_data.jsx. */
+function getSignalBars(level, networkTypeRank) {
+  if (typeof level !== 'number' || level >= 0) return 0;
+  if (networkTypeRank < js_helpers.CONST_TELEPHONE_400G) {
+    if (level < -100) return 0;
+    if (level < -95) return 1;
+    if (level < -80) return 2;
+    if (level < -70) return 3;
+    return 4;
+  }
+  if (level < -140) return 0;
+  if (level < -124) return 1;
+  if (level < -108) return 2;
+  if (level < -92) return 3;
+  return 4;
+}
 
 const Mobile = () => {
   useTranslation('home');
@@ -233,7 +253,7 @@ const Mobile = () => {
     if (sig.m_mobile) {
       const networkTypes = ['NA', '2G', '2.5G', '2.75G', '3G', '3.5G', '3.75G', '3.9G', '4G'];
       const netType = networkTypes[sig.m_mobileNetworkTypeRank] || 'Unknown';
-      const bars = Math.min(sig.m_mobileSignalLevel || 0, 4);
+      const bars = getSignalBars(sig.m_mobileSignalLevel, sig.m_mobileNetworkTypeRank);
       return { text: netType, icon: `bi-reception-${bars}`, level: bars };
     }
     if (sig.m_wifi) return { text: 'WiFi', icon: 'bi-wifi', level: 3 };
