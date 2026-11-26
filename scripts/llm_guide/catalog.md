@@ -168,6 +168,28 @@ compiler accept.
 - **safety:**
   - never invent a resource name — outputs are per-unit; read the unit advert
 
+### precision_landing.disable
+
+- **what:** Capability action 'precision_landing.disable' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit performs 'precision_landing.disable'?
+
+### precision_landing.enable
+
+- **what:** Capability action 'precision_landing.enable' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit performs 'precision_landing.enable'?
+
+### precision_landing.set_target
+
+- **what:** Capability action 'precision_landing.set_target' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit performs 'precision_landing.set_target'?
+  - Value for 'target'?
+
 ### sdr.scan
 
 - **what:** Sweep a frequency range on the unit SDR and report signals.
@@ -311,6 +333,62 @@ compiler accept.
 - **needs:** a bound unit advertising 'phone' (andruav_phone)
 - **ask:**
   - Which bound phone reports the overheat edge?
+
+### precision_landing.degraded
+
+- **what:** Module event 'precision_landing.degraded' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit produces 'precision_landing.degraded'?
+
+### precision_landing.disabled
+
+- **what:** Module event 'precision_landing.disabled' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit produces 'precision_landing.disabled'?
+
+### precision_landing.enabled
+
+- **what:** Module event 'precision_landing.enabled' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit produces 'precision_landing.enabled'?
+
+### precision_landing.faulted
+
+- **what:** Module event 'precision_landing.faulted' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit produces 'precision_landing.faulted'?
+
+### precision_landing.locked
+
+- **what:** Module event 'precision_landing.locked' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit produces 'precision_landing.locked'?
+
+### precision_landing.lost
+
+- **what:** Module event 'precision_landing.lost' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit produces 'precision_landing.lost'?
+
+### precision_landing.stabilized
+
+- **what:** Module event 'precision_landing.stabilized' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit produces 'precision_landing.stabilized'?
+
+### precision_landing.target_changed
+
+- **what:** Module event 'precision_landing.target_changed' (undocumented — add a CAP_GUIDE entry).
+- **needs:** a bound unit advertising the 'precision_landing' namespace
+- **ask:**
+  - Which bound unit produces 'precision_landing.target_changed'?
 
 ### sdr.signal
 
