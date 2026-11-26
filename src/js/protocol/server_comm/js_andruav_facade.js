@@ -18,8 +18,6 @@
 import * as js_session from '../../state/session.js';
 import * as js_preferences from '../../state/preferences.js';
 import { CONST_EXPERIMENTAL_FEATURES_ENABLED } from '../../config/constants.js';
-import { fn_planHash } from '../../plan/js_plan_hash.js';
-import { fn_expectPlan } from '../../plan/js_plan_upload_tracker.js';
 import { GP_EPSILON_CHANGE, GP_SUDDEN_CHANGE, GP_MIN_GAP_FAST_MS, GP_HEARTBEAT_MS } from '../../config/gamepadMap.js';
 import { EVENTS as js_event } from '../../events/js_eventList.js'
 import * as js_helpers from '../../helpers/js_helpers.js';
@@ -703,35 +701,6 @@ class CAndruavClientFacade {
     };
 
 
-    API_uploadWayPoints(p_andruavUnit, p_eraseFirst, p_textMission) { // eraseFirst NOT IMPLEMENTED YET
-        if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
-
-        const v_msg = {
-            a: p_textMission
-        };
-
-        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_UploadWayPoints, v_msg);
-    };
-
-
-    API_uploadDEMission(p_andruavUnit, p_eraseFirst, p_jsonMission) { // eraseFirst NOT IMPLEMENTED YET
-        if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
-
-        // stamp plan_hash so de_mavlink / de_comm can echo what they applied;
-        // old exported files without the field get one here (hash excludes it).
-        if (typeof p_jsonMission.plan_hash !== 'string') {
-            p_jsonMission.plan_hash = fn_planHash(p_jsonMission);
-        }
-        fn_expectPlan(p_andruavUnit, p_jsonMission.plan_hash);
-
-        const v_msg = {
-            j: p_jsonMission,
-            e: p_eraseFirst
-        };
-
-        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_Upload_DE_Mission, v_msg);
-    };
-
     /**
      * TASK-P2-03 — upload a compiled de.package/2 to the unit's de_comm
      * supervisor. p_wire is the fn_packageWire() result
@@ -788,27 +757,6 @@ class CAndruavClientFacade {
 
         js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_Unit_Capabilities, { r: true });
     };
-
-    API_saveWayPointTasks(p_accountID, m_groupName, p_partyID, p_receiver, isPermanent, p_missionV110) {
-        if ((p_partyID === null || p_partyID === undefined) || (p_partyID === ""))
-            p_partyID = '_any_';
-
-        if ((m_groupName === null || m_groupName === undefined) || (m_groupName === ""))
-            m_groupName = '_any_';
-
-        const c_msg = {
-            ai: p_accountID,
-            ps: p_partyID,
-            gn: m_groupName,
-            s: this.partyID,
-            r: p_receiver,
-            mt: js_andruavMessages.CONST_TYPE_AndruavMessage_UploadWayPoints,
-            ip: isPermanent,
-            t: { 'a': p_missionV110 }
-        }
-
-        js_andruav_ws.AndruavClientWS._API_sendSYSCMD(js_andruavMessages.CONST_TYPE_AndruavSystem_SaveTasks, c_msg);
-    }
 
     API_requestDeleteWayPoints(p_andruavUnit) {
 

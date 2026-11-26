@@ -2,7 +2,7 @@
 import React from 'react';
 import * as js_session from '../state/session.js';
 import * as js_preferences from '../state/preferences.js';
-import { CONST_MAP_GOOLE, v_mission_file_extension } from '../config/constants.js';
+import { CONST_MAP_GOOLE } from '../config/constants.js';
 
 
 
@@ -100,7 +100,6 @@ js_eventLayer.fn_init();
 
 // eslint-disable-next-line no-unused-vars
 var v_lastHighlightedUnit = null;
-let selectedMissionFilesToWrite = "";
 
 /**
  * Module-level wind-data store, keyed by unit partyID.
@@ -230,10 +229,6 @@ function fn_refreshWindArrowPosition() {
 	fn_updateAllWindArrows();
 }
 
-
-export const setSelectedMissionFilePathToWrite = function (p_file_name) {
-	selectedMissionFilesToWrite = p_file_name;
-}
 
 export const QueryString = function () {
 	let query_string = {};
@@ -2406,64 +2401,6 @@ export function fn_clearWayPoints(p_andruavUnit) {
 			js_session.fn_getAndruavFacade().API_requestDeleteWayPoints(p_andruavUnit);
 			js_session.fn_getAndruavFacade().API_requestDeleteFenceByName(p_andruavUnit);
 		}, "YES", "bg-danger text-white");
-}
-
-
-
-/**
- * 
- * @param {*} p_me 
- * @param {*} p_data [unit, bool(erase_first)]
- */
-export function fn_putWayPoints(p_andruavUnit, p_erase_first) {
-	if (p_andruavUnit === null || p_andruavUnit === undefined) return;
-
-	fn_do_modal_confirmation("Upload Mission for " + p_andruavUnit.m_unitName,
-		"Are you sure you want to upload mission?" + fn_v2UnloadNote(p_andruavUnit), function (p_approved) {
-			if (p_approved === false) return;
-			fn_putWayPoints_direct(p_andruavUnit, p_erase_first, selectedMissionFilesToWrite);
-
-		}, "YES", "bg-danger text-white");
-
-}
-
-export function fn_putWayPoints_direct(p_andruavUnit, p_eraseFirst, p_files) {
-
-	if (p_andruavUnit === null || p_andruavUnit === undefined) return;
-
-	if (!p_files.length) {
-		fn_do_modal_alert(null, 'Please select a file!');
-		return;
-	}
-
-	const file = p_files[0];
-
-	const is_de_file = (file.name.indexOf(v_mission_file_extension) !== -1);
-	const reader = new FileReader();
-
-	// If we use onloadend, we need to check the readyState.
-	reader.onloadend = function (evt) {
-		if (evt.target.readyState === FileReader.DONE) { // DONE == 2
-			try {
-				const plan_text = new TextDecoder("utf-8").decode(evt.target.result); // Convert to string
-				if (is_de_file === true) {
-					js_session.fn_getAndruavFacade().API_uploadDEMission(p_andruavUnit, p_eraseFirst, JSON.parse(plan_text));
-				}
-				else {
-					js_session.fn_getAndruavFacade().API_uploadWayPoints(p_andruavUnit, p_eraseFirst, plan_text);
-				}
-
-			}
-			catch {
-				//TODO:  failed to upload Mission
-			}
-
-		}
-	};
-
-	if (js_session.fn_getAndruavClient() === null || js_session.fn_getAndruavClient() === undefined) return;
-
-	reader.readAsArrayBuffer(file);
 }
 
 
