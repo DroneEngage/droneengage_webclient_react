@@ -28,6 +28,11 @@ export const PHASE1_ACTIONS: Record<string, { params?: string[]; typed?: Record<
     'gpio.write':            { params: ['pin', 'value'] },
     'payload.release':       {},
     'sound.say':             { params: ['text'] },
+    // DE-0313 — de_precland's advert actions; a fleet op where a non-bound
+    // role requires/uses the namespace resolves them through this stub.
+    'precision_landing.enable':     {},
+    'precision_landing.disable':    {},
+    'precision_landing.set_target': { params: ['target'] },
     // AN-0122 — the phone namespace (andruav_phone PhoneProvider, AN-0043;
     // PROTOCOL.md "Android unit namespaces"). The three default 'out'-
     // class resources are per-resource actions ({on, pulse_ms?}, exactly
@@ -96,6 +101,16 @@ export const PHASE1_EVENTS: Record<string, { payload?: string[] }> = {
     'phone.overheat':    { payload: ['temp_c'] },
     'phone.net_lost':    {},
     'phone.net_back':    {},
+    // DE-0313 — de_precland detection facts; payload names mirror the
+    // module's precision_landing advert.
+    'precision_landing.degraded':       { payload: ['reason'] },
+    'precision_landing.disabled':       { payload: ['src'] },
+    'precision_landing.enabled':        { payload: ['src'] },
+    'precision_landing.faulted':        { payload: ['reason'] },
+    'precision_landing.locked':         { payload: ['range_m', 'rmse_px', 'tags', 'target'] },
+    'precision_landing.lost':           { payload: ['held_s', 'reason'] },
+    'precision_landing.stabilized':     { payload: ['held_s', 'range_m', 'rmse_px', 'target'] },
+    'precision_landing.target_changed': { payload: ['src', 'target'] },
 };
 
 /** Module event names known to the stub. */
