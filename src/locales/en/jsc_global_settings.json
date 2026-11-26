@@ -18,7 +18,6 @@
     "swarmHorizontalTitle": "Inter-Drone Distance (SWARM)",
     "swarmVerticalLabel": "V-Offset",
     "swarmVerticalTitle": "Altitude Delta (SWARM)",
-    "missionFileLabel": "Global Mission File",
     "eventDroneEngageLabel": "Event DroneEngage No.",
     "enableSpeechLabel": "Enable Speech",
     "volumeLabel": "Volume",

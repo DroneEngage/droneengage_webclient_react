@@ -109,8 +109,6 @@ export interface ErrorPayload {
     IT: number;                 // info type
     NT: number;                 // notification type
     DS: string;                 // description
-    ph?: string;                // plan_hash echo (DE plan applied report)
-    pm?: string;                // plan-hash source: "fcb" | "comm"
     MI?: number;                // message_ID: machine-readable id (CPU busy/free/summary); absent on older senders
     CP?: {                      // CPU detail, present only when MI is a CPU id
         u: number;              // unit CPU % (max over boards)

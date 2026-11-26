@@ -18,7 +18,6 @@
   "swarmHorizontalTitle": "Distancia entre drones (ENJAMBRE)",
   "swarmVerticalLabel": "Desplazamiento V",
   "swarmVerticalTitle": "Delta de altitud (ENJAMBRE)",
-  "missionFileLabel": "Archivo de misión global",
   "eventDroneEngageLabel": "Evento DroneEngage No.",
   "enableSpeechLabel": "Habilitar voz",
   "volumeLabel": "Volumen",
