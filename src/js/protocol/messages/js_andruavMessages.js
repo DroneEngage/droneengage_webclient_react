@@ -387,6 +387,28 @@ export const CONST_TYPE_AndruavMessage_GNSS_INJECT_STATUS = 6549;
 // GNSS fix to de_mavlink for GPS_INPUT (intermodule only, never on the GCS wire).
 export const CONST_TYPE_AndruavModule_GNSS_Fix = 9103;
 
+// de_capture frame-bus manager (de_framebus/PROTOCOL.md group A):
+// 6550 action requests (GCS through the comm server, or intermodule),
+// 6551 status replies/events, 6552 query requests answered by a 6551 payload.
+export const CONST_TYPE_AndruavMessage_CAPTURE_ACTION = 6550;
+export const CONST_TYPE_AndruavMessage_CAPTURE_STATUS = 6551;
+export const CONST_TYPE_AndruavMessage_CAPTURE_REMOTE_EXECUTE = 6552;
+// CAPTURE_ACTION "a" codes.
+export const CONST_CAPTURE_ACTION_CAMERA_ENABLE = 0;
+export const CONST_CAPTURE_ACTION_CAMERA_DISABLE = 1;
+export const CONST_CAPTURE_ACTION_SET_POLICY = 2;
+export const CONST_CAPTURE_ACTION_ROUTE = 3;
+export const CONST_CAPTURE_ACTION_ROUTE_POLICY = 4;
+// CAPTURE_STATUS "e" event codes.
+export const CONST_CAPTURE_EVENT_CAMERAS = 0;
+export const CONST_CAPTURE_EVENT_ROUTES = 1;
+export const CONST_CAPTURE_EVENT_DEVICE_BUSY = 2;
+export const CONST_CAPTURE_EVENT_HEALTH = 3;
+export const CONST_CAPTURE_EVENT_RESULT = 4;
+// CAPTURE_ROUTE_POLICY_* : per-channel route policy (routes[].pol).
+export const CONST_CAPTURE_ROUTE_POLICY_FIXED = 0;
+export const CONST_CAPTURE_ROUTE_POLICY_FOLLOW_STREAM = 1;
+
 
 // System Messages
 export const CONST_TYPE_AndruavSystem_LoadTasks = 9001;

@@ -1203,6 +1203,23 @@ class CAndruavClientFacade {
     };
 
 
+    /**
+     * WC-0069: route a de_capture channel to a camera (CAPTURE_ACTION_ROUTE,
+     * de_framebus/PROTOCOL.md group A). p_cam is the human camera name
+     * '<cap_ns>.<key>'; the video bar's tracked mark moves only when the
+     * ROUTES state reports the change.
+     */
+    API_CAPTURE_routeCamera(p_andruavUnit, p_cam, p_channel) {
+        if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+        const v_msg = {
+            a: js_andruavMessages.CONST_CAPTURE_ACTION_ROUTE,
+            cam: p_cam,
+            ch: p_channel
+        };
+        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_CAPTURE_ACTION, v_msg);
+    };
+
+
     API_TurnMobileFlash(p_target, p_flashOn, p_cameraUniqueName) {
         let msg = {
             f: p_flashOn,

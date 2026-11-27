@@ -23,6 +23,7 @@ import { ClssCtrlDEPilot } from '../de_pilot/jsc_ctrl_depilot.jsx'
 import ClssCtrlDistanceToMeControl from '../gadgets/jsc_ctrl_distance_to_me_control.jsx'
 import ClssCtrlOpacityControl from '../gadgets/jsc_ctrl_opacity_control.jsx'
 import ClssCtrlViewlinkControl from '../gadgets/jsc_ctrl_viewlink_control.jsx'
+import ClssCtrlTrackedCamera from './jsc_ctrl_tracked_camera.jsx'
 import ClssCVideoHUDOverlay from './jsc_videoHUDOverlayComponent.jsx'
 
 import ClssCVideoTrackerLayer from './jsc_videoTrackerLayer.jsx'
@@ -911,6 +912,9 @@ export default class ClssCVideoScreen extends React.Component {
 
         if (!isCompact) {
             v_btn_items.push(
+                <div key={key + "trkcam"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
+                    <ClssCtrlTrackedCamera p_unit={andruavUnit} p_track={andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index]} />
+                </div>,
                 <div key={key + "14"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
                     <ClssCtrlObjectTracker p_unit={andruavUnit} title='object tracker' />
                 </div>,
