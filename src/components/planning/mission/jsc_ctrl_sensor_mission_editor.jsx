@@ -24,6 +24,7 @@ import { fn_do_modal_alert, fn_do_modal_confirmation } from '../../../js/app/js_
 import { fn_capActionHidden } from '../../../js/config/js_siteConfig.js';
 import { fn_registryFromStub } from '../../../js/core/mission/capRegistry';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
+import { ClssEventNameInput } from './jsc_event_name_input.jsx';
 
 const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
 const c_selectCls = 'form-select form-select-sm w-auto txt-theme-aware bg-dark';
@@ -57,6 +58,11 @@ export class ClssSensorMissionEditor extends React.Component {
             ...(this.props.p_registry?.actions?.() ?? []),
         ]);
         return [...c_set].sort().filter((a) => !fn_capActionHidden(a));
+    }
+
+    /** WC-0071 — the event picker's candidates: declared events plus the reserved op and sys names */
+    fn_eventSuggestions() {
+        return js_operation.fn_eventNameSuggestions?.() ?? [];
     }
 
     /** a new row's action: a catalog entry first — a bound unit's sorted list can start with a channel action */
@@ -170,14 +176,13 @@ export class ClssSensorMissionEditor extends React.Component {
             const c_gate = p_step.gate ?? {};
             c_commits.push(
                 <div key={c_key + 'g'} className="d-flex flex-wrap align-items-center gap-2 mb-2">
-                    <input type="text" className={c_inputCls} style={{ width: '130px' }}
-                        key={c_key + 'ev' + (c_gate.event ?? '')} data-role="gate-event"
-                        title="wait until this event fires (declared event, op.*, sys.* or v1.<n>)"
-                        defaultValue={c_gate.event ?? ''}
-                        onBlur={(e) => {
-                            const v = e.target.value.trim();
-                            if (v !== c_gate.event) this.fn_patchStep(p_idx, { gate: { ...c_gate, event: v } });
-                        }} />
+                    <ClssEventNameInput
+                        key={c_key + 'ev' + (c_gate.event ?? '')}
+                        p_dataRole="gate-event"
+                        p_title="wait until this event fires (declared event, op.*, sys.* or v1.<n>)"
+                        p_value={c_gate.event ?? ''}
+                        p_suggestions={this.fn_eventSuggestions()}
+                        p_onCommit={(v) => this.fn_patchStep(p_idx, { gate: { ...c_gate, event: v } })} />
                     <input type="number" min="1" max="86400" className={c_inputCls} style={{ width: '80px' }}
                         key={c_key + 'ga' + (c_gate.max_age_s ?? '')} data-role="max-age"
                         title={i18n.t('maxAgeTip', { ns: 'opPanel' })}
@@ -214,14 +219,13 @@ export class ClssSensorMissionEditor extends React.Component {
             const c_target = (key, v) => this.fn_patchStep(p_idx, { branch: { ...c_br, [key]: v === '' ? undefined : v } });
             c_commits.push(
                 <div key={c_key + 'b'} className="d-flex flex-wrap align-items-center gap-2 mb-2">
-                    <input type="text" className={c_inputCls} style={{ width: '130px' }}
-                        key={c_key + 'bev' + (c_br.if_event ?? '')} data-role="if_event"
-                        title="branch on this event"
-                        defaultValue={c_br.if_event ?? ''}
-                        onBlur={(e) => {
-                            const v = e.target.value.trim();
-                            if (v !== c_br.if_event) c_target('if_event', v);
-                        }} />
+                    <ClssEventNameInput
+                        key={c_key + 'bev' + (c_br.if_event ?? '')}
+                        p_dataRole="if_event"
+                        p_title="branch on this event"
+                        p_value={c_br.if_event ?? ''}
+                        p_suggestions={this.fn_eventSuggestions()}
+                        p_onCommit={(v) => c_target('if_event', v)} />
                     <select className={c_selectCls} data-role="branch-then" title="then → mission"
                         value={c_br.then ?? ''}
                         onChange={(e) => c_target('then', e.target.value)}>
@@ -259,14 +263,13 @@ export class ClssSensorMissionEditor extends React.Component {
         } else if (c_kind === 'emit') {
             c_commits.push(
                 <div key={c_key + 'e'} className="d-flex flex-wrap align-items-center gap-2 mb-2">
-                    <input type="text" className={c_inputCls} style={{ width: '130px' }}
-                        key={c_key + 'em' + (p_step.emit ?? '')} data-role="emit-event"
-                        title="emit this event (declared event or v1.<n>)"
-                        defaultValue={p_step.emit ?? ''}
-                        onBlur={(e) => {
-                            const v = e.target.value.trim();
-                            if (v !== p_step.emit) this.fn_patchStep(p_idx, { emit: v });
-                        }} />
+                    <ClssEventNameInput
+                        key={c_key + 'em' + (p_step.emit ?? '')}
+                        p_dataRole="emit-event"
+                        p_title="emit this event (declared event or v1.<n>)"
+                        p_value={p_step.emit ?? ''}
+                        p_suggestions={this.fn_eventSuggestions()}
+                        p_onCommit={(v) => this.fn_patchStep(p_idx, { emit: v })} />
                     <select className={c_selectCls} data-role="payload_from"
                         title="payload_from: copy the payload of an earlier gate/branch event, or the activation ('trigger')"
                         value={p_step.payload_from ?? ''}
