@@ -277,16 +277,18 @@ describe('ClssMapStepPanel', () => {
             expect(fn_steps().map((s) => s.id)).toEqual(['to', 'w1', 'w2']);
         });
 
-        test('the new-event prompt commits a command name and alerts a bad name', () => {
+        test('the new-event prompt commits a command name; a bad name commits nothing and stays quiet', () => {
             fn_select('w1');
             fn_open();
             fn_typeSignal('gpio.strobe.on');
             fn_addSignal();
             expect(fn_steps().map((s) => s.emit ?? s.id)).toEqual(['to', 'w1', 'gpio.strobe.on', 'w2']);
-            // 'notaname' after cleaning has no dot — refused with an alert, nothing stored
+            // design B: the live filter + gated OK make an invalid name
+            // unreachable at entry — the callback guard stays silent,
+            // no alert, no step
             fn_typeSignal('Not A Name');
             fn_addSignal();
-            expect(mockAlerts).toHaveLength(1);
+            expect(mockAlerts).toHaveLength(0);
             expect(fn_steps()).toHaveLength(4);
         });
 

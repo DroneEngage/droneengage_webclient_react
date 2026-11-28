@@ -1078,6 +1078,75 @@ describe('detached missions (draft bucket)', () => {
         expect(Object.prototype.hasOwnProperty.call(c_m1, 'event')).toBe(false);
     });
 
+    test('attach declares the draft trigger and step events on use', () => {
+        const c_s = fn_loaded();
+        c_s.fn_dispatch({
+            type: 'addMission', role: DET, id: 'm1',
+            mission: { trigger: 'manual', end: 'hold', steps: [] } as unknown as Mission,
+        });
+        // picked from the unit-advert vocabulary — the bucket stores the
+        // name raw, undeclared (the document rules apply on attach)
+        c_s.fn_dispatch({
+            type: 'updateMission', role: DET, id: 'm1',
+            changes: { trigger: 'event', event: 'phone.sms_go.received' },
+        });
+        c_s.fn_dispatch({
+            type: 'addStep', role: DET, mission: 'm1',
+            step: { id: 'w', nav: 'wp', pos: [30, 31, 40] } as unknown as Step,
+        });
+        c_s.fn_dispatch({
+            type: 'addStep', role: DET, mission: 'm1',
+            step: { id: 'g', gate: { event: 'sys.peer_lost' }, timeout: 30,
+                on_timeout: 'rtl' } as unknown as Step,
+        });
+        c_s.fn_dispatch({
+            type: 'addStep', role: DET, mission: 'm1',
+            step: { id: 'e', emit: 'person.seen' } as unknown as Step,
+        });
+        const c_res = c_s.fn_dispatch({
+            type: 'moveMissionToRole', role: DET, id: 'm1', to: 'solo',
+        });
+        expect(c_res.ok).toBe(true);
+        const c_op = c_s.fn_getSnapshot().op;
+        expect(c_op?.missions?.solo?.m1).toBeDefined();
+        // the picked names join `events`; the reserved name stays a reference
+        expect(c_op?.events?.['phone.sms_go.received']).toBeDefined();
+        expect(c_op?.events?.['person.seen']).toBeDefined();
+        expect(c_op?.events?.['sys.peer_lost']).toBeUndefined();
+    });
+
+    test('a step moved out of a draft declares its event names', () => {
+        const c_s = fn_loaded();
+        c_s.fn_dispatch({
+            type: 'addMission', role: DET, id: 'm1',
+            mission: { trigger: 'manual', end: 'hold', steps: [
+                { id: 'w', nav: 'wp', pos: [30, 31, 40] },
+                { id: 'e', emit: 'phone.sms_go.received' },
+            ] } as unknown as Mission,
+        });
+        const c_res = c_s.fn_dispatch({
+            type: 'moveStepToMission', role: DET, mission: 'm1', index: 1,
+            toRole: 'solo', toMission: 'm',
+        });
+        expect(c_res.ok).toBe(true);
+        const c_op = c_s.fn_getSnapshot().op;
+        expect(c_op?.events?.['phone.sms_go.received']).toBeDefined();
+        const c_steps = c_op?.missions?.solo?.m.steps ?? [];
+        expect(c_steps.some((s) => (s as { emit?: string }).emit === 'phone.sms_go.received')).toBe(true);
+        expect(fn_det(c_s).m1.steps).toHaveLength(1);
+        // draft -> draft needs no declaration — no document is touched
+        c_s.fn_dispatch({
+            type: 'addMission', role: DET, id: 'm2',
+            mission: { trigger: 'manual', steps: [] } as unknown as Mission,
+        });
+        const c_opBefore = c_s.fn_getSnapshot().op;
+        expect(c_s.fn_dispatch({
+            type: 'moveStepToMission', role: DET, mission: 'm1', index: 0,
+            toRole: DET, toMission: 'm2',
+        }).ok).toBe(true);
+        expect(c_s.fn_getSnapshot().op).toBe(c_opBefore);
+    });
+
     /* The updateMission change keys the views dispatch
      * (jsc_flow_view.jsx, jsc_map_missions_panel.jsx,
      * jsc_ctrl_sensor_mission_editor.jsx): trigger+event, when, once_per,

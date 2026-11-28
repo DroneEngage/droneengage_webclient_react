@@ -945,8 +945,14 @@ export class ClssOpStore {
             // a draft corrupted by the old raw merge lands in the document
             // clean — the document rules never see the stray-field shape
             const c_mClean = fn_healTriggerShape(c_mission);
+            const c_opIn: Operation = { ...c_op, missions: { ...c_op.missions,
+                [p_a.to]: { ...c_libTo, [p_a.id]: c_mClean } } };
+            // WC-0070 — declare-on-use at the document boundary too: the
+            // bucket skips the document rules by design, so the event names
+            // the draft references arrive undeclared and the attach would
+            // fail validation on a name the picker itself offered
             return {
-                op: { ...c_op, missions: { ...c_op.missions, [p_a.to]: { ...c_libTo, [p_a.id]: c_mClean } } },
+                op: this.fn_declareMissionEvents(c_opIn, c_mClean),
                 detached: c_det,
             };
         }
@@ -1132,6 +1138,25 @@ export class ClssOpStore {
         return { ...p_op, events: c_events };
     }
 
+    /**
+     * WC-0070 — declare-on-use for a whole mission crossing into the
+     * document (a draft attach): the trigger event plus every name its
+     * steps reference join `events` — the same rule the trigger and step
+     * paths apply, so a unit-advert name picked in draft space (e.g.
+     * phone.sms_go.received) never fails the attach as undeclared.
+     */
+    private fn_declareMissionEvents(p_op: Operation, p_mission: Mission): Operation {
+        const c_t = p_mission.trigger;
+        const c_ev = (typeof c_t === 'object' && c_t !== null)
+            ? (c_t as TriggerRef).event
+            : (typeof c_t === 'string' ? c_t : undefined);
+        // 'manual' / 'op.start' pass through — fn_declareEventNames skips
+        // what fails the event pattern or sits in a reserved namespace
+        const c_op = (typeof c_ev === 'string' && c_ev.length > 0)
+            ? this.fn_declareEventNames(p_op, [c_ev]) : p_op;
+        return this.fn_declareStepEvents(c_op, Array.isArray(p_mission.steps) ? p_mission.steps : []);
+    }
+
     private fn_reduceMoveStep(p_a: Extract<OpAction, { type: 'moveStep' }>): ReduceOut {
         const c_ctx = this.fn_missionSteps(p_a.role, p_a.mission);
         if ('message' in c_ctx) return c_ctx;
@@ -1315,9 +1340,17 @@ export class ClssOpStore {
         };
         fn_put(p_a.role, p_a.mission, c_from.mis, c_from.steps.filter((_, i) => i !== p_a.index));
         // like an appended waypoint: before a final rtl, which stays last
+        const c_moved = { ...c_step, id: c_id } as Step;
         const c_next = [...c_to.steps];
-        c_next.splice(fn_appendIndex(c_next), 0, { ...c_step, id: c_id } as Step);
+        c_next.splice(fn_appendIndex(c_next), 0, c_moved);
         fn_put(p_a.toRole, p_a.toMission, c_to.mis, c_next);
+        // WC-0070 — declare-on-use at the document boundary: a step
+        // leaving draft space brings event refs the bucket never
+        // declared — declare them like an addStep does, or the move
+        // fails validation as undeclared
+        if (p_a.toRole !== CONST_DETACHED_ROLE) {
+            c_op = this.fn_declareStepEvents(c_op, [c_moved]);
+        }
         return {
             ...(c_op !== this.m_state.op ? { op: c_op } : {}),
             ...(c_det !== this.m_state.detached ? { detached: c_det } : {}),

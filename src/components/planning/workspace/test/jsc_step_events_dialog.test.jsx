@@ -180,9 +180,10 @@ describe('ClssStepEventsDialog — signals section (MP-0414)', () => {
     });
 
     /* WC-0071 — the picker is the shared ClssEventNameInput: a declared
-     * event adds on pick; 'new event…' prompts for a dotted name the
-     * control validates (case converted, a bad name refused). */
-    test("'new event…' prompts for a name; case converts, a bad name alerts and adds nothing", () => {
+     * event adds on pick; 'new event…' opens the design-B prompt — the
+     * live filter and gated OK make a bad name unreachable at entry, so
+     * the callback guard stays silent. */
+    test("'new event…' prompts for a name; case converts, a bad name adds nothing and stays quiet", () => {
         let c_added = null;
         mockPrompt.calls.length = 0;
         mockAlerts.length = 0;
@@ -194,11 +195,12 @@ describe('ClssStepEventsDialog — signals section (MP-0414)', () => {
         fn_change(c_pick, '__new__');
         expect(mockPrompt.calls).toHaveLength(1);
         expect(c_added).toBe('gpio.strobe.on');
-        // an invalid name alerts and writes nothing
+        // an invalid name writes nothing — the dialog prevents it at
+        // entry, so no alert fires
         mockPrompt.answer = 'foo!';
         fn_change(c_pick, '__new__');
         expect(c_added).toBe('gpio.strobe.on');
-        expect(mockAlerts.length).toBeGreaterThan(0);
+        expect(mockAlerts.length).toBe(0);
         // cancel (null answer) writes nothing either
         mockPrompt.answer = null;
         fn_change(c_pick, '__new__');
