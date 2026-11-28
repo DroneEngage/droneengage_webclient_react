@@ -41,6 +41,7 @@ import React from 'react';
 import i18n from '../../../js/i18n.js';
 import * as js_session from '../../../js/state/session.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
+import { ClssEventNameInput } from '../mission/jsc_event_name_input.jsx';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
@@ -108,6 +109,10 @@ const C_APPROVALS = ['auto', 'operator'];
 
 const C_LANE_DETACH = '__detach__';
 const C_ROLE_CLASSES = ['copter', 'plane', 'rover', 'static'];
+/* WC-0070 — sentinel option in the trigger-event picker: event names can
+ * never start with '_' so it cannot collide with a real name. Picking it
+ * prompts for a dotted unit event (e.g. phone.sms_go.received), which the
+ * store declares on dispatch. */
 const C_RE_ROLE_NAME = /^[a-z][a-z0-9_]*$/;
 
 /* the step side panel's bottom grip — dragged like the run timeline's
@@ -1105,18 +1110,17 @@ export class ClssFlowView extends React.Component {
                     <option value="event">{fn_T('flowTrigEvent', 'on event')}</option>
                 </select>
                 {p_block.triggerType === 'event' && (
-                    <select className={c_selectCls} data-role="trigger-event" style={{ fontSize: '14px' }}
-                        title={fn_T('flowEventPickTip', 'event: declared, module, sys.* or op.*')}
-                        disabled={c_readOnly}
-                        value={p_block.triggerEvent ?? ''}
-                        onChange={(e) => fn_dispatch({
+                    <ClssEventNameInput
+                        p_dataRole="trigger-event"
+                        p_fontSize="14px"
+                        p_title={fn_T('flowEventPickTip', 'event: declared, module, sys.* or op.* — or type a new one (e.g. phone.sms_go.received)')}
+                        p_disabled={c_readOnly}
+                        p_value={p_block.triggerEvent ?? ''}
+                        p_events={c_evNames}
+                        p_onCommit={(v) => fn_dispatch({
                             type: 'updateMission', role: p_block.role, id: p_block.mission,
-                            changes: { trigger: 'event', event: e.target.value },
-                        })}>
-                        {(p_block.triggerEvent !== undefined && c_evNames.includes(p_block.triggerEvent) !== true) && (
-                            <option value={p_block.triggerEvent}>{p_block.triggerEvent}</option>)}
-                        {c_evNames.map((n) => <option key={'tev' + n} value={n}>{n}</option>)}
-                    </select>)}
+                            changes: { trigger: 'event', event: v },
+                        })} />)}
                 {p_block.triggerType === 'event' && (
                     <React.Fragment>
                         <button type="button"
@@ -1466,9 +1470,10 @@ export class ClssFlowView extends React.Component {
                         <i className="bi bi-broadcast" />{p_lane.collapsed !== true && ` ${fn_T('flowStatic', 'static')}`}</span>)}
             </div>
             {p_lane.collapsed !== true && (
-                <select className="form-select form-select-sm py-0 mt-1" style={{ width: 'auto' }}
+                <div className="d-flex align-items-center gap-1 mt-1">
+                <select className="form-select form-select-sm py-0" style={{ width: 'auto' }}
                     data-role="lane-class" disabled={c_readOnly}
-                    title={fn_T('flowLaneClassTip', 'vehicle class of this role')}
+                    title={fn_T('flowLaneClassTip', 'vehicle class of this role — a phone or mobile unit is class static (no flight controller)')}
                     value={c_op?.roles?.[p_lane.role]?.vehicle ?? ''}
                     onChange={(e) => fn_dispatch({
                         type: 'setRoleField', role: p_lane.role, field: 'vehicle',
@@ -1476,7 +1481,32 @@ export class ClssFlowView extends React.Component {
                     })}>
                     <option value="">{fn_T('flowClassAny', '(any class)')}</option>
                     {C_ROLE_CLASSES.map((c) => <option key={'rc' + c} value={c}>{c}</option>)}
-                </select>)}
+                </select>
+                {/* WC-0070 — the capability namespaces the bound unit must
+                 *  advertise: a phone role is class static + requires
+                 *  'phone', so the Flow tab can express a mobile unit, not
+                 *  only airframes. */}
+                <button type="button" className="btn btn-outline-secondary btn-sm py-0"
+                    data-role="lane-requires" disabled={c_readOnly}
+                    title={fn_T('flowLaneRequiresTip', 'capability namespaces the bound units must advertise (comma separated, e.g. phone, camera)')}
+                    onClick={() => fn_do_modal_prompt(
+                        fn_T('flowLaneRequiresTitle', 'Required capabilities'),
+                        fn_T('flowLaneRequiresPrompt', 'namespaces (comma separated, e.g. phone, camera):'),
+                        (c_op?.roles?.[p_lane.role]?.requires ?? []).join(', '),
+                        (p_in) => {
+                            if (p_in === null || p_in === undefined) return;
+                            const c_list = p_in.split(',')
+                                .map((s) => s.trim().toLowerCase())
+                                .filter((s) => s.length > 0);
+                            fn_dispatch({
+                                type: 'setRoleField', role: p_lane.role, field: 'requires',
+                                value: c_list.length > 0 ? c_list : undefined,
+                            });
+                        })}>
+                    {fn_T('flowLaneRequires', 'req')}{(p_lane.requires ?? []).length > 0
+                        ? ' ' + p_lane.requires.join(',') : '…'}
+                </button>
+                </div>)}
             {p_lane.collapsed === true && (
                 <div className="text-muted" data-role="lane-collapsed-count" style={{ fontSize: '14px' }}>
                     {fn_T('flowLaneMissions', '{{n}} missions', {

@@ -1,39 +1,40 @@
 /**
- * WC-0071 — ClssEventNameInput: the one event-name control.
+ * WC-0071 — ClssEventNameInput: the one event-name dropdown.
  *
- * Every place that takes an event name (gate wait, branch if_event,
- * emit, trigger) uses this control — it is the same thing, so it is the
- * same control. The shape follows the At-this-waypoint signal picker:
- * a dropdown of the known events plus a text field for any new dotted
- * name.
+ * Every place that picks an event name uses this control — the mission
+ * trigger in the flow view, the gate wait step, the branch if_event,
+ * the emit step. It is the same thing, so it is the same control: one
+ * change here reaches every UI that picks an event.
  *
- * The dropdown lists p_suggestions — [{value, label, desc}] as
- * js_operation.fn_eventNameSuggestions() returns them: the operation's
- * declared events first, then the reserved op and sys names. Picking
- * one commits at once. The text field takes any dotted name for events
- * the list cannot know (capability facts such as phone.sms_go.received):
- * upper case is converted to lower case (the workspace case rule), a
- * name that is still invalid after conversion is refused — the field
- * reverts and the stored value stays untouched.
- *
- * Valid names: dotted lowercase segments (operation.v2.schema.json
- * eventName) or a v1.<n> legacy version event.
+ * The shape is the flow view's trigger-event select: one dropdown with
+ * every known event name as a plain option (the vocabulary comes from
+ * fn_opEventNames — declared + system + op + module catalog + names
+ * already referenced), the current value as an extra option when the
+ * list does not know it, and a terminal 'new event…' option that opens
+ * a modal prompt for any dotted name (capability facts such as
+ * phone.sms_go.received). Upper case is converted to lower case (the
+ * workspace case rule); a name that stays invalid after conversion is
+ * refused with an alert — never silently stored.
  *
  * props:
  *   p_value       — the stored event name
- *   p_suggestions — [{value, label, desc}] offered in the dropdown
- *   p_onCommit    — fn(name): one commit per pick or valid blur
- *   p_dataRole    — data-role prefix for tests
+ *   p_events      — string[] vocabulary for the options
+ *   p_onCommit    — fn(name): one commit per pick or valid new name
+ *   p_dataRole    — data-role for tests (default 'event-name')
  *   p_title       — tooltip
- *   p_inputWidth  — text field width (default 130px)
+ *   p_disabled    — read-only mode
+ *   p_fontSize    — trigger rows use 14px, step rows stay small
  */
 import React from 'react';
 
-const c_inputCls = 'form-control form-control-sm txt-theme-aware bg-dark';
+import i18n from '../../../js/i18n.js';
+import { fn_do_modal_prompt, fn_do_modal_alert } from '../../../js/app/js_main.js';
+
 const c_selectCls = 'form-select form-select-sm w-auto txt-theme-aware bg-dark';
 
 const C_EVENT_RE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 const C_VERSION_RE = /^v1\.\d+$/;
+const C_EVENT_NEW = '__new__';
 
 /** convert + validate: the cleaned name, or null when unusable */
 export function fn_eventNameClean(p_raw) {
@@ -44,42 +45,48 @@ export function fn_eventNameClean(p_raw) {
     return null;
 }
 
+function fn_T(p_key, p_default) {
+    return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key });
+}
+
 export class ClssEventNameInput extends React.Component {
     render() {
         const c_value = this.props.p_value ?? '';
-        const c_suggestions = this.props.p_suggestions ?? [];
-        const c_known = c_suggestions.some((s) => s.value === c_value);
+        const c_events = this.props.p_events ?? [];
         const c_role = this.props.p_dataRole ?? 'event-name';
         return (
-            <span className="d-inline-flex align-items-center gap-1" data-role={c_role + '-wrap'}>
-                <select className={c_selectCls} data-role={c_role + '-pick'}
-                    style={{ maxWidth: '150px' }}
-                    title={this.props.p_title ?? 'pick a known event'}
-                    value=""
-                    onChange={(e) => {
-                        if (e.target.value !== '') this.props.p_onCommit(e.target.value);
-                    }}>
-                    <option value="">events…</option>
-                    {c_suggestions.map((s) => (
-                        <option key={c_role + 'o' + s.value} value={s.value} title={s.desc ?? ''}>
-                            {s.value}{s.label !== undefined ? ' — ' + s.label : ''}
-                        </option>))}
-                </select>
-                <input type="text" className={c_inputCls}
-                    style={{ width: this.props.p_inputWidth ?? '130px' }}
-                    key={c_role + 'txt' + c_value}
-                    data-role={c_role}
-                    title={(this.props.p_title ?? 'event name') + ' — pick from the list or type any dotted name'}
-                    defaultValue={c_value}
-                    onBlur={(e) => {
-                        const v = fn_eventNameClean(e.target.value);
-                        if (v === null) { e.target.value = c_value; return; }
-                        if (v !== c_value) this.props.p_onCommit(v);
-                    }} />
-                {!c_known && c_value !== '' && C_EVENT_RE.test(c_value) && (
-                    <span className="text-muted" style={{ fontSize: '11px' }}
-                        data-role={c_role + '-custom'} title="a capability fact or a name declared nowhere yet">◇</span>)}
-            </span>
+            <select className={c_selectCls} data-role={c_role}
+                style={{ fontSize: this.props.p_fontSize }}
+                title={this.props.p_title ?? fn_T('flowEventPickTip', 'event: declared, module, sys.* or op.* — or type a new one (e.g. phone.sms_go.received)')}
+                disabled={this.props.p_disabled === true}
+                value={c_value}
+                onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === C_EVENT_NEW) {
+                        fn_do_modal_prompt(
+                            fn_T('flowEventNewTitle', 'Event'),
+                            fn_T('flowEventNewPrompt', 'event name (dotted, e.g. phone.sms_go.received):'), '',
+                            (p_in) => {
+                                const c_ev = fn_eventNameClean(p_in);
+                                if (c_ev === null) {
+                                    if ((p_in ?? '').trim() !== '') {
+                                        fn_do_modal_alert(fn_T('flowEventNewTitle', 'Event'),
+                                            fn_T('stepSignalNameErr', 'use a dotted name such as area.scan_done'));
+                                    }
+                                    return;
+                                }
+                                this.props.p_onCommit(c_ev);
+                            });
+                        return;
+                    }
+                    if (v !== c_value) this.props.p_onCommit(v);
+                }}>
+                {(c_value !== '' && c_events.includes(c_value) !== true) && (
+                    <option value={c_value}>{c_value}</option>)}
+                {c_value === '' && <option value="">…</option>}
+                {c_events.map((n) => <option key={c_role + 'ev' + n} value={n}>{n}</option>)}
+                <option value={C_EVENT_NEW}>{fn_T('flowEventNew', 'new event…')}</option>
+            </select>
         );
     }
 }

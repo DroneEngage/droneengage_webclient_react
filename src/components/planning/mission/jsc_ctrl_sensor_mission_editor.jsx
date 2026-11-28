@@ -60,9 +60,9 @@ export class ClssSensorMissionEditor extends React.Component {
         return [...c_set].sort().filter((a) => !fn_capActionHidden(a));
     }
 
-    /** WC-0071 — the event picker's candidates: declared events plus the reserved op and sys names */
-    fn_eventSuggestions() {
-        return js_operation.fn_eventNameSuggestions?.() ?? [];
+    /** WC-0071 — the event picker's vocabulary: declared + system + module + referenced names */
+    fn_eventVocabulary() {
+        return js_operation.fn_eventNameVocabulary?.() ?? [];
     }
 
     /** a new row's action: a catalog entry first — a bound unit's sorted list can start with a channel action */
@@ -181,7 +181,7 @@ export class ClssSensorMissionEditor extends React.Component {
                         p_dataRole="gate-event"
                         p_title="wait until this event fires (declared event, op.*, sys.* or v1.<n>)"
                         p_value={c_gate.event ?? ''}
-                        p_suggestions={this.fn_eventSuggestions()}
+                        p_events={this.fn_eventVocabulary()}
                         p_onCommit={(v) => this.fn_patchStep(p_idx, { gate: { ...c_gate, event: v } })} />
                     <input type="number" min="1" max="86400" className={c_inputCls} style={{ width: '80px' }}
                         key={c_key + 'ga' + (c_gate.max_age_s ?? '')} data-role="max-age"
@@ -224,7 +224,7 @@ export class ClssSensorMissionEditor extends React.Component {
                         p_dataRole="if_event"
                         p_title="branch on this event"
                         p_value={c_br.if_event ?? ''}
-                        p_suggestions={this.fn_eventSuggestions()}
+                        p_events={this.fn_eventVocabulary()}
                         p_onCommit={(v) => c_target('if_event', v)} />
                     <select className={c_selectCls} data-role="branch-then" title="then → mission"
                         value={c_br.then ?? ''}
@@ -268,7 +268,7 @@ export class ClssSensorMissionEditor extends React.Component {
                         p_dataRole="emit-event"
                         p_title="emit this event (declared event or v1.<n>)"
                         p_value={p_step.emit ?? ''}
-                        p_suggestions={this.fn_eventSuggestions()}
+                        p_events={this.fn_eventVocabulary()}
                         p_onCommit={(v) => this.fn_patchStep(p_idx, { emit: v })} />
                     <select className={c_selectCls} data-role="payload_from"
                         title="payload_from: copy the payload of an earlier gate/branch event, or the activation ('trigger')"

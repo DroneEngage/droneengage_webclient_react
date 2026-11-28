@@ -29,7 +29,7 @@ import { compileOperation } from '../core/mission/compile';
 import { fn_exportPlanV1 } from '../core/mission/exportV1';
 import { fn_importPlanV1 } from '../core/mission/importV1';
 import { js_opStore } from '../core/mission/workspace/opStore';
-import { fn_opGraph, OPGRAPH_SCHEMA } from '../core/mission/graph/opGraph';
+import { fn_opGraph, OPGRAPH_SCHEMA, fn_opEventNames } from '../core/mission/graph/opGraph';
 import { fn_runOpHash } from '../core/mission/runOpHash';
 import { fn_opsnapMissionId, fn_opgraphMissionId } from '../core/mission/replay/collect';
 import * as js_session from '../state/session.js';
@@ -742,6 +742,16 @@ class ClssOperation {
             return this.fn_editError(`events.${p_name}`, 'event not declared');
         }
         return this.fn_dispatchEdit({ type: 'setEvent', name: p_name, changes: p_changes ?? {} });
+    }
+
+    /**
+     * WC-0071 — the event-name vocabulary for the shared picker control
+     * (ClssEventNameInput): declared + system + op + module catalog +
+     * names already referenced, sorted. A plain string list.
+     */
+    fn_eventNameVocabulary() {
+        if (this.m_operation === null || this.m_operation === undefined) return [];
+        return fn_opEventNames(this.m_operation);
     }
 
     /**
