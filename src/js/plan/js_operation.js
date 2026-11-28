@@ -745,13 +745,35 @@ class ClssOperation {
     }
 
     /**
+     * WC-0070 — every roster unit's capability report (party -> the
+     * merged 1089 view): the unit-advert half of the event-name
+     * catalog. Bound or not, an advertised "<ns>.<key>.<verb>" name is
+     * pickable — the deploy verifier does the strict bound check later.
+     */
+    fn_unitEventRegistries() {
+        const c_list = js_session.fn_getAndruavUnitList?.();
+        if (c_list === null || c_list === undefined) return {};
+        const c_out = {};
+        for (const u of (c_list.fn_getUnitValues?.() ?? c_list.fn_getUnitsSorted?.() ?? [])) {
+            if (u?.m_Capabilities === null || u?.m_Capabilities === undefined) continue;
+            const c_party = u.getPartyID?.();
+            if (c_party === null || c_party === undefined) continue;
+            c_out[c_party] = u.m_Capabilities;
+        }
+        return c_out;
+    }
+
+    /**
      * WC-0071 — the event-name vocabulary for the shared picker control
      * (ClssEventNameInput): declared + system + op + module catalog +
      * names already referenced, sorted. A plain string list.
+     * WC-0070 — roster unit adverts add their concrete
+     * "<ns>.<key>.<verb>" names (phone.sms_go.received): the user picks
+     * a fact the system already knows instead of declaring it by hand.
      */
     fn_eventNameVocabulary() {
         if (this.m_operation === null || this.m_operation === undefined) return [];
-        return fn_opEventNames(this.m_operation);
+        return fn_opEventNames(this.m_operation, undefined, this.fn_unitEventRegistries());
     }
 
     /**

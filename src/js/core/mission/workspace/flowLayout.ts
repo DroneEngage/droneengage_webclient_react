@@ -29,6 +29,8 @@
  */
 
 import { fn_missionIsSensor } from '../validate';
+import type { CapRegistry } from '../capRegistry';
+import type { UnitCapabilities } from '../capTypes';
 import type { Finding, VerifyCtx } from '../verify/types';
 import type { EventStrength } from '../verify/eventGraph';
 import {
@@ -172,6 +174,14 @@ export interface FlowLayout {
 export interface FlowLayoutOpts {
     /** verify context — binding + registries feed module producers. */
     ctx?: VerifyCtx;
+    /**
+     * WC-0070 — extra unit registries (party -> live CapRegistry or a
+     * serialized 1089 view) for the pickers' eventNames: concrete
+     * "<ns>.<key>.<verb>" names like phone.sms_go.received live only in
+     * a unit advert. Merged over ctx.registries — bound or not, an
+     * advertised name is pickable.
+     */
+    eventRegistries?: Record<string, CapRegistry | UnitCapabilities>;
     /** deploy draft binding (role -> [party]) for the header chips. */
     binding?: Record<string, string[]>;
     /** verifier findings (LIV-003 marks arrows in a deadlock cycle). */
@@ -449,16 +459,19 @@ export function fn_flowLayout(p_op: Operation, p_opts?: FlowLayoutOpts): FlowLay
 
     return {
         rows, lanes, arrows, cycles: graph.cycles,
-        eventNames: fn_flowEventNames(p_op, graph),
+        eventNames: fn_flowEventNames(p_op, graph,
+            { ...(opts.ctx?.registries ?? {}), ...(opts.eventRegistries ?? {}) }),
     };
 }
 
 /**
  * The event vocabulary for the pickers: declared + system + op + the
- * module adverts the stub knows + names already referenced (v1.<n>).
+ * module adverts the stub knows + names already referenced (v1.<n>) +
+ * the concrete "<ns>.<key>.<verb>" names `p_registries` units advertise.
  */
-export function fn_flowEventNames(p_op: Operation, p_graph?: OpGraph): string[] {
-    return fn_opEventNames(p_op, p_graph ?? fn_opGraph(p_op));
+export function fn_flowEventNames(p_op: Operation, p_graph?: OpGraph,
+    p_registries?: Record<string, CapRegistry | UnitCapabilities>): string[] {
+    return fn_opEventNames(p_op, p_graph ?? fn_opGraph(p_op), p_registries);
 }
 
 /* ------------------------------------------------------------------ *

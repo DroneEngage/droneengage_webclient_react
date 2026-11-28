@@ -55,6 +55,7 @@ import {
 import { fn_missionIsSensor } from '../../../js/core/mission/validate';
 import { fn_capActionHidden } from '../../../js/config/js_siteConfig.js';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
+import { ClssEventNameInput } from '../mission/jsc_event_name_input.jsx';
 
 function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
@@ -83,9 +84,6 @@ export function fn_stepActionRegistry(p_role) {
 export function fn_stepActionList(p_registry) {
     return (p_registry.actions?.() ?? []).filter((a) => !fn_capActionHidden(a));
 }
-
-/** a valid event name (operation.v2.schema.json eventName). */
-const C_EVENT_RE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 
 /**
  * True when p_name is a module report name — PHASE1_EVENTS such as
@@ -124,9 +122,6 @@ export class ClssStepEventsDialog extends React.Component {
     constructor(props) {
         super(props);
         this.state = {
-            // the new-event name field: open flag and draft
-            m_advOpen: false,
-            m_adv: '',
             m_guard: null,   // {row, action} — payload-gate explanation
         };
         this.m_onKey = null;
@@ -216,21 +211,11 @@ export class ClssStepEventsDialog extends React.Component {
         const c_event = (p_event ?? '').trim();
         if (c_event === '') return;
         this.props.p_onAddEmit?.(c_event);
-        this.setState({ m_adv: '', m_advOpen: false });
-    }
-
-    /** the one Add: opens the name field, then adds the typed event;
-     *  an empty open field folds away again. */
-    fn_onAdd() {
-        const c_advTrim = this.state.m_adv.trim().toLowerCase();
-        if (!this.state.m_advOpen) this.setState({ m_advOpen: true });
-        else if (c_advTrim === '') this.setState({ m_advOpen: false });
-        else this.fn_addEmit(c_advTrim);
     }
 
     render() {
         const p_props = this.props;
-        const { m_advOpen, m_adv, m_guard } = this.state;
+        const { m_guard } = this.state;
         const c_actions = this.fn_actions();
         const c_allowReached = p_props.p_allowReached !== false;
         /* MP-0417 — lane mode (survey/corridor start|end): every row is
@@ -246,8 +231,6 @@ export class ClssStepEventsDialog extends React.Component {
          * when the op changes, so edits elsewhere update the lines). */
         const c_listeners = fn_opListeners(p_props.p_op);
         const c_holdAnchor = this.fn_holdAnchor();
-        const c_advTrim = m_adv.trim().toLowerCase();
-        const c_advOk = c_advTrim !== '' && C_EVENT_RE.test(c_advTrim);
 
         return (
             <div data-role="step-events-dialog" role="dialog" aria-modal="true"
@@ -401,38 +384,18 @@ export class ClssStepEventsDialog extends React.Component {
                                 );
                             })}
                             <div className="d-flex align-items-center gap-1">
-                                <select className="form-select form-select-sm" style={{ width: '220px' }}
-                                    data-role="step-signal-pick" value=""
-                                    title={fn_T('stepSignalPickTip', 'events this operation already declares')}
-                                    onChange={(e) => this.fn_addEmit(e.target.value)}>
-                                    <option value="">{fn_T('stepSignalPick', 'pick a declared event…')}</option>
-                                    {c_declared.map((n) => <option key={'ev' + n} value={n}>{n}</option>)}
-                                </select>
-                                {m_advOpen && (
-                                    <input type="text" className="form-control form-control-sm" style={{ width: '200px' }}
-                                        data-role="step-signal-advanced" autoFocus
-                                        placeholder={fn_T('stepSignalAdvancedPh', 'any dotted name')}
-                                        title={fn_T('stepSignalAdvancedTip', 'a declared event or a new dotted name such as gpio.strobe.on')}
-                                        value={m_adv}
-                                        onChange={(e) => this.setState({ m_adv: e.target.value })}
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter' && c_advOk) this.fn_addEmit(c_advTrim);
-                                            else if (e.key === 'Escape') {
-                                                e.stopPropagation();
-                                                this.setState({ m_adv: '', m_advOpen: false });
-                                            }
-                                        }} />)}
-                                <button type="button" className="btn btn-outline-info btn-sm"
-                                    data-role="step-signal-add" disabled={c_advTrim !== '' && !c_advOk}
-                                    title={fn_T('stepSignalAdvancedTip', 'a declared event or a new dotted name such as gpio.strobe.on')}
-                                    onClick={() => this.fn_onAdd()}>
-                                    {fn_T('stepSignalAdd', 'Add')}</button>
+                                {/* WC-0071 — the shared event control: the declared
+                                 * list plus a 'new event…' modal prompt that
+                                 * converts case and refuses bad names (Enter,
+                                 * Escape and autoFocus live in the prompt). */}
+                                <ClssEventNameInput
+                                    p_dataRole="step-signal-pick"
+                                    p_title={fn_T('stepSignalAdvancedTip', 'a declared event or a new dotted name such as gpio.strobe.on')}
+                                    p_placeholder={fn_T('stepSignalPick', 'pick a declared event…')}
+                                    p_value=""
+                                    p_events={c_declared}
+                                    p_onCommit={(p_name) => this.fn_addEmit(p_name)} />
                             </div>
-                            {m_advOpen && c_advTrim !== '' && !c_advOk && (
-                                <div className="mt-1" style={{ color: '#ff6b6b', fontSize: '12px' }}
-                                    data-role="step-signal-advanced-err">
-                                    {fn_T('stepSignalNameErr', 'use a dotted name such as area.scan_done')}
-                                </div>)}
                         </div>)}
                     </div>
 

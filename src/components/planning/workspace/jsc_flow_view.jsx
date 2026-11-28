@@ -712,6 +712,9 @@ export class ClssFlowView extends React.Component {
         // bucket rides the layout, the document is never touched
         return fn_flowLayout(fn_opWithDetached(c_op, c_state.detached), {
             ctx: js_opVerify.fn_buildCtx(),
+            // WC-0070 — the pickers' concrete unit-advert names
+            // (phone.sms_go.received); the roster, not only the bound set
+            eventRegistries: js_operation.fn_unitEventRegistries(),
             // P6-05 — the lane chips read the store's deploy binding
             // directly, the same source the Deploy wizard edits
             binding: c_state.deploy.binding,
@@ -1080,8 +1083,16 @@ export class ClssFlowView extends React.Component {
         );
     };
 
+    /* WC-0070 — the pickers' vocabulary at render time: the layout
+     * list plus every name the roster's units advertise right now — a
+     * unit that connected after the layout memo still offers its
+     * facts (phone.sms_go.received). */
+    const c_evNames = [...new Set([
+        ...(c_layout?.eventNames ?? []),
+        ...(js_operation.fn_eventNameVocabulary?.() ?? []),
+    ])].sort();
+
     const fn_renderTrigger = (p_block) => {
-        const c_evNames = c_layout?.eventNames ?? [];
         return (
             <React.Fragment>
                 <select className={c_selectCls} data-role="trigger" style={{ fontSize: '14px' }}
@@ -1543,7 +1554,6 @@ export class ClssFlowView extends React.Component {
         const c_phases = c_op.phases ?? [];
         const c_end = c_op.end;
         const c_handlers = c_op.handlers ?? {};
-        const c_evNames = c_layout?.eventNames ?? [];
         const c_roleNames = Object.keys(c_op.roles ?? {});
         return (
             <div className="border border-secondary rounded p-1 mb-1" data-role="flow-op-panel">
@@ -1679,7 +1689,12 @@ export class ClssFlowView extends React.Component {
                                             (p_ok) => { if (p_ok === true) fn_dispatch({ type: 'setEvent', name, changes: null }); },
                                             'YES', 'bg-danger txt-theme-aware')}>✕</button>
                                 </div>))}
-                            <OpEventAdder onAdd={(n) => fn_dispatch({ type: 'setEvent', name: n, changes: {} })} />
+                            {/* WC-0071 — declare through the shared control:
+                             * known-but-undeclared names are pickable,
+                             * 'new event…' validates a custom one. */}
+                            <OpEventAdder
+                                p_events={c_evNames.filter((n) => c_events[n] === undefined)}
+                                onAdd={(n) => fn_dispatch({ type: 'setEvent', name: n, changes: {} })} />
                         </div>
                         <div data-role="op-phases">
                             <strong className="txt-theme-aware">{fn_T('flowPhases', 'Phases')}</strong>
@@ -2155,28 +2170,20 @@ export class ClssFlowView extends React.Component {
     }
 }
 
-/** small named-input + button pair (declare event / add phase). */
+/** WC-0071 — the declare-event field is the shared event control:
+ *  p_events lists known-but-undeclared names, 'new event…' prompts for
+ *  a custom one (case conversion and the dotted-name check live in the
+ *  control — a name such as 'foo!' can no longer be declared). */
 class OpEventAdder extends React.Component {
-    constructor(props) {
-        super(props);
-        this.state = { m_name: '' };
-    }
-
     render() {
-        const { m_name } = this.state;
         return (
-            <div className="d-flex align-items-center gap-1">
-                <input type="text" className={c_inputCls} style={{ width: '130px' }}
-                    data-role="op-event-new-name"
-                    placeholder="new.event"
-                    title={fn_T('flowEventDeclareTip', 'declare an event (dotted name)')}
-                    value={m_name}
-                    onChange={(e) => this.setState({ m_name: e.target.value })} />
-                <button type="button" className="btn btn-outline-primary btn-sm"
-                    data-role="op-event-add" disabled={m_name.trim() === ''}
-                    onClick={() => { this.props.onAdd(m_name.trim().toLowerCase()); this.setState({ m_name: '' }); }}>
-                    {fn_T('flowAdd', 'add')}</button>
-            </div>
+            <ClssEventNameInput
+                p_dataRole="op-event-new-name"
+                p_title={fn_T('flowEventDeclareTip', 'declare an event (dotted name)')}
+                p_placeholder={fn_T('flowEventDeclarePh', 'declare an event…')}
+                p_value=""
+                p_events={this.props.p_events ?? []}
+                p_onCommit={(n) => this.props.onAdd(n)} />
         );
     }
 }

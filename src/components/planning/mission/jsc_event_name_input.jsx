@@ -3,8 +3,10 @@
  *
  * Every place that picks an event name uses this control — the mission
  * trigger in the flow view, the gate wait step, the branch if_event,
- * the emit step. It is the same thing, so it is the same control: one
- * change here reaches every UI that picks an event.
+ * the emit step, the at-this-waypoint dialog's signal picker and the
+ * operation panel's declare-event field. It is the same thing, so it
+ * is the same control: one change here reaches every UI that picks an
+ * event.
  *
  * The shape is the flow view's trigger-event select: one dropdown with
  * every known event name as a plain option (the vocabulary comes from
@@ -20,6 +22,8 @@
  *   p_value       — the stored event name
  *   p_events      — string[] vocabulary for the options
  *   p_onCommit    — fn(name): one commit per pick or valid new name
+ *   p_placeholder — the label of the empty option when p_value is ''
+ *                   (default '…'; pick-to-add rows pass a real label)
  *   p_dataRole    — data-role for tests (default 'event-name')
  *   p_title       — tooltip
  *   p_disabled    — read-only mode
@@ -83,7 +87,7 @@ export class ClssEventNameInput extends React.Component {
                 }}>
                 {(c_value !== '' && c_events.includes(c_value) !== true) && (
                     <option value={c_value}>{c_value}</option>)}
-                {c_value === '' && <option value="">…</option>}
+                {c_value === '' && <option value="">{this.props.p_placeholder ?? '…'}</option>}
                 {c_events.map((n) => <option key={c_role + 'ev' + n} value={n}>{n}</option>)}
                 <option value={C_EVENT_NEW}>{fn_T('flowEventNew', 'new event…')}</option>
             </select>

@@ -284,6 +284,35 @@ export function fn_registryFromUnitCaps(p_caps: UnitCapabilities, p_unit?: strin
 }
 
 /**
+ * WC-0070 — the concrete event names a registry can answer for: the
+ * advert's exact `events` ("<ns>.<ev>") plus every "<ns>.<key>.<verb>"
+ * a `resources` key and a matching "*.<verb>" event_pattern form
+ * together — fact and command patterns alike, both are legal names on
+ * the bus and the pattern's `res` class filter applies. The picker's
+ * unit-advert vocabulary: phone.sms_go.received exists only here — no
+ * static catalog can list a unit-configured key.
+ */
+export function fn_registryEventNames(p_reg: CapRegistry | undefined): string[] {
+    const out = new Set<string>();
+    if (p_reg === undefined) return [];
+    for (const ns of p_reg.namespaces()) {
+        const advert = p_reg.advertOf?.(ns);
+        for (const ev of Object.keys(advert?.events ?? {})) out.add(`${ns}.${ev}`);
+        const patterns = advert?.event_patterns;
+        const resources = advert?.resources;
+        if (patterns === undefined || resources === undefined) continue;
+        for (const [key, cls] of Object.entries(resources)) {
+            for (const [pat, spec] of Object.entries(patterns)) {
+                if (!pat.startsWith('*.')) continue;
+                if (spec.res !== undefined && !spec.res.includes(cls)) continue;
+                out.add(`${ns}.${key}.${pat.slice(2)}`);
+            }
+        }
+    }
+    return [...out].sort();
+}
+
+/**
  * TASK-PF-01 — normalize a `ctx.registries` value for rules that need
  * the raw advert (claim flags, resources): a live CapRegistry passes
  * through, a serialized 1089 merged view becomes a unit registry.

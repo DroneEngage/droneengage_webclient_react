@@ -22,7 +22,7 @@ import i18n from '../../../js/i18n.js';
 import { js_operation } from '../../../js/plan/js_operation.js';
 import { fn_do_modal_alert, fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { fn_capActionHidden } from '../../../js/config/js_siteConfig.js';
-import { fn_registryFromStub } from '../../../js/core/mission/capRegistry';
+import { fn_registryFromStub, fn_registryEventNames } from '../../../js/core/mission/capRegistry';
 import { ClssCapParamForm } from '../v2/jsc_cap_param_form.jsx';
 import { ClssEventNameInput } from './jsc_event_name_input.jsx';
 
@@ -60,9 +60,14 @@ export class ClssSensorMissionEditor extends React.Component {
         return [...c_set].sort().filter((a) => !fn_capActionHidden(a));
     }
 
-    /** WC-0071 — the event picker's vocabulary: declared + system + module + referenced names */
+    /** WC-0071 — the event picker's vocabulary: declared + system + module + referenced names,
+     *  plus the concrete "<ns>.<key>.<verb>" facts this role's bound unit
+     *  advertises (fn_unitEventRegistries covers the online roster;
+     *  p_registry answers even when it has not). */
     fn_eventVocabulary() {
-        return js_operation.fn_eventNameVocabulary?.() ?? [];
+        const c_names = new Set(js_operation.fn_eventNameVocabulary?.() ?? []);
+        for (const n of fn_registryEventNames(this.props.p_registry)) c_names.add(n);
+        return [...c_names].sort();
     }
 
     /** a new row's action: a catalog entry first — a bound unit's sorted list can start with a channel action */

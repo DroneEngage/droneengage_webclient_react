@@ -22,6 +22,19 @@ jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
     js_opDeploy: { fn_binding: () => ({}) },
 }));
 
+/* WC-0071 — the shared control prompts through js_main; capture the
+ * prompt answers and the alerts. */
+const mockPrompt = { calls: [], answer: null };
+const mockAlerts = [];
+jest.mock('../../../../js/app/js_main.js', () => ({
+    // plain fns — CRA's resetMocks:true strips jest.fn factory impls
+    fn_do_modal_prompt: (p_title, p_msg, p_value, p_cb) => {
+        mockPrompt.calls.push({ p_title, p_msg, p_value });
+        p_cb(mockPrompt.answer);
+    },
+    fn_do_modal_alert: (p_title, p_text) => { mockAlerts.push({ p_title, p_text }); },
+}));
+
 const REG = fn_registryFromStub();
 const PICKER = fn_stepActionList(REG);
 
@@ -166,27 +179,30 @@ describe('ClssStepEventsDialog — signals section (MP-0414)', () => {
         expect(c_removed).toBe(3);
     });
 
-    test('the one Add opens the name field, adds the name, and refuses a bad name', () => {
+    /* WC-0071 — the picker is the shared ClssEventNameInput: a declared
+     * event adds on pick; 'new event…' prompts for a dotted name the
+     * control validates (case converted, a bad name refused). */
+    test("'new event…' prompts for a name; case converts, a bad name alerts and adds nothing", () => {
         let c_added = null;
+        mockPrompt.calls.length = 0;
+        mockAlerts.length = 0;
         fn_render({ ...fn_sigProps(), p_onAddEmit: (e) => { c_added = e; } });
-        const fn_add = () => m_view.querySelector('[data-role="step-signal-add"]');
-        const fn_field = () => m_view.querySelector('[data-role="step-signal-advanced"]');
-        expect(fn_field()).toBeNull();
-        fn_click(fn_add());
-        expect(c_added).toBeNull();
-        fn_type(fn_field(), 'GPIO.Strobe.on');
-        expect(fn_add().disabled).toBe(false);
-        fn_click(fn_add());
+        const c_pick = m_view.querySelector('[data-role="step-signal-pick"]');
+        // the terminal option opens the prompt
+        expect([...c_pick.options].some((o) => o.value === '__new__')).toBe(true);
+        mockPrompt.answer = 'GPIO.Strobe.on';
+        fn_change(c_pick, '__new__');
+        expect(mockPrompt.calls).toHaveLength(1);
         expect(c_added).toBe('gpio.strobe.on');
-        expect(fn_field()).toBeNull();
-
-        fn_click(fn_add());
-        fn_type(fn_field(), 'Not A Name');
-        expect(fn_add().disabled).toBe(true);
-        expect(m_view.querySelector('[data-role="step-signal-advanced-err"]')).not.toBeNull();
-        fn_type(fn_field(), '');
-        fn_click(fn_add());
-        expect(fn_field()).toBeNull();
+        // an invalid name alerts and writes nothing
+        mockPrompt.answer = 'foo!';
+        fn_change(c_pick, '__new__');
+        expect(c_added).toBe('gpio.strobe.on');
+        expect(mockAlerts.length).toBeGreaterThan(0);
+        // cancel (null answer) writes nothing either
+        mockPrompt.answer = null;
+        fn_change(c_pick, '__new__');
+        expect(c_added).toBe('gpio.strobe.on');
     });
 
     describe('listener lines (MP-0415)', () => {

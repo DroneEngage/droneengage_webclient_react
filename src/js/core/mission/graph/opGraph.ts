@@ -51,6 +51,8 @@
  */
 
 import { PHASE1_EVENT_NAMES } from '../capabilities.stub';
+import { fn_registryEntry, fn_registryEventNames, type CapRegistry } from '../capRegistry';
+import type { UnitCapabilities } from '../capTypes';
 import { fn_missionIsSensor } from '../validate';
 import { fn_canonicalJson } from '../canonicalJson';
 import { fn_runOpHash } from '../runOpHash';
@@ -780,14 +782,23 @@ export function fn_opGraphJson(p_graph: OpGraph): string {
 
 /**
  * The event vocabulary for pickers: declared + system + op + the module
- * adverts the stub knows + every name the op references.
+ * adverts the stub knows + every name the op references. `p_registries`
+ * (unit -> a live CapRegistry or a serialized 1089 view) adds the
+ * concrete "<ns>.<key>.<verb>" names unit adverts carry — names like
+ * phone.sms_go.received no static catalog can list.
  */
-export function fn_opEventNames(p_op: Operation, p_graph?: OpGraph): string[] {
+export function fn_opEventNames(p_op: Operation, p_graph?: OpGraph,
+    p_registries?: Record<string, CapRegistry | UnitCapabilities>): string[] {
     const names = new Set<string>();
     for (const n of Object.keys(p_op.events ?? {})) names.add(n);
     for (const n of Object.keys(SYS_EVENT_PAYLOADS)) names.add(n);
     for (const n of OP_EVENT_NAMES) names.add(n);
     for (const n of PHASE1_EVENT_NAMES) names.add(n);
     for (const n of Object.keys(p_graph?.events ?? {})) names.add(n);
+    for (const [unit, raw] of Object.entries(p_registries ?? {})) {
+        const reg = fn_registryEntry(raw, unit);
+        if (reg === undefined) continue;
+        for (const n of fn_registryEventNames(reg)) names.add(n);
+    }
     return [...names].sort();
 }
