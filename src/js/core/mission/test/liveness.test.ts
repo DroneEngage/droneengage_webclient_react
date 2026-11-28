@@ -177,6 +177,29 @@ describe('fn_liveEventStrengths — the least fixed point', () => {
         expect(s.get('v1.7')).toBe('external');
     });
 
+    /* WC-0070 — a stub PATTERN event (phone.sms_go.received resolves
+     * through phone.*.received) is module-produced too: an SMS-triggered
+     * mission is live 'external', not a GCS-fire-only LIV-002 warning. */
+    it('marks a stub-pattern module event external and keeps an sms trigger off LIV-002', () => {
+        const op = fn_op({
+            op: 'x', roles: { handset: { count: 1, vehicle: 'static', requires: ['phone'] } },
+            events: {
+                'phone.sms_go.received': { persist: 'run', payload: { contact: 'string', age_s: 'number' } },
+            },
+            missions: {
+                handset: {
+                    snap: {
+                        trigger: { event: 'phone.sms_go.received' }, end: 'hold',
+                        steps: [{ id: 't', do: 'phone.torch', with: { on: true } }],
+                    },
+                },
+            },
+        });
+        const s = fn_liveEventStrengths(fn_eventGraph(op));
+        expect(s.get('phone.sms_go.received')).toBe('external');
+        expect(fn_rule(op, 'LIV-002')).toEqual([]);
+    });
+
     it('derives sys.op_end from a live end.on and leaves it dead on a self-loop', () => {
         const live = fn_liveEventStrengths(fn_eventGraph(fn_loadFixture('LIV-004.good.op.json')));
         expect(live.get('sys.op_end')).toBe('internal');

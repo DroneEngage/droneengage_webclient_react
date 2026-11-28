@@ -15,6 +15,7 @@
 
 import { SYS_EVENT_PAYLOADS, type Operation } from '../types';
 import { fn_eventIsTarget, fn_targetClasses } from '../verify/dynamic';
+import { fn_registryFromStub } from '../capRegistry';
 
 export type ExprFieldType = 'string' | 'number' | 'boolean' | 'geo' | 'string[]' | 'unknown';
 
@@ -70,6 +71,25 @@ const C_PAYLOAD_LABELS: Record<string, { label: string; unit?: string }> = {
     id: { label: 'id' },
 };
 
+/* WC-0070 — a capability advert payload type ('int', 'bool', …) as an
+ * ExprFieldType: the stub's pattern events carry cap-typed payloads, not
+ * declared payloadType words. */
+function fn_capFieldType(p_type: unknown): ExprFieldType {
+    switch (p_type) {
+        case 'int':
+        case 'number':
+            return 'number';
+        case 'bool':
+            return 'boolean';
+        case 'string':
+            return 'string';
+        case 'geo':
+            return 'geo';
+        default:
+            return 'unknown';
+    }
+}
+
 /** event.src plus one entry per payload field of the trigger event. */
 function fn_eventFields(p_op: Operation, p_event: string): ExprField[] {
     const out: ExprField[] = [
@@ -83,6 +103,24 @@ function fn_eventFields(p_op: Operation, p_event: string): ExprField[] {
         out.push({ path: 'event.p.' + f, root: 'event', label: c_named?.label ?? f, type: fn_fieldType(t),
             ...(c_named?.unit !== undefined ? { unit: c_named.unit } : {}),
             desc: `the '${f}' field the ${p_event} event carries` });
+    }
+    /* WC-0070 — an event declared without a payload keeps the advertised
+     * payload the stub resolves (a `phone.sms_go.received` fact carries
+     * {contact, age_s}): the builder offers those fields so a filter on
+     * the sender name does not have to be typed blind. */
+    if (out.length === 1 && p_event !== '') {
+        const c_cap = fn_registryFromStub().event(p_event)?.payload;
+        if (c_cap !== undefined && c_cap !== null) {
+            for (const [f, spec] of Object.entries(c_cap)) {
+                const c_named = C_PAYLOAD_LABELS[f];
+                const c_type = (spec !== null && typeof spec === 'object')
+                    ? (spec as { type?: unknown }).type : undefined;
+                out.push({ path: 'event.p.' + f, root: 'event',
+                    label: c_named?.label ?? f, type: fn_capFieldType(c_type),
+                    ...(c_named?.unit !== undefined ? { unit: c_named.unit } : {}),
+                    desc: `the '${f}' field the ${p_event} event carries` });
+            }
+        }
     }
     return out;
 }

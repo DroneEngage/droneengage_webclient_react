@@ -77,6 +77,29 @@ describe('exprCatalog — fn_whenFields', () => {
         expect(c_paths).not.toContain('op.params.airframe');
     });
 
+    /* WC-0070 — an event declared without a payload (the Flow tab's
+     * trigger auto-declare writes {}) keeps the stub's advertised
+     * payload: phone.sms_go.received still offers contact + age_s. */
+    it('a declared-but-empty event falls back to the stub advert payload', () => {
+        const c_op = { ...fn_op(), events: { 'phone.sms_go.received': {} } } as unknown as Operation;
+        const c_paths = fn_paths(fn_whenFields(c_op, 'phone.sms_go.received'));
+        expect(c_paths).toContain('event.p.contact');
+        expect(c_paths).toContain('event.p.age_s');
+        const c_contact = fn_whenFields(c_op, 'phone.sms_go.received')
+            .find((f) => f.path === 'event.p.contact');
+        expect(c_contact?.type).toBe('string');
+    });
+
+    it('a declared payload wins over the stub advert payload', () => {
+        const c_op = {
+            ...fn_op(),
+            events: { 'phone.sms_go.received': { payload: { note: 'string' } } },
+        } as unknown as Operation;
+        const c_paths = fn_paths(fn_whenFields(c_op, 'phone.sms_go.received'));
+        expect(c_paths).toContain('event.p.note');
+        expect(c_paths).not.toContain('event.p.contact');
+    });
+
     it('self.role values are the role names; no event fields without a trigger', () => {
         const c_list = fn_whenFields(fn_op(), '');
         expect(c_list.find((f) => f.path === 'self.role')?.values).toEqual(['drone', 'rover']);

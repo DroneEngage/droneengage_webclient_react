@@ -46,7 +46,7 @@
  */
 
 import { PHASE1_EVENT_NAMES } from '../capabilities.stub';
-import { fn_registryEntry } from '../capRegistry';
+import { fn_registryEntry, fn_registryFromStub } from '../capRegistry';
 import { fn_missionIsSensor } from '../validate';
 import type { VerifyCtx } from './types';
 import type {
@@ -349,6 +349,13 @@ export function fn_eventGraph(p_op: Operation, p_ctx?: VerifyCtx): EventGraph {
         ? Object.values(ctx.binding).reduce((a, u) => a + (Array.isArray(u) ? u.length : 0), 0) >= 2
         : Object.keys(roles).length >= 2 || [...roleMax.values()].some((mx) => mx >= 2);
 
+    /* WC-0070 — the stub's pattern surface counts as an advert too:
+     * `phone.sms_go.received` resolves through `phone.*.received` but is
+     * not in PHASE1_EVENT_NAMES, so without it a trigger on an sms fact
+     * reads "no producer" (LIV-002). Built once — the registry maps are
+     * static. */
+    const c_stubReg = fn_registryFromStub();
+
     /**
      * Module-event role attribution: a declared <ns>.<ev> event counts as
      * externally produced when the stub knows it or a bound unit's
@@ -358,7 +365,8 @@ export function fn_eventGraph(p_op: Operation, p_ctx?: VerifyCtx): EventGraph {
     function fn_moduleRoles(name: string): string[] | null {
         const ns = name.split('.')[0];
         const out = new Set<string>();
-        let advertised = PHASE1_EVENT_NAMES.has(name);
+        let advertised = PHASE1_EVENT_NAMES.has(name)
+            || c_stubReg.event(name) !== undefined;
         if (advertised) {
             for (const r of Object.keys(roles)) {
                 if (requiresOf(r).includes(ns)) out.add(r);

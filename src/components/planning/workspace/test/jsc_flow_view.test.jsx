@@ -292,6 +292,26 @@ describe('ClssFlowView', () => {
         expect(js_opStore.fn_getSnapshot().op.missions.scout.report.trigger).toBe('manual');
     });
 
+    /* WC-0070 — the picker ends with a "new event…" entry for names the op
+     * does not declare (module capability facts like phone.sms_go.received);
+     * the prompt answer becomes the trigger event and is auto-declared. */
+    test('the "new event…" entry prompts for a dotted name and sets the trigger', () => {
+        const { view } = renderFlow();
+        fn_loadExpanded(view, OP_FLOW);
+        const sel = fn_block(view, 'report').querySelector('[data-role="trigger-event"]');
+        expect([...sel.options].some((o) => o.value === '__new__')).toBe(true);
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb('phone.sms_go.received'));
+        fn_select(sel, '__new__');
+        expect(fn_do_modal_prompt).toHaveBeenCalled();
+        expect(js_opStore.fn_getSnapshot().op.missions.scout.report.trigger)
+            .toEqual({ event: 'phone.sms_go.received' });
+        expect(js_opStore.fn_getSnapshot().op.events['phone.sms_go.received']).toEqual({});
+        // the same select still takes a declared name directly
+        fn_select(sel, 'mark.hit');
+        expect(js_opStore.fn_getSnapshot().op.missions.scout.report.trigger)
+            .toEqual({ event: 'mark.hit' });
+    });
+
     test('the when button opens the condition dialog; Save writes the mission (MP-0352)', () => {
         const { view } = renderFlow();
         fn_loadExpanded(view, OP_FLOW);
@@ -705,6 +725,32 @@ describe('ClssFlowView — role management on lane headers (MP-0369)', () => {
         expect(fn_op().roles.alpha.vehicle).toBe('plane');
         act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
         expect(fn_op().roles.alpha.vehicle).toBe('copter');
+    });
+
+    /* WC-0070 — the lane header 'req' button edits role.requires: comma
+     * list -> string[], empty clears the field; a phone role is class
+     * static + requires ['phone']. */
+    test('the lane req button edits role.requires; static + phone models a handset', () => {
+        const view = fn_view();
+        // lanes land folded — expand alpha so the class select + req button render
+        act(() => { fn_head(view, 'alpha').querySelector('[data-role="lane-collapse"]').click(); });
+        const c_btn = () => fn_head(view, 'alpha').querySelector('[data-role="lane-requires"]');
+        fn_select(fn_head(view, 'alpha').querySelector('[data-role="lane-class"]'), 'static');
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb('phone, camera'));
+        act(() => { c_btn().click(); });
+        expect(fn_op().roles.alpha.requires).toEqual(['phone', 'camera']);
+        expect(c_btn().textContent).toContain('phone,camera');
+        // lowercase + spaces are normalized; empty clears the field
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb(' Phone '));
+        act(() => { c_btn().click(); });
+        expect(fn_op().roles.alpha.requires).toEqual(['phone']);
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb(''));
+        act(() => { c_btn().click(); });
+        expect(fn_op().roles.alpha.requires).toBeUndefined();
+        // cancel keeps the last value
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb(null));
+        act(() => { c_btn().click(); });
+        expect(fn_op().roles.alpha.requires).toBeUndefined();
     });
 
     test('a role name converts to lowercase; only a fault case cannot fix is refused', () => {
