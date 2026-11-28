@@ -42,6 +42,7 @@
     "flowServesTip": "classe de cible que cet événement marque servie",
     "flowFactTip": "persister 'run' — un fait qui n'expire jamais",
     "flowFact": "fait",
+    "flowEventDeclarePh": "déclarer un événement…",
     "flowEventDeclareTip": "déclarer un événement (nom pointé)",
     "flowEndOnTip": "l'opération se termine dès que l'un de ces événements est vu (séparés par des virgules)",
     "flowPhaseEnterOnTip": "la première occurrence de cet événement rend la phase courante",

@@ -42,6 +42,7 @@
     "flowServesTip": "target class this event marks served",
     "flowFactTip": "persist 'run' — a fact that never expires",
     "flowFact": "fact",
+    "flowEventDeclarePh": "declare an event…",
     "flowEventDeclareTip": "declare an event (dotted name)",
     "flowEndOnTip": "the operation ends when one of these events is first seen (comma-separated)",
     "flowPhaseEnterOnTip": "first sighting of this event makes the phase current",

@@ -23,6 +23,17 @@ jest.mock('../../../../js/state/session.js', () => ({
     // plain fns, not jest.fn(() => v) — resetMocks strips implementations
     fn_getAndruavUnitList: () => null,
     fn_getAndruavFacade: () => null,
+    fn_setAndruavUnitList: () => undefined,
+}));
+const mockPrompt = { calls: [], answer: null };
+const mockAlerts = [];
+jest.mock('../../../../js/app/js_main.js', () => ({
+    // plain fns — CRA's resetMocks:true strips jest.fn factory impls
+    fn_do_modal_prompt: (p_title, p_msg, p_value, p_cb) => {
+        mockPrompt.calls.push({ p_title, p_msg, p_value });
+        p_cb(mockPrompt.answer);
+    },
+    fn_do_modal_alert: (p_title, p_text) => { mockAlerts.push({ p_title, p_text }); },
 }));
 jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
     js_opDeploy: { fn_binding: () => ({}) },
@@ -61,6 +72,9 @@ const fn_edit = (p_role, p_v) => act(() => {
 });
 
 beforeEach(() => {
+    mockPrompt.calls.length = 0;
+    mockPrompt.answer = null;
+    mockAlerts.length = 0;
     act(() => { js_opStore.fn_dispatch({ type: 'load', op: OP }); });
     m_view = document.createElement('div');
     document.body.appendChild(m_view);
@@ -160,20 +174,14 @@ describe('ClssMapStepPanel', () => {
         const fn_open = () => act(() => {
             m_view.querySelector('[data-role="map-step-events-btn"]').click();
         });
-        const fn_typeSignal = (p_name) => {
-            act(() => {
-                if (m_view.querySelector('[data-role="step-signal-advanced"]') === null) {
-                    m_view.querySelector('[data-role="step-signal-add"]').click();
-                }
-            });
-            act(() => {
-                const c_el = m_view.querySelector('[data-role="step-signal-advanced"]');
-                INPUT_SETTER.call(c_el, p_name);
-                c_el.dispatchEvent(new Event('input', { bubbles: true }));
-            });
-        };
+        /* WC-0071 — the signal field is the shared event control now:
+         * 'new event…' opens the prompt the js_main mock answers; a
+         * declared name stays a plain pick on the same select. */
+        const fn_typeSignal = (p_name) => { mockPrompt.answer = p_name; };
         const fn_addSignal = () => act(() => {
-            m_view.querySelector('[data-role="step-signal-add"]').click();
+            const c_el = m_view.querySelector('[data-role="step-signal-pick"]');
+            c_el.value = '__new__';
+            c_el.dispatchEvent(new Event('change', { bubbles: true }));
         });
         const fn_pickSignal = (p_name) => act(() => {
             const c_el = m_view.querySelector('[data-role="step-signal-pick"]');
@@ -269,17 +277,17 @@ describe('ClssMapStepPanel', () => {
             expect(fn_steps().map((s) => s.id)).toEqual(['to', 'w1', 'w2']);
         });
 
-        test('the advanced field accepts a command name and refuses a bad name', () => {
+        test('the new-event prompt commits a command name and alerts a bad name', () => {
             fn_select('w1');
             fn_open();
             fn_typeSignal('gpio.strobe.on');
-            expect(m_view.querySelector('[data-role="step-signal-advanced-err"]')).toBeNull();
-            expect(m_view.querySelector('[data-role="step-signal-add"]').disabled).toBe(false);
             fn_addSignal();
             expect(fn_steps().map((s) => s.emit ?? s.id)).toEqual(['to', 'w1', 'gpio.strobe.on', 'w2']);
+            // 'notaname' after cleaning has no dot — refused with an alert, nothing stored
             fn_typeSignal('Not A Name');
-            expect(m_view.querySelector('[data-role="step-signal-add"]').disabled).toBe(true);
-            expect(m_view.querySelector('[data-role="step-signal-advanced-err"]')).not.toBeNull();
+            fn_addSignal();
+            expect(mockAlerts).toHaveLength(1);
+            expect(fn_steps()).toHaveLength(4);
         });
 
         test('a draft mission declares the new event, so the picker offers it', () => {

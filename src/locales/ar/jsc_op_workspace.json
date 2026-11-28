@@ -42,6 +42,7 @@
     "flowServesTip": "صنف الهدف الذي يعلّمه هذا الحدث كمخدوم",
     "flowFactTip": "استمرارية 'run' — حقيقة لا تنتهي صلاحيتها",
     "flowFact": "حقيقة",
+    "flowEventDeclarePh": "إعلان حدث…",
     "flowEventDeclareTip": "إعلان حدث (اسم منقّط)",
     "flowEndOnTip": "تنتهي العملية عند رصد أحد هذه الأحداث لأول مرة (مفصولة بفواصل)",
     "flowPhaseEnterOnTip": "أول رصد لهذا الحدث يجعل المرحلة حالية",
