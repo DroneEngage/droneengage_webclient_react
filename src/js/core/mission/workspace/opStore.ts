@@ -1006,7 +1006,12 @@ export class ClssOpStore {
         const c_out: Operation = { ...c_op };
         if (p_a.end === null || p_a.end === undefined) delete c_out.end;
         else c_out.end = p_a.end;
-        return { op: c_out };
+        // WC-0070 — declare-on-use reaches the end rule too: every name
+        // end.on waits on joins `events`, the same rule the step paths
+        // and the mission trigger apply
+        const c_on = c_out.end?.on;
+        const c_names = typeof c_on === 'string' ? [c_on] : (c_on ?? []);
+        return { op: this.fn_declareEventNames(c_out, c_names) };
     }
 
     private fn_reduceSetHandler(p_a: Extract<OpAction, { type: 'setHandler' }>): ReduceOut {
@@ -1102,9 +1107,22 @@ export class ClssOpStore {
                 names.add(c_br.if_event);
             }
         }
+        return this.fn_declareEventNames(p_op, names);
+    }
+
+    /**
+     * WC-0070 — the declare-on-use core, shared by the step paths, the
+     * phase enter_on and the end rule: every referenced event name joins
+     * `events`, so a name picked from the unit-advert vocabulary (e.g.
+     * phone.sms_go.received) never fails validation as undeclared.
+     * Reserved op.* / sys.* names are referenced but never declared, and
+     * a name failing the schema event-name pattern (v1.<n> channels)
+     * skips — the wait-event check accepts both without a declaration.
+     */
+    private fn_declareEventNames(p_op: Operation, p_names: Iterable<string>): Operation {
         let c_events = p_op.events;
         let c_changed = false;
-        for (const n of names) {
+        for (const n of p_names) {
             if (!RE_EVENT.test(n) || RE_RESERVED_EVENT.test(n)) continue;
             if (c_events !== undefined && c_events[n] !== undefined) continue;
             c_events = { ...(c_events ?? {}), [n]: {} };
@@ -1251,7 +1269,13 @@ export class ClssOpStore {
         }
         if (c_phases.length > 0) c_out.phases = c_phases;
         else delete c_out.phases;
-        return { op: c_out };
+        // WC-0070 — declare-on-use reaches phase enter_on: the event a
+        // phase waits on joins `events`, the same rule the step paths
+        // and the mission trigger apply; the enter_on select offers the
+        // same unit-advert vocabulary the trigger picker declares from
+        const c_enterOn = p_a.phase?.enter_on;
+        return { op: typeof c_enterOn === 'string'
+            ? this.fn_declareEventNames(c_out, [c_enterOn]) : c_out };
     }
 
     private fn_reduceSetArea(p_a: Extract<OpAction, { type: 'setArea' }>): ReduceOut {

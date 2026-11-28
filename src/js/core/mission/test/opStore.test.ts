@@ -307,6 +307,43 @@ describe('opStore — edits', () => {
         expect(store.fn_getSnapshot().op?.phases).toBeUndefined();
     });
 
+    test('setPhase enter_on declares a picked unit event; a reserved name is never declared', () => {
+        const store = fn_newStore();
+        let res = store.fn_dispatch({
+            type: 'setPhase',
+            phase: { id: 'p1', missions: ['main'], enter_on: 'phone.sms_go.received' } as unknown as Phase,
+        });
+        expect(res.ok).toBe(true);
+        let op = store.fn_getSnapshot().op;
+        expect(op?.phases?.[0].enter_on).toBe('phone.sms_go.received');
+        expect(op?.events?.['phone.sms_go.received']).toBeDefined();
+        res = store.fn_dispatch({
+            type: 'setPhase', id: 'p1',
+            phase: { id: 'p1', missions: ['main'], enter_on: 'sys.phase_entered' } as unknown as Phase,
+        });
+        expect(res.ok).toBe(true);
+        op = store.fn_getSnapshot().op;
+        expect(op?.events?.['sys.phase_entered']).toBeUndefined();
+    });
+
+    test('setEnd declares each end.on event name; reserved names stay references', () => {
+        const store = fn_newStore();
+        let res = store.fn_dispatch({
+            type: 'setEnd',
+            end: { on: 'phone.sms_go.received', then: { solo: 'hold' } },
+        });
+        expect(res.ok).toBe(true);
+        expect(store.fn_getSnapshot().op?.events?.['phone.sms_go.received']).toBeDefined();
+        res = store.fn_dispatch({
+            type: 'setEnd',
+            end: { on: ['person.seen', 'sys.op_end'], then: { '*': 'hold' } },
+        });
+        expect(res.ok).toBe(true);
+        const op = store.fn_getSnapshot().op;
+        expect(op?.events?.['person.seen']).toBeDefined();
+        expect(op?.events?.['sys.op_end']).toBeUndefined();
+    });
+
     test('setArea sets and clears the operation polygon', () => {
         const store = fn_newStore();
         const poly = [[30.0, 31.0], [30.1, 31.0], [30.1, 31.1]] as [number, number][];
