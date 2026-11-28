@@ -463,7 +463,7 @@ export function fn_do_modal_alert(p_title, p_message, p_callback, p_okCaption, p
  * @param {function} p_callback fn(value) - fired on OK only (Cancel closes silently)
  * @param {Array}    [p_suggestions] optional autocomplete entries ({value, label?, desc?} or plain strings)
  */
-export function fn_do_modal_prompt(p_title, p_message, p_value, p_callback, p_okCaption, p_style, p_suggestions) {
+export function fn_do_modal_prompt(p_title, p_message, p_value, p_callback, p_okCaption, p_style, p_suggestions, p_extra) {
 	js_dialogs.fn_showInputDialog({
 		p_title: p_title,
 		p_message: p_message,
@@ -471,7 +471,9 @@ export function fn_do_modal_prompt(p_title, p_message, p_value, p_callback, p_ok
 		p_callback: p_callback,
 		p_okCaption: p_okCaption,
 		p_style: p_style,
-		p_suggestions: p_suggestions
+		p_suggestions: p_suggestions,
+		// WC-0071 design B: optional {p_filter, p_validate} for live entry enforcement
+		...(p_extra ?? {})
 	});
 }
 

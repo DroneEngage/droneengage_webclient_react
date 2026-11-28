@@ -49,6 +49,34 @@ export function fn_eventNameClean(p_raw) {
     return null;
 }
 
+/**
+ * WC-0071 design B — the keystroke filter for the new-event dialog.
+ * Upper case converts at once (the workspace case rule), spaces and bad
+ * characters never appear, double dots collapse, a leading non-letter
+ * is dropped — the naming rule enforced while typing, not after.
+ */
+export function fn_eventNameFilter(p_raw) {
+    return (p_raw ?? '').toLowerCase()
+        .replace(/[^a-z0-9_.]/g, '')
+        .replace(/\.{2,}/g, '.')
+        .replace(/^[^a-z]+/, '');
+}
+
+/**
+ * The live validity problem for the feedback line: null when the name
+ * is valid (or empty — the dialog does not nag an empty box), else a
+ * short reason the user can act on.
+ */
+export function fn_eventNameProblem(p_value) {
+    const v = (p_value ?? '').trim();
+    if (v === '') return null;
+    if (C_VERSION_RE.test(v)) return null;
+    if (C_EVENT_RE.test(v)) return null;
+    if (v.includes('.') !== true) return 'needs a dot — e.g. phone.sms_go.received';
+    if (/(^|\.)[^a-z]/.test(v) || v.endsWith('.')) return 'each segment must start with a letter';
+    return 'only letters, digits and _ in each segment';
+}
+
 function fn_T(p_key, p_default) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default ?? p_key });
 }
@@ -67,20 +95,21 @@ export class ClssEventNameInput extends React.Component {
                 onChange={(e) => {
                     const v = e.target.value;
                     if (v === C_EVENT_NEW) {
+                        // design B: one live-filtered box — the filter acts on each
+                        // keystroke, the validity line names the problem while typing,
+                        // OK cannot commit an invalid name. The vocabulary rides as
+                        // suggestions so a known event is picked, not retyped.
                         fn_do_modal_prompt(
                             fn_T('flowEventNewTitle', 'Event'),
                             fn_T('flowEventNewPrompt', 'event name (dotted, e.g. phone.sms_go.received):'), '',
                             (p_in) => {
                                 const c_ev = fn_eventNameClean(p_in);
-                                if (c_ev === null) {
-                                    if ((p_in ?? '').trim() !== '') {
-                                        fn_do_modal_alert(fn_T('flowEventNewTitle', 'Event'),
-                                            fn_T('stepSignalNameErr', 'use a dotted name such as area.scan_done'));
-                                    }
-                                    return;
-                                }
+                                if (c_ev === null) return;
                                 this.props.p_onCommit(c_ev);
-                            });
+                            },
+                            undefined, undefined,
+                            c_events,
+                            { p_filter: fn_eventNameFilter, p_validate: fn_eventNameProblem });
                         return;
                     }
                     if (v !== c_value) this.props.p_onCommit(v);

@@ -1,14 +1,16 @@
 /**
  * WC-0071 — ClssEventNameInput: the shared event-name dropdown.
- * A pick commits straight; 'new event…' prompts for a dotted name that
- * is case-converted and regex-checked — a bad name alerts and never
- * commits.
+ * A pick commits straight; 'new event…' opens the design-B prompt: the
+ * keystroke filter strips bad input live, the validity line names the
+ * problem while typing, and OK cannot commit an invalid name — so the
+ * commit path never needs an alert. The callback still guards silently
+ * as defense in depth.
  */
 /* eslint-disable testing-library/no-unnecessary-act, testing-library/no-render-in-setup */
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../../js/i18n.js';
-import { ClssEventNameInput, fn_eventNameClean } from '../jsc_event_name_input.jsx';
+import { ClssEventNameInput, fn_eventNameClean, fn_eventNameFilter, fn_eventNameProblem } from '../jsc_event_name_input.jsx';
 
 window.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -73,6 +75,29 @@ describe('fn_eventNameClean', () => {
     });
 });
 
+describe('fn_eventNameFilter — the live keystroke filter', () => {
+    test('converts case, strips bad characters, collapses dots', () => {
+        expect(fn_eventNameFilter('PHONE.SMS_GO.Received')).toBe('phone.sms_go.received');
+        expect(fn_eventNameFilter('phone.sms go')).toBe('phone.smsgo');
+        expect(fn_eventNameFilter('phone..sms')).toBe('phone.sms');
+        expect(fn_eventNameFilter('phone!sms')).toBe('phonesms');
+        expect(fn_eventNameFilter('9phone')).toBe('phone');
+        expect(fn_eventNameFilter('.phone')).toBe('phone');
+        expect(fn_eventNameFilter('')).toBe('');
+    });
+});
+
+describe('fn_eventNameProblem — the live validity line', () => {
+    test('null for valid or empty, a reason for each fault', () => {
+        expect(fn_eventNameProblem('')).toBeNull();
+        expect(fn_eventNameProblem('phone.sms_go.received')).toBeNull();
+        expect(fn_eventNameProblem('v1.2')).toBeNull();
+        expect(fn_eventNameProblem('notdotted')).toMatch(/needs a dot/);
+        expect(fn_eventNameProblem('phone.9sms')).toMatch(/start with a letter/);
+        expect(fn_eventNameProblem('phone.')).toMatch(/start with a letter/);
+    });
+});
+
 describe('ClssEventNameInput', () => {
     test('a vocabulary pick commits the name', () => {
         fn_render();
@@ -103,13 +128,15 @@ describe('ClssEventNameInput', () => {
         expect(m_committed).toEqual(['phone.sms_go.received']);
     });
 
-    test('an invalid prompt answer alerts and commits nothing', () => {
+    test('an invalid prompt answer commits nothing — no alert, the dialog prevents it at entry', () => {
+        // design B: the live filter + gated OK in the input dialog make an
+        // invalid answer unreachable; the callback guard stays silent
         fn_render();
         mockPrompt.answer = 'foo!';
         fn_change(c_select(), '__new__');
         expect(mockPrompt.calls).toHaveLength(1);
         expect(m_committed).toEqual([]);
-        expect(mockAlerts).toHaveLength(1);
+        expect(mockAlerts).toHaveLength(0);
     });
 
     test('an empty or cancelled prompt answer commits nothing and stays quiet', () => {

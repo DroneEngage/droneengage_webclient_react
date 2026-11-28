@@ -41,8 +41,12 @@ class ClssInputDialog extends ClssModalDialogBase {
     fn_displayDialog(p_me, p_params) {
         if (!p_me.m_flag_mounted || !p_params) return;
 
-        const { p_title, p_message, p_value, p_callback, p_okCaption, p_noCaption, p_style, p_suggestions } = p_params;
+        const { p_title, p_message, p_value, p_callback, p_okCaption, p_noCaption, p_style, p_suggestions, p_filter, p_validate } = p_params;
         p_me.p_callback = p_callback || null;
+        // WC-0071 design B: optional live keystroke filter (fn value->value)
+        // and validator (fn value->null valid, or the problem string)
+        p_me.p_filter = typeof p_filter === 'function' ? p_filter : null;
+        p_me.p_validate = typeof p_validate === 'function' ? p_validate : null;
         p_me.setState({
             title: p_title || '',
             message: p_message || '',
@@ -104,6 +108,9 @@ class ClssInputDialog extends ClssModalDialogBase {
 
     fn_onConfirm() {
         const c_value = this.state.value;
+        // with a validator an invalid value cannot commit — the red line
+        // already names the problem; empty stays a plain cancel-ish confirm
+        if (this.p_validate !== null && c_value !== '' && this.p_validate(c_value) !== null) return;
         // close first: the callback may open another modal (e.g. a
         // validation alert) and closing afterwards would restore this
         // dialog over it via the dialog stack
@@ -120,6 +127,10 @@ class ClssInputDialog extends ClssModalDialogBase {
     render() {
         const c_filtered = this.state.suggestions?.length > 0 ? this.fn_filteredSugg() : [];
         const c_desc = this.fn_currentDesc();
+        // live validity: null = no validator, true = valid, string = the problem
+        const c_problem = this.p_validate !== null && this.state.value !== ''
+            ? this.p_validate(this.state.value) : null;
+        const c_valid = this.p_validate !== null && this.state.value !== '' && c_problem === null;
         return this.fn_renderInPortal(
             <>
                 {this.state.is_open && <div className="modal-backdrop fade show" style={{ zIndex: 1060 }}></div>}
@@ -146,7 +157,11 @@ class ClssInputDialog extends ClssModalDialogBase {
                                         value={this.state.value}
                                         onFocus={() => this.setState({ suggOpen: true })}
                                         onBlur={() => this.setState({ suggOpen: false })}
-                                        onChange={(e) => this.setState({ value: e.target.value, suggOpen: true, suggIdx: -1 })}
+                                        onChange={(e) => {
+                                            const c_raw = e.target.value;
+                                            const c_v = this.p_filter !== null ? this.p_filter(c_raw) : c_raw;
+                                            this.setState({ value: c_v, suggOpen: true, suggIdx: -1 });
+                                        }}
                                         onKeyDown={(e) => {
                                             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                                                 if (c_filtered.length === 0) return;
@@ -200,6 +215,12 @@ class ClssInputDialog extends ClssModalDialogBase {
                                 </div>
                                 {c_desc !== null && (
                                     <div className="text-muted mt-1" data-role="sugg-desc" style={{ fontSize: '12px' }}>{c_desc}</div>
+                                )}
+                                {this.p_validate !== null && this.state.value !== '' && (
+                                    <div className={'mt-1 ' + (c_valid ? 'text-success' : 'text-danger')}
+                                        data-role="input-validity" style={{ fontSize: '13px' }}>
+                                        {c_valid ? '\u2713 valid' : '\u2717 ' + c_problem}
+                                    </div>
                                 )}
                             </div>
                             <div className="modal-footer">
