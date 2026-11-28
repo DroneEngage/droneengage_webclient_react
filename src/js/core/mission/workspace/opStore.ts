@@ -29,7 +29,8 @@ import schema from '../operation.v2.schema.json';
 import { fn_missionIsSensor, validateOperation, type ValidationError } from '../validate';
 import { RE_MISSION_COLOR, CONST_DETACHED_ROLE, fn_mapMissionColor } from './mapProjection';
 import type {
-    Operation, OperationEnd, Mission, Step, EventDecl, Phase, OpFence, TriggerRef, HandlerKey,
+    BranchStep, EmitStep, EventDecl, GateStep, HandlerKey, Mission, Operation, OperationEnd,
+    OpFence, Phase, Step, TriggerRef,
 } from '../types';
 import type { Finding } from '../verify/types';
 import { fn_runOpHash } from '../runOpHash';
@@ -1058,15 +1059,59 @@ export class ClssOpStore {
                     [p_mission]: { ...p_ctx.mis, steps: p_steps } },
             };
         }
-        return {
-            op: {
-                ...(p_ctx.op as Operation),
-                missions: {
-                    ...(p_ctx.op as Operation).missions,
-                    [p_role]: { ...p_ctx.lib, [p_mission]: { ...p_ctx.mis, steps: p_steps } },
-                },
+        const c_produced: Operation = {
+            ...(p_ctx.op as Operation),
+            missions: {
+                ...(p_ctx.op as Operation).missions,
+                [p_role]: { ...p_ctx.lib, [p_mission]: { ...p_ctx.mis, steps: p_steps } },
             },
         };
+        return { op: this.fn_declareStepEvents(c_produced, p_steps) };
+    }
+
+    /**
+     * WC-0070 — declare-on-use for steps, the same rule the mission
+     * trigger reducer applies: every event name a step references
+     * (emit, gate event / all_of / any_of terms, branch if_event)
+     * joins `events` — reserved op.* / sys.* names are referenced but
+     * never declared. The gate/branch/emit pickers refused 'undeclared
+     * event' where the trigger picker declared it; the user hit that
+     * exact inconsistency. Stored steps of a valid op contribute
+     * nothing new — only a freshly added/patched name lands here.
+     */
+    private fn_declareStepEvents(p_op: Operation, p_steps: Step[]): Operation {
+        const names = new Set<string>();
+        for (const s of p_steps) {
+            if (s === null || typeof s !== 'object') continue;
+            const c_emit = (s as EmitStep).emit;
+            if (typeof c_emit === 'string') names.add(c_emit);
+            const c_gate = (s as GateStep).gate;
+            if (c_gate !== null && typeof c_gate === 'object') {
+                if (typeof c_gate.event === 'string') names.add(c_gate.event);
+                for (const key of ['all_of', 'any_of'] as const) {
+                    const c_terms = c_gate[key];
+                    if (!Array.isArray(c_terms)) continue;
+                    for (const t of c_terms) {
+                        const c_name = typeof t === 'string' ? t : t?.event;
+                        if (typeof c_name === 'string') names.add(c_name);
+                    }
+                }
+            }
+            const c_br = (s as BranchStep).branch;
+            if (c_br !== null && typeof c_br === 'object' && typeof c_br.if_event === 'string') {
+                names.add(c_br.if_event);
+            }
+        }
+        let c_events = p_op.events;
+        let c_changed = false;
+        for (const n of names) {
+            if (!RE_EVENT.test(n) || RE_RESERVED_EVENT.test(n)) continue;
+            if (c_events !== undefined && c_events[n] !== undefined) continue;
+            c_events = { ...(c_events ?? {}), [n]: {} };
+            c_changed = true;
+        }
+        if (!c_changed) return p_op;
+        return { ...p_op, events: c_events };
     }
 
     private fn_reduceMoveStep(p_a: Extract<OpAction, { type: 'moveStep' }>): ReduceOut {
