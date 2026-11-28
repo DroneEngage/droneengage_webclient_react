@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="640" viewBox="0 0 980 640" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,4 L0,8 z" fill="#6c757d"/>
+    </marker>
+    <marker id="arrowInfo" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,4 L0,8 z" fill="#0dcaf0"/>
+    </marker>
+    <style>
+      .title { fill: #dee2e6; font-size: 17px; font-weight: 700; }
+      .subtitle { fill: #adb5bd; font-size: 11px; }
+      .section { fill: #6c757d; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
+      .box { fill: #212529; stroke: #495057; stroke-width: 1.2; rx: 5; }
+      .boxText { fill: #dee2e6; font-size: 12px; font-weight: 600; text-anchor: middle; }
+      .smallText { fill: #adb5bd; font-size: 10px; text-anchor: middle; }
+      .note { fill: #adb5bd; font-size: 11px; }
+      .warn { fill: #ffc107; font-size: 11px; font-weight: 600; }
+      .arrow { stroke: #6c757d; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+      .arrowInfo { stroke: #0dcaf0; stroke-width: 1.8; fill: none; marker-end: url(#arrowInfo); }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="980" height="640" fill="#1b1e21" rx="6"/>
+  <text x="20" y="30" class="title">Planning Flow — phases, end rule, and required capabilities</text>
+  <text x="20" y="48" class="subtitle">concept diagram · the operation supervisor evaluates events; the webclient edits the operation document</text>
+
+  <!-- ======================= PHASES ======================= -->
+  <text x="20" y="82" class="section">1 · PHASES — SHARED OPERATION PROGRESS</text>
+
+  <rect x="20" y="100" width="116" height="44" class="box"/>
+  <text x="78" y="118" class="boxText mono">op.start</text>
+  <text x="78" y="134" class="smallText">run starts</text>
+
+  <path d="M140 122 L178 122" class="arrow"/>
+
+  <rect x="182" y="100" width="154" height="44" class="box" stroke="#ffc107"/>
+  <text x="259" y="118" class="boxText">phase: search</text>
+  <text x="259" y="134" class="smallText">no enter_on · initial phase</text>
+
+  <rect x="20" y="166" width="116" height="44" class="box"/>
+  <text x="78" y="184" class="boxText mono">target.vehicle</text>
+  <text x="78" y="200" class="smallText">declared event</text>
+
+  <path d="M140 188 L178 188" class="arrowInfo"/>
+
+  <rect x="182" y="166" width="154" height="44" class="box" stroke="#ffc107"/>
+  <text x="259" y="184" class="boxText">phase: localize</text>
+  <text x="259" y="200" class="smallText mono">enter_on: target.vehicle</text>
+
+  <path d="M340 188 L374 188" class="arrowInfo"/>
+
+  <rect x="378" y="166" width="174" height="44" class="box" stroke="#0dcaf0"/>
+  <text x="465" y="184" class="boxText mono">sys.phase_entered</text>
+  <text x="465" y="200" class="smallText mono">{ id: "localize" }</text>
+
+  <path d="M556 188 L590 188" class="arrowInfo"/>
+
+  <rect x="594" y="166" width="170" height="44" class="box"/>
+  <text x="679" y="184" class="boxText">mission trigger</text>
+  <text x="679" y="200" class="smallText">may wait on this event</text>
+
+  <rect x="788" y="100" width="164" height="110" rx="5" fill="#212529" stroke="#ffc107" stroke-dasharray="5 4"/>
+  <text x="870" y="122" class="boxText">important</text>
+  <text x="870" y="142" class="smallText">phase membership does</text>
+  <text x="870" y="157" class="smallText">not batch-start missions</text>
+  <text x="870" y="176" class="smallText">each mission still uses</text>
+  <text x="870" y="191" class="smallText">its own trigger</text>
+
+  <text x="20" y="235" class="note">The phase array is display order, not a strict gate. A later event can enter an earlier phase; the journal records a warning.</text>
+
+  <line x1="20" y1="258" x2="960" y2="258" stroke="#343a40"/>
+
+  <!-- ======================= END RULE ======================= -->
+  <text x="20" y="286" class="section">2 · END RULE — FLEET-WIDE TERMINATION</text>
+
+  <rect x="20" y="304" width="140" height="46" class="box"/>
+  <text x="90" y="323" class="boxText mono">payload.dropped</text>
+  <text x="90" y="339" class="smallText">example end event</text>
+
+  <path d="M164 327 L198 327" class="arrowInfo"/>
+
+  <rect x="202" y="304" width="118" height="46" class="box" stroke="#0dcaf0"/>
+  <text x="261" y="323" class="boxText mono">end.on</text>
+  <text x="261" y="339" class="smallText">first event wins</text>
+
+  <path d="M324 327 L358 327" class="arrowInfo"/>
+
+  <rect x="362" y="304" width="132" height="46" class="box" stroke="#0dcaf0"/>
+  <text x="428" y="323" class="boxText mono">sys.op_end</text>
+  <text x="428" y="339" class="smallText">operation ended</text>
+
+  <path d="M498 327 L532 327" class="arrowInfo"/>
+
+  <rect x="536" y="304" width="116" height="46" class="box"/>
+  <text x="594" y="323" class="boxText mono">then[role]</text>
+  <text x="594" y="339" class="smallText">per-role action</text>
+
+  <path d="M656 327 L686 327" class="arrow"/>
+
+  <rect x="690" y="292" width="86" height="32" class="box" stroke="#198754"/>
+  <text x="733" y="312" class="boxText">scout: rtl</text>
+
+  <rect x="786" y="292" width="86" height="32" class="box" stroke="#198754"/>
+  <text x="829" y="312" class="boxText">strike: land</text>
+
+  <rect x="690" y="334" width="116" height="32" class="box" stroke="#198754"/>
+  <text x="748" y="354" class="boxText">phone/static: hold</text>
+
+  <rect x="20" y="374" width="560" height="42" rx="5" fill="#212529" stroke="#495057"/>
+  <text x="32" y="391" class="note">After <tspan class="mono">sys.op_end</tspan>: no new mission activations.</text>
+  <text x="32" y="406" class="note">The ending mission may still emit its final report. A sensor-only role uses <tspan class="mono">hold</tspan>.</text>
+
+  <line x1="20" y1="438" x2="960" y2="438" stroke="#343a40"/>
+
+  <!-- ======================= REQUIRED CAPABILITIES ======================= -->
+  <text x="20" y="466" class="section">3 · REQUIRED CAPABILITIES — BINDING CONTRACT</text>
+
+  <rect x="20" y="484" width="164" height="58" class="box" stroke="#198754"/>
+  <text x="102" y="505" class="boxText">role: r</text>
+  <text x="102" y="521" class="smallText mono">vehicle: static</text>
+  <text x="102" y="535" class="smallText mono">requires: [phone]</text>
+
+  <path d="M188 513 L226 513" class="arrowInfo"/>
+
+  <rect x="230" y="484" width="178" height="58" class="box"/>
+  <text x="319" y="505" class="boxText">deploy binding check</text>
+  <text x="319" y="521" class="smallText">the selected unit must</text>
+  <text x="319" y="535" class="smallText">advertise the namespace</text>
+
+  <path d="M412 513 L450 513" class="arrowInfo"/>
+
+  <rect x="454" y="484" width="176" height="58" class="box" stroke="#198754"/>
+  <text x="542" y="505" class="boxText mono">unit advertises phone</text>
+  <text x="542" y="521" class="smallText">namespace present</text>
+  <text x="542" y="535" class="smallText">binding can continue</text>
+
+  <path d="M634 513 L672 513" class="arrow"/>
+
+  <rect x="676" y="484" width="276" height="58" class="box"/>
+  <text x="814" y="505" class="boxText">phone actions and events become valid</text>
+  <text x="814" y="521" class="smallText mono">phone.torch · phone.sms_send</text>
+  <text x="814" y="535" class="smallText mono">phone.sms_go.received</text>
+
+  <path d="M319 546 L319 582 L520 582" class="arrow" stroke-dasharray="4 4"/>
+  <rect x="524" y="562" width="250" height="40" rx="5" fill="#2a1115" stroke="#dc3545" stroke-dasharray="5 4"/>
+  <text x="649" y="578" fill="#f8d7da" font-size="11" text-anchor="middle">namespace absent</text>
+  <text x="649" y="593" fill="#f8d7da" font-size="11" text-anchor="middle">validation error · choose another unit</text>
+
+  <text x="20" y="620" class="note">Current editor note: the control is a comma-separated prompt because requires is a list. A multi-select autocomplete fits the list data shape.</text>
+</svg>

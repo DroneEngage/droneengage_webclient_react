@@ -790,6 +790,7 @@
     "mapMissionColorTip": "لون المهمة: يأخذ الخط هذا اللون وتأخذ نقاطه اللون المقابل",
     "mapMissionSection": "المهام ({{n}})",
     "mapMissionSteps": "{{n}} خطوات",
+    "mapMissionSensorNoWpTip": "مهمة استشعار — لا توجد نقاط مسار؛ حررها في Flow",
     "mapMissionPrevTip": "النقطة السابقة",
     "mapMissionNextTip": "النقطة التالية",
     "mapMissionToggleTip": "إظهار محرر النقاط أو إخفاؤه",

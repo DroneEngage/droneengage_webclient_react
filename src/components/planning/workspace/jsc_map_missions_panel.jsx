@@ -17,6 +17,7 @@ import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
 import { js_operation } from '../../../js/plan/js_operation.js';
+import { fn_missionIsSensor } from '../../../js/core/mission/validate';
 import { fn_opMissionColor, fn_opWithDetached, CONST_DETACHED_ROLE }
     from '../../../js/core/mission/workspace/mapProjection';
 import { ClssMapStepPanel } from './jsc_map_step_panel.jsx';
@@ -105,6 +106,9 @@ class ClssMissionRow extends React.Component {
         const c_prev = c_at >= 0 ? c_nav[c_at - 1] : c_nav[c_nav.length - 1];
         const c_next = c_at >= 0 ? c_nav[c_at + 1] : c_nav[0];
         const c_showEditor = p_open && c_cur !== null;
+        const c_sensor = fn_missionIsSensor(p_doc)
+            && Array.isArray(p_doc?.steps) && p_doc.steps.length > 0;
+        const c_sensorTip = fn_T('mapMissionSensorNoWpTip', 'sensor mission — no waypoints; edit it in Flow');
         const c_color = fn_opMissionColor(p_viewOp, p_role, p_mission);
         return (
             <div data-role="map-mission" data-mission={`${p_role}.${p_mission}`}>
@@ -145,7 +149,11 @@ class ClssMissionRow extends React.Component {
                     <span className="ws-mission-step" data-role="mission-step">
                         {c_cur !== null
                             ? `${c_cur.index + 1}. ${c_cur.id}`
-                            : fn_T('mapMissionSteps', '{{n}} steps', { n: c_nav.length })}
+                            : (c_sensor
+                                ? <i data-role="mission-sensor-no-wp" role="img"
+                                    className="bi bi-motherboard text-muted"
+                                    title={c_sensorTip} aria-label={c_sensorTip}></i>
+                                : fn_T('mapMissionSteps', '{{n}} steps', { n: c_nav.length }))}
                     </span>
                     {c_cur !== null && (
                         <i data-role="mission-step-nav" title={c_cur.nav}

@@ -790,6 +790,7 @@
     "mapMissionColorTip": "цвет миссии: линия получает этот цвет, её точки — противоположный",
     "mapMissionSection": "Миссии ({{n}})",
     "mapMissionSteps": "шагов: {{n}}",
+    "mapMissionSensorNoWpTip": "сенсорная миссия — нет путевых точек; редактируйте её во Flow",
     "mapMissionPrevTip": "предыдущая точка",
     "mapMissionNextTip": "следующая точка",
     "mapMissionToggleTip": "показать или скрыть редактор точек",

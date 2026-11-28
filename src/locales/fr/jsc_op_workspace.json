@@ -790,6 +790,7 @@
     "mapMissionColorTip": "couleur de la mission : la ligne prend cette couleur, ses points la couleur opposée",
     "mapMissionSection": "Missions ({{n}})",
     "mapMissionSteps": "{{n}} étapes",
+    "mapMissionSensorNoWpTip": "mission capteur — aucun waypoint ; modifiez-la dans Flow",
     "mapMissionPrevTip": "point précédent",
     "mapMissionNextTip": "point suivant",
     "mapMissionToggleTip": "afficher ou masquer l'éditeur de points",

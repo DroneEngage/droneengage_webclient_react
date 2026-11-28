@@ -69,11 +69,12 @@ The production-ready files will be generated in the `build/` directory.
 
 ## Configuration
 
-Detailed configuration documentation is maintained in `wiki/`:
+Detailed documentation is maintained in `wiki/`:
 
 - **Site / startup config** (`public/config.json` overrides `src/js/js_siteConfig.js`): `wiki/Andruav_SiteConfig.md`
 - **Runtime preferences** (`src/js/js_globals.js` + `src/js/js_localStorage.js`): `wiki/Andruav_Configuration.md`
 - **Communication layer** (`src/js/server_comm/*`): `wiki/Andruav_ServerComm.md`
+- **Planning Flow operation model** (phases, end rule, required capabilities): `wiki/PlanningFlow_PhasesEndCapabilities.md`
 
 ## Tech Stack
 

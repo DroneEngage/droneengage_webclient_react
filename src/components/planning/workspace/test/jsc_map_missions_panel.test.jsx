@@ -148,10 +148,16 @@ test('stepping with the editor open keeps it open on the new step', () => {
     expect(Number(c_lat.value)).toBe(30.001);
 });
 
-test('a mission with no nav steps has a row with no stepping', () => {
+test('a sensor mission shows a grey no-waypoints icon with no stepping', () => {
     expect(fn_in('mast.listen', 'mission-step-next')).toBeNull();
     expect(fn_in('mast.listen', 'mission-step-prev')).toBeNull();
-    expect(fn_label('mast.listen')).toBe('0 steps');
+    const c_icon = fn_in('mast.listen', 'mission-sensor-no-wp');
+    expect(c_icon).not.toBeNull();
+    expect(c_icon.className).toContain('bi-motherboard');
+    expect(c_icon.className).toContain('text-muted');
+    expect(c_icon.getAttribute('title')).toBe('sensor mission — no waypoints; edit it in Flow');
+    expect(c_icon.getAttribute('aria-label')).toBe('sensor mission — no waypoints; edit it in Flow');
+    expect(fn_label('mast.listen')).toBe('');
 });
 
 test('clicking the row selects the mission, so new waypoints land in it', () => {
@@ -215,6 +221,8 @@ describe('detached drafts (+ and the role combo)', () => {
         expect(js_opStore.fn_getSnapshot().detached.m1).toBeDefined();
         expect(fn_in('_detached.m1', 'mission-role').value).toBe('_detached');
         expect(js_opStore.fn_getSnapshot().op.missions._detached).toBeUndefined();
+        expect(fn_label('_detached.m1')).toBe('0 steps');
+        expect(fn_in('_detached.m1', 'mission-sensor-no-wp')).toBeNull();
     });
 
     test('the combo attaches a renamed draft, and detaches a doc mission', () => {
