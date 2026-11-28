@@ -58,27 +58,39 @@ export function fn_classFromAndruav(v: unknown): { vehicle?: VehicleClass; warn?
     return { warn: `unit.m_VehicleType ${v} has no v2 vehicle class` };
 }
 
-// SU-05 — a de_comm-only unit (no de_mavlink) reports VEHICLE_UNKNOWN(0):
-// de_mavlink owns the FC type report, so "unknown type + no fcb module" is
-// the vehicle-side static identity SU-02 settled on.
+// SU-05 / AN-0229 — a unit with no flight controller reports
+// VEHICLE_UNKNOWN(0) (or CONTROL_UNIT(10001)): de_mavlink owns the FC type
+// report and sends a real type only once an FC answers. "Unknown type and
+// no FC type ever reported" is the static identity de_comm uses
+// (svStaticClass) — a phone runs de_mavlink with no FC and is static.
 const ANDRUAV_VEHICLE_UNKNOWN = 0;
+const ANDRUAV_CONTROL_UNIT = 10001;
 
 interface StaticUnitView {
     m_VehicleType?: number;
     m_IsGCS?: boolean;
-    m_modules?: { has_fcb?: boolean };
+    /** AN-0229 latch: the unit reported a real FC vehicle type once. */
+    m_fcTypeKnown?: boolean;
+}
+
+/** AN-0229 — a VT value that names a real FC vehicle (sets the latch). */
+export function fn_isFcVehicleType(v: unknown): boolean {
+    return typeof v === 'number' && isFinite(v)
+        && v !== ANDRUAV_VEHICLE_UNKNOWN && v !== ANDRUAV_CONTROL_UNIT
+        && v !== 999;   // CONST_VEHICLE_GCS
 }
 
 /**
- * Is this unit a static (FC-less) one — a mast, a fixed camera? GIMBAL
- * units are static by type; a de_comm-only unit is static because no fcb
- * (de_mavlink) module registered. Used for the map marker/trail and the
- * planning tab's nav-tool gating — NOT for the compile binding (an
- * unmapped class stays an explicit operator choice there).
+ * Is this unit a static (FC-less) one — a mast, a fixed camera, a phone
+ * on a gate? GIMBAL units are static by type; an unknown/control-unit type
+ * is static while no FC vehicle type was ever reported (a drone whose FC
+ * or de_mavlink dies stays a drone). Used for the map marker/trail, the
+ * planning tab's nav-tool gating and the deploy binding.
  */
 export function fn_isStaticUnit(p_unit: StaticUnitView | null | undefined): boolean {
     if (p_unit === null || p_unit === undefined || p_unit.m_IsGCS === true) return false;
     if (fn_classFromAndruav(p_unit.m_VehicleType).vehicle === 'static') return true;
-    return p_unit.m_VehicleType === ANDRUAV_VEHICLE_UNKNOWN
-        && p_unit.m_modules?.has_fcb !== true;
+    return (p_unit.m_VehicleType === ANDRUAV_VEHICLE_UNKNOWN
+            || p_unit.m_VehicleType === ANDRUAV_CONTROL_UNIT)
+        && p_unit.m_fcTypeKnown !== true;
 }

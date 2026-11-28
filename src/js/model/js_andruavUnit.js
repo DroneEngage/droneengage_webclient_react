@@ -24,6 +24,7 @@ import { EVENTS as js_event } from '../events/js_eventList.js'
 import { js_eventEmitter } from '../events/js_eventEmitter.js'
 import { js_wpReadStatus } from '../services/waypoint/waypointReadStatus.js';
 import { mavlink20 } from "../js_mavlink_v2.js";
+import { fn_isFcVehicleType } from "../core/mission/vehicleClass";
 
 // Vehicle Types
 export const VEHICLE_UNKNOWN = 0;
@@ -1446,6 +1447,7 @@ export class CAndruavUnitObject {
     this.m_is_ready_to_arm = false;
     this.m_useFCBIMU = false;
     this.m_VehicleType = VEHICLE_UNKNOWN;
+    this.m_fcTypeKnown = false; // AN-0229 latch: a real FC vehicle type was reported
     this.m_telemetry_protocol = js_andruavMessages.CONST_No_Telemetry;
     this.m_enum_userStatus = 0;
     this.#m_version = "unknown";
@@ -1663,7 +1665,10 @@ export class CAndruavUnitObject {
     if (currentValues.TP !== undefined) this.m_telemetry_protocol = currentValues.TP;
     if (currentValues.T !== undefined) this.m_time_sync = currentValues.T;
     if (currentValues.AP !== undefined) this.m_autoPilot = currentValues.AP;
-    if (currentValues.VT !== undefined) this.m_VehicleType = currentValues.VT;
+    if (currentValues.VT !== undefined) {
+      this.m_VehicleType = currentValues.VT;
+      if (fn_isFcVehicleType(currentValues.VT)) this.m_fcTypeKnown = true;
+    }
     if (currentValues.GS !== undefined) this.m_IsGCS = currentValues.GS;
     if (currentValues.UD !== undefined) this.m_unitName = currentValues.UD;
     if (currentValues.DS !== undefined) this.Description = currentValues.DS;

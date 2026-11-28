@@ -102,6 +102,7 @@ import type {
     UnitCapabilitiesPayload, RosterPayload,
 } from './messages';
 import type { CAndruavUnit } from '../model/unit';
+import { fn_isFcVehicleType } from '../mission/vehicleClass';
 
 // EVENTS is built dynamically via Array.reduce() in js_eventList.js, so its
 // keys are not statically inferable from the .js module (TS sees Readonly<{}>).
@@ -583,6 +584,8 @@ export function reduceID(unit: CAndruavUnit, msg: Message): ReduceResult {
     ops.push({ op: 'set', path: 'm_unitName', value: p.UD });
     ops.push({ op: 'set', path: 'Description', value: p.DS });
     ops.push({ op: 'set', path: 'm_VehicleType', value: p.VT });
+    // AN-0229 latch: once an FC reported its type the unit stays a vehicle
+    if (fn_isFcVehicleType(p.VT)) ops.push({ op: 'set', path: 'm_fcTypeKnown', value: true });
     ops.push({ op: 'set', path: 'm_Video.VideoRecording', value: p.VR });
     ops.push({ op: 'set', path: 'm_GPS_Info1.gpsMode', value: p.GM });
     ops.push({ op: 'set', path: 'm_Permissions', value: p.p });

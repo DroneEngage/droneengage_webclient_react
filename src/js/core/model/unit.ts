@@ -247,6 +247,8 @@ export interface CAndruavUnit {
     m_unitName: string;
     Description: string;
     m_VehicleType: number;
+    /** AN-0229 latch: the unit reported a real FC vehicle type once. */
+    m_fcTypeKnown: boolean;
     m_Permissions: string;
     m_IsDisconnectedFromGCS: boolean;
     m_IsShutdown: boolean;

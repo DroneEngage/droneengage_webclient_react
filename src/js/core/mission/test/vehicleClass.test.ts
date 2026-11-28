@@ -5,7 +5,7 @@
  * unit (no FC, sensor missions only); UNKNOWN(0)/GCS(999)/unmapped values
  * resolve to `vehicle: undefined` plus a warn — never a silent 'copter'.
  */
-import { fn_classFromAndruav } from '../vehicleClass';
+import { fn_classFromAndruav, fn_isStaticUnit, fn_isFcVehicleType } from '../vehicleClass';
 
 // jest injects describe/it/expect at runtime; no @types/jest is installed
 // and @jest/globals drags in the broken @types/node (see tsconfig "types": []).
@@ -53,5 +53,31 @@ describe('fn_classFromAndruav', () => {
             expect(res.vehicle).toBeUndefined();
             expect(res.warn).not.toBeUndefined();
         }
+    });
+});
+
+// AN-0229 — a unit with no FC is static, even when de_mavlink runs (a
+// phone on a gate); once an FC reported a real type it stays a vehicle.
+describe('fn_isStaticUnit', () => {
+    it('a phone with de_mavlink but no FC type is static', () => {
+        expect(fn_isStaticUnit({ m_VehicleType: 0, m_IsGCS: false })).toBe(true);
+        expect(fn_isStaticUnit({ m_VehicleType: 10001, m_IsGCS: false })).toBe(true);
+    });
+    it('an FC type reported once keeps the unit a vehicle', () => {
+        expect(fn_isStaticUnit({ m_VehicleType: 0, m_fcTypeKnown: true })).toBe(false);
+        expect(fn_isStaticUnit({ m_VehicleType: 2, m_fcTypeKnown: true })).toBe(false);
+    });
+    it('a gimbal is static, a GCS never', () => {
+        expect(fn_isStaticUnit({ m_VehicleType: 15 })).toBe(true);
+        expect(fn_isStaticUnit({ m_VehicleType: 0, m_IsGCS: true })).toBe(false);
+        expect(fn_isStaticUnit(null)).toBe(false);
+    });
+    it('fn_isFcVehicleType: only real FC types set the latch', () => {
+        expect(fn_isFcVehicleType(2)).toBe(true);
+        expect(fn_isFcVehicleType(3)).toBe(true);
+        expect(fn_isFcVehicleType(0)).toBe(false);
+        expect(fn_isFcVehicleType(10001)).toBe(false);
+        expect(fn_isFcVehicleType(999)).toBe(false);
+        expect(fn_isFcVehicleType(undefined)).toBe(false);
     });
 });
