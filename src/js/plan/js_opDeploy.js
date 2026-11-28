@@ -74,6 +74,8 @@ const C_TICK_MS = 1000;
 const C_STATUS_INTERVAL_MS = 60000;
 /** P4A-09 — an arm report older than this does not count as armed. */
 const C_ARMED_STALE_MS = 5000;
+/** AN-0229 — a unit with no 1087 yet is re-asked for status at most this often. */
+const C_SV_PROBE_MS = 10000;
 /** P4F-06 — authorize resend: every 3 s, at most 3 sends (the card then
  *  reports 'no answer'). */
 const C_GRANT_RESEND_MS = 3000;
@@ -99,6 +101,7 @@ class ClssOpDeploy {
         this.m_compile = null;   // last fn_compileAll() result for the wizard
         this.m_archived = false; // cloud archive already done for this run
         this.m_lastStatusAt = 0; // last {a:"status"} renewal send
+        this.m_svProbeAt = new Map(); // AN-0229: party -> last supervisor probe ms
         this.m_startAborted = false;  // L1: abort already sent for this run
         // a unit-tab fleet start pending its units' READY replies:
         // {missions: {role:mission}, deadline} - see fn_startFleet
@@ -271,6 +274,34 @@ class ClssOpDeploy {
             if (v !== null && v.online) out.push(v);
         }
         return out;
+    }
+
+    /**
+     * AN-0229 — ask every online unit that has not reported a supervisor
+     * yet for its 1087 status ({a:"status"}, 1086). An idle unit with no
+     * package loaded pushes no 1087 by itself on older de_comm, so the
+     * bind grid showed it as 'no supervisor' and could never bind it.
+     * The wizard calls this on mount and on its 1 s tick; each unit is
+     * asked at most once per C_SV_PROBE_MS. Returns the parties asked.
+     */
+    fn_probeSupervisors(p_nowMs) {
+        const now = (typeof p_nowMs === 'number') ? p_nowMs : Date.now();
+        const list = js_session.fn_getAndruavUnitList();
+        if (list === null || list === undefined) return [];
+        const asked = [];
+        for (const u of (list.fn_getUnitsSorted() || [])) {
+            if (u === null || u === undefined || u.m_IsGCS === true) continue;
+            if (u.m_IsShutdown === true) continue;
+            if (u.m_Supervisor !== null && u.m_Supervisor !== undefined) continue;
+            const party = u.getPartyID();
+            if (party === null || party === undefined) continue;
+            const last = this.m_svProbeAt.get(party);
+            if (last !== undefined && now - last < C_SV_PROBE_MS) continue;
+            this.m_svProbeAt.set(party, now);
+            AndruavClientFacade.API_supervisorAction(u, 'status');
+            asked.push(party);
+        }
+        return asked;
     }
 
     fn_vehicleByParty(p_party) {

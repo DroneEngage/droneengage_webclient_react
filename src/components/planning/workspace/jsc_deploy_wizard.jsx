@@ -181,8 +181,14 @@ export class ClssDeployWizard extends React.Component {
         // a GCS reload restores the persisted wizard record once the SAME
         // operation is loaded (fn_restore is op-hash gated — safe to nudge)
         js_opDeploy.fn_restore();
+        // AN-0229: units with no 1087 yet are asked for status, so an idle
+        // unit (no package) shows its supervisor in the bind grid
+        js_opDeploy.fn_probeSupervisors();
         // countdown/armed display tick — 1 s repaint while mounted
-        this.m_tickTimer = setInterval(() => me.fn_repaint(), 1000);
+        this.m_tickTimer = setInterval(() => {
+            js_opDeploy.fn_probeSupervisors();
+            me.fn_repaint();
+        }, 1000);
     }
 
     componentDidUpdate() {

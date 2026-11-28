@@ -27,6 +27,7 @@ jest.mock('../../../../js/protocol/server_comm/js_andruav_facade.js', () => ({
     AndruavClientFacade: {
         API_sendOpControl: jest.fn(),
         API_saveMission: jest.fn(),
+        API_supervisorAction: jest.fn(),   // AN-0229 supervisor probe
     },
 }));
 // js_main drags in the ws singleton; confirmations are not under test

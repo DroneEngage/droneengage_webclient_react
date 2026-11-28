@@ -29,6 +29,7 @@ jest.mock('../../../../js/protocol/server_comm/js_andruav_facade.js', () => ({
     AndruavClientFacade: {
         API_sendOpControl: jest.fn(),
         API_saveMission: jest.fn(),
+        API_supervisorAction: jest.fn(),   // AN-0229 supervisor probe
     },
 }));
 jest.mock('../../../../js/app/js_main.js', () => ({
