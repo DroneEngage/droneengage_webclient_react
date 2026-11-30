@@ -15,6 +15,7 @@ import * as js_andruavMessages from '../../js/protocol/messages/js_andruavMessag
 import { fn_showMap, fn_gotoUnit, fn_takeLocalImage, fn_startrecord } from '../../js/app/js_main.js'
 import ClssCtrlGpioFlash from '../gadgets/jsc_ctrl_gpio_flash.jsx'
 import ClssCtrlObjectTracker from '../gadgets/jsc_ctrl_tracker_button.jsx'
+import ClssCtrlObjectTrackerAIList from '../gadgets/jsc_ctrl_tracker_ai_list.jsx'
 import ClssCtrlVideoFPS from '../gadgets/jsc_ctrl_video_fps_control.jsx'
 import { ClssCtrlDrone_Altitude_Ctrl as ClssCtrlDroneAltitudeCtrl } from '../gadgets/jsc_ctrl_altitude_control.jsx'
 import { ClssCtrlDrone_Speed_Ctrl as ClssCtrlDroneSpeedCtrl } from '../gadgets/jsc_ctrl_speed_control.jsx'
@@ -917,6 +918,9 @@ export default class ClssCVideoScreen extends React.Component {
                 </div>,
                 <div key={key + "14"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
                     <ClssCtrlObjectTracker p_unit={andruavUnit} title='object tracker' />
+                </div>,
+                <div key={key + "ailist"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
+                    <ClssCtrlObjectTrackerAIList className='' p_unit={andruavUnit} title='object AI tracker' />
                 </div>,
                 <div key={key + "15"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
                     <ClssCtrlGpioFlash p_unit={andruavUnit} title='flash light' />
