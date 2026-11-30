@@ -920,7 +920,7 @@ export default class ClssCVideoScreen extends React.Component {
                     <ClssCtrlObjectTracker p_unit={andruavUnit} title='object tracker' />
                 </div>,
                 <div key={key + "ailist"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <ClssCtrlObjectTrackerAIList className='' p_unit={andruavUnit} title='object AI tracker' />
+                    <ClssCtrlObjectTrackerAIList className='' p_unit={andruavUnit} title='object AI tracker' displayMode='video_bar' />
                 </div>,
                 <div key={key + "15"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
                     <ClssCtrlGpioFlash p_unit={andruavUnit} title='flash light' />

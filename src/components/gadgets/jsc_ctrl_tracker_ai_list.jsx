@@ -212,7 +212,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
     }
 
     render() {
-        const { p_unit, title, className, t } = this.props;
+        const { p_unit, title, className, displayMode, t } = this.props;
         const key = this.key;
         const selectedByNs = this.state.m_selected_by_ns;
 
@@ -290,33 +290,53 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
                 }
             }
 
-            return (
-                    <div id={'aiq_1' + key} key={'aiq_1' + key} className={"btn-group flgtctrlbtn_icon_w " + className} role="group" aria-label="Button group with nested dropdown">
-                        <button
-                            type="button"
-                            className={"btn btn-sm  bi bi-eye-fill " + css_Track}
-                            title={css_Track_title}
-                            onClick={(e) => this.fn_trackerAIOnOff(e)}></button>
-                        <div key={'aiq_12' + key} className="btn-group" role="group">
-                            <button
-                                id={"btnGroupDrop2"+ key}
-                                type="button"
-                                className={"btn  btn-sm dropdown-toggle " + v_follower_class}
-                                data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-haspopup="true" aria-expanded="false"></button>
-                            <div
-                                key={'aiq_121' + key}
-                                className="dropdown-menu"
-                                aria-labelledby={"btnGroupDrop2"+ key}
-                                style={{ maxHeight: '200px', overflowY: 'auto' }}
-                            >
-                                <a className="dropdown-item " href="#" onClick={(e) => this.fn_unSelectAll(e)}>{t('unselectAll')}</a>
-                                <a className="dropdown-item " href="#" onClick={(e) => this.fn_selectAll(e)}>{t('selectAll')}</a>
-                                {c_items}
+        const c_dropdown_menu = (
+            <div
+                key={'aiq_121' + key}
+                className="dropdown-menu"
+                aria-labelledby={"btnGroupDrop2"+ key}
+                style={{ maxHeight: '200px', overflowY: 'auto' }}
+            >
+                <a className="dropdown-item " href="#" onClick={(e) => this.fn_unSelectAll(e)}>{t('unselectAll')}</a>
+                <a className="dropdown-item " href="#" onClick={(e) => this.fn_selectAll(e)}>{t('selectAll')}</a>
+                {c_items}
+            </div>
+        );
 
-                            </div>
-                        </div>
-                    </div>
+        if (displayMode === 'video_bar') {
+            return (
+                <span id={'aiq_1' + key} key={'aiq_1' + key} className={"dropdown d-inline-flex align-items-center " + className}>
+                    <i
+                        className={"bi bi-eye-fill css_large_icon cursor_hand " + css_Track}
+                        title={css_Track_title}
+                        onClick={(e) => this.fn_trackerAIOnOff(e)}></i>
+                    <i
+                        id={"btnGroupDrop2"+ key}
+                        className="bi bi-caret-down-fill css_large_icon cursor_hand txt-theme-aware ms-1"
+                        title="select AI classes"
+                        data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-haspopup="true" aria-expanded="false"></i>
+                    {c_dropdown_menu}
+                </span>
             );
+        }
+
+        return (
+                <div id={'aiq_1' + key} key={'aiq_1' + key} className={"btn-group flgtctrlbtn_icon_w " + className} role="group" aria-label="Button group with nested dropdown">
+                    <button
+                        type="button"
+                        className={"btn btn-sm  bi bi-eye-fill " + css_Track}
+                        title={css_Track_title}
+                        onClick={(e) => this.fn_trackerAIOnOff(e)}></button>
+                    <div key={'aiq_12' + key} className="btn-group" role="group">
+                        <button
+                            id={"btnGroupDrop2"+ key}
+                            type="button"
+                            className={"btn  btn-sm dropdown-toggle " + v_follower_class}
+                            data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-haspopup="true" aria-expanded="false"></button>
+                        {c_dropdown_menu}
+                    </div>
+                </div>
+        );
 
 
     }

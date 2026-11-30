@@ -137,4 +137,31 @@ describe('MP-0269 panel — one class list per member', () => {
         expect(fired[0].event).toBe('perceive.configure');
         expect(fired[0].payload).toEqual({ classes: ['hotspot'], cam: 'thermal' });
     });
+
+    test('the default flight-control-bar mode keeps the button group rendering', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={FAKE_UNIT} title="ai" className="" />);
+        });
+        expect(container.querySelector('.flgtctrlbtn_icon_w')).not.toBeNull();
+        expect(container.querySelector('button.bi-eye-fill')).not.toBeNull();
+        expect(container.querySelector('.bi-eye-fill.css_large_icon')).toBeNull();
+    });
+
+    test('video_bar mode renders compact large icons and keeps the dropdown', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={FAKE_UNIT} title="ai" className="" displayMode="video_bar" />);
+        });
+        const eye = container.querySelector('i.bi-eye-fill');
+        expect(eye).not.toBeNull();
+        expect(eye.className).toContain('css_large_icon');
+        expect(container.querySelector('button.bi-eye-fill')).toBeNull();
+        expect(container.querySelector('.flgtctrlbtn_icon_w')).toBeNull();
+        const toggle = container.querySelector('[data-bs-toggle="dropdown"]');
+        expect(toggle.tagName).toBe('I');
+        expect(toggle.className).toContain('css_large_icon');
+        expect(toggle.getAttribute('data-bs-popper-config')).toContain('fixed');
+        const labels = [...container.querySelectorAll('.dropdown-menu .form-check-label')]
+            .map((l) => l.textContent);
+        expect(labels).toEqual(['person', 'car', 'hotspot']);
+    });
 });

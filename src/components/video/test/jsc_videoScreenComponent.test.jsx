@@ -149,9 +149,19 @@ describe('TASK-61 video control bar — AI eye control', () => {
         // the eye control is the bar item right after the tracker control
         const items = [...panel.children];
         const trackerIdx = items.findIndex((el) => el.querySelector('.bi-chevron-bar-contract'));
-        const eyeIdx = items.findIndex((el) => el.querySelector('button.bi-eye-fill'));
+        const eyeIdx = items.findIndex((el) => el.querySelector('.bi-eye-fill'));
         expect(trackerIdx).toBeGreaterThanOrEqual(0);
         expect(eyeIdx).toBe(trackerIdx + 1);
+
+        // video-bar mode is icon-only and uses the same large-icon class as
+        // the neighboring bar controls; the flight-control button group is absent
+        const eye = items[eyeIdx].querySelector('.bi-eye-fill');
+        expect(eye.tagName).toBe('I');
+        expect(eye.className).toContain('css_large_icon');
+        expect(items[eyeIdx].querySelector('.flgtctrlbtn_icon_w')).toBeNull();
+        const menuToggle = items[eyeIdx].querySelector('[data-bs-toggle="dropdown"]');
+        expect(menuToggle.tagName).toBe('I');
+        expect(menuToggle.className).toContain('css_large_icon');
 
         // the dropdown lists the perceive capability classes
         const labels = [...panel.querySelectorAll('.dropdown-menu .form-check-label')]
@@ -172,7 +182,7 @@ describe('TASK-61 video control bar — AI eye control', () => {
 
         // eye click on an inactive perceiver restores the unit default
         act(() => {
-            panel.querySelector('button.bi-eye-fill')
+            panel.querySelector('.bi-eye-fill')
                 .dispatchEvent(new MouseEvent('click', { bubbles: true }));
         });
         expect(fired).toHaveLength(1);
@@ -210,7 +220,7 @@ describe('TASK-61 video control bar — AI eye control', () => {
         });
         const panel = container.querySelector('#css_video_ctrl_panel');
         expect(panel).not.toBeNull();
-        expect(panel.querySelector('button.bi-eye-fill')).toBeNull();
+        expect(panel.querySelector('.bi-eye-fill')).toBeNull();
         // the tracker control itself is still there
         expect(panel.querySelector('.bi-chevron-bar-contract')).not.toBeNull();
     });
@@ -222,7 +232,7 @@ describe('TASK-61 video control bar — AI eye control', () => {
         });
         const panel = container.querySelector('#css_video_ctrl_panel');
         expect(panel).not.toBeNull();
-        expect(panel.querySelector('button.bi-eye-fill')).toBeNull();
+        expect(panel.querySelector('.bi-eye-fill')).toBeNull();
         expect(panel.querySelector('.bi-chevron-bar-contract')).toBeNull();
     });
 });
