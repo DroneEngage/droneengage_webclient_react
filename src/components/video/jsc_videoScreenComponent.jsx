@@ -25,6 +25,8 @@ import ClssCtrlDistanceToMeControl from '../gadgets/jsc_ctrl_distance_to_me_cont
 import ClssCtrlOpacityControl from '../gadgets/jsc_ctrl_opacity_control.jsx'
 import ClssCtrlViewlinkControl from '../gadgets/jsc_ctrl_viewlink_control.jsx'
 import ClssCtrlTrackedCamera from './jsc_ctrl_tracked_camera.jsx'
+import ClssCtrlCaptureQuality from './jsc_ctrl_capture_quality.jsx'
+import ClssCtrlIrFusion from './jsc_ctrl_ir_fusion.jsx'
 import ClssCVideoHUDOverlay from './jsc_videoHUDOverlayComponent.jsx'
 
 import ClssCVideoTrackerLayer from './jsc_videoTrackerLayer.jsx'
@@ -42,7 +44,9 @@ export default class ClssCVideoScreen extends React.Component {
             // isDrawing, startX, startY, currentRect are now instance variables
             drawnRectangles: [], // Still in state if you want to render persistent rectangles
             m_update: 0, // Keep a dummy state update for force-re-renders if needed elsewhere.
-            m_gimbal_enabled: true
+            m_gimbal_enabled: true,
+            m_open_video_dialog: null,
+            m_dialog_anchor: null
         };
 
         
@@ -97,6 +101,22 @@ export default class ClssCVideoScreen extends React.Component {
 
     }
     
+    fnl_toggleVideoDialog(p_name, e) {
+        if (p_name === null || this.state.m_open_video_dialog === p_name) {
+            this.setState({ m_open_video_dialog: null, m_dialog_anchor: null });
+            return;
+        }
+        let anchor = { x: 80, y: 90 };
+        if (e && e.currentTarget && e.currentTarget.getBoundingClientRect) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            anchor = {
+                x: Math.max(8, Math.min(rect.left, window.innerWidth - 370)),
+                y: rect.bottom + 8
+            };
+        }
+        this.setState({ m_open_video_dialog: p_name, m_dialog_anchor: anchor });
+    }
+
     fn_videoStreamChanged(p_obj) {
         // Re-render when video stream starts or stops for this track
         if (this.props.obj.v_unit === p_obj.andruavUnit.getPartyID() &&
@@ -915,6 +935,18 @@ export default class ClssCVideoScreen extends React.Component {
             v_btn_items.push(
                 <div key={key + "trkcam"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
                     <ClssCtrlTrackedCamera p_unit={andruavUnit} p_track={andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index]} />
+                </div>,
+                <div key={key + "captureq"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
+                    <ClssCtrlCaptureQuality p_unit={andruavUnit}
+                        p_open={this.state.m_open_video_dialog === 'capture'}
+                        p_anchor={this.state.m_dialog_anchor}
+                        fn_toggle_dialog={(name, e) => this.fnl_toggleVideoDialog(name, e)} />
+                </div>,
+                <div key={key + "irfusion"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
+                    <ClssCtrlIrFusion p_unit={andruavUnit} p_track={andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index]}
+                        p_open={this.state.m_open_video_dialog === 'fusion'}
+                        p_anchor={this.state.m_dialog_anchor}
+                        fn_toggle_dialog={(name, e) => this.fnl_toggleVideoDialog(name, e)} />
                 </div>,
                 <div key={key + "14"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
                     <ClssCtrlObjectTracker p_unit={andruavUnit} title='object tracker' />

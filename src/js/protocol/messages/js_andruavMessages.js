@@ -266,6 +266,13 @@ export const CONST_TYPE_AndruavMessage_CONFIG_STATUS = 6526;
 export const CONST_TYPE_AndruavMessage_MAVLINK_EVENTS = 6527;
 export const CONST_TYPE_AndruavMessage_IR_CAMERA_MI48_ACTION = 6528;
 export const CONST_TYPE_AndruavMessage_IR_CAMERA_MI48_STATUS = 6529;
+export const CONST_IR_ACTION_FUSION_SET = 10;
+export const CONST_IR_ACTION_FUSION_SAVE = 11;
+export const CONST_IR_ACTION_FUSION_REVERT = 12;
+export const CONST_IR_ACTION_FUSION_RESET = 13;
+export const CONST_IR_ACTION_FUSION_QUERY = 14;
+export const CONST_IR_EVENT_FUSION = 0;
+export const CONST_IR_EVENT_RESULT = 1;
 export const CONST_TYPE_AndruavMessage_SOUND_LIST = 6530;
 
 // Remote Telnet/Terminal messages (de_telnet module)
@@ -399,6 +406,8 @@ export const CONST_CAPTURE_ACTION_CAMERA_DISABLE = 1;
 export const CONST_CAPTURE_ACTION_SET_POLICY = 2;
 export const CONST_CAPTURE_ACTION_ROUTE = 3;
 export const CONST_CAPTURE_ACTION_ROUTE_POLICY = 4;
+export const CONST_CAPTURE_ACTION_SET_CHANNEL_PROFILE = 5;
+export const CONST_CAPTURE_ACTION_SET_CAMERA_MODE = 6;
 // CAPTURE_STATUS "e" event codes.
 export const CONST_CAPTURE_EVENT_CAMERAS = 0;
 export const CONST_CAPTURE_EVENT_ROUTES = 1;

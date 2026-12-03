@@ -55,6 +55,8 @@ import { CONST_TYPE_AndruavMessage_GPS,
          CONST_TYPE_AndruavMessage_SOUND_LIST,
          CONST_TYPE_AndruavMessage_CONFIG_STATUS,
          CONST_TYPE_AndruavMessage_Signaling,
+         CONST_TYPE_AndruavMessage_IR_CAMERA_MI48_STATUS,
+         CONST_TYPE_AndruavMessage_CAPTURE_STATUS,
          CONST_TYPE_AndruavMessage_GeoFence,
          CONST_TYPE_AndruavMessage_ExternalGeoFence,
          CONST_TYPE_AndruavMessage_GeoFenceAttachStatus,
@@ -222,6 +224,10 @@ export function fn_reduce(unit: CAndruavUnit, msg: Message): ReduceResult | null
             return reduceConfigStatus(unit, msg);
         case CONST_TYPE_AndruavMessage_Signaling:
             return reduceSignaling(unit, msg);
+        case CONST_TYPE_AndruavMessage_IR_CAMERA_MI48_STATUS:
+            return reduceIRCameraStatus(unit, msg);
+        case CONST_TYPE_AndruavMessage_CAPTURE_STATUS:
+            return reduceCaptureStatus(unit, msg);
         default:
             return null;
     }
@@ -278,7 +284,9 @@ export function fn_isMigrated(type: number): boolean {
         || type === CONST_TYPE_AndruavMessage_CameraList
         || type === CONST_TYPE_AndruavMessage_SOUND_LIST
         || type === CONST_TYPE_AndruavMessage_CONFIG_STATUS
-        || type === CONST_TYPE_AndruavMessage_Signaling;
+        || type === CONST_TYPE_AndruavMessage_Signaling
+        || type === CONST_TYPE_AndruavMessage_IR_CAMERA_MI48_STATUS
+        || type === CONST_TYPE_AndruavMessage_CAPTURE_STATUS;
 }
 
 // ---------------------------------------------------------------------------
@@ -1031,6 +1039,39 @@ function reduceUnitCapabilities(unit: CAndruavUnit, msg: Message): ReduceResult 
         patches: [{ path: 'm_Capabilities', value: { caps, state, t: msg.receivedAt } }],
         events: [{ name: js_event.EE_unitCapabilitiesUpdated, payload: unit }],
     };
+}
+
+
+// IR fusion status (6529) and de_capture action results (6551). The panels
+// render only these received values, never values they just transmitted.
+function reduceIRCameraStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
+    const p = msg.payload as any;
+    if (p === null || typeof p !== 'object') return { patches: [], events: [] };
+    if (p.e === 0) {
+        return {
+            patches: [{ path: 'm_IRCamera.m_fusion', value: p }],
+            events: [{ name: js_event.EE_unitUpdated, payload: unit }],
+        };
+    }
+    if (p.e === 1) {
+        return {
+            patches: [{ path: 'm_IRCamera.m_last_result', value: p }],
+            events: [{ name: js_event.EE_unitUpdated, payload: unit }],
+        };
+    }
+    return { patches: [], events: [] };
+}
+
+function reduceCaptureStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
+    const p = msg.payload as any;
+    if (p === null || typeof p !== 'object') return { patches: [], events: [] };
+    if (p.e === 4) {
+        return {
+            patches: [{ path: 'm_Capture.m_last_result', value: p }],
+            events: [{ name: js_event.EE_unitUpdated, payload: unit }],
+        };
+    }
+    return { patches: [], events: [] };
 }
 
 // ---------------------------------------------------------------------------

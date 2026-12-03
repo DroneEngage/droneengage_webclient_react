@@ -1220,6 +1220,41 @@ class CAndruavClientFacade {
     };
 
 
+    /** Set one de_capture channel profile. Zero values inherit the native camera mode. */
+    API_CAPTURE_setChannelProfile(p_andruavUnit, p_channel, p_width, p_height, p_fps, p_format = 0) {
+        if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+        const v_msg = {
+            a: js_andruavMessages.CONST_CAPTURE_ACTION_SET_CHANNEL_PROFILE,
+            ch: p_channel,
+            w: p_width,
+            h: p_height,
+            r: p_fps,
+            fmt: p_format
+        };
+        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_CAPTURE_ACTION, v_msg);
+    };
+
+    /** Restart one camera worker in a native mode. Runtime only; de_capture does not persist it. */
+    API_CAPTURE_setCameraMode(p_andruavUnit, p_cam, p_width, p_height, p_fps) {
+        if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+        const v_msg = {
+            a: js_andruavMessages.CONST_CAPTURE_ACTION_SET_CAMERA_MODE,
+            cam: p_cam,
+            w: p_width,
+            h: p_height,
+            r: p_fps
+        };
+        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_CAPTURE_ACTION, v_msg);
+    };
+
+    /** Send one IR fusion action. SET payloads carry absolute values. */
+    API_IR_fusionAction(p_andruavUnit, p_action, p_params = {}) {
+        if (p_andruavUnit.getPartyID() === null || p_andruavUnit.getPartyID() === undefined) return;
+        const v_msg = { a: p_action, ...p_params };
+        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), js_andruavMessages.CONST_TYPE_AndruavMessage_IR_CAMERA_MI48_ACTION, v_msg);
+    };
+
+
     API_TurnMobileFlash(p_target, p_flashOn, p_cameraUniqueName) {
         let msg = {
             f: p_flashOn,

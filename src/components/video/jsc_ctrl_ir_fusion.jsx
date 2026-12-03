@@ -1,0 +1,195 @@
+import React from 'react';
+import * as js_session from '../../js/state/session.js';
+import * as js_andruavMessages from '../../js/protocol/messages/js_andruavMessages.js';
+import { subscribeUnitField } from '../../js/store/unitStore.js';
+import ClssVideoFloatingDialog from './jsc_video_floating_dialog.jsx';
+
+function fn_findFusion(p_unit) {
+    if (p_unit?.m_IRCamera?.m_fusion) return p_unit.m_IRCamera.m_fusion;
+    const states = p_unit?.m_Capabilities?.state;
+    if (!states) return null;
+    for (const ns of Object.keys(states)) {
+        if (states[ns]?.fusion) return states[ns].fusion;
+    }
+    return null;
+}
+
+/** IR/RGB fusion calibration panel. It sends absolute FUSION_SET values, rate-limited to 10 Hz. */
+class ClssCtrlIrFusion extends React.Component {
+    constructor(props) {
+        super(props);
+        this.state = { m_update: 0, lock_aspect: true };
+        this.m_flag_mounted = false;
+        this.m_unsubs = [];
+        this.m_last_send_ms = 0;
+        this.m_pending_set = null;
+        this.m_timer = null;
+    }
+
+    componentDidMount() {
+        this.m_flag_mounted = true;
+        const unit = this.props.p_unit;
+        const partyId = unit && unit.getPartyID ? unit.getPartyID() : undefined;
+        if (!partyId) return;
+        const update = () => {
+            if (this.m_flag_mounted) this.setState((prev) => ({ m_update: prev.m_update + 1 }));
+        };
+        this.m_unsubs.push(subscribeUnitField(partyId, 'm_Capabilities', update));
+        this.m_unsubs.push(subscribeUnitField(partyId, 'm_IRCamera.m_fusion', update));
+        this.m_unsubs.push(subscribeUnitField(partyId, 'm_IRCamera.m_last_result', update));
+    }
+
+    componentWillUnmount() {
+        this.m_flag_mounted = false;
+        for (const fn of this.m_unsubs) fn();
+        this.m_unsubs = [];
+        if (this.m_timer !== null) clearTimeout(this.m_timer);
+    }
+
+    fn_sendSet(fusion, patch) {
+        const params = {
+            sx: Number(fusion.sx ?? 1), sy: Number(fusion.sy ?? 1),
+            ox: Number(fusion.ox ?? 0), oy: Number(fusion.oy ?? 0),
+            rot: Number(fusion.rot ?? 0), al: Number(fusion.al ?? 0.5),
+            mode: Number(fusion.mode ?? 3),
+            grid: fusion.grid === true, edge: fusion.edge === true,
+            ...patch
+        };
+        const now = Date.now();
+        const wait = 100 - (now - this.m_last_send_ms);
+        if (wait <= 0) {
+            this.m_last_send_ms = now;
+            js_session.fn_getAndruavFacade().API_IR_fusionAction(
+                this.props.p_unit, js_andruavMessages.CONST_IR_ACTION_FUSION_SET, params);
+            return;
+        }
+        this.m_pending_set = params;
+        if (this.m_timer !== null) return;
+        this.m_timer = setTimeout(() => {
+            this.m_timer = null;
+            if (this.m_pending_set === null) return;
+            const pending = this.m_pending_set;
+            this.m_pending_set = null;
+            this.m_last_send_ms = Date.now();
+            js_session.fn_getAndruavFacade().API_IR_fusionAction(
+                this.props.p_unit, js_andruavMessages.CONST_IR_ACTION_FUSION_SET, pending);
+        }, wait);
+    }
+
+    fn_action(action) {
+        js_session.fn_getAndruavFacade().API_IR_fusionAction(this.props.p_unit, action, {});
+    }
+
+    fn_keyDown(e, fusion) {
+        const step = e.shiftKey ? 0.05 : 0.01;
+        if (e.key === 'ArrowUp') this.fn_sendSet(fusion, { oy: Number(fusion.oy || 0) - step });
+        else if (e.key === 'ArrowDown') this.fn_sendSet(fusion, { oy: Number(fusion.oy || 0) + step });
+        else if (e.key === 'ArrowLeft') this.fn_sendSet(fusion, { ox: Number(fusion.ox || 0) - step });
+        else if (e.key === 'ArrowRight') this.fn_sendSet(fusion, { ox: Number(fusion.ox || 0) + step });
+        else if (e.key === '+' || e.key === '=') this.fn_sendSet(fusion, { al: Math.min(1, Number(fusion.al || 0) + 0.05) });
+        else if (e.key === '-') this.fn_sendSet(fusion, { al: Math.max(0, Number(fusion.al || 0) - 0.05) });
+        else return;
+        e.preventDefault();
+    }
+
+    fn_numberInput(fusion, field, value, patchExtra = {}) {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return;
+        this.fn_sendSet(fusion, { [field]: number, ...patchExtra });
+    }
+
+    fn_renderBody(fusion) {
+        const unit = this.props.p_unit;
+        const result = unit?.m_IRCamera?.m_last_result;
+        const pctX = Number(fusion.ox || 0) * 100;
+        const pctY = Number(fusion.oy || 0) * 100;
+        return (
+            <div>
+                <div className="d-flex justify-content-between align-items-center">
+                    <span>alpha</span><span>{Number(fusion.al ?? 0.5).toFixed(2)}</span>
+                </div>
+                <input type="range" className="form-range" min="0" max="1" step="0.01" value={Number(fusion.al ?? 0.5)}
+                    onChange={(e) => this.fn_sendSet(fusion, { al: Number(e.target.value) })} />
+                <div className="row g-1 align-items-center">
+                    <div className="col-4">scale X</div>
+                    <div className="col-8"><input className="form-control form-control-sm bg-dark text-light" type="number" step="0.01" min="0.1" max="5" value={Number(fusion.sx ?? 1)}
+                        onChange={(e) => {
+                            const sx = Number(e.target.value);
+                            const patch = this.state.lock_aspect ? { sx, sy: sx } : { sx };
+                            this.fn_sendSet(fusion, patch);
+                        }} /></div>
+                    <div className="col-4">scale Y</div>
+                    <div className="col-5"><input className="form-control form-control-sm bg-dark text-light" type="number" step="0.01" min="0.1" max="5" value={Number(fusion.sy ?? 1)}
+                        onChange={(e) => {
+                            const sy = Number(e.target.value);
+                            const patch = this.state.lock_aspect ? { sx: sy, sy } : { sy };
+                            this.fn_sendSet(fusion, patch);
+                        }} /></div>
+                    <label className="col-3 form-check-label small">
+                        <input type="checkbox" className="form-check-input me-1" checked={this.state.lock_aspect}
+                            onChange={(e) => this.setState({ lock_aspect: e.target.checked })} />lock
+                    </label>
+                    <div className="col-4">offset X %</div>
+                    <div className="col-8"><input className="form-control form-control-sm bg-dark text-light" type="number" step="1" min="-100" max="100" value={pctX}
+                        onChange={(e) => this.fn_numberInput(fusion, 'ox', Number(e.target.value) / 100)} /></div>
+                    <div className="col-4">offset Y %</div>
+                    <div className="col-8"><input className="form-control form-control-sm bg-dark text-light" type="number" step="1" min="-100" max="100" value={pctY}
+                        onChange={(e) => this.fn_numberInput(fusion, 'oy', Number(e.target.value) / 100)} /></div>
+                    <div className="col-4">rotation</div>
+                    <div className="col-8"><input className="form-control form-control-sm bg-dark text-light" type="number" step="0.5" min="-180" max="180" value={Number(fusion.rot ?? 0)}
+                        onChange={(e) => this.fn_numberInput(fusion, 'rot', e.target.value)} /></div>
+                </div>
+                <div className="d-flex justify-content-center gap-1 my-2">
+                    <button className="btn btn-sm btn-outline-light" onClick={() => this.fn_sendSet(fusion, { oy: Number(fusion.oy || 0) - 0.01 })}>↑</button>
+                    <button className="btn btn-sm btn-outline-light" onClick={() => this.fn_sendSet(fusion, { ox: Number(fusion.ox || 0) - 0.01 })}>←</button>
+                    <button className="btn btn-sm btn-outline-light" onClick={() => this.fn_sendSet(fusion, { ox: Number(fusion.ox || 0) + 0.01 })}>→</button>
+                    <button className="btn btn-sm btn-outline-light" onClick={() => this.fn_sendSet(fusion, { oy: Number(fusion.oy || 0) + 0.01 })}>↓</button>
+                </div>
+                <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
+                    <select className="form-select form-select-sm bg-dark text-light w-auto" value={Number(fusion.mode ?? 3)}
+                        onChange={(e) => this.fn_sendSet(fusion, { mode: Number(e.target.value) })}>
+                        <option value={2}>side by side</option>
+                        <option value={3}>overlay</option>
+                        <option value={4}>picture in picture</option>
+                    </select>
+                    <label className="form-check-label"><input type="checkbox" className="form-check-input me-1" checked={fusion.grid === true}
+                        onChange={(e) => this.fn_sendSet(fusion, { grid: e.target.checked })} />Grid</label>
+                    <label className="form-check-label"><input type="checkbox" className="form-check-input me-1" checked={fusion.edge === true}
+                        onChange={(e) => this.fn_sendSet(fusion, { edge: e.target.checked })} />Edges</label>
+                </div>
+                <div className="d-flex gap-1 flex-wrap">
+                    <button className="btn btn-sm btn-outline-warning" onClick={() => this.fn_action(js_andruavMessages.CONST_IR_ACTION_FUSION_RESET)}>Reset</button>
+                    <button className="btn btn-sm btn-outline-light" onClick={() => this.fn_action(js_andruavMessages.CONST_IR_ACTION_FUSION_REVERT)}>Revert</button>
+                    <button className="btn btn-sm btn-outline-success" onClick={() => this.fn_action(js_andruavMessages.CONST_IR_ACTION_FUSION_SAVE)}>Save</button>
+                </div>
+                {fusion.dirty === true && <div className="text-warning mt-1">unsaved calibration changes</div>}
+                {result && result.ok === false && <div className="text-danger mt-1">{result.err || 'fusion action failed'}</div>}
+                <div className="text-muted mt-2">Arrow keys move the image when this panel has focus.</div>
+            </div>
+        );
+    }
+
+    render() {
+        const fusion = fn_findFusion(this.props.p_unit);
+        if (fusion === null) return <span className="hidden" />;
+        const track_name = String(this.props.p_track?.ln || '').toLowerCase();
+        const fused_name = track_name.includes('ir') || track_name.includes('thermal')
+            || track_name.includes('fused') || track_name.includes('de-trk');
+        if (!fused_name) return <span className="hidden" />;
+        return (
+            <span>
+                <i className="bi bi-intersect cursor_hand css_large_icon txt-theme-aware" title="IR fusion calibration"
+                    onClick={(e) => this.props.fn_toggle_dialog('fusion', e)} />
+                {this.props.p_open === true && (
+                    <ClssVideoFloatingDialog p_title="IR fusion" p_anchor={this.props.p_anchor} p_width="350px"
+                        fn_onClose={() => this.props.fn_toggle_dialog(null)}
+                        fn_onKeyDown={(e) => this.fn_keyDown(e, fusion)}>
+                        {this.fn_renderBody(fusion)}
+                    </ClssVideoFloatingDialog>
+                )}
+            </span>
+        );
+    }
+}
+
+export default ClssCtrlIrFusion;
