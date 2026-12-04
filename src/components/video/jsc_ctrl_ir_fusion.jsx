@@ -22,6 +22,7 @@ class ClssCtrlIrFusion extends React.Component {
         this.m_flag_mounted = false;
         this.m_unsubs = [];
         this.m_last_send_ms = 0;
+        this.m_last_params = null;
         this.m_pending_set = null;
         this.m_timer = null;
     }
@@ -47,14 +48,16 @@ class ClssCtrlIrFusion extends React.Component {
     }
 
     fn_sendSet(fusion, patch) {
+        const base = { ...fusion, ...(this.m_last_params || {}) };
         const params = {
-            sx: Number(fusion.sx ?? 1), sy: Number(fusion.sy ?? 1),
-            ox: Number(fusion.ox ?? 0), oy: Number(fusion.oy ?? 0),
-            rot: Number(fusion.rot ?? 0), al: Number(fusion.al ?? 0.5),
-            mode: Number(fusion.mode ?? 3),
-            grid: fusion.grid === true, edge: fusion.edge === true,
+            sx: Number(base.sx ?? 1), sy: Number(base.sy ?? 1),
+            ox: Number(base.ox ?? 0), oy: Number(base.oy ?? 0),
+            rot: Number(base.rot ?? 0), al: Number(base.al ?? 0.5),
+            mode: Number(base.mode ?? 3),
+            grid: base.grid === true, edge: base.edge === true,
             ...patch
         };
+        this.m_last_params = params;
         const now = Date.now();
         const wait = 100 - (now - this.m_last_send_ms);
         if (wait <= 0) {
@@ -86,6 +89,12 @@ class ClssCtrlIrFusion extends React.Component {
         else if (e.key === 'ArrowDown') this.fn_sendSet(fusion, { oy: Number(fusion.oy || 0) + step });
         else if (e.key === 'ArrowLeft') this.fn_sendSet(fusion, { ox: Number(fusion.ox || 0) - step });
         else if (e.key === 'ArrowRight') this.fn_sendSet(fusion, { ox: Number(fusion.ox || 0) + step });
+        else if (e.key === 'w') this.fn_sendSet(fusion, { sy: Number(fusion.sy || 1) + step });
+        else if (e.key === 's') this.fn_sendSet(fusion, { sy: Number(fusion.sy || 1) - step });
+        else if (e.key === 'a') this.fn_sendSet(fusion, { sx: Number(fusion.sx || 1) - step });
+        else if (e.key === 'd') this.fn_sendSet(fusion, { sx: Number(fusion.sx || 1) + step });
+        else if (e.key === 'z') this.fn_sendSet(fusion, { rot: Number(fusion.rot || 0) - 1 });
+        else if (e.key === 'x') this.fn_sendSet(fusion, { rot: Number(fusion.rot || 0) + 1 });
         else if (e.key === '+' || e.key === '=') this.fn_sendSet(fusion, { al: Math.min(1, Number(fusion.al || 0) + 0.05) });
         else if (e.key === '-') this.fn_sendSet(fusion, { al: Math.max(0, Number(fusion.al || 0) - 0.05) });
         else return;
@@ -172,10 +181,9 @@ class ClssCtrlIrFusion extends React.Component {
     render() {
         const fusion = fn_findFusion(this.props.p_unit);
         if (fusion === null) return <span className="hidden" />;
-        const track_name = String(this.props.p_track?.ln || '').toLowerCase();
-        const fused_name = track_name.includes('ir') || track_name.includes('thermal')
-            || track_name.includes('fused') || track_name.includes('de-trk');
-        if (!fused_name) return <span className="hidden" />;
+        const track_name = String(this.props.p_track?.ln || '');
+        const fused_stream = String(fusion.stream || fusion.fused_stream || '');
+        if (fusion.enabled !== true || fused_stream === '' || track_name !== fused_stream) return <span className="hidden" />;
         return (
             <span>
                 <i className="bi bi-intersect cursor_hand css_large_icon txt-theme-aware" title="IR fusion calibration"

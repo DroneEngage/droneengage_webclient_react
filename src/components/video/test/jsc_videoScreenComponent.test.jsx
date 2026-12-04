@@ -19,12 +19,14 @@ import ClssCtrlOpacityControl from '../../gadgets/jsc_ctrl_opacity_control.jsx';
 // the unit under test — set per test before render
 let mockUnit = null;
 
+const mockFacade = {};
+
 jest.mock('../../../js/state/session.js', () => ({
+    fn_getAndruavFacade: () => mockFacade,
     fn_getAndruavUnitList: () => ({
         fn_getUnit: () => mockUnit,
         fn_hasSameTypeUnits: () => false,
     }),
-    fn_getAndruavFacade: () => ({}),
 }));
 
 // the component needs only the streaming constants off the unit model
@@ -314,7 +316,7 @@ describe('WC-0082 video top menu grouping and floating dialogs', () => {
     test('quality and fusion buttons share one floating dialog and close it correctly', () => {
         mockUnit.m_Capabilities.caps.capture = { module: 'de_capture', advert: { module: 'de_capture' } };
         mockUnit.m_Capabilities.state.capture = { routes: {} };
-        mockUnit.m_Capabilities.state.ir = { fusion: { sx: 1, sy: 1, ox: 0, oy: 0, rot: 0, al: 0.5, mode: 3 } };
+        mockUnit.m_Capabilities.state.ir = { fusion: { enabled: true, stream: 'ir fused', sx: 1, sy: 1, ox: 0, oy: 0, rot: 0, al: 0.5, mode: 3 } };
         mockUnit.m_Video.m_videoTracks[0].ln = 'ir fused';
         const panel = renderScreen();
         const qualityButton = panel.querySelector('.bi-sliders');
@@ -347,10 +349,31 @@ describe('WC-0082 video top menu grouping and floating dialogs', () => {
         expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(1);
         expect(panel.querySelector('.video-floating-dialog strong').textContent).toBe('IR fusion');
 
+        mockFacade.API_IR_fusionAction = jest.fn();
+        const dialogBody = panel.querySelector('.video-floating-dialog .p-2');
+        act(() => {
+            dialogBody.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+        });
+        expect(mockFacade.API_IR_fusionAction).toHaveBeenCalledTimes(1);
+        expect(mockFacade.API_IR_fusionAction.mock.calls[0][2].sx).toBeCloseTo(1.01);
+        act(() => {
+            panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+        });
+        expect(mockFacade.API_IR_fusionAction).toHaveBeenCalledTimes(1);
+
         act(() => {
             panel.querySelector('.video-floating-dialog .btn-close').dispatchEvent(new MouseEvent('click', { bubbles: true }));
         });
         expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(0);
+    });
+
+
+
+    test('the Fusion button hides when the capability stream does not name this track', () => {
+        mockUnit.m_Capabilities.state.ir = { fusion: { enabled: true, stream: 'fused', sx: 1, sy: 1, ox: 0, oy: 0, rot: 0, al: 0.5, mode: 3 } };
+        mockUnit.m_Video.m_videoTracks[0].ln = 'rgb';
+        const panel = renderScreen();
+        expect(panel.querySelector('.bi-intersect')).toBeNull();
     });
 
     test('compact mode keeps the essential controls and hides the nonessential controls', () => {
