@@ -27,6 +27,8 @@ import ClssCtrlViewlinkControl from '../gadgets/jsc_ctrl_viewlink_control.jsx'
 import ClssCtrlTrackedCamera from './jsc_ctrl_tracked_camera.jsx'
 import ClssCtrlCaptureQuality from './jsc_ctrl_capture_quality.jsx'
 import ClssCtrlIrFusion from './jsc_ctrl_ir_fusion.jsx'
+import ClssCaptureQualityDialog from './jsc_capture_quality_dialog.jsx'
+import ClssIrFusionDialog from './jsc_ir_fusion_dialog.jsx'
 import ClssCVideoHUDOverlay from './jsc_videoHUDOverlayComponent.jsx'
 
 import ClssCVideoTrackerLayer from './jsc_videoTrackerLayer.jsx'
@@ -877,14 +879,10 @@ export default class ClssCVideoScreen extends React.Component {
                 menu_item("viewlink", <ClssCtrlViewlinkControl p_unit={andruavUnit} />),
                 menu_item("captureq", (
                     <ClssCtrlCaptureQuality p_unit={andruavUnit}
-                        p_open={this.state.m_open_video_dialog === 'capture'}
-                        p_anchor={this.state.m_dialog_anchor}
                         fn_toggle_dialog={(name, e) => this.fnl_toggleVideoDialog(name, e)} />
                 )),
                 menu_item("irfusion", (
                     <ClssCtrlIrFusion p_unit={andruavUnit} p_track={andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index]}
-                        p_open={this.state.m_open_video_dialog === 'fusion'}
-                        p_anchor={this.state.m_dialog_anchor}
                         fn_toggle_dialog={(name, e) => this.fnl_toggleVideoDialog(name, e)} />
                 ))
             );
@@ -907,6 +905,14 @@ export default class ClssCVideoScreen extends React.Component {
                     {andruavUnit.m_unitName + ' track: ' + andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index].ln}
                 </h4>
                 {!isVideoFullScreen && v_btns}
+                {this.state.m_open_video_dialog === 'capture' && (
+                    <ClssCaptureQualityDialog p_unit={andruavUnit} p_anchor={this.state.m_dialog_anchor}
+                        fn_onClose={() => this.fnl_toggleVideoDialog(null)} />
+                )}
+                {this.state.m_open_video_dialog === 'fusion' && (
+                    <ClssIrFusionDialog p_unit={andruavUnit} p_anchor={this.state.m_dialog_anchor}
+                        fn_onClose={() => this.fnl_toggleVideoDialog(null)} />
+                )}
                 {!isCompact && (
                 <div key="d2" className="row">
                     <div id="gimbaldiv" className="col-4">

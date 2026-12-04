@@ -15,6 +15,9 @@ import { createRoot } from 'react-dom/client';
 import '../../../js/i18n.js';
 import ClssCVideoScreen from '../jsc_videoScreenComponent.jsx';
 import ClssCtrlOpacityControl from '../../gadgets/jsc_ctrl_opacity_control.jsx';
+import ClssCaptureQualityDialog from '../jsc_capture_quality_dialog.jsx';
+import ClssIrFusionDialog from '../jsc_ir_fusion_dialog.jsx';
+import ClssDialogBase from '../../dialogs/jsc_dialog_base.jsx';
 
 // the unit under test — set per test before render
 let mockUnit = null;
@@ -105,7 +108,7 @@ function fn_makeUnit(p_has_ai_recognition) {
         m_modules: { has_ai_recognition: p_has_ai_recognition, has_tracking: true },
         m_tracker: { m_enable_gui_tracker: true, m_active: false, m_ai_driven: false },
         m_tracker_ai: { m_active: false, m_detected: false },
-        m_Capabilities: PERCEIVE_CAPS,
+        m_Capabilities: JSON.parse(JSON.stringify(PERCEIVE_CAPS)),
         m_Supervisor: { run: 'run-1' },
         m_Video: {
             VideoStreaming: 1,
@@ -245,6 +248,7 @@ describe('WC-0082 video top menu grouping and floating dialogs', () => {
 
     beforeEach(() => {
         fired.length = 0;
+        for (const key of Object.keys(mockFacade)) delete mockFacade[key];
         mockUnit = fn_makeUnit(true);
         container = document.createElement('div');
         document.body.appendChild(container);
@@ -323,34 +327,46 @@ describe('WC-0082 video top menu grouping and floating dialogs', () => {
         const fusionButton = panel.querySelector('.bi-intersect');
         expect(qualityButton).not.toBeNull();
         expect(fusionButton).not.toBeNull();
-        expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(0);
+        expect(container.querySelectorAll('.video-floating-dialog')).toHaveLength(0);
 
         act(() => { qualityButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-        expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(1);
-        expect(panel.querySelector('.video-floating-dialog strong').textContent).toBe('Video quality');
-        const dialog = panel.querySelector('.video-floating-dialog');
+        expect(container.querySelectorAll('.video-floating-dialog')).toHaveLength(1);
+        expect(container.querySelector('.video-floating-dialog strong').textContent).toBe('Video quality');
+        const dialog = container.querySelector('.video-floating-dialog');
         expect(dialog.style.position).toBe('fixed');
-        const startLeft = parseInt(dialog.style.left, 10);
-        const startTop = parseInt(dialog.style.top, 10);
-        const titleBar = dialog.querySelector('.border-bottom');
+        expect(dialog.className).toContain('p-2');
+        expect(dialog.style.opacity).toBe('0.4');
+        const titleBar = dialog.querySelector('.js-draggable-handle');
+        expect(titleBar).not.toBeNull();
+        const headerButtons = Array.from(titleBar.querySelectorAll('button')).map((button) => button.textContent);
+        expect(headerButtons).toEqual(['×', '▼', '○']);
+        const opacityButton = titleBar.querySelectorAll('button')[2];
         act(() => {
-            titleBar.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
-            document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 140, clientY: 130 }));
-            document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+            opacityButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         });
-        expect(parseInt(dialog.style.left, 10)).toBe(startLeft + 40);
-        expect(parseInt(dialog.style.top, 10)).toBe(startTop + 30);
+        expect(dialog.style.opacity).toBe('1');
+        act(() => {
+            dialog.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+        });
+        expect(dialog.style.opacity).toBe('1');
+        act(() => {
+            opacityButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        act(() => {
+            dialog.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+        });
+        expect(dialog.style.opacity).toBe('0.4');
 
         act(() => { qualityButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-        expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(0);
+        expect(container.querySelectorAll('.video-floating-dialog')).toHaveLength(0);
 
         act(() => { qualityButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
         act(() => { fusionButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-        expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(1);
-        expect(panel.querySelector('.video-floating-dialog strong').textContent).toBe('IR fusion');
+        expect(container.querySelectorAll('.video-floating-dialog')).toHaveLength(1);
+        expect(container.querySelector('.video-floating-dialog strong').textContent).toBe('IR fusion');
 
         mockFacade.API_IR_fusionAction = jest.fn();
-        const dialogBody = panel.querySelector('.video-floating-dialog .p-2');
+        const dialogBody = container.querySelector('.video-floating-dialog .card-body');
         act(() => {
             dialogBody.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
         });
@@ -362,12 +378,50 @@ describe('WC-0082 video top menu grouping and floating dialogs', () => {
         expect(mockFacade.API_IR_fusionAction).toHaveBeenCalledTimes(1);
 
         act(() => {
-            panel.querySelector('.video-floating-dialog .btn-close').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            container.querySelector('.video-floating-dialog .js-draggable-handle button').dispatchEvent(new MouseEvent('click', { bubbles: true }));
         });
-        expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(0);
+        expect(container.querySelectorAll('.video-floating-dialog')).toHaveLength(0);
     });
 
 
+
+
+    test('the Fusion mode select offers only IR and only Video and sends the selected mode', () => {
+        mockUnit.m_Capabilities.state.ir = { fusion: { enabled: true, stream: 'ir fused', sx: 1, sy: 1, ox: 0, oy: 0, rot: 0, al: 0.5, mode: 3 } };
+        mockUnit.m_Video.m_videoTracks[0].ln = 'ir fused';
+        mockFacade.API_IR_fusionAction = jest.fn();
+        const panel = renderScreen();
+        act(() => { panel.querySelector('.bi-intersect').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        const modeSelect = container.querySelector('.video-floating-dialog select');
+        expect([...modeSelect.options].map((option) => option.textContent)).toEqual([
+            'only IR', 'only Video', 'overlay', 'picture in picture'
+        ]);
+        act(() => {
+            modeSelect.value = '2';
+            modeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        const setCalls = mockFacade.API_IR_fusionAction.mock.calls.filter((call) => call[1] === 10);
+        expect(setCalls).toHaveLength(1);
+        expect(setCalls[0][2].mode).toBe(2);
+    });
+
+    test('the Fusion button uses the capability default and queries live state', () => {
+        mockUnit.m_Capabilities.caps.perceive_de_thermal = {
+            module: 'de_ir_camera',
+            advert: {
+                state: {
+                    fusion: {
+                        default: { enabled: true, stream: 'cam0', sx: 1, sy: 1, ox: 0, oy: 0, rot: 0, al: 0.5, mode: 3 }
+                    }
+                }
+            }
+        };
+        mockFacade.API_IR_fusionAction = jest.fn();
+        const panel = renderScreen();
+        expect(panel.querySelector('.bi-intersect')).not.toBeNull();
+        expect(mockFacade.API_IR_fusionAction).toHaveBeenCalledTimes(1);
+        expect(mockFacade.API_IR_fusionAction.mock.calls[0][1]).toBe(14);
+    });
 
     test('the Fusion button hides when the capability stream does not name this track', () => {
         mockUnit.m_Capabilities.state.ir = { fusion: { enabled: true, stream: 'fused', sx: 1, sy: 1, ox: 0, oy: 0, rot: 0, al: 0.5, mode: 3 } };
@@ -388,3 +442,35 @@ describe('WC-0082 video top menu grouping and floating dialogs', () => {
     });
 });
 
+
+describe('WC-0083 video control dialog architecture', () => {
+    test('the capture quality and fusion dialogs inherit ClssDialogBase directly', () => {
+        expect(Object.getPrototypeOf(ClssCaptureQualityDialog)).toBe(ClssDialogBase);
+        expect(Object.getPrototypeOf(ClssIrFusionDialog)).toBe(ClssDialogBase);
+        expect(ClssCaptureQualityDialog.prototype instanceof ClssDialogBase).toBe(true);
+        expect(ClssIrFusionDialog.prototype instanceof ClssDialogBase).toBe(true);
+    });
+
+    test('the toolbar controls render only their toolbar icons', () => {
+        mockUnit = fn_makeUnit(true);
+        mockUnit.m_Capabilities.caps.capture = { module: 'de_capture', advert: { module: 'de_capture' } };
+        mockUnit.m_Capabilities.state.capture = { routes: {} };
+        mockUnit.m_Capabilities.state.ir = { fusion: { enabled: true, stream: 'ir fused', sx: 1, sy: 1, ox: 0, oy: 0, rot: 0, al: 0.5, mode: 3 } };
+        mockUnit.m_Video.m_videoTracks[0].ln = 'ir fused';
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        act(() => {
+            root.render(<ClssCVideoScreen obj={OBJ} first='' />);
+        });
+        for (const selector of ['.bi-sliders', '.bi-intersect']) {
+            const icon = container.querySelector(selector);
+            expect(icon).not.toBeNull();
+            const item = icon.parentElement;
+            expect([...item.children]).toEqual([icon]);
+            expect(item.querySelector('input, select, .card')).toBeNull();
+        }
+        act(() => { root.unmount(); });
+        container.remove();
+    });
+});
