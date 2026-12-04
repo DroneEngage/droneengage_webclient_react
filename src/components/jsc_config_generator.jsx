@@ -8,6 +8,7 @@
 import React from 'react';
 import * as js_session from '../js/state/session.js';
 import Draggable from "react-draggable";
+import ClssDialogBase from './dialogs/jsc_dialog_base.jsx';
 import { withTranslation } from 'react-i18next';
 
 import * as bootstrap from 'bootstrap/dist/js/bootstrap.bundle.min.js';
@@ -30,7 +31,7 @@ import { fn_closeDialog as fn_closeDialogService } from '../js/app/dialogService
  * ClssConfigGenerator generates a form based on a JSON configuration loaded from a file.
  * It is triggered by the dialogService fn_showConfigGenerator with {p_unit, module}.
  */
-class ClssConfigGenerator extends React.Component {
+export class ClssConfigGeneratorDialog extends ClssDialogBase {
   /**
    * Constructor initializes the component's state and binds methods.
    */
@@ -38,7 +39,7 @@ class ClssConfigGenerator extends React.Component {
     super(props);
 
     this.state = {
-      visible: false,
+      ...this.state,
       p_unit: null,
       module: null,
       jsonData: null,
@@ -67,6 +68,8 @@ class ClssConfigGenerator extends React.Component {
   }
 
   componentDidMount () {
+        this.modalRef = this.popupRef;
+        super.componentDidMount();
         this.m_flag_mounted = true;
         if (this.props.dialogProps) this.fn_displayForm(this, this.props.dialogProps);
   }
@@ -85,7 +88,6 @@ class ClssConfigGenerator extends React.Component {
     me.setState({
       p_unit,
       module,
-      visible: true,
       fileName: `${module.k || 'config'}.json`,
       selectedConfig: '',
     }, () => {
@@ -590,13 +592,25 @@ class ClssConfigGenerator extends React.Component {
   }
 
 
-  fn_close() {
+  fn_getCurrentPartyID() {
+    if (this.state.p_unit && typeof this.state.p_unit.getPartyID === 'function') {
+      return this.state.p_unit.getPartyID();
+    }
+    return null;
+  }
+
+  fn_closeDialog() {
+    if (this.popupRef.current) {
+      this.popupRef.current.style.opacity = '';
+    }
     fn_closeDialogService();
   }
 
-  render() {
-    if (!this.state.visible) return null;
+  fn_close() {
+    this.fn_closeDialog();
+  }
 
+  render() {
     const title = this.state.module ? `Config for ${this.state.module.i || 'Module'}` : 'Configuration Generator';
 
     return (
@@ -605,24 +619,20 @@ class ClssConfigGenerator extends React.Component {
           id="modal_ctrl_config_generator"
           key={this.key + "m0"}
           ref={this.popupRef}
-          className="modal bg-dark txt-theme-aware position-fixed"
+          className="card css_ontop border-light bg-dark txt-theme-aware position-fixed"
           style={{
             zIndex: 1000,
             width: '500px',
             maxHeight: '80vh',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
+            top: '10%',
+            left: 'calc(50% - 250px)',
             display: 'flex',
             flexDirection: 'column'
           }}
         >
-          {/* Fixed Header */}
-          <div className="modal-header p-3 border-bottom js-draggable-handle" style={{ flexShrink: 0 }}>
-            <h5 className="modal-title mb-0">{title}</h5>
-            <button type="button" className="btn-close btn-close-white" onClick={this.fn_close}></button>
-          </div>
+          {this.fn_renderDialogHeader(title)}
 
+          {this.state.isMinimized !== true && (<>
           {Array.isArray(this.state.jsonData) && this.state.jsonData.length > 1 && (
             <div className="p-3 border-bottom">
               <h6 className="mb-2">Select Configuration:</h6>
@@ -713,10 +723,11 @@ class ClssConfigGenerator extends React.Component {
 
             </div>
           </div>
+          </>)}
         </div>
       </Draggable>
     );
   }
 }
 
-export default withTranslation()(ClssConfigGenerator);
+export default withTranslation()(ClssConfigGeneratorDialog);

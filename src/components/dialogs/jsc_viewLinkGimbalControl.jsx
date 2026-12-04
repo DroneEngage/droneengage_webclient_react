@@ -29,11 +29,12 @@ import {
     VIEWLINK_CAMERA_SET_IR_DIGITAL_ZOOM_LEVEL
 } from '../../js/protocol/messages/js_andruavMessages.js';
 
-class ClssViewLinkGimbal extends ClssDialogBase {
+export class ClssViewLinkGimbalDialog extends ClssDialogBase {
 
-    constructor() {
-        super();
+    constructor(props) {
+        super(props);
         this.state = {
+            ...this.state,
             'm_update': 0,
             'laser_on': VIEWLINK_LASER_OFF,
             'tracker_on': VIEWLINK_TRACKER_OFF,
@@ -768,4 +769,4 @@ class ClssViewLinkGimbal extends ClssDialogBase {
     }
 }
 
-export default withTranslation('viewLinkGimbalControl')(ClssViewLinkGimbal);
+export default withTranslation('viewLinkGimbalControl')(ClssViewLinkGimbalDialog);

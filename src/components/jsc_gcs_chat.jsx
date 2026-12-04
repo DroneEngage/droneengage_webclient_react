@@ -12,7 +12,7 @@ import { js_andruavAuth } from '../js/protocol/auth/js_andruav_auth.js';
 import ClssDialogBase from './dialogs/jsc_dialog_base.jsx';
 import EventBridge from '../js/hooks/EventBridge.jsx';
 
-class ClssGCSChat extends ClssDialogBase {
+export class ClssGCSChatDialog extends ClssDialogBase {
     constructor(props) {
         super(props);
 
@@ -263,7 +263,10 @@ class ClssGCSChat extends ClssDialogBase {
     }
 
     fn_closeDialog() {
-        this.setState({ isVisible: false });
+        if (this.m_panelRef.current) {
+            this.m_panelRef.current.style.opacity = '0.4';
+        }
+        this.setState({ isVisible: false, opaque_clicked: false });
         js_eventEmitter.fn_dispatch(js_event.EE_onChatToggle, { visible: false });
     }
 
@@ -318,9 +321,8 @@ class ClssGCSChat extends ClssDialogBase {
             <EventBridge eventName={js_event.EE_unitAdded} onEvent={(data) => this.fn_unitAdded(data)} />
             <EventBridge eventName={js_event.EE_unitRemoved} onEvent={(data) => this.fn_unitOnlineChanged(data)} />
             <EventBridge eventName={js_event.EE_unitOnlineChanged} onEvent={(data) => this.fn_unitOnlineChanged(data)} />
-            {this.state.isVisible === true && (
             <Draggable nodeRef={this.m_panelRef} handle=".js-draggable-handle" cancel=".gcs-chat-minimize-btn, button, input, select, textarea">
-            <div className="card css_ontop gcs-chat-panel" ref={this.m_panelRef}>
+            <div className="card css_ontop gcs-chat-panel" ref={this.m_panelRef} style={{ display: this.state.isVisible === true ? 'block' : 'none' }}>
                 {this.fn_renderDialogHeader(title)}
                 {!this.state.isMinimized && (
                     <div className="card-body p-2">
@@ -393,10 +395,9 @@ class ClssGCSChat extends ClssDialogBase {
                 {this.fn_renderDialogFooter()}
             </div>
             </Draggable>
-            )}
             </>
         );
     }
 }
 
-export default withTranslation()(ClssGCSChat);
+export default withTranslation()(ClssGCSChatDialog);

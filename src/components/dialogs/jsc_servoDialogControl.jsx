@@ -185,7 +185,7 @@ class ClssServoUnit extends React.Component {
 }
 
 
-export default class ClssServoControl extends ClssDialogBase {
+export default class ClssServoDialog extends ClssDialogBase {
     static defaultProps = {
         startServo: 5,
         endServo: 16

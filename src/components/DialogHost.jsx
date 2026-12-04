@@ -30,10 +30,10 @@ import ClssSpeedDialog from './dialogs/jsc_speedDialog.jsx';
 import ClssFpvDialog from './dialogs/jsc_fpvDialog.jsx';
 import ClssStreamDialog from './dialogs/jsc_streamDialogControl.jsx';
 import ClssCameraDialog from './dialogs/jsc_cameraDialogControl.jsx';
-import ClssViewLinkGimbal from './dialogs/jsc_viewLinkGimbalControl.jsx';
-import ClssServoControl from './dialogs/jsc_servoDialogControl.jsx';
-import ClssUnitParametersList from './dialogs/jsc_unitParametersList.jsx';
-import ClssConfigGenerator from './jsc_config_generator.jsx';
+import ClssViewLinkGimbalDialog from './dialogs/jsc_viewLinkGimbalControl.jsx';
+import ClssServoDialog from './dialogs/jsc_servoDialogControl.jsx';
+import ClssUnitParametersDialog from './dialogs/jsc_unitParametersList.jsx';
+import ClssConfigGeneratorDialog from './jsc_config_generator.jsx';
 import ClssLidarInfoDialog from './dialogs/jsc_lidarInfoDialogControl.jsx';
 import ClssPreclandDialog from './dialogs/jsc_preclandDialogControl.jsx';
 import ClssHelpDialog from './dialogs/jsc_helpDialog.jsx';
@@ -55,10 +55,10 @@ const DIALOG_COMPONENTS = {
     fpvDialog:           ClssFpvDialog,
     streamDialog:        ClssStreamDialog,
     cameraDialog:        ClssCameraDialog,
-    viewLinkGimbal:      ClssViewLinkGimbal,
-    servoControl:        ClssServoControl,
-    unitParametersList:  ClssUnitParametersList,
-    configGenerator:     ClssConfigGenerator,
+    viewLinkGimbal:      ClssViewLinkGimbalDialog,
+    servoControl:        ClssServoDialog,
+    unitParametersList:  ClssUnitParametersDialog,
+    configGenerator:     ClssConfigGeneratorDialog,
     lidarInfoDialog:     ClssLidarInfoDialog,
     preclandDialog:      ClssPreclandDialog,
     helpDialog:          ClssHelpDialog,

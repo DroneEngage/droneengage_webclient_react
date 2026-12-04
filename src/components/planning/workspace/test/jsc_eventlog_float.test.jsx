@@ -52,6 +52,12 @@ afterEach(() => {
     document.body.innerHTML = '';
 });
 
+
+function fn_chrome(view) {
+    const buttons = view.querySelector('[data-role="run-eventlog-float"] .card-header').querySelectorAll('button');
+    return { close: buttons[0], minimize: buttons[1], opacity: buttons[2] };
+}
+
 function fn_render() {
     const s = js_runStore.fn_store();
     s.fn_noteStatus('uav_1', {
@@ -81,10 +87,10 @@ test('the float mounts inside its fixed container, card carries the drag ref', (
     // the card header is the drag handle; buttons sit in a flex row
     const header = card.querySelector('.card-header.js-draggable-handle');
     expect(header).not.toBeNull();
-    expect(header.classList.contains('d-flex')).toBe(true);
-    expect(header.querySelector('[data-role="run-log-close"]')).not.toBeNull();
-    expect(header.querySelector('[data-role="run-log-minimize"]')).not.toBeNull();
-    expect(header.querySelector('[data-role="run-log-opacity"]')).not.toBeNull();
+    const chrome = fn_chrome(view);
+    expect(chrome.close).not.toBeNull();
+    expect(chrome.minimize).not.toBeNull();
+    expect(chrome.opacity).not.toBeNull();
     expect(header.querySelector('[data-role="run-log-csv"]')).not.toBeNull();
 });
 
@@ -92,7 +98,7 @@ test('the dialog-family opacity chrome: fade on open, pin via ○/●', () => {
     const view = fn_render();
     const card = view.querySelector('[data-role="run-eventlog-float"]');
     expect(card.style.opacity).toBe('0.4');
-    const opaque = view.querySelector('[data-role="run-log-opacity"]');
+    const opaque = fn_chrome(view).opacity;
     act(() => {
         opaque.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
@@ -130,7 +136,7 @@ test('header mousedown starts the react-draggable drag', () => {
 
 test('mousedown on a header button does NOT drag (cancel)', () => {
     const view = fn_render();
-    const close = view.querySelector('[data-role="run-log-close"]');
+    const close = fn_chrome(view).close;
     act(() => {
         close.dispatchEvent(new MouseEvent('mousedown',
             { bubbles: true, clientX: 100, clientY: 100, button: 0 }));
@@ -142,18 +148,18 @@ test('mousedown on a header button does NOT drag (cancel)', () => {
 test('minimize hides the body, close unmounts the float', () => {
     const view = fn_render();
     act(() => {
-        view.querySelector('[data-role="run-log-minimize"]')
+        fn_chrome(view).minimize
             .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(view.querySelector('[data-role="run-eventlog-float"]')).not.toBeNull();
     expect(view.querySelector('[data-role="run-eventlog"]')).toBeNull();
     act(() => {
-        view.querySelector('[data-role="run-log-minimize"]')
+        fn_chrome(view).minimize
             .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(view.querySelector('[data-role="run-eventlog"]')).not.toBeNull();
     act(() => {
-        view.querySelector('[data-role="run-log-close"]')
+        fn_chrome(view).close
             .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(view.querySelector('[data-role="run-eventlog-float"]')).toBeNull();

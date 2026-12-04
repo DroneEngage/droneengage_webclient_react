@@ -13,8 +13,8 @@ import ClssDialogBase from './jsc_dialog_base.jsx';
 import { fn_closeDialog as fn_closeDialogService, js_dialogs } from '../../js/app/dialogService.js';
 
 class ClssParameterItem extends React.Component {
-    constructor() {
-        super();
+    constructor(props) {
+        super(props);
         this.state = {};
     }
 
@@ -125,9 +125,9 @@ class ClssParametersList extends React.Component {
     }
 }
 
-export default class ClssUnitParametersList extends ClssDialogBase {
-    constructor() {
-        super();
+export default class ClssUnitParametersDialog extends ClssDialogBase {
+    constructor(props) {
+        super(props);
         this.state = {
             ...this.state,
             m_search: "",
@@ -161,11 +161,10 @@ export default class ClssUnitParametersList extends ClssDialogBase {
     fn_initDialog() {
         const me = this;
 
-        // Add centering styles
+        // Keep positioning away from transform because react-draggable owns transform.
         this.modalRef.current.style.position = 'absolute';
-        this.modalRef.current.style.top = '50%';
-        this.modalRef.current.style.left = '50%';
-        this.modalRef.current.style.transform = 'translate(-50%, -50%)';
+        this.modalRef.current.style.top = '15%';
+        this.modalRef.current.style.left = '20%';
 
         this.modalRef.current.style.display = 'none';
         super.fn_initDialog();

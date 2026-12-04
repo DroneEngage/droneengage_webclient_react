@@ -18,7 +18,7 @@ import ClssDialogBase from './dialogs/jsc_dialog_base.jsx';
  * news — news-write is an admin/config action, not chat. Non-view-mode
  * accounts remain governed by their own permission bits server-side.
  */
-class ClssNewsWrite extends ClssDialogBase {
+export class ClssNewsWriteDialog extends ClssDialogBase {
     constructor(props) {
         super(props);
 
@@ -84,7 +84,10 @@ class ClssNewsWrite extends ClssDialogBase {
     }
 
     fn_closeDialog() {
-        this.setState({ isVisible: false });
+        if (this.m_panelRef.current) {
+            this.m_panelRef.current.style.opacity = '0.4';
+        }
+        this.setState({ isVisible: false, opaque_clicked: false });
         js_eventEmitter.fn_dispatch(js_event.EE_onNewsWriteToggle, { visible: false });
     }
 
@@ -102,11 +105,11 @@ class ClssNewsWrite extends ClssDialogBase {
         return (
             <>
             <EventBridge eventName={js_event.EE_onNewsWriteToggle} onEvent={(p_data) => this.fn_onNewsWriteToggle(p_data)} />
-            {this.state.isVisible === true && !js_andruavAuth.fn_do_isViewMode() && (
             <Draggable nodeRef={this.m_panelRef} handle=".js-draggable-handle" cancel="button, input, select, textarea">
                 <div
                     className="card css_ontop news-write-panel p-0"
                     ref={this.m_panelRef}
+                    style={{ display: (this.state.isVisible === true && !js_andruavAuth.fn_do_isViewMode()) ? 'block' : 'none' }}
                     onKeyDown={(e) => e.stopPropagation()}
                 >
                     {this.fn_renderDialogHeader(title, false)}
@@ -159,10 +162,9 @@ class ClssNewsWrite extends ClssDialogBase {
                     )}
                 </div>
             </Draggable>
-            )}
             </>
         );
     }
 }
 
-export default withTranslation()(ClssNewsWrite);
+export default withTranslation()(ClssNewsWriteDialog);

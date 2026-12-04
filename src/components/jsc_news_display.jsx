@@ -15,7 +15,7 @@ import ClssDialogBase from './dialogs/jsc_dialog_base.jsx';
  * news, newest first. Loaded once on mount (EE_News_Loaded resync/reply) and
  * updated live as items are pushed (EE_News_Push).
  */
-class ClssNewsDisplay extends ClssDialogBase {
+export class ClssNewsDisplayDialog extends ClssDialogBase {
     constructor(props) {
         super(props);
 
@@ -120,7 +120,10 @@ class ClssNewsDisplay extends ClssDialogBase {
     }
 
     fn_closeDialog() {
-        this.setState({ isVisible: false });
+        if (this.m_panelRef.current) {
+            this.m_panelRef.current.style.opacity = '0.4';
+        }
+        this.setState({ isVisible: false, opaque_clicked: false });
         js_eventEmitter.fn_dispatch(js_event.EE_onNewsToggle, { visible: false });
     }
 
@@ -157,9 +160,8 @@ class ClssNewsDisplay extends ClssDialogBase {
             <EventBridge eventName={js_event.EE_News_Loaded} onEvent={(p_payload) => this.fn_onNewsLoaded(p_payload)} />
             <EventBridge eventName={js_event.EE_News_Push} onEvent={(p_payload) => this.fn_onNewsPush(p_payload)} />
             <EventBridge eventName={js_event.EE_onNewsToggle} onEvent={(p_data) => this.fn_onNewsToggle(p_data)} />
-            {this.state.isVisible === true && (
             <Draggable nodeRef={this.m_panelRef} handle=".js-draggable-handle" cancel="button, input, select, textarea">
-                <div className="card css_ontop news-display-panel" ref={this.m_panelRef}>
+                <div className="card css_ontop news-display-panel" ref={this.m_panelRef} style={{ display: this.state.isVisible === true ? 'block' : 'none' }}>
                     {this.fn_renderDialogHeader(title, false, composeButton)}
                     {!this.state.isMinimized && (
                         <div className="card-body p-2 news-display-body">
@@ -184,10 +186,9 @@ class ClssNewsDisplay extends ClssDialogBase {
                     )}
                 </div>
             </Draggable>
-            )}
             </>
         );
     }
 }
 
-export default withTranslation()(ClssNewsDisplay);
+export default withTranslation()(ClssNewsDisplayDialog);

@@ -22,6 +22,8 @@ import { ClssGamePadToasts } from './jsc_gamepadToasts.jsx';
 import { subscribeUnitField } from '../../js/store/unitStore.js';
 import {ClssSingleAxisProgressControl} from './jsc_gamepad_single_axis.jsx';
 import {EventBridge} from '../../js/hooks/EventBridge.jsx'
+import ClssDialogBase from '../dialogs/jsc_dialog_base.jsx';
+import { DIALOG_ICONS } from '../../js/config/assets.js';
 
 
 class ClssGamePadAxesControl extends React.Component {
@@ -198,7 +200,7 @@ export class ClssGamePadButtonControl extends React.Component {
 }
 
 
-export default class ClssGamePadControl extends React.Component {
+export default class ClssGamePadControl extends ClssDialogBase {
 
     constructor(props)
 	{
@@ -206,6 +208,7 @@ export default class ClssGamePadControl extends React.Component {
 
         this.state =
         {
+            ...this.state,
             m_gamepad_index: this.props.p_index,
             m_andruavUnit: null,
             'm_update': 0
@@ -216,14 +219,9 @@ export default class ClssGamePadControl extends React.Component {
         this.key = Math.random().toString();
 
         // rootRef points at the #modal_ctrl_gamepad root div rendered below,
-        // replacing the legacy jQuery id selectors on it. m_opaque
-        // mirrors the legacy `attr('opacity')` pin flag on that div: true
-        // when pinned opaque, false when it fades to 0.4 on mouseout. It is
-        // an instance field (not state) because it is not read in render —
-        // opacity is applied directly to the DOM node, exactly as the
-        // jQuery .css('opacity', ...) calls did, avoiding re-renders.
+        // replacing the legacy jQuery id selectors on it. ClssDialogBase owns
+        // the opacity pin and applies opacity directly to this DOM node.
         this.rootRef = React.createRef();
-        this.m_opaque = false;
 
         this.m_gamepad_config_index = js_localStorage.fn_getGamePadConfigIndex();
 
@@ -342,6 +340,8 @@ export default class ClssGamePadControl extends React.Component {
 
     componentDidMount () {
 
+        this.modalRef = this.rootRef;
+        super.componentDidMount();
         if (this.rootRef.current) this.rootRef.current.style.display = 'none';
         // .draggable() is jQuery UI — out of scope for TASK-15 (same as
         // js_main.js enableDragging()). It stays a jQuery call, but on the
@@ -359,28 +359,12 @@ export default class ClssGamePadControl extends React.Component {
         this.m_flag_mounted = true;
     }
 
-    fn_onMouseOver ()
+    fn_getCurrentPartyID()
     {
-        if (this.rootRef.current) this.rootRef.current.style.opacity = '1.0';
-    }
-
-    fn_onMouseOut ()
-    {
-        // Match the legacy mouseout: only fade to 0.4 when not pinned
-        // opaque (m_opaque mirrors the old attr('opacity') flag).
-        if (this.m_opaque) return;
-        if (this.rootRef.current) this.rootRef.current.style.opacity = '0.4';
-    }
-
-    fn_onOpaqueClick ()
-    {
-        // Toggle the opaque pin. When pinning, force opacity to 1.0; when
-        // unpinning, leave the current opacity in place (it drops to 0.4
-        // on the next mouseout), exactly as the legacy handler did.
-        this.m_opaque = !this.m_opaque;
-        if (this.m_opaque && this.rootRef.current) {
-            this.rootRef.current.style.opacity = '1.0';
+        if (this.state.m_andruavUnit !== null && this.state.m_andruavUnit !== undefined) {
+            return this.state.m_andruavUnit.getPartyID();
         }
+        return null;
     }
 
     fn_gotoUnitPressed()
@@ -473,7 +457,7 @@ export default class ClssGamePadControl extends React.Component {
             return { index: parseInt(cfg, 10), name: c_name };
         });
 
-        return (<React.Fragment><div id="modal_ctrl_gamepad" key={"m1_" + this.key} ref={this.rootRef} title="GamePad Control" className="css_ontop" onMouseOver={(e) => this.fn_onMouseOver(e)} onMouseOut={(e) => this.fn_onMouseOut(e)}>
+        return (<React.Fragment><div id="modal_ctrl_gamepad" key={"m1_" + this.key} ref={this.rootRef} title="GamePad Control" className="css_ontop">
   <EventBridge eventName={js_event.EE_GamePad_Connected} onEvent={(p_obj) => this.fn_gamePadConnected(p_obj)} />
   <EventBridge eventName={js_event.EE_GamePad_Disconnected} onEvent={(p_obj) => this.fn_gamePadDisconnected(p_obj)} />
   <EventBridge eventName={js_event.EE_requestGamePad} onEvent={(p_andruavUnit) => this.fn_requestGamePad(p_andruavUnit)} />
@@ -490,9 +474,9 @@ export default class ClssGamePadControl extends React.Component {
         data-bs-toggle="button"
         aria-pressed="false"
         autoComplete="off"
-        onClick={(e) => this.fn_onOpaqueClick(e)}
+        onClick={(e) => this.fn_opacityDialog()}
       >
-        opaque
+        {this.state.opaque_clicked ? DIALOG_ICONS.OPAQUE : DIALOG_ICONS.TRANSPARENT}
       </button>
     </div>
     <div role="group" aria-label="Button group with nested dropdown">
