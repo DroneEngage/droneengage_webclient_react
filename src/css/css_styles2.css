@@ -632,7 +632,13 @@ div #css_video_ctrl_panel {
 	margin-top: 5px !important;
 	margin-bottom: 5px !important;
 	background-color: #FFFFFF0F !important;
-	z-index: 1000;
+	position: relative;
+	z-index: 3000;
+	overflow: visible;
+}
+
+div #css_video_ctrl_panel .dropdown-menu {
+	z-index: 3001;
 }
 
 div #css_tvideo-div {

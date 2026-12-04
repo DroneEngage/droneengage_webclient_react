@@ -1472,6 +1472,10 @@ export class CAndruavUnitObject {
     this.has_ai_recognition = false;
     this.has_ai_recognition_alive = false;
 
+    // Runtime module status fields. They must exist before Object.seal(this).
+    this.m_IRCamera = { m_fusion: null, m_last_result: null };
+    this.m_Capture = { m_last_result: null };
+
     // UNCOMMENT LATER ... make sure that there is no add-on properties.
     Object.seal(this);
 
