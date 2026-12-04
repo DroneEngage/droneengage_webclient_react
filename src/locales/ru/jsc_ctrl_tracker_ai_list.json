@@ -1,4 +1,6 @@
 {
     "selectAll": "выбрать все",
-    "unselectAll": "снять выделение"
+    "unselectAll": "снять выделение",
+    "thermalGovernor": "терморегулятор",
+    "thermalHold": "термопауза"
 }

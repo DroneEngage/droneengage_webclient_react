@@ -1,4 +1,6 @@
 {
     "selectAll": "اختر الكل",
-    "unselectAll": "إلغاء تحديد الكل"
+    "unselectAll": "إلغاء تحديد الكل",
+    "thermalGovernor": "المنظّم الحراري",
+    "thermalHold": "إيقاف حراري"
 }

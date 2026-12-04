@@ -75,13 +75,43 @@ export function fn_perceiveTargets(caps) {
             : (typeof live_cam === 'string' && live_cam !== '')
                 ? live_cam
                 : caps.caps?.[ns]?.advert?.state?.cam_id?.default;
+        // DE-0278 — the thermal governor's live state (published by
+        // de_perceive AN-0202). Present only when the module reports
+        // thermal_enabled: an older module shows no governor control.
+        // enabled/paused drive the hold tooltip and the toggle; level is
+        // the device thermal status on the AThermal 0-6 scale.
+        const live_state = caps.state?.[ns];
+        const thermal = (live_state !== null && live_state !== undefined
+                && live_state.thermal_enabled !== undefined)
+            ? {
+                enabled: live_state.thermal_enabled === true,
+                paused: live_state.thermal_paused === true,
+                level: (typeof live_state.thermal_status === 'number')
+                    ? live_state.thermal_status : -1,
+            }
+            : null;
         targets.push({
             ns,
             classes,
             ...(cam_scoped && typeof cam_id === 'string' && cam_id !== '' ? { cam: cam_id } : {}),
+            thermal,
         });
     }
     return targets;
+}
+
+/** AThermal 0-6 level -> short label for the hold tooltip (DE-0278). */
+export function fn_thermalLevelName(level) {
+    switch (level) {
+        case 0: return 'none';
+        case 1: return 'light';
+        case 2: return 'moderate';
+        case 3: return 'severe';
+        case 4: return 'critical';
+        case 5: return 'emergency';
+        case 6: return 'shutdown';
+        default: return 'unknown';
+    }
 }
 
 class ClssCtrlObjectTrackerAIList extends React.Component {
@@ -134,6 +164,17 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
             ? { ...payload, cam: target.cam } : payload;
         js_operatorActions.fn_fireEvent(run, event, full, partyId);
         js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
+    }
+
+    /** DE-0278 — the governor toggle: a thermal-only perceive.configure
+     *  (no classes), so the class/stride record is untouched. The state
+     *  the toggle shows comes from the unit's live state, so it survives
+     *  a page reload. */
+    fn_thermalToggle(target, e) {
+        if (e && e.preventDefault) e.preventDefault();
+        if (target === null || target === undefined || !target.thermal) return;
+        this.fn_perceiveSend(target, 'perceive.configure',
+            { thermal_enabled: !target.thermal.enabled });
     }
 
     fn_trackerAIOff() {
@@ -228,6 +269,10 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         const trackerAiActive = p_unit.m_tracker_ai.m_active;
         const trackerAiDetected = p_unit.m_tracker_ai.m_detected;
         const perceiveTargets = fn_perceiveTargets(p_unit.m_Capabilities);
+        // DE-0278 — a governor hold greys the eye and names the reason in
+        // the tooltip instead of showing a silent 'enable tracking'
+        const thermalHold = perceiveTargets.find(
+            (target) => target.thermal !== null && target.thermal.paused === true);
 
         //CODEBLOCK_START
         const c_items = [];
@@ -236,7 +281,13 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
 
         let css_Track = '';
         let css_Track_title = title ? title : 'object tracker';
-        if (trackerAiActive === true)
+        if (thermalHold !== undefined)
+        {
+            css_Track = ' txt-theme-aware ';
+            css_Track_title += ' ' + t('thermalHold') + ' ('
+                + fn_thermalLevelName(thermalHold.thermal.level) + ')';
+        }
+        else if (trackerAiActive === true)
         {
             if (trackerAiDetected)
             {
@@ -288,6 +339,24 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
                             </div>
                         );
                 }
+            // DE-0278 — the governor toggle rides the same 1061 fire as a
+            // class change; a thermal-only configure touches no classes
+            if (target.thermal !== null)
+            {
+                c_items.push(
+                            <a key={'thg-' + target.ns + key}
+                                id={`thg-${target.ns}`}
+                                className="dropdown-item"
+                                href="#"
+                                onClick={(e) => this.fn_thermalToggle(target, e)}>
+                                {t('thermalGovernor')}: {target.thermal.enabled ? 'on' : 'off'}
+                                {target.thermal.paused
+                                    ? ' — ' + t('thermalHold')
+                                        + ' (' + fn_thermalLevelName(target.thermal.level) + ')'
+                                    : ''}
+                            </a>
+                        );
+            }
             }
 
         const c_dropdown_menu = (

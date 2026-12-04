@@ -1,4 +1,6 @@
 {
     "selectAll": "select all",
-    "unselectAll": "unselect all"
+    "unselectAll": "unselect all",
+    "thermalGovernor": "thermal governor",
+    "thermalHold": "thermal hold"
 }

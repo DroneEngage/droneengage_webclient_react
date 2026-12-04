@@ -1,4 +1,6 @@
 {
     "selectAll": "tout sélectionner",
-    "unselectAll": "tout désélectionner"
+    "unselectAll": "tout désélectionner",
+    "thermalGovernor": "régulateur thermique",
+    "thermalHold": "pause thermique"
 }

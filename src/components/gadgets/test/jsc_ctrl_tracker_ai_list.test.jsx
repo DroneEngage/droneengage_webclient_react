@@ -10,7 +10,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../js/i18n.js';
-import ClssCtrlObjectTrackerAIList, { fn_perceiveTargets } from '../jsc_ctrl_tracker_ai_list.jsx';
+import ClssCtrlObjectTrackerAIList, { fn_perceiveTargets, fn_thermalLevelName } from '../jsc_ctrl_tracker_ai_list.jsx';
 
 // the panel reads unit fields off the unit object and re-renders via
 // subscribeUnitField — the store is stubbed, fixtures set the fields on
@@ -86,6 +86,93 @@ describe('MP-0269 fn_perceiveTargets — one entry per perceive namespace', () =
         });
         caps.state = { perceive_rgb: { classes: ['dog'] } };
         expect(fn_perceiveTargets(caps)[0].classes).toEqual(['dog']);
+    });
+
+    // DE-0278 — the governor state rides the live state of the member
+    test('a member reporting thermal_enabled carries the governor state', () => {
+        const caps = fn_caps({
+            perceive_rgb: { module: 'de_perceive', cam_id: 'rgb', classes: ['person'] },
+        });
+        caps.state = { perceive_rgb: { thermal_enabled: true, thermal_paused: false, thermal_status: 2 } };
+        const targets = fn_perceiveTargets(caps);
+        expect(targets[0].thermal).toEqual({ enabled: true, paused: false, level: 2 });
+    });
+
+    test('a member without governor state reports thermal null', () => {
+        const targets = fn_perceiveTargets(RGB_IR_CAPS);
+        expect(targets[0].thermal).toBeNull();
+        expect(targets[1].thermal).toBeNull();
+    });
+});
+
+describe('DE-0278 thermal governor — hold display and toggle', () => {
+    let container;
+    let root;
+
+    beforeEach(() => {
+        fired.length = 0;
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+
+    afterEach(() => {
+        act(() => { root.unmount(); });
+        container.remove();
+    });
+
+    const fn_thermal_unit = (state) => ({
+        ...FAKE_UNIT,
+        m_Capabilities: {
+            caps: RGB_IR_CAPS.caps,
+            state: { perceive_rgb: state },
+        },
+    });
+
+    test('the governor item renders only when the member reports it', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={fn_thermal_unit(
+                { thermal_enabled: true, thermal_paused: false, thermal_status: 1 })} title="ai" className="" />);
+        });
+        const item = container.querySelector('#thg-perceive_rgb');
+        expect(item).not.toBeNull();
+        expect(item.textContent).toContain('thermal governor: on');
+        // the member without governor state gets no item
+        expect(container.querySelector('#thg-perceive_thermal')).toBeNull();
+    });
+
+    test('the toggle fires a thermal-only perceive.configure with the cam pin', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={fn_thermal_unit(
+                { thermal_enabled: true, thermal_paused: false, thermal_status: 1 })} title="ai" className="" />);
+        });
+        act(() => {
+            container.querySelector('#thg-perceive_rgb').dispatchEvent(
+                new MouseEvent('click', { bubbles: true }));
+        });
+        expect(fired).toHaveLength(1);
+        expect(fired[0].event).toBe('perceive.configure');
+        expect(fired[0].payload).toEqual({ thermal_enabled: false, cam: 'rgb' });
+    });
+
+    test('a governor hold greys the eye and names the reason', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={fn_thermal_unit(
+                { thermal_enabled: true, thermal_paused: true, thermal_status: 4 })} title="ai" className="" />);
+        });
+        const eye = container.querySelector('button.bi-eye-fill');
+        expect(eye.className).toContain('txt-theme-aware');
+        expect(eye.getAttribute('title')).toContain('thermal hold (critical)');
+        // the dropdown item shows the hold too
+        expect(container.querySelector('#thg-perceive_rgb').textContent)
+            .toContain('thermal hold (critical)');
+    });
+
+    test('fn_thermalLevelName maps the AThermal scale', () => {
+        expect(fn_thermalLevelName(0)).toBe('none');
+        expect(fn_thermalLevelName(4)).toBe('critical');
+        expect(fn_thermalLevelName(-1)).toBe('unknown');
+        expect(fn_thermalLevelName(99)).toBe('unknown');
     });
 });
 
