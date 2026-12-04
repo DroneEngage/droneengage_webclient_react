@@ -780,186 +780,113 @@ export default class ClssCVideoScreen extends React.Component {
 
         const key = this.key;
         let v_btn_items = [];
+        const menu_item = (name, child) => (
+            <div key={key + name} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
+                {child}
+            </div>
+        );
+        const menu_separator = (name) => (
+            <div key={key + name} className="video_menu_separator" aria-hidden="true" />
+        );
 
-        // Compact mode: essential controls (close, switch cam, snapshot, zoom, mirror, rotate, flash).
-        // Zoom/flash self-hide per camera via css_zoomCam/css_flashCam when the track doesn't support them.
-        // Full mode adds: FPS, goto, PIP, fullscreen, record, tracker, fit mode, opacity, GPIO, viewlink.
+        // WC-0082: three visual groups. The controls keep their old handlers;
+        // mirror, rotate, fit and opacity move into the browser-local View menu.
+        const view_menu = menu_item("viewmenu", (
+            <div className="dropdown">
+                <i id="btn_video_view_menu" className="bi bi-eye cursor_hand css_large_icon txt-theme-aware"
+                    title="View" data-bs-toggle="dropdown" aria-expanded="false" />
+                <ul className="dropdown-menu dropdown-menu-dark">
+                    <li><button type="button" id="btn_mirrorX" className="dropdown-item" onClick={(e) => this.fnl_mirror_local(e)}>Mirror</button></li>
+                    <li><button type="button" id="btn_rotate" className="dropdown-item" onClick={(e) => this.fnl_rotate_local(e)}>Rotate</button></li>
+                    <li><button type="button" id="btn_video_fit_mode" className="dropdown-item" onClick={(e) => this.fnl_toggleVideoFitMode(e)}>
+                        Fit: {this.m_videoFitModeLabels[this.m_videoFitModeIndex]}
+                    </button></li>
+                    <li><div className="dropdown-item-text" id="btn_opacity_ctrl"><ClssCtrlOpacityControl /></div></li>
+                </ul>
+            </div>
+        ));
+
+        // Stream on the unit: rate, close and goto.
+        if (!isCompact) {
+            v_btn_items.push(menu_item("fps", <ClssCtrlVideoFPS p_unit={andruavUnit} track_id={this.props.obj.v_track}/>));
+        }
+        v_btn_items.push(menu_item("close", (
+            <img id="btnclose" className="cursor_hand css_video_close" alt="Close Camera" title="Close Camera"
+                onClick={(e) => this.fnl_stopVideo(e)} />
+        )));
+        if (!isCompact) {
+            v_btn_items.push(menu_item("goto", (
+                <img id="btnGoto" className="cursor_hand css_goto_drone" alt="Goto Agent" title="Goto Agent"
+                    onClick={(e) => this.fn_gotoUnit_byPartyID(e)} />
+            )));
+        }
+        v_btn_items.push(menu_separator("sep_stream"));
+
+        // This browser only: PiP, fullscreen, record, snapshot and View.
         if (!isCompact) {
             v_btn_items.push(
-                <div key={key + "fps"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <ClssCtrlVideoFPS p_unit={andruavUnit} track_id={this.props.obj.v_track}/>
-                </div>
+                menu_item("pip", (
+                    <img id="btnPIP" className="cursor_hand css_video_pip" alt="PIP" title="Picture in Picture"
+                        onClick={(e) => this.fnl_requestPIP(e)} />
+                )),
+                menu_item("fullscreen", (
+                    <img id="btn_video_fullscreen" className={btn_video_fullscreen} alt={btn_video_fullscreen_txt} title={btn_video_fullscreen_txt}
+                        onClick={(e) => this.fnl_requestVideoFullScreen(e)} />
+                )),
+                menu_item("record", (
+                    <img id="btn_videorecord" className={btn_videorecordClass + " cursor_hand"} alt="Record Web" title="Record Web"
+                        onClick={(e) => this.fnl_recordVideo(e)} />
+                ))
             );
         }
-
         v_btn_items.push(
-            <div key={key + "1"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                <img
-                    id="btnclose"
-                    className="cursor_hand css_video_close"
-                    alt="Close Camera"
-                    title="Close Camera"
-                    onClick={(e) => this.fnl_stopVideo(e)}
-                />
-            </div>
+            menu_item("snapshot", (
+                <img id="btn_takeimage" className="cursor_hand css_camera_ready" alt="Take Snapshot" title="Take Snapshot"
+                    onClick={(e) => this.fnl_takeLocalImage(e)} />
+            )),
+            view_menu,
+            menu_separator("sep_browser")
+        );
+
+        // Camera and processing on the unit.
+        v_btn_items.push(
+            menu_item("switchcam", (
+                <img id="btnSwitchCam" className={css_switchCam + " cursor_hand"} alt={css_switchCam_title} title={css_switchCam_title}
+                    onClick={(e) => this.fnl_switchcam(e, this.props.obj)} />
+            )),
+            menu_item("zoomin", (
+                <i id="btn_zoom_in" className={css_zoomCam + " bi-zoom-in cursor_hand css_large_icon "} title="Zoom In"
+                    onClick={(e) => this.fnl_zoomInOut(e, true, this.props.obj)}></i>
+            )),
+            menu_item("zoomout", (
+                <i id="btn_zoom_out" className={css_zoomCam + " bi-zoom-out cursor_hand css_large_icon "} title="Zoom Out"
+                    onClick={(e) => this.fnl_zoomInOut(e, false, this.props.obj)}></i>
+            )),
+            menu_item("flash", (
+                <img id="btn_flash" className={css_flashCam + " cursor_hand"} alt="Flash (Tourch)" title={css_flashCam_title}
+                    onClick={(e) => this.fnl_flashOnOff(e, this.props.obj)} />
+            ))
         );
 
         if (!isCompact) {
             v_btn_items.push(
-                <div key={key + "2"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <img
-                        id="btnGoto"
-                        className="cursor_hand css_goto_drone"
-                        alt="Goto Agent"
-                        title="Goto Agent"
-                        onClick={(e) => this.fn_gotoUnit_byPartyID(e)}
-                    />
-                </div>,
-                <div key={key + "4"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <img
-                        id="btnPIP"
-                        className="cursor_hand css_video_pip"
-                        alt="PIP"
-                        title="Picture in Picture"
-                        onClick={(e) => this.fnl_requestPIP(e)}
-                    />
-                </div>,
-                <div key={key + "5"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <img
-                        id="btn_video_fullscreen"
-                        className={btn_video_fullscreen}
-                        alt={btn_video_fullscreen_txt}
-                        title={btn_video_fullscreen_txt}
-                        onClick={(e) => this.fnl_requestVideoFullScreen(e)}
-                    />
-                </div>
-            );
-        }
-
-        v_btn_items.push(
-            <div key={key + "6"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                <img
-                    id="btnSwitchCam"
-                    className={css_switchCam + " cursor_hand"}
-                    alt={css_switchCam_title}
-                    title={css_switchCam_title}
-                    onClick={(e) => this.fnl_switchcam(e, this.props.obj)}
-                />
-            </div>
-        );
-
-        if (!isCompact) {
-            v_btn_items.push(
-                <div key={key + "7"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <img
-                        id="btn_videorecord"
-                        className={btn_videorecordClass + " cursor_hand"}
-                        alt="Record Web"
-                        title="Record Web"
-                        onClick={(e) => this.fnl_recordVideo(e)}
-                    />
-                </div>
-            );
-        }
-
-        v_btn_items.push(
-            <div key={key + "8"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                <img
-                    id="btn_takeimage"
-                    className="cursor_hand css_camera_ready"
-                    alt="Take Snapshot"
-                    title="Take Snapshot"
-                    onClick={(e) => this.fnl_takeLocalImage(e)}
-                />
-            </div>
-        );
-
-        v_btn_items.push(
-            <div key={key + "9"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                <i id="btn_zoom_in" className={css_zoomCam + " bi-zoom-in cursor_hand css_large_icon "} title="Zoom In" onClick={(e) => this.fnl_zoomInOut(e, true, this.props.obj)}></i>
-            </div>,
-            <div key={key + "10"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                <i id="btn_zoom_out" className={css_zoomCam + " bi-zoom-out cursor_hand css_large_icon "} title="Zoom Out" onClick={(e) => this.fnl_zoomInOut(e, false, this.props.obj)}></i>
-            </div>
-        );
-
-        v_btn_items.push(
-            <div key={key + "11"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                <img
-                    id="btn_mirrorX"
-                    className="css_camera_mirrorX cursor_hand"
-                    alt="Mirror"
-                    title="Mirror"
-                    onClick={(e) => this.fnl_mirror_local(e)}
-                />
-            </div>,
-            <div key={key + "12"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                <img
-                    id="btn_rotate"
-                    className="css_camera_rotate cursor_hand"
-                    alt="Rotate"
-                    title="Rotate"
-                    onClick={(e) => this.fnl_rotate_local(e)}
-                />
-            </div>,
-            <div key={key + "13"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                <img
-                    id="btn_flash"
-                    className={css_flashCam + " cursor_hand"}
-                    alt="Flash (Tourch)"
-                    title={css_flashCam_title}
-                    onClick={(e) => this.fnl_flashOnOff(e, this.props.obj)}
-                />
-            </div>
-        );
-
-        v_btn_items.push(
-            <div key={key + "5c"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                <i
-                    id="btn_video_fit_mode"
-                    className={"cursor_hand " + this.m_videoFitModeIcons[this.m_videoFitModeIndex]}
-                    alt={this.m_videoFitModeLabels[this.m_videoFitModeIndex]}
-                    title={this.m_videoFitModeLabels[this.m_videoFitModeIndex]}
-                    onClick={(e) => this.fnl_toggleVideoFitMode(e)}
-                ></i>
-            </div>
-        );
-
-        v_btn_items.push(
-            <div key={key + "5d"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                <ClssCtrlOpacityControl id="btn_opacity_ctrl" />
-            </div>
-        );
-
-        if (!isCompact) {
-            v_btn_items.push(
-                <div key={key + "trkcam"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <ClssCtrlTrackedCamera p_unit={andruavUnit} p_track={andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index]} />
-                </div>,
-                <div key={key + "captureq"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
+                menu_item("trkcam", <ClssCtrlTrackedCamera p_unit={andruavUnit} p_track={andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index]} />),
+                menu_item("objtracker", <ClssCtrlObjectTracker p_unit={andruavUnit} title='object tracker' />),
+                menu_item("ailist", <ClssCtrlObjectTrackerAIList className='' p_unit={andruavUnit} title='object AI tracker' displayMode='video_bar' />),
+                menu_item("gpioflash", <ClssCtrlGpioFlash p_unit={andruavUnit} title='flash light' />),
+                menu_item("viewlink", <ClssCtrlViewlinkControl p_unit={andruavUnit} />),
+                menu_item("captureq", (
                     <ClssCtrlCaptureQuality p_unit={andruavUnit}
                         p_open={this.state.m_open_video_dialog === 'capture'}
                         p_anchor={this.state.m_dialog_anchor}
                         fn_toggle_dialog={(name, e) => this.fnl_toggleVideoDialog(name, e)} />
-                </div>,
-                <div key={key + "irfusion"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
+                )),
+                menu_item("irfusion", (
                     <ClssCtrlIrFusion p_unit={andruavUnit} p_track={andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index]}
                         p_open={this.state.m_open_video_dialog === 'fusion'}
                         p_anchor={this.state.m_dialog_anchor}
                         fn_toggle_dialog={(name, e) => this.fnl_toggleVideoDialog(name, e)} />
-                </div>,
-                <div key={key + "14"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <ClssCtrlObjectTracker p_unit={andruavUnit} title='object tracker' />
-                </div>,
-                <div key={key + "ailist"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <ClssCtrlObjectTrackerAIList className='' p_unit={andruavUnit} title='object AI tracker' displayMode='video_bar' />
-                </div>,
-                <div key={key + "15"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <ClssCtrlGpioFlash p_unit={andruavUnit} title='flash light' />
-                </div>,
-                <div key={key + "vl"} className="d-flex justify-content-center align-items-center padding_zero m-0 ms-1">
-                    <ClssCtrlViewlinkControl p_unit={andruavUnit} />
-                </div>
+                ))
             );
         }
 

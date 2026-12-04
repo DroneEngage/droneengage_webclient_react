@@ -1485,3 +1485,11 @@ altcha-widget.css_altcha_dark {
     -moz-appearance: textfield;
     appearance: textfield;
 }
+
+/* WC-0082: thin separators between the three video top-menu groups. */
+#css_video_ctrl_panel .video_menu_separator {
+    width: 1px;
+    align-self: stretch;
+    margin: 2px 5px;
+    background: rgba(255, 255, 255, 0.28);
+}

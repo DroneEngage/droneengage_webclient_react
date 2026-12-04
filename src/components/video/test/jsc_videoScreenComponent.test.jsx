@@ -14,6 +14,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../js/i18n.js';
 import ClssCVideoScreen from '../jsc_videoScreenComponent.jsx';
+import ClssCtrlOpacityControl from '../../gadgets/jsc_ctrl_opacity_control.jsx';
 
 // the unit under test — set per test before render
 let mockUnit = null;
@@ -65,7 +66,6 @@ jest.mock('../../gadgets/jsc_ctrl_speed_control.jsx', () => ({ __esModule: true,
 jest.mock('../../gadgets/jsc_ctrl_flight_mode_control.jsx', () => ({ __esModule: true, default: () => null }));
 jest.mock('../../de_pilot/jsc_ctrl_depilot.jsx', () => ({ __esModule: true, ClssCtrlDEPilot: () => null }));
 jest.mock('../../gadgets/jsc_ctrl_distance_to_me_control.jsx', () => ({ __esModule: true, default: () => null }));
-jest.mock('../../gadgets/jsc_ctrl_opacity_control.jsx', () => ({ __esModule: true, default: () => null }));
 jest.mock('../../gadgets/jsc_ctrl_viewlink_control.jsx', () => ({ __esModule: true, default: () => null }));
 jest.mock('../jsc_ctrl_tracked_camera.jsx', () => ({ __esModule: true, default: () => null }));
 jest.mock('../jsc_videoHUDOverlayComponent.jsx', () => ({ __esModule: true, default: () => null }));
@@ -169,7 +169,7 @@ describe('TASK-61 video control bar — AI eye control', () => {
         expect(labels).toEqual(['person', 'car']);
 
         // the dropdown stays above the bar — fixed popper strategy
-        const toggle = panel.querySelector('[data-bs-toggle="dropdown"]');
+        const toggle = panel.querySelector('.bi-caret-down-fill[data-bs-toggle="dropdown"]');
         expect(toggle.getAttribute('data-bs-popper-config')).toContain('fixed');
     });
 
@@ -236,3 +236,132 @@ describe('TASK-61 video control bar — AI eye control', () => {
         expect(panel.querySelector('.bi-chevron-bar-contract')).toBeNull();
     });
 });
+
+describe('WC-0082 video top menu grouping and floating dialogs', () => {
+    let container;
+    let root;
+
+    beforeEach(() => {
+        fired.length = 0;
+        mockUnit = fn_makeUnit(true);
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+
+    afterEach(() => {
+        act(() => { root.unmount(); });
+        container.remove();
+        jest.restoreAllMocks();
+    });
+
+    function renderScreen(compact = false) {
+        act(() => {
+            root.render(<ClssCVideoScreen obj={OBJ} first='' p_compact={compact} />);
+        });
+        return container.querySelector('#css_video_ctrl_panel');
+    }
+
+    function positionOf(panel, node) {
+        return [...panel.querySelectorAll('*')].indexOf(node);
+    }
+
+    test('the menu has two separators and the three groups in the planned order', () => {
+        const panel = renderScreen();
+        const separators = [...panel.querySelectorAll('.video_menu_separator')];
+        expect(separators).toHaveLength(2);
+        const beforeFirst = [
+            panel.querySelector('#btnclose'), panel.querySelector('#btnGoto'), separators[0]
+        ];
+        const browserGroup = [
+            panel.querySelector('#btnPIP'), panel.querySelector('#btn_video_fullscreen'),
+            panel.querySelector('#btn_videorecord'), panel.querySelector('#btn_takeimage'),
+            panel.querySelector('#btn_video_view_menu'), separators[1]
+        ];
+        const unitGroup = [
+            panel.querySelector('#btnSwitchCam'), panel.querySelector('#btn_zoom_in'),
+            panel.querySelector('#btn_zoom_out'), panel.querySelector('#btn_flash')
+        ];
+        const ordered = [...beforeFirst, ...browserGroup, ...unitGroup];
+        expect(ordered.every((node) => node !== null)).toBe(true);
+        for (let i = 1; i < ordered.length; i += 1) {
+            expect(positionOf(panel, ordered[i])).toBeGreaterThan(positionOf(panel, ordered[i - 1]));
+        }
+    });
+
+    test('mirror, rotate, fit mode and opacity keep their handlers in the View menu', () => {
+        const mirrorSpy = jest.spyOn(ClssCVideoScreen.prototype, 'fnl_mirror_local').mockImplementation(() => {});
+        const rotateSpy = jest.spyOn(ClssCVideoScreen.prototype, 'fnl_rotate_local').mockImplementation(() => {});
+        const fitSpy = jest.spyOn(ClssCVideoScreen.prototype, 'fnl_toggleVideoFitMode').mockImplementation(() => {});
+        const opacitySpy = jest.spyOn(ClssCtrlOpacityControl.prototype, 'fn_handleClick').mockImplementation(() => {});
+        const panel = renderScreen();
+        for (const [id, spy] of [
+            ['btn_mirrorX', mirrorSpy], ['btn_rotate', rotateSpy], ['btn_video_fit_mode', fitSpy]
+        ]) {
+            act(() => {
+                panel.querySelector('#' + id).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(spy).toHaveBeenCalledTimes(1);
+        }
+        const opacityIcon = panel.querySelector('.dropdown-item-text .bi');
+        expect(opacityIcon).not.toBeNull();
+        act(() => {
+            opacityIcon.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(opacitySpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('quality and fusion buttons share one floating dialog and close it correctly', () => {
+        mockUnit.m_Capabilities.caps.capture = { module: 'de_capture', advert: { module: 'de_capture' } };
+        mockUnit.m_Capabilities.state.capture = { routes: {} };
+        mockUnit.m_Capabilities.state.ir = { fusion: { sx: 1, sy: 1, ox: 0, oy: 0, rot: 0, al: 0.5, mode: 3 } };
+        mockUnit.m_Video.m_videoTracks[0].ln = 'ir fused';
+        const panel = renderScreen();
+        const qualityButton = panel.querySelector('.bi-sliders');
+        const fusionButton = panel.querySelector('.bi-intersect');
+        expect(qualityButton).not.toBeNull();
+        expect(fusionButton).not.toBeNull();
+        expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(0);
+
+        act(() => { qualityButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(1);
+        expect(panel.querySelector('.video-floating-dialog strong').textContent).toBe('Video quality');
+        const dialog = panel.querySelector('.video-floating-dialog');
+        expect(dialog.style.position).toBe('fixed');
+        const startLeft = parseInt(dialog.style.left, 10);
+        const startTop = parseInt(dialog.style.top, 10);
+        const titleBar = dialog.querySelector('.border-bottom');
+        act(() => {
+            titleBar.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }));
+            document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 140, clientY: 130 }));
+            document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        });
+        expect(parseInt(dialog.style.left, 10)).toBe(startLeft + 40);
+        expect(parseInt(dialog.style.top, 10)).toBe(startTop + 30);
+
+        act(() => { qualityButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(0);
+
+        act(() => { qualityButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        act(() => { fusionButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(1);
+        expect(panel.querySelector('.video-floating-dialog strong').textContent).toBe('IR fusion');
+
+        act(() => {
+            panel.querySelector('.video-floating-dialog .btn-close').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(panel.querySelectorAll('.video-floating-dialog')).toHaveLength(0);
+    });
+
+    test('compact mode keeps the essential controls and hides the nonessential controls', () => {
+        const panel = renderScreen(true);
+        for (const id of ['btnclose', 'btn_takeimage', 'btn_video_view_menu', 'btnSwitchCam', 'btn_zoom_in', 'btn_zoom_out', 'btn_flash', 'btn_mirrorX', 'btn_rotate']) {
+            expect(panel.querySelector('#' + id)).not.toBeNull();
+        }
+        for (const id of ['btnGoto', 'btnPIP', 'btn_video_fullscreen', 'btn_videorecord']) {
+            expect(panel.querySelector('#' + id)).toBeNull();
+        }
+        expect(panel.querySelector('.bi-chevron-bar-contract')).toBeNull();
+    });
+});
+
