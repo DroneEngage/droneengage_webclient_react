@@ -238,6 +238,11 @@ describe('TASK-61 video control bar — AI eye control', () => {
         const panel = container.querySelector('#css_video_ctrl_panel');
         expect(panel).not.toBeNull();
         expect(panel.querySelector('.bi-eye-fill')).toBeNull();
+        act(() => {
+            panel.querySelector('#btn_video_view_menu').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(container.querySelector('#btn_mirrorX')).not.toBeNull();
+        expect(container.querySelector('#btn_rotate')).not.toBeNull();
         expect(panel.querySelector('.bi-chevron-bar-contract')).toBeNull();
     });
 });
@@ -301,20 +306,38 @@ describe('WC-0082 video top menu grouping and floating dialogs', () => {
         const fitSpy = jest.spyOn(ClssCVideoScreen.prototype, 'fnl_toggleVideoFitMode').mockImplementation(() => {});
         const opacitySpy = jest.spyOn(ClssCtrlOpacityControl.prototype, 'fn_handleClick').mockImplementation(() => {});
         const panel = renderScreen();
+        act(() => {
+            panel.querySelector('#btn_video_view_menu').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(container.querySelector('.video_view_actions')).not.toBeNull();
         for (const [id, spy] of [
             ['btn_mirrorX', mirrorSpy], ['btn_rotate', rotateSpy], ['btn_video_fit_mode', fitSpy]
         ]) {
             act(() => {
-                panel.querySelector('#' + id).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                container.querySelector('#' + id).dispatchEvent(new MouseEvent('click', { bubbles: true }));
             });
             expect(spy).toHaveBeenCalledTimes(1);
+            expect(container.querySelector('.video_view_actions')).not.toBeNull();
         }
-        const opacityIcon = panel.querySelector('.dropdown-item-text .bi');
+        const opacityIcon = container.querySelector('#btn_opacity_ctrl .bi');
         expect(opacityIcon).not.toBeNull();
         act(() => {
             opacityIcon.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         });
         expect(opacitySpy).toHaveBeenCalledTimes(1);
+    });
+
+
+    test('the View eye opens and closes the second action row', () => {
+        const panel = renderScreen();
+        const eye = panel.querySelector('#btn_video_view_menu');
+        expect(container.querySelector('.video_view_actions')).toBeNull();
+        act(() => { eye.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(container.querySelector('.video_view_actions')).not.toBeNull();
+        act(() => { container.querySelector('#btn_rotate').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(container.querySelector('.video_view_actions')).not.toBeNull();
+        act(() => { eye.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(container.querySelector('.video_view_actions')).toBeNull();
     });
 
     test('quality and fusion buttons share one floating dialog and close it correctly', () => {
@@ -432,7 +455,7 @@ describe('WC-0082 video top menu grouping and floating dialogs', () => {
 
     test('compact mode keeps the essential controls and hides the nonessential controls', () => {
         const panel = renderScreen(true);
-        for (const id of ['btnclose', 'btn_takeimage', 'btn_video_view_menu', 'btnSwitchCam', 'btn_zoom_in', 'btn_zoom_out', 'btn_flash', 'btn_mirrorX', 'btn_rotate']) {
+        for (const id of ['btnclose', 'btn_takeimage', 'btn_video_view_menu', 'btnSwitchCam', 'btn_zoom_in', 'btn_zoom_out', 'btn_flash']) {
             expect(panel.querySelector('#' + id)).not.toBeNull();
         }
         for (const id of ['btnGoto', 'btnPIP', 'btn_video_fullscreen', 'btn_videorecord']) {

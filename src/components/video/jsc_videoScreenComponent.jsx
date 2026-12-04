@@ -48,7 +48,8 @@ export default class ClssCVideoScreen extends React.Component {
             m_update: 0, // Keep a dummy state update for force-re-renders if needed elsewhere.
             m_gimbal_enabled: true,
             m_open_video_dialog: null,
-            m_dialog_anchor: null
+            m_dialog_anchor: null,
+            m_view_menu_open: false
         };
 
         
@@ -103,6 +104,10 @@ export default class ClssCVideoScreen extends React.Component {
 
     }
     
+    fnl_toggleViewMenu() {
+        this.setState((prevState) => ({ m_view_menu_open: !prevState.m_view_menu_open }));
+    }
+
     fnl_toggleVideoDialog(p_name, e) {
         if (p_name === null || this.state.m_open_video_dialog === p_name) {
             this.setState({ m_open_video_dialog: null, m_dialog_anchor: null });
@@ -794,18 +799,10 @@ export default class ClssCVideoScreen extends React.Component {
         // WC-0082: three visual groups. The controls keep their old handlers;
         // mirror, rotate, fit and opacity move into the browser-local View menu.
         const view_menu = menu_item("viewmenu", (
-            <div className="dropdown">
-                <i id="btn_video_view_menu" className="bi bi-eye cursor_hand css_large_icon txt-theme-aware"
-                    title="View" data-bs-toggle="dropdown" aria-expanded="false" />
-                <ul className="dropdown-menu dropdown-menu-dark">
-                    <li><button type="button" id="btn_mirrorX" className="dropdown-item" onClick={(e) => this.fnl_mirror_local(e)}>Mirror</button></li>
-                    <li><button type="button" id="btn_rotate" className="dropdown-item" onClick={(e) => this.fnl_rotate_local(e)}>Rotate</button></li>
-                    <li><button type="button" id="btn_video_fit_mode" className="dropdown-item" onClick={(e) => this.fnl_toggleVideoFitMode(e)}>
-                        Fit: {this.m_videoFitModeLabels[this.m_videoFitModeIndex]}
-                    </button></li>
-                    <li><div className="dropdown-item-text" id="btn_opacity_ctrl"><ClssCtrlOpacityControl /></div></li>
-                </ul>
-            </div>
+            <i id="btn_video_view_menu"
+                className={"bi bi-eye cursor_hand css_large_icon " + (this.state.m_view_menu_open ? "text-warning" : "txt-theme-aware")}
+                title="View" aria-expanded={this.state.m_view_menu_open}
+                onClick={() => this.fnl_toggleViewMenu()} />
         ));
 
         // Stream on the unit: rate, close and goto.
@@ -888,10 +885,24 @@ export default class ClssCVideoScreen extends React.Component {
             );
         }
 
+        const view_menu_row = this.state.m_view_menu_open === true ? (
+            <div key={key + "viewrow"} className="video_view_actions d-flex flex-row align-items-center">
+                <button type="button" id="btn_mirrorX" className="btn btn-sm btn-outline-light me-1"
+                    onClick={(e) => this.fnl_mirror_local(e)}>Mirror</button>
+                <button type="button" id="btn_rotate" className="btn btn-sm btn-outline-light me-1"
+                    onClick={(e) => this.fnl_rotate_local(e)}>Rotate</button>
+                <button type="button" id="btn_video_fit_mode" className="btn btn-sm btn-outline-light me-1"
+                    onClick={(e) => this.fnl_toggleVideoFitMode(e)}>
+                    Fit: {this.m_videoFitModeLabels[this.m_videoFitModeIndex]}
+                </button>
+                <div id="btn_opacity_ctrl" className="video_view_opacity"><ClssCtrlOpacityControl /></div>
+            </div>) : null;
+
         let v_btns = [
             <div key={key + "btn"} id="css_video_ctrl_panel" className="d-flex flex-row css_padding_zero">
                 {v_btn_items}
-            </div>
+            </div>,
+            view_menu_row
         ];
 
 

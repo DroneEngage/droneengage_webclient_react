@@ -1493,6 +1493,19 @@ altcha-widget.css_altcha_dark {
 }
 
 /* WC-0082: thin separators between the three video top-menu groups. */
+.video_view_actions {
+    position: relative;
+    z-index: 3000;
+    background: rgba(20, 20, 20, 0.92);
+    padding: 2px 4px 4px 4px;
+}
+
+.video_view_opacity {
+    display: flex;
+    align-items: center;
+    min-width: 42px;
+}
+
 #css_video_ctrl_panel .video_menu_separator {
     width: 1px;
     align-self: stretch;
