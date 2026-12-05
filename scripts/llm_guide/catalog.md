@@ -417,7 +417,7 @@ compiler accept.
 - **needs:** capability namespaces: camera; vehicle class: copter; suggested role: 'scout'
 - **ask:**
   - Flight altitude (m) _(default: 60)_ _(min 10, max 300)_
-  - Search area _(default: [[-35.357872,149.15973],[-35.357872,149.170744],[-35.368652,149.170744],[-35.368652,149.15973]])_
+  - Search area _(default: [[-35.359305,149.165788],[-35.359305,149.170194],[-35.361559,149.170194],[-35.361559,149.165788]])_
   - Camera trigger distance (m) _(default: 30)_ _(min 1, max 500)_
   - Lane spacing (m) _(default: 40)_ _(min 2, max 500)_
 
@@ -429,7 +429,7 @@ compiler accept.
   - Flight altitude (m) _(default: 60)_ _(min 10, max 300)_
   - Center [lat, lng] _(default: [-35.363,149.165])_
   - First leg heading (deg) _(default: 0)_ _(min 0, max 359)_
-  - Stop radius (m) _(default: 400)_ _(min 20, max 5000)_
+  - Stop radius (m) _(default: 250)_ _(min 20, max 5000)_
   - Leg step (m) _(default: 50)_ _(min 5, max 1000)_
 
 ### orbit_point (mission)
@@ -526,7 +526,7 @@ compiler accept.
 - **needs:** capability namespaces: camera
 - **ask:**
   - Patrol altitude (m) _(default: 50)_ _(min 10, max 300)_
-  - Perimeter line (closed loop) _(default: [[-35.357872,149.15973],[-35.357872,149.170744],[-35.368652,149.170744],[-35.368652,149.15973],[-35.357872,149.15973]])_
+  - Perimeter line (closed loop) _(default: [[-35.359305,149.165788],[-35.359305,149.170194],[-35.361559,149.170194],[-35.361559,149.165788],[-35.359305,149.165788]])_
   - Corridor width (m) _(default: 40)_ _(min 5, max 500)_
 
 ### rf_hunt (operation)
@@ -547,7 +547,7 @@ compiler accept.
 - **needs:** capability namespaces: camera
 - **ask:**
   - Survey altitude (m) _(default: 60)_ _(min 10, max 300)_
-  - Survey area _(default: [[-35.357872,149.15973],[-35.357872,149.170744],[-35.368652,149.170744],[-35.368652,149.15973]])_
+  - Survey area _(default: [[-35.359305,149.165788],[-35.359305,149.170194],[-35.361559,149.170194],[-35.361559,149.165788]])_
   - Camera hfov (deg) _(default: 62.2)_ _(min 5, max 170)_
   - Side overlap (0..0.9) _(default: 0.3)_ _(min 0, max 0.9)_
 

@@ -13,7 +13,7 @@
         "center": { "type": "geo", "default": [-35.363, 149.165], "label": "Center [lat, lng]" },
         "alt_m": { "type": "number", "default": 60, "min": 10, "max": 300, "label": "Flight altitude (m)" },
         "step_m": { "type": "number", "default": 50, "min": 5, "max": 1000, "label": "Leg step (m)" },
-        "max_r_m": { "type": "number", "default": 400, "min": 20, "max": 5000, "label": "Stop radius (m)" },
+        "max_r_m": { "type": "number", "default": 250, "min": 20, "max": 5000, "label": "Stop radius (m)" },
         "heading_deg": { "type": "number", "default": 0, "min": 0, "max": 359, "label": "First leg heading (deg)" }
     },
     "body": {
