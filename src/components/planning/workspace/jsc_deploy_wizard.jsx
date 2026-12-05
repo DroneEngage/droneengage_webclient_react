@@ -44,6 +44,7 @@ import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_opVerify } from '../../../js/plan/js_opVerify.js';
 import { js_fleetClock } from '../../../js/fleet/js_fleetClock.js';
 import * as js_session from '../../../js/state/session.js';
+import { js_andruavAuth } from '../../../js/protocol/auth/js_andruav_auth.js';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
 import { fn_roleCountRange } from '../../../js/core/mission/deploy/binding';
 import {
@@ -372,6 +373,108 @@ export class ClssDeployWizard extends React.Component {
             fn_T('confirmCancelBody', 'Reset the deploy and unload any prepared package from the bound vehicles? The flight controllers keep their missions.'),
             (p_ok) => { if (p_ok === true) js_opDeploy.fn_abortWizard('operator'); },
             fn_T('confirmCancelBtn', 'Cancel deploy'));
+    }
+
+    /**
+     * The live objects an Arm control needs. js_session is mocked partial in
+     * several wizard tests, so every accessor is feature-checked here.
+     */
+    fn_armTarget(p_party) {
+        const c_list = (typeof js_session.fn_getAndruavUnitList === 'function')
+            ? js_session.fn_getAndruavUnitList() : null;
+        const c_unit = (c_list !== null && c_list !== undefined && typeof c_list.fn_getUnit === 'function')
+            ? c_list.fn_getUnit(p_party) : null;
+        const c_facade = (typeof js_session.fn_getAndruavFacade === 'function')
+            ? js_session.fn_getAndruavFacade() : null;
+        const c_permitted = js_andruavAuth.fn_do_canControl() === true;
+        return {
+            unit: c_unit,
+            facade: c_facade,
+            permitted: c_permitted,
+            enabled: c_permitted === true
+                && c_unit !== null && c_unit !== undefined
+                && c_facade !== null && c_facade !== undefined,
+        };
+    }
+
+    fn_armTitle(p_target) {
+        if (p_target.permitted !== true) return fn_T('armNoPermission', 'no arm permission');
+        if (p_target.unit === null || p_target.unit === undefined) return fn_T('armNoUnit', 'unit is not available');
+        if (p_target.facade === null || p_target.facade === undefined) return fn_T('armNoConnection', 'not connected');
+        return fn_T('armTip', 'arm this unit');
+    }
+
+    /** Arm one deploy-matrix unit through the flight-control panel's command path. */
+    fn_onArm(p_party) {
+        const c_target = this.fn_armTarget(p_party);
+        if (c_target.enabled !== true) return;
+        const c_name = c_target.unit.m_unitName || p_party;
+        fn_do_modal_confirmation(
+            fn_T('confirmArmTitle', 'Arm {{name}}', { name: c_name }),
+            fn_T('confirmArmBody', 'Arm the motors on {{name}}?', { name: c_name }),
+            (p_ok) => {
+                if (p_ok !== true) return;
+                c_target.facade.API_do_Arm(c_target.unit, true, false);
+            },
+            fn_T('arm', 'Arm'),
+            'bg-danger txt-theme-aware');
+    }
+
+    /** Arm every deploy-matrix unit that still needs it, after one confirmation. */
+    fn_onArmAll(p_parties) {
+        const c_targets = (p_parties ?? [])
+            .map((party) => ({ party, ...this.fn_armTarget(party) }))
+            .filter((target) => target.enabled === true);
+        if (c_targets.length === 0) return;
+        const c_names = c_targets.map((target) => target.unit.m_unitName || target.party).join(', ');
+        fn_do_modal_confirmation(
+            fn_T('confirmArmAllTitle', 'Arm fleet units'),
+            fn_T('confirmArmAllBody', 'Arm the motors on these units: {{names}}?', { names: c_names }),
+            (p_ok) => {
+                if (p_ok !== true) return;
+                for (const target of c_targets) {
+                    target.facade.API_do_Arm(target.unit, true, false);
+                }
+            },
+            fn_T('armAll', 'Arm all'),
+            'bg-danger txt-theme-aware');
+    }
+
+    fn_renderArmControl(p_u) {
+        if (p_u.needsArm !== true || p_u.armed === true) return null;
+        const c_target = this.fn_armTarget(p_u.party);
+        return (
+            <button type="button"
+                className="btn btn-outline-warning btn-sm py-0 ms-1"
+                data-role="matrix-arm" data-party={p_u.party}
+                disabled={c_target.enabled !== true}
+                title={this.fn_armTitle(c_target)}
+                onClick={() => this.fn_onArm(p_u.party)}>
+                {fn_T('arm', 'Arm')}
+            </button>
+        );
+    }
+
+    fn_renderArmAll(c_session) {
+        const c_pending = c_session.fn_units().filter((u) => u.needsArm === true && u.armed !== true);
+        if (c_pending.length === 0) return null;
+        const c_targets = c_pending.map((u) => ({ party: u.party, ...this.fn_armTarget(u.party) }));
+        const c_enabled = c_targets.every((target) => target.enabled === true);
+        const c_title = c_targets.some((target) => target.permitted !== true)
+            ? fn_T('armNoPermission', 'no arm permission')
+            : c_enabled === true
+                ? fn_T('armAllTip', 'arm every unit that needs it')
+                : fn_T('armAllUnavailable', 'a unit is not available');
+        return (
+            <button type="button"
+                className="btn btn-outline-warning btn-sm py-0 ms-2"
+                data-role="matrix-arm-all"
+                disabled={c_enabled !== true}
+                title={c_title}
+                onClick={() => this.fn_onArmAll(c_pending.map((u) => u.party))}>
+                {fn_T('armAll', 'Arm all')} ({c_pending.length})
+            </button>
+        );
     }
 
     /* ------------------------------- sections ------------------------------- */
@@ -772,7 +875,10 @@ export class ClssDeployWizard extends React.Component {
         if (c_session === null) return null;
         return (
             <div className="mb-3" data-role="deploy-matrix">
-                <strong>{fn_T('matrix', 'Deploy matrix')}</strong>
+                <div className="d-flex align-items-center">
+                    <strong>{fn_T('matrix', 'Deploy matrix')}</strong>
+                    {this.fn_renderArmAll(c_session)}
+                </div>
                 <table className="table table-sm table-dark mb-0 mt-1">
                     <thead>
                         <tr>
@@ -794,7 +900,7 @@ export class ClssDeployWizard extends React.Component {
                                     {js_opDeploy.fn_fenceCount(u.role, u.party)}</span></td>
                                 <td><span className={`badge ${PHASE_BADGE[u.phase] ?? 'bg-secondary'}`}
                                     data-role="matrix-phase">{u.phase}</span></td>
-                                <td>{fn_armBadge(u)}</td>
+                                <td>{fn_armBadge(u)}{this.fn_renderArmControl(u)}</td>
                                 <td>{fn_clockBadge(js_opDeploy.fn_vehicleByParty(u.party))}</td>
                                 <td className="small">
                                     {u.phase === 'fail' && u.why === 'bad package'
