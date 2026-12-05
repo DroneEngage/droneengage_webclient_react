@@ -1,0 +1,12 @@
+{
+  "run": "run-replay-target",
+  "op": "sar",
+  "unit": "s3",
+  "role": "searcher",
+  "lines": [
+    "1791000000000 RUNNING scan - CLOCK tq=2 err_ms=10 fleet_minus_unix_ms=100",
+    "1791000001000 RUNNING - - NOTE WM_NEW person_1 cls=person pos=30.1234567,31.7654321",
+    "1791000002000 RUNNING - - NOTE WM_STATE person_1 confirmed by operator",
+    "1791000003000 COMPLETED - - OP_END OP_END done"
+  ]
+}

@@ -357,10 +357,10 @@ describe('fn_mergeReplay', () => {
         const m = fn_mergeReplay([{
             unit: 'u1',
             lines: [
-                `${T0} RUNNING m 1 WM_NEW WM_NEW t-1 cls=vehicle pos=47.1,8.5`,
-                `${T0 + 100} RUNNING m 1 WM_UPDATE WM_UPDATE t-1 pos=47.2,8.6 n=2`,
-                `${T0 + 200} RUNNING m 1 WM_STATE WM_STATE t-1 confirmed by operator`,
-                `${T0 + 300} RUNNING m 1 WM_STATE WM_STATE t-1 served by serves`,
+                `${T0} RUNNING m 1 NOTE WM_NEW t-1 cls=vehicle pos=47.1,8.5`,
+                `${T0 + 100} RUNNING m 1 NOTE WM_UPDATE t-1 pos=47.2,8.6 n=2`,
+                `${T0 + 200} RUNNING m 1 NOTE WM_STATE t-1 confirmed by operator`,
+                `${T0 + 300} RUNNING m 1 NOTE WM_STATE t-1 served by serves`,
             ],
         }]);
         const t = m.targets.get('t-1');
@@ -476,9 +476,9 @@ describe('fn_replayRun', () => {
         const m = fn_mergeReplay([{
             unit: 'u1',
             lines: [
-                `${T0} RUNNING m 1 WM_NEW WM_NEW t-1 cls=vehicle pos=47.1,8.5`,
-                `${T0 + 100} RUNNING m 1 WM_STATE WM_STATE t-1 confirmed by auto`,
-                `${T0 + 200} RUNNING m 1 WM_UPDATE WM_UPDATE t-1 pos=47.9,8.9 n=3`,
+                `${T0} RUNNING m 1 NOTE WM_NEW t-1 cls=vehicle pos=47.1,8.5`,
+                `${T0 + 100} RUNNING m 1 NOTE WM_STATE t-1 confirmed by auto`,
+                `${T0 + 200} RUNNING m 1 NOTE WM_UPDATE t-1 pos=47.9,8.9 n=3`,
             ],
         }]);
         const early = fn_replayRun(m, T0 + 50).targets;

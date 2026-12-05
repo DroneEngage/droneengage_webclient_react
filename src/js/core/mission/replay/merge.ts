@@ -870,43 +870,44 @@ export function fn_mergeReplay(p_sources: readonly ReplayJournalSource[],
             if (pm !== null) phases.push({ t_ms, unit, phase: pm[1] });
         }
 
-        // world-model target timeline
-        if (kind === 'WM_NEW' || kind === 'WM_UPDATE' || kind === 'WM_STATE') {
-            const wm = /^(WM_NEW|WM_UPDATE|WM_STATE)\s+(\S+)\s*(.*)$/.exec(text);
-            if (wm !== null) {
-                const tid = wm[2];
-                const rest = wm[3];
-                let t = targets.get(tid);
-                if (t === undefined) {
-                    t = { tid, cls: '', states: [], positions: [], members: 0 };
-                    targets.set(tid, t);
-                }
-                const cls = fn_kv(rest, 'cls');
-                if (cls !== null) t.cls = cls;
-                const pos_s = fn_kv(rest, 'pos');
-                if (pos_s !== null) {
-                    const pm2 = /^(-?[\d.]+),(-?[\d.]+)/.exec(pos_s);
-                    if (pm2 !== null) {
-                        const pos: [number, number] = [parseFloat(pm2[1]), parseFloat(pm2[2])];
-                        const last = t.positions[t.positions.length - 1];
-                        if (last === undefined || last.t_ms !== t_ms ||
-                            last.pos[0] !== pos[0] || last.pos[1] !== pos[1]) {
-                            t.positions.push({ t_ms, pos });
-                        }
+        // world-model target timeline — de_comm's journal writer emits
+        // these as NOTE lines whose text starts with WM_* (the KIND column
+        // is never WM_*), so the text is the authoritative shape here
+        const wm = /^(WM_NEW|WM_UPDATE|WM_STATE)\s+(\S+)\s*(.*)$/.exec(text);
+        if (wm !== null) {
+            const wm_kind = wm[1];
+            const tid = wm[2];
+            const rest = wm[3];
+            let t = targets.get(tid);
+            if (t === undefined) {
+                t = { tid, cls: '', states: [], positions: [], members: 0 };
+                targets.set(tid, t);
+            }
+            const cls = fn_kv(rest, 'cls');
+            if (cls !== null) t.cls = cls;
+            const pos_s = fn_kv(rest, 'pos');
+            if (pos_s !== null) {
+                const pm2 = /^(-?[\d.]+),(-?[\d.]+)/.exec(pos_s);
+                if (pm2 !== null) {
+                    const pos: [number, number] = [parseFloat(pm2[1]), parseFloat(pm2[2])];
+                    const last = t.positions[t.positions.length - 1];
+                    if (last === undefined || last.t_ms !== t_ms ||
+                        last.pos[0] !== pos[0] || last.pos[1] !== pos[1]) {
+                        t.positions.push({ t_ms, pos });
                     }
                 }
-                const n_s = fn_kv(rest, 'n');
-                if (n_s !== null) t.members = parseInt(n_s, 10);
-                if (kind === 'WM_STATE') {
-                    const sm = /^(\S+)\s+by\s+(\S+)/.exec(rest);
-                    const st = sm !== null ? sm[1] : rest.split(/\s+/)[0] ?? '';
-                    const by = sm !== null ? sm[2] : '';
-                    if (st !== '') {
-                        const last = t.states[t.states.length - 1];
-                        if (last === undefined || last.t_ms !== t_ms ||
-                            last.st !== st || last.by !== by) {
-                            t.states.push({ t_ms, st, by });
-                        }
+            }
+            const n_s = fn_kv(rest, 'n');
+            if (n_s !== null) t.members = parseInt(n_s, 10);
+            if (wm_kind === 'WM_STATE') {
+                const sm = /^(\S+)\s+by\s+(\S+)/.exec(rest);
+                const st = sm !== null ? sm[1] : rest.split(/\s+/)[0] ?? '';
+                const by = sm !== null ? sm[2] : '';
+                if (st !== '') {
+                    const last = t.states[t.states.length - 1];
+                    if (last === undefined || last.t_ms !== t_ms ||
+                        last.st !== st || last.by !== by) {
+                        t.states.push({ t_ms, st, by });
                     }
                 }
             }

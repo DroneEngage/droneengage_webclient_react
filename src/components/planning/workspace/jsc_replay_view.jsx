@@ -32,6 +32,7 @@ import {
 } from '../../../js/core/mission/graph/collabRun';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { ClssRunBanner, fn_runElapsedText } from './jsc_run_banner.jsx';
+import { ClssRunTargets } from './jsc_run_targets.jsx';
 import { ClssRunTimeline } from './jsc_run_timeline.jsx';
 import { ClssRunCards } from './jsc_run_cards.jsx';
 import { ClssCollabDiagram } from './jsc_collab_diagram.jsx';
@@ -409,6 +410,7 @@ export class ClssReplayView extends React.Component {
                             </div>)}
 
                         <ClssRunBanner p_run={c_proj} p_now={c_t} />
+                        <ClssRunTargets p_run={c_proj} p_now={c_t} />
                         <ClssRunTimeline p_run={c_proj} p_now={c_t}
                             p_journal={c_journal}
                             p_model={c_model}
