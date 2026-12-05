@@ -21,6 +21,7 @@ import ClssDialogBase from '../../dialogs/jsc_dialog_base.jsx';
 
 // the unit under test — set per test before render
 let mockUnit = null;
+let mock_video_bar_can_tracking = true;
 
 const mockFacade = {};
 
@@ -43,6 +44,11 @@ jest.mock('../../../js/app/js_main.js', () => ({
     fn_gotoUnit: jest.fn(),
     fn_takeLocalImage: jest.fn(),
     fn_startrecord: jest.fn(),
+    fn_do_modal_confirmation: jest.fn(),
+}));
+
+jest.mock('../../../js/protocol/auth/js_andruav_auth.js', () => ({
+    js_andruavAuth: { fn_do_canTracking: () => mock_video_bar_can_tracking },
 }));
 
 jest.mock('../../../js/app/dialogService.js', () => ({
@@ -132,6 +138,7 @@ describe('TASK-61 video control bar — AI eye control', () => {
 
     beforeEach(() => {
         fired.length = 0;
+        mock_video_bar_can_tracking = true;
         mockUnit = null;
         container = document.createElement('div');
         document.body.appendChild(container);
@@ -176,6 +183,23 @@ describe('TASK-61 video control bar — AI eye control', () => {
         // the dropdown stays above the bar — fixed popper strategy
         const toggle = panel.querySelector('.bi-caret-down-fill[data-bs-toggle="dropdown"]');
         expect(toggle.getAttribute('data-bs-popper-config')).toContain('fixed');
+    });
+
+    test('the tracking aim control mounts beside the tracker controls when tracking is active', () => {
+        mockUnit = fn_makeUnit(true);
+        mockUnit.m_tracker.m_active = true;
+        act(() => {
+            root.render(<ClssCVideoScreen obj={OBJ} first='' />);
+        });
+        const panel = container.querySelector('#css_video_ctrl_panel');
+        const items = [...panel.children];
+        const aimIdx = items.findIndex((el) => el.querySelector('[id^="btn_tracking_aim_"]'));
+        const trackerIdx = items.findIndex((el) => el.querySelector('.bi-chevron-bar-contract'));
+
+        expect(aimIdx).toBeGreaterThanOrEqual(0);
+        expect(trackerIdx).toBeGreaterThanOrEqual(0);
+        expect(aimIdx).toBe(trackerIdx - 1);
+        expect(items[aimIdx].querySelector('[id^="btn_tracking_aim_"]').textContent).toBe('KEEP');
     });
 
     test('the bar control sends the same perceive events as the flight-control control', () => {

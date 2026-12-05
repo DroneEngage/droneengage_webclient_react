@@ -1822,6 +1822,18 @@ class CAndruavClientFacade {
         console.log (cmd);
     }
 
+    API_sendTrackingAim(p_andruavUnit, p_tracking_aim, p_setpoint_steps)
+    {
+        if (p_andruavUnit === null || p_andruavUnit === undefined) return;
+        if (((p_tracking_aim === null) || (p_tracking_aim === undefined))
+            && ((p_setpoint_steps === null) || (p_setpoint_steps === undefined) || (p_setpoint_steps === 0))) return;
+
+        const cmd = CCommandAPI.API_sendTrackingAim(p_tracking_aim, p_setpoint_steps);
+        js_andruav_ws.AndruavClientWS.API_sendCMD(p_andruavUnit.getPartyID(), cmd.mt, cmd.ms);
+
+        console.log (cmd);
+    }
+
     //END OF ViewLink Commands
 
     // receives event from gamepad and store it for sending.

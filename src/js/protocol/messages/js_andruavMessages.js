@@ -853,6 +853,10 @@ export const  CONST_DEPILOT_OP_MISSION_GUIDED = 4;  // a mission-plan guided beh
 export const  CONST_DEPILOT_OP_MISSION_HOLD = 5;    // a mission-plan pinned hold (P4B-11) owns GUIDED - never blocks plan gates
 export const  CONST_DEPILOT_OP_IDLE = 999;          // IDLE
 
+export const CONST_DEPILOT_TRACKING_AIM_KEEP = 0;
+export const CONST_DEPILOT_TRACKING_AIM_FLY_TO = 1;
+export const CONST_DEPILOT_TRACKING_AIM_FLY_AWAY = 2;
+
 
 // GPIO Reserved Names — mission_planner/PROTOCOL.md "GPIO well-known names" registry
 export const GPIO_CAMERA_FLASH_NAME = 'camera_flash';

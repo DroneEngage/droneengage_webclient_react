@@ -880,6 +880,24 @@ export class CCommandAPI {
         return msg;
     }
 
+    static API_sendTrackingAim(p_tracking_aim, p_setpoint_steps) {
+        const msg = {
+            'mt': js_andruavMessages.CONST_TYPE_AndruavMessage_DEPilot_Control,
+            'ms': {
+
+            }
+        };
+
+        if ((p_tracking_aim !== null) && (p_tracking_aim !== undefined)) {
+            msg.ms.am = p_tracking_aim;
+        }
+        if ((p_setpoint_steps !== null) && (p_setpoint_steps !== undefined) && (p_setpoint_steps !== 0)) {
+            msg.ms.sd = p_setpoint_steps;
+        }
+
+        return msg;
+    }
+
 
     // ---- TELNET ----
 

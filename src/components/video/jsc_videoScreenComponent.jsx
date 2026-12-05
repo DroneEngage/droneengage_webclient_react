@@ -25,6 +25,7 @@ import ClssCtrlDistanceToMeControl from '../gadgets/jsc_ctrl_distance_to_me_cont
 import ClssCtrlOpacityControl from '../gadgets/jsc_ctrl_opacity_control.jsx'
 import ClssCtrlViewlinkControl from '../gadgets/jsc_ctrl_viewlink_control.jsx'
 import ClssCtrlTrackedCamera from './jsc_ctrl_tracked_camera.jsx'
+import ClssCtrlTrackingAim from './jsc_ctrl_tracking_aim.jsx'
 import ClssCtrlCaptureQuality from './jsc_ctrl_capture_quality.jsx'
 import ClssCtrlIrFusion from './jsc_ctrl_ir_fusion.jsx'
 import ClssCaptureQualityDialog from './jsc_capture_quality_dialog.jsx'
@@ -870,6 +871,7 @@ export default class ClssCVideoScreen extends React.Component {
         if (!isCompact) {
             v_btn_items.push(
                 menu_item("trkcam", <ClssCtrlTrackedCamera p_unit={andruavUnit} p_track={andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index]} />),
+                menu_item("trackingaim", <ClssCtrlTrackingAim p_unit={andruavUnit} />),
                 menu_item("objtracker", <ClssCtrlObjectTracker p_unit={andruavUnit} title='object tracker' />),
                 menu_item("ailist", <ClssCtrlObjectTrackerAIList className='' p_unit={andruavUnit} title='object AI tracker' displayMode='video_bar' />),
                 menu_item("gpioflash", <ClssCtrlGpioFlash p_unit={andruavUnit} title='flash light' />),
