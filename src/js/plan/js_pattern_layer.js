@@ -45,6 +45,16 @@ import {
 const CONST_CAMERA_KEY = 'de.pattern.camera';
 /** rotate/radius handle stand-off, metres past the geometry reach. */
 const CONST_HANDLE_PAD_M = 40;
+const CONST_HANDLE_PANE = 'dePatternHandles';
+const CONST_HANDLE_PANE_ZINDEX = 640;
+const CONST_VERTEX_ICON_SIZE = 12;
+const CONST_VERTEX_HIT_SIZE = 20;
+
+function fn_ensureHandlePane(p_map) {
+    if (p_map.getPane(CONST_HANDLE_PANE) !== undefined) return;
+    const c_pane = p_map.createPane(CONST_HANDLE_PANE);
+    c_pane.style.zIndex = String(CONST_HANDLE_PANE_ZINDEX);
+}
 
 /** the saved camera values for the next pattern (null when none/bad). */
 export function fn_patternCameraDefaults() {
@@ -98,9 +108,12 @@ function fn_handleIcon(p_html, p_size) {
 
 function fn_vertexIcon(p_color, p_selected) {
     return fn_handleIcon(
-        `<div style="width:12px;height:12px;border-radius:50%;`
+        `<div style="width:${CONST_VERTEX_HIT_SIZE}px;height:${CONST_VERTEX_HIT_SIZE}px;`
+        + `display:flex;align-items:center;justify-content:center;">`
+        + `<div style="width:${CONST_VERTEX_ICON_SIZE}px;height:${CONST_VERTEX_ICON_SIZE}px;border-radius:50%;`
         + `background:${p_selected === true ? '#ffff00' : '#ffffff'};`
-        + `border:2px solid ${p_color};box-shadow:0 0 2px #000;"></div>`, 12);
+        + `border:2px solid ${p_color};box-shadow:0 0 2px #000;"></div></div>`,
+        CONST_VERTEX_HIT_SIZE);
 }
 
 function fn_midIcon(p_color) {
@@ -683,7 +696,10 @@ class ClssPatternLayer {
             c_seen.add(p_key);
             let c_mark = this.m_handles.get(p_key);
             if (c_mark === undefined) {
-                c_mark = L.marker(fn_ll(p_ll), { pmIgnore: true, draggable: true, icon: p_icon });
+                fn_ensureHandlePane(p_map);
+                c_mark = L.marker(fn_ll(p_ll), {
+                    pmIgnore: true, draggable: true, icon: p_icon, pane: CONST_HANDLE_PANE,
+                });
                 this.m_handles.set(p_key, c_mark);
                 c_mark.addTo(p_map);
             } else {
