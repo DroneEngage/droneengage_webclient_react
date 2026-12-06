@@ -16,6 +16,7 @@ import * as js_andruavMessages from '../../js/protocol/messages/js_andruavMessag
 import { mavlink20 } from '../../js/js_mavlink_v2.js';
 import { js_unitUiPrefs } from '../../js/state/unitUiPrefs.js'
 import { js_unitLayerRegistry } from '../../js/services/map/unitLayerRegistry.js'
+import { ClssDefinedUnitWatcher, fn_reconcileDefinedUnits, fn_showDefinedUnit } from './jsc_unitDefinedListMembership.js'
 
 
 
@@ -890,6 +891,7 @@ class ClssAndruavUnitListArray extends React.Component {
         this.key = Math.random().toString();
 
         this.m_flag_mounted = false;
+        this.m_definedWatcher = new ClssDefinedUnitWatcher((p_partyID) => fn_showDefinedUnit(this, p_partyID));
 
         // Event subscriptions are owned by EventBridge siblings rendered
         // below (see render()), which auto-unsubscribe on unmount via
@@ -908,11 +910,20 @@ class ClssAndruavUnitListArray extends React.Component {
     componentDidMount() 
     {
         this.m_flag_mounted = true;
+        this.m_definedWatcher.fn_sync();
+        fn_reconcileDefinedUnits(this);
+    }
+
+    componentDidUpdate()
+    {
+        this.m_definedWatcher.fn_sync();
     }
 
     componentWillUnmount () {
         // Unsubscription is handled automatically by the EventBridge
         // siblings (useEventSubscription) on unmount.
+        this.m_flag_mounted = false;
+        this.m_definedWatcher.fn_dispose();
     }
 
     
@@ -925,9 +936,12 @@ class ClssAndruavUnitListArray extends React.Component {
 
         js_common.fn_console_log ("REACT:fn_unitAdded" );
          // http://stackoverflow.com/questions/26253351/correct-modification-of-state-arrays-in-reactjs
-         this.setState({
-            andruavUnitPartyIDs: this.state.andruavUnitPartyIDs.concat([p_andruavUnit.getPartyID()])
-        });
+         this.setState((prevState) => ({
+            andruavUnitPartyIDs: prevState.andruavUnitPartyIDs.includes(p_andruavUnit.getPartyID()) === true
+                ? prevState.andruavUnitPartyIDs
+                : prevState.andruavUnitPartyIDs.concat([p_andruavUnit.getPartyID()]),
+            m_update: prevState.m_update + 1
+        }));
     }
 
     /**
@@ -941,6 +955,7 @@ class ClssAndruavUnitListArray extends React.Component {
         const c_partyID = p_andruavUnit?.getPartyID?.();
         if (!c_partyID) return ;
 
+        this.m_definedWatcher.fn_clear(c_partyID);
         this.setState({
             andruavUnitPartyIDs: this.state.andruavUnitPartyIDs.filter(id => id !== c_partyID)
         });
