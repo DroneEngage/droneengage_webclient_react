@@ -521,3 +521,126 @@ describe('WC-0083 video control dialog architecture', () => {
         container.remove();
     });
 });
+
+describe('WC-0087 tracker source rules on the video stream', () => {
+    let container;
+    let root;
+
+    beforeEach(() => {
+        for (const key of Object.keys(mockFacade)) delete mockFacade[key];
+        mockFacade.API_CAPTURE_routeCamera = jest.fn();
+        mockFacade.API_EnableTracking = jest.fn();
+        mockFacade.API_PauseTracking = jest.fn();
+        mockFacade.API_SendTrackCRegion = jest.fn();
+        mockUnit = fn_makeUnit(true);
+        mockUnit.m_Capabilities.caps.capture = { module: 'de_capture', advert: { module: 'de_capture' } };
+        mockUnit.m_Capabilities.state.capture = {
+            routes: { trk: { cam: 'capture.cam0', pol: 1 } },
+        };
+        mockUnit.m_Video.m_videoTracks = [{ ln: 'cam1' }, { ln: 'cam0' }];
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+
+    afterEach(() => {
+        act(() => { root.unmount(); });
+        container.remove();
+    });
+
+    function renderScreen() {
+        act(() => {
+            root.render(<ClssCVideoScreen obj={OBJ} first='' />);
+        });
+        return container.querySelector('#css_video_ctrl_panel');
+    }
+
+    function mockVideoRects() {
+        const drawing = container.querySelector('#css_tvideo-div0');
+        const video = container.querySelector('#videoObject0');
+        const rect = {
+            left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100,
+            x: 0, y: 0, toJSON: () => ({}),
+        };
+        drawing.getBoundingClientRect = () => rect;
+        video.getBoundingClientRect = () => rect;
+        return drawing;
+    }
+
+    function dragSelection(drawing) {
+        act(() => {
+            drawing.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 10, clientY: 10, button: 0 }));
+        });
+        act(() => {
+            drawing.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 40, clientY: 50, button: 0 }));
+        });
+    }
+
+    test('follow_stream click-to-track on the second stream routes once before the track region', () => {
+        renderScreen();
+        const drawing = mockVideoRects();
+
+        dragSelection(drawing);
+
+        expect(mockFacade.API_CAPTURE_routeCamera).toHaveBeenCalledTimes(1);
+        expect(mockFacade.API_CAPTURE_routeCamera).toHaveBeenCalledWith(mockUnit, 'capture.cam1', 'trk');
+        expect(mockFacade.API_SendTrackCRegion).toHaveBeenCalledTimes(1);
+        expect(mockFacade.API_CAPTURE_routeCamera.mock.invocationCallOrder[0])
+            .toBeLessThan(mockFacade.API_SendTrackCRegion.mock.invocationCallOrder[0]);
+    });
+
+    test('follow_stream tracker button on the second stream routes once before enabling', () => {
+        mockUnit.m_tracker.m_enable_gui_tracker = false;
+        const panel = renderScreen();
+        const icon = panel.querySelector('.bi-chevron-bar-contract');
+
+        act(() => {
+            icon.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+
+        expect(mockFacade.API_CAPTURE_routeCamera).toHaveBeenCalledTimes(1);
+        expect(mockFacade.API_CAPTURE_routeCamera).toHaveBeenCalledWith(mockUnit, 'capture.cam1', 'trk');
+        expect(mockFacade.API_EnableTracking).toHaveBeenCalledTimes(1);
+        expect(mockFacade.API_CAPTURE_routeCamera.mock.invocationCallOrder[0])
+            .toBeLessThan(mockFacade.API_EnableTracking.mock.invocationCallOrder[0]);
+    });
+
+    test('fixed trk disables the tracker button and click-to-track on the other stream', () => {
+        mockUnit.m_Capabilities.state.capture.routes.trk = { cam: 'capture.cam0', pol: 0 };
+        const panel = renderScreen();
+        const icon = panel.querySelector('.bi-chevron-bar-contract');
+        const drawing = mockVideoRects();
+
+        expect(icon.className).toContain('disabled');
+        expect(icon.getAttribute('title')).toBe('Tracker fixed to quad1.capture.cam0');
+
+        act(() => {
+            icon.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        dragSelection(drawing);
+
+        expect(mockFacade.API_CAPTURE_routeCamera).not.toHaveBeenCalled();
+        expect(mockFacade.API_EnableTracking).not.toHaveBeenCalled();
+        expect(mockFacade.API_PauseTracking).not.toHaveBeenCalled();
+        expect(mockFacade.API_SendTrackCRegion).not.toHaveBeenCalled();
+    });
+
+    test('fixed trk keeps the tracker button and click-to-track working on the routed stream', () => {
+        mockUnit.m_Capabilities.state.capture.routes.trk = { cam: 'capture.cam1', pol: 0 };
+        mockUnit.m_tracker.m_enable_gui_tracker = false;
+        const panel = renderScreen();
+        const icon = panel.querySelector('.bi-chevron-bar-contract');
+        const drawing = mockVideoRects();
+
+        act(() => {
+            icon.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        mockUnit.m_tracker.m_enable_gui_tracker = true;
+        dragSelection(drawing);
+
+        expect(icon.className).toContain('cursor_hand');
+        expect(mockFacade.API_EnableTracking).toHaveBeenCalledTimes(1);
+        expect(mockFacade.API_SendTrackCRegion).toHaveBeenCalledTimes(1);
+        expect(mockFacade.API_CAPTURE_routeCamera).not.toHaveBeenCalled();
+    });
+});

@@ -5,6 +5,7 @@ import {EVENTS as js_event} from '../../js/events/js_eventList.js'
 import { js_eventEmitter } from '../../js/events/js_eventEmitter'
 import * as js_siteConfig from '../../js/config/js_siteConfig.js'
 import { subscribeUnitField } from '../../js/store/unitStore.js'
+import { fn_findCaptureNs, fn_trackerStreamState, fn_captureHumanName } from '../../js/helpers/js_capture_routes.js'
 
 
 /**
@@ -61,6 +62,8 @@ class ClssCtrlObjectTracker extends React.Component {
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_tracker.m_enable_gui_tracker', fn_onField));
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_tracker.m_active', fn_onField));
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_tracker.m_ai_driven', fn_onAiDriven));
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Capabilities', fn_onField));
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_Video.m_videoTracks', fn_onField));
         }
     }
 
@@ -70,11 +73,35 @@ class ClssCtrlObjectTracker extends React.Component {
         this.m_unsubs = [];
     }
 
+    fn_trackerStreamState() {
+        const p_unit = this.props.p_unit;
+        const p_track = this.props.p_track;
+        if (p_track === null || p_track === undefined) return null;
+        const capture_ns = fn_findCaptureNs(p_unit);
+        if (capture_ns === null) return null;
+        return fn_trackerStreamState(p_unit, capture_ns, p_track);
+    }
+
+    fn_trackerFixedDisabled(p_stream_state) {
+        return p_stream_state !== null
+            && p_stream_state.fixed === true
+            && p_stream_state.is_routed !== true;
+    }
+
+    fn_routeTrackerToStream(p_stream_state) {
+        if (p_stream_state === null || p_stream_state.needs_route !== true) return;
+        js_session.fn_getAndruavFacade().API_CAPTURE_routeCamera(
+            this.props.p_unit, p_stream_state.cam_name, p_stream_state.channel);
+    }
+
     fn_trackerOnOff(e) {
         const p_unit = this.props.p_unit;
+        const stream_state = this.fn_trackerStreamState();
+        if (this.fn_trackerFixedDisabled(stream_state)) return;
         if (p_unit.m_tracker.m_enable_gui_tracker === true) {
             js_session.fn_getAndruavFacade().API_PauseTracking(p_unit);
         } else {
+            this.fn_routeTrackerToStream(stream_state);
             js_session.fn_getAndruavFacade().API_EnableTracking(p_unit);
         }
         js_eventEmitter.fn_dispatch(js_event.EE_onTrackingStatusChanged, p_unit);
@@ -99,6 +126,8 @@ class ClssCtrlObjectTracker extends React.Component {
         const aiDriven = p_unit && p_unit.m_tracker ? p_unit.m_tracker.m_ai_driven : undefined;
         const trackerGuiEnabled = p_unit && p_unit.m_tracker ? p_unit.m_tracker.m_enable_gui_tracker : undefined;
         const trackerActive = p_unit && p_unit.m_tracker ? p_unit.m_tracker.m_active : undefined;
+        const tracker_stream_state = this.fn_trackerStreamState();
+        const tracker_fixed_disabled = this.fn_trackerFixedDisabled(tracker_stream_state);
 
         if ((js_siteConfig.CONST_FEATURE.DISABLE_TRACKING != null)
                     && (js_siteConfig.CONST_FEATURE.DISABLE_TRACKING === false)
@@ -132,6 +161,13 @@ class ClssCtrlObjectTracker extends React.Component {
 
         }
 
+        if (tracker_fixed_disabled) {
+            css_Track = ' bi bi-chevron-bar-contract css_large_icon text-muted disabled ';
+            css_Track_title = tracker_stream_state.tracked_cam !== ''
+                ? 'Tracker fixed to ' + fn_captureHumanName(p_unit, tracker_stream_state.tracked_cam)
+                : 'Tracker fixed';
+        }
+
         // Determine AI driver button styling
         let css_ai_driver = '';
         let css_ai_driver_title = 'AI Driver';
@@ -158,7 +194,7 @@ class ClssCtrlObjectTracker extends React.Component {
             const css_ai_driver_small = css_ai_driver.replace('css_large_icon', '').trim();
             return (
                 <span id={"trackerOnOff_" + id?id:key} key={key} className={`${className} gap-5 `}>
-                    <span title={css_Track_title} onClick={(e) => this.fn_trackerOnOff(e)} className='pe-1 ' >
+                    <span title={css_Track_title} onClick={tracker_fixed_disabled ? undefined : (e) => this.fn_trackerOnOff(e)} className='pe-1 ' aria-disabled={tracker_fixed_disabled ? 'true' : undefined}>
                         <i className={`${css_Track_small} btn_bi_fixer`}></i>
                         {displayText}
                     </span>
@@ -173,7 +209,7 @@ class ClssCtrlObjectTracker extends React.Component {
         else {
             return (
                 <span id={"trackerOnOff_" + id?id:key} key={key} className={className}>
-                    <i className={css_Track} title={css_Track_title} onClick={(e) => this.fn_trackerOnOff(e)}></i>
+                    <i className={css_Track} title={css_Track_title} onClick={tracker_fixed_disabled ? undefined : (e) => this.fn_trackerOnOff(e)} aria-disabled={tracker_fixed_disabled ? 'true' : undefined}></i>
                     &nbsp;
                     <i className={css_ai_driver} title={css_ai_driver_title} onClick={(e) => this.fn_tracking_ai_driverOnOff(e)}></i>
                 </span>

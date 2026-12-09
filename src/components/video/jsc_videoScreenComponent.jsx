@@ -33,6 +33,7 @@ import ClssIrFusionDialog from './jsc_ir_fusion_dialog.jsx'
 import ClssCVideoHUDOverlay from './jsc_videoHUDOverlayComponent.jsx'
 
 import ClssCVideoTrackerLayer from './jsc_videoTrackerLayer.jsx'
+import { fn_findCaptureNs, fn_trackerStreamState } from '../../js/helpers/js_capture_routes.js'
 import {EventBridge} from '../../js/hooks/EventBridge.jsx'
 
 export default class ClssCVideoScreen extends React.Component {
@@ -532,6 +533,25 @@ export default class ClssCVideoScreen extends React.Component {
         this.setState({'m_update': this.state.m_update +1});
     }
 
+    fn_trackerStreamState(p_unit) {
+        const capture_ns = fn_findCaptureNs(p_unit);
+        if (capture_ns === null) return null;
+        const track = p_unit?.m_Video?.m_videoTracks?.[this.props.obj.v_index];
+        return fn_trackerStreamState(p_unit, capture_ns, track);
+    }
+
+    fn_trackerStreamEnabled(p_stream_state) {
+        return p_stream_state === null
+            || p_stream_state.follow_stream === true
+            || p_stream_state.is_routed === true;
+    }
+
+    fn_routeTrackerToStream(p_unit, p_stream_state) {
+        if (p_stream_state === null || p_stream_state.needs_route !== true) return;
+        js_session.fn_getAndruavFacade().API_CAPTURE_routeCamera(
+            p_unit, p_stream_state.cam_name, p_stream_state.channel);
+    }
+
     fnl_div_mouseDown(e) {
         const c_andruavUnit = js_session.fn_getAndruavUnitList().fn_getUnit(this.props.obj.v_unit);
         if (c_andruavUnit == null) {
@@ -539,6 +559,10 @@ export default class ClssCVideoScreen extends React.Component {
         }
         if (!c_andruavUnit.m_tracker.m_enable_gui_tracker) {
             js_common.fn_console_log("GUI Tracker disabled");
+            return;
+        }
+        if (!this.fn_trackerStreamEnabled(this.fn_trackerStreamState(c_andruavUnit))) {
+            js_common.fn_console_log("Tracker fixed to another stream");
             return;
         }
         if (e.button !== 0) return;
@@ -639,6 +663,11 @@ export default class ClssCVideoScreen extends React.Component {
         if (c_andruavUnit == null) {
             return;
         }
+        const tracker_stream_state = this.fn_trackerStreamState(c_andruavUnit);
+        if (!this.fn_trackerStreamEnabled(tracker_stream_state)) {
+            return;
+        }
+        this.fn_routeTrackerToStream(c_andruavUnit, tracker_stream_state);
 
         js_session.fn_getAndruavFacade().API_SendTrackCRegion(
             c_andruavUnit,
@@ -662,9 +691,15 @@ export default class ClssCVideoScreen extends React.Component {
             return;
         }
 
+        const tracker_stream_state = this.fn_trackerStreamState(c_andruavUnit);
+        if (!this.fn_trackerStreamEnabled(tracker_stream_state)) {
+            return;
+        }
+
         // send new points
         const p = this.fn_normalizeClientPointToVideo(e.clientX, e.clientY);
         if (p == null) return;
+        this.fn_routeTrackerToStream(c_andruavUnit, tracker_stream_state);
         js_session.fn_getAndruavFacade().API_SendTrackPoint(
             c_andruavUnit,
             parseFloat(p.x.toFixed(3)),
@@ -872,7 +907,7 @@ export default class ClssCVideoScreen extends React.Component {
             v_btn_items.push(
                 menu_item("trkcam", <ClssCtrlTrackedCamera p_unit={andruavUnit} p_track={andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index]} />),
                 menu_item("trackingaim", <ClssCtrlTrackingAim p_unit={andruavUnit} />),
-                menu_item("objtracker", <ClssCtrlObjectTracker p_unit={andruavUnit} title='object tracker' />),
+                menu_item("objtracker", <ClssCtrlObjectTracker p_unit={andruavUnit} p_track={andruavUnit.m_Video.m_videoTracks[this.props.obj.v_index]} title='object tracker' />),
                 menu_item("ailist", <ClssCtrlObjectTrackerAIList className='' p_unit={andruavUnit} title='object AI tracker' displayMode='video_bar' />),
                 menu_item("gpioflash", <ClssCtrlGpioFlash p_unit={andruavUnit} title='flash light' />),
                 menu_item("viewlink", <ClssCtrlViewlinkControl p_unit={andruavUnit} />),

@@ -111,6 +111,30 @@ export function fn_trackCameraName(p_unit, p_ns, p_track) {
     return p_ns + '.' + slug;
 }
 
+export function fn_trackerStreamState(p_unit, p_ns, p_track) {
+    const routes = fn_captureRoutes(p_unit, p_ns);
+    const channel = fn_trackerChannel(routes);
+    if (channel === null) return null;
+    const cam_name = fn_trackCameraName(p_unit, p_ns, p_track);
+    if (cam_name === null) return null;
+
+    const route = routes[channel] ?? {};
+    const tracked_cam = route.cam ?? '';
+    const follow_stream = route.pol === CONST_CAPTURE_ROUTE_POLICY_FOLLOW_STREAM;
+    const is_routed = tracked_cam !== ''
+        && tracked_cam.toLowerCase() === cam_name.toLowerCase();
+
+    return {
+        channel,
+        cam_name,
+        tracked_cam,
+        follow_stream,
+        fixed: !follow_stream,
+        is_routed,
+        needs_route: follow_stream && !is_routed,
+    };
+}
+
 /**
  * The camera's human name for display:
  * DroneName.CameraModuleName.CameraName — never cam_id.

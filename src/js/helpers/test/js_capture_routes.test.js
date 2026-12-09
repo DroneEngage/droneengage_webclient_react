@@ -14,6 +14,7 @@ import {
     fn_trackerChannel,
     fn_trackedCamera,
     fn_trackCameraName,
+    fn_trackerStreamState,
     fn_captureHumanName
 } from '../js_capture_routes.js';
 
@@ -150,6 +151,44 @@ describe('fn_trackCameraName', () => {
     test('null when the track has no usable name', () => {
         expect(fn_trackCameraName(unit, 'capture', {})).toBe(null);
         expect(fn_trackCameraName(unit, 'capture', { ln: '!!!' })).toBe(null);
+    });
+});
+
+
+describe('fn_trackerStreamState', () => {
+    test('follow_stream stream on another camera needs one route', () => {
+        const state = fn_trackerStreamState(fn_makeUnit(c_routes), 'capture', { ln: 'Rear Cam' });
+        expect(state.channel).toBe('trk');
+        expect(state.cam_name).toBe('capture.rear_cam');
+        expect(state.tracked_cam).toBe('capture.front');
+        expect(state.follow_stream).toBe(true);
+        expect(state.fixed).toBe(false);
+        expect(state.is_routed).toBe(false);
+        expect(state.needs_route).toBe(true);
+    });
+
+    test('follow_stream stream on the routed camera needs no route', () => {
+        const state = fn_trackerStreamState(fn_makeUnit(c_routes), 'capture', { ln: 'front' });
+        expect(state.is_routed).toBe(true);
+        expect(state.needs_route).toBe(false);
+    });
+
+    test('fixed trk marks only the routed stream as usable', () => {
+        const routes = { trk: { cam: 'capture.rear_cam', pol: 0 } };
+        const unit = fn_makeUnit(routes);
+        const routed = fn_trackerStreamState(unit, 'capture', { ln: 'Rear Cam' });
+        const other = fn_trackerStreamState(unit, 'capture', { ln: 'front' });
+        expect(routed.fixed).toBe(true);
+        expect(routed.is_routed).toBe(true);
+        expect(routed.needs_route).toBe(false);
+        expect(other.fixed).toBe(true);
+        expect(other.is_routed).toBe(false);
+        expect(other.needs_route).toBe(false);
+    });
+
+    test('null when the tracker channel or track camera cannot resolve', () => {
+        expect(fn_trackerStreamState(fn_makeUnit({ stream: { cam: 'capture.front', pol: 0 } }), 'capture', { ln: 'front' })).toBe(null);
+        expect(fn_trackerStreamState(fn_makeUnit(c_routes), 'capture', { ln: '!!!' })).toBe(null);
     });
 });
 

@@ -5,8 +5,8 @@ import {
     fn_findCaptureNs,
     fn_captureRoutes,
     fn_trackerChannel,
-    fn_trackedCamera,
     fn_trackCameraName,
+    fn_trackerStreamState,
     fn_captureHumanName
 } from '../../js/helpers/js_capture_routes.js';
 
@@ -89,9 +89,26 @@ class ClssCtrlTrackedCamera extends React.Component {
             return (<div className="disabled hidden" />);
         }
 
-        const tracked_cam = fn_trackedCamera(p_unit, p_capture_ns);
-        const is_tracked = tracked_cam !== null && tracked_cam !== ''
-            && tracked_cam.toLowerCase() === cam_name.toLowerCase();
+        const stream_state = fn_trackerStreamState(p_unit, p_capture_ns, p_track);
+        if (stream_state === null) {
+            return (<div className="disabled hidden" />);
+        }
+
+        if (stream_state.fixed === true) {
+            if (stream_state.is_routed !== true) {
+                return (<div className="disabled hidden" />);
+            }
+            const fixed_human_name = fn_captureHumanName(p_unit, stream_state.tracked_cam);
+            return (
+                <span id={"trackedCam_" + (id ? id : key)} key={key}
+                    title={'Tracked camera: ' + fixed_human_name}>
+                    <i className=' bi bi-bullseye css_large_icon text-warning '></i>
+                    <span className='small txt-theme-aware ms-1'>{fixed_human_name}</span>
+                </span>
+            );
+        }
+
+        const is_tracked = stream_state.is_routed;
         const human_name = fn_captureHumanName(p_unit, cam_name);
 
         let css_tracked;
