@@ -22,6 +22,7 @@ import ClssHeaderControl from '../components/jsc_header';
 import ClssFooterControl from '../components/jsc_footer';
 import ClssGlobalSettings from '../components/Settings';
 import ClssAndruavUnitList from '../components/unit_controls/jsc_unitControlMainList.jsx';
+import ClssMeshTreeView from '../components/unit_controls/jsc_mesh_tree_view.jsx';
 import ClssAndruavUnitGCSList from '../components/unit_controls/jsc_unitControlGCSList.jsx';
 import ClssModuleDetails from '../components/gadgets/jsc_ctrl_unit_module_details.jsx';
 import ClssGamePadControl from '../components/gamepad/jsc_gamepadControl.jsx';
@@ -282,6 +283,7 @@ const Home = () => {
               </div>
               <div id="andruavUnitGlobals"></div>
               <ClssAndruavUnitGCSList />
+              <ClssMeshTreeView />
               <ClssAndruavUnitList
                 tab_planning={false}
                 tab_main={true}

@@ -363,7 +363,12 @@ class CAndruavClientWS {
             if (typeof p_payload === 'string' || p_payload instanceof String) {
                 try { p_payload = JSON.parse(p_payload); } catch (e) { return; }
             }
-            js_eventEmitter.fn_dispatch(js_event.EE_StorageServerState, p_payload);
+            if (p_payload !== null && p_payload !== undefined && typeof p_payload === 'object'
+                && p_payload.sc === js_andruavMessages.CONST_TYPE_AndruavSystem_QueryServer_SubCmd_Mesh_Tree) {
+                js_eventEmitter.fn_dispatch(js_event.EE_MeshTreeState, p_payload);
+            } else {
+                js_eventEmitter.fn_dispatch(js_event.EE_StorageServerState, p_payload);
+            }
             return;
         }
 

@@ -1129,6 +1129,14 @@ class CAndruavClientFacade {
         js_andruav_ws.AndruavClientWS._API_sendSYSCMD(js_andruavMessages.CONST_TYPE_AndruavSystem_QueryServer, p_msg);
     }
 
+    API_queryMeshTree() {
+        const p_msg = {
+            sc: js_andruavMessages.CONST_TYPE_AndruavSystem_QueryServer_SubCmd_Mesh_Tree
+        };
+
+        js_andruav_ws.AndruavClientWS._API_sendSYSCMD(js_andruavMessages.CONST_TYPE_AndruavSystem_QueryServer, p_msg);
+    }
+
     /**
      * Load news (global + this account's news) from storage server via comm server.
      * Reply arrives as CONST_TYPE_AndruavSystem_LoadNews; live updates arrive

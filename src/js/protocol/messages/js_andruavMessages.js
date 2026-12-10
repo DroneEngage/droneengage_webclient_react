@@ -442,6 +442,7 @@ export const CONST_TYPE_AndruavSystem_UdpProxyPeer = 9021;
 
 // Subcommands for QueryServer / StateServer
 export const CONST_TYPE_AndruavSystem_QueryServer_SubCmd_Is_Storage_Server_Connected = 1;
+export const CONST_TYPE_AndruavSystem_QueryServer_SubCmd_Mesh_Tree = 2;
 
 // News scopes
 export const CONST_NEWS_SCOPE_GLOBAL = 'global';
