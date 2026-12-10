@@ -18,6 +18,7 @@
  */
 
 import { EXPR_GEO_BUILTINS } from './exprGeo';
+import { EXPR_WORLD_BUILTINS } from './exprWorld';
 
 /** limits (EXPR.md §4). The source cap is in UTF-8 BYTES so both
  *  languages measure the identical quantity. */
@@ -499,7 +500,7 @@ function fn_exprRound(v: number, digits: number): number {
 /* ------------------------- built-in functions --------------------- */
 
 // eslint-disable-next-line no-unused-vars -- type signature params are documentation
-export type ExprBuiltin = (args: ExprValue[], pos: number) => ExprEvalResult;
+export type ExprBuiltin = (args: ExprValue[], pos: number, ctx: ExprCtx) => ExprEvalResult;
 
 export interface ExprBuiltinDef {
     min: number;
@@ -568,10 +569,12 @@ const EXPR_BUILTINS: Record<string, ExprBuiltinDef> = {
 };
 
 /** the closed builtin table = core math/collections + the geo builtins
- *  (exprGeo.ts — the P4B-03 geo core lives there). */
+ *  (exprGeo.ts — the P4B-03 geo core lives there) + the MP-0520
+ *  world-model builtins (exprWorld.ts). */
 const EXPR_ALL_BUILTINS: Record<string, ExprBuiltinDef> = {
     ...EXPR_BUILTINS,
     ...EXPR_GEO_BUILTINS,
+    ...EXPR_WORLD_BUILTINS,
 };
 
 /**
@@ -724,7 +727,7 @@ function fn_evalNode(n: ExprNode, ctx: ExprCtx): ExprEvalResult {
                 args.push(r.value);
             }
             if (args.length < def.min || args.length > def.max) return fn_eErr('arity', n);
-            return def.fn(args, n.p);
+            return def.fn(args, n.p, ctx);
         }
         default:
             return fn_eErr('internal', n);

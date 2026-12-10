@@ -11,7 +11,7 @@ conformance vector file
 
 Reference implementations:
 
-- **TS** — `src/js/core/mission/expr/expr.ts` (+ `exprGeo.ts`), this repo.
+- **TS** — `src/js/core/mission/expr/expr.ts` (+ `exprGeo.ts`, `exprWorld.ts`), this repo.
 - **C++** — `droneengage_communication` `src/de_mission_supervisor/expr/de_expr.{hpp,cpp}`.
 
 ## 1. Surface form
@@ -152,6 +152,34 @@ anything else is `type`; `footprint_spacing` overlap outside `[0, 0.9]`
 is `domain`. Geo functions round their outputs to 1e-7 degrees and
 0.01 m.
 
+**World model (MP-0520):** two context-aware built-ins query facts that
+are already inside `ctx`; they never access anything outside it. The
+expressions stay small and need no new context root:
+
+| function | args | rule |
+|---|---|---|
+| `nearest_target_dist(point, class)` | 2 | `point` is geo and `class` is a string, else `type`. Reads `ctx.self.world.targets`, whose rows use the compact `ctx.target` shape (`cls`, `pos`, `st`, …). Returns the shortest `dist(point, target.pos)` in metres for rows of that class. Rows with no usable `pos` are ignored. Rows with `st: "dismissed"` are ignored; `candidate`, `confirmed` and `served` rows take part (`served` is still a physical target). Returns `null` when the table or a matching usable target is absent. |
+| `surface_contains(name, point)` | 2 | `name` is a string and `point` is geo, else `type`. Resolves a named surface in `ctx.self.world.surfaces`; surface facts are vehicle-world data only. A surface is a polygon array, or an object whose `poly` (world-fact shape) or `points` (place shape) member is a polygon. Returns the `contains(poly, point)` boolean. Returns `null` when the named surface is absent or malformed. |
+
+Missing world data is therefore fail-closed in a precheck: a `null`
+distance or surface result is not `true`, so the precheck does not pass.
+A comparison such as `nearest_target_dist(p, 'person') >= 20` still
+raises `type` when the distance is `null`; write the guard explicitly
+when the no-target case must pass, for example
+`nearest_target_dist(p, 'person') == null || nearest_target_dist(p, 'person') >= 20`.
+The MP-0485 drop-rule form is:
+
+```
+nearest_target_dist(offset(target.pos, 90, op.params.drop_offset_m), 'person') >= op.params.drop_min_person_m
+&& surface_contains('island_land', offset(target.pos, 90, op.params.drop_offset_m))
+```
+
+(`&&` may be written on one line — the example is split here only for
+print.) `island_land` is a name in the vehicle world surface table; the
+polygon is not copied into the precheck, and it need not equal `op.area`.
+The transport that puts a named operation polygon into that world table
+is separate follow-up work (D-0212).
+
 ## 8. Determinism
 
 - Numbers are IEEE-754 doubles; literals parse with the correctly
@@ -182,6 +210,13 @@ name resolves to `null`.
 `{pos: baselocation, bat: -1, role, party, alt_layer: null}` —
 `self.bat` is `-1` when the unit has no battery telemetry, so
 `self.bat >= 40` is `false` on a static unit **by design**.
+
+**World lane (MP-0520):** the vehicle-side `self` object carries
+`self.world.targets`, the unit's world-model table in the same compact
+shape as `ctx.target`. `self.world.surfaces` may carry dynamic named
+surface facts. These members are data inside `ctx`; neither one is a
+new expression root. Operation parameters stay outside the surface
+lookup in this task (D-0212).
 
 ## 10. API
 

@@ -3156,6 +3156,200 @@
       "error": "div_zero"
     },
     {
+      "name": "world nearest target dist picks nearest matching class",
+      "src": "nearest_target_dist([0, 0], 'person')",
+      "geo": true,
+      "ctx": {
+        "self": {
+          "world": {
+            "targets": [
+              {"tid": "p1", "cls": "person", "pos": [0, 0.0002], "st": "candidate"},
+              {"tid": "p2", "cls": "person", "pos": [0, 0.0001], "st": "confirmed"},
+              {"tid": "v1", "cls": "vehicle", "pos": [0, 0.00005], "st": "confirmed"}
+            ]
+          }
+        }
+      },
+      "expect": 11.12
+    },
+    {
+      "name": "world nearest target dist excludes dismissed and keeps served",
+      "src": "nearest_target_dist([0, 0], 'person')",
+      "geo": true,
+      "ctx": {
+        "self": {
+          "world": {
+            "targets": [
+              {"tid": "pd", "cls": "person", "pos": [0, 0.00005], "st": "dismissed"},
+              {"tid": "ps", "cls": "person", "pos": [0, 0.0002], "st": "served"},
+              {"tid": "pc", "cls": "person", "pos": [0, 0.0003], "st": "candidate"}
+            ]
+          }
+        }
+      },
+      "expect": 22.24
+    },
+    {
+      "name": "world nearest target dist no matching class is null",
+      "src": "nearest_target_dist([0, 0], 'fire')",
+      "ctx": {
+        "self": {"world": {"targets": [
+          {"tid": "p1", "cls": "person", "pos": [0, 0.0001], "st": "confirmed"}
+        ]}}
+      },
+      "expect": null
+    },
+    {
+      "name": "world nearest target dist missing world is null",
+      "src": "nearest_target_dist([0, 0], 'person')",
+      "expect": null
+    },
+    {
+      "name": "world nearest target dist malformed rows are ignored",
+      "src": "nearest_target_dist([0, 0], 'person')",
+      "ctx": {
+        "self": {"world": {"targets": [
+          {"tid": "bad1", "cls": "person", "pos": [0], "st": "confirmed"},
+          {"tid": "bad2", "cls": "person", "st": "confirmed"},
+          {"tid": "good", "cls": "person", "pos": [0, 0.0001], "st": "confirmed"}
+        ]}}
+      },
+      "expect": 11.12
+    },
+    {
+      "name": "world nearest target dist bad point",
+      "src": "nearest_target_dist(1, 'person')",
+      "error": "type"
+    },
+    {
+      "name": "world nearest target dist bad class",
+      "src": "nearest_target_dist([0, 0], 1)",
+      "error": "type"
+    },
+    {
+      "name": "world surface contains world polygon true",
+      "src": "surface_contains('island_land', [0.0005, 0.0005])",
+      "geo": true,
+      "ctx": {
+        "self": {
+          "world": {
+            "surfaces": {
+              "island_land": {"kind": "land", "poly": [[0, 0], [0, 0.001], [0.001, 0.001], [0.001, 0]]}
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "world surface contains world polygon false",
+      "src": "surface_contains('island_land', [0.002, 0.0005])",
+      "geo": true,
+      "ctx": {
+        "self": {
+          "world": {
+            "surfaces": {
+              "island_land": {"kind": "land", "poly": [[0, 0], [0, 0.001], [0.001, 0.001], [0.001, 0]]}
+            }
+          }
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "world surface contains points shape",
+      "src": "surface_contains('island_land', [0.0005, 0.0005])",
+      "geo": true,
+      "ctx": {
+        "self": {
+          "world": {
+            "surfaces": {
+              "island_land": {"kind": "land", "points": [[0, 0], [0, 0.001], [0.001, 0.001], [0.001, 0]]}
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "world surface contains bare polygon shape",
+      "src": "surface_contains('island_land', [0.0005, 0.0005])",
+      "geo": true,
+      "ctx": {
+        "self": {
+          "world": {
+            "surfaces": {
+              "island_land": [[0, 0], [0, 0.001], [0.001, 0.001], [0.001, 0]]
+            }
+          }
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "world surface contains op params alone is null",
+      "src": "surface_contains('island_land', [0.0005, 0.0005])",
+      "ctx": {
+        "op": {
+          "params": {
+            "surfaces": {
+              "island_land": {"kind": "land", "poly": [[0, 0], [0, 0.001], [0.001, 0.001], [0.001, 0]]}
+            }
+          }
+        }
+      },
+      "expect": null
+    },
+    {
+      "name": "world surface contains missing surface is null",
+      "src": "surface_contains('missing', [0, 0])",
+      "expect": null
+    },
+    {
+      "name": "world surface contains malformed surface is null",
+      "src": "surface_contains('island_land', [0, 0])",
+      "ctx": {
+        "self": {"world": {"surfaces": {"island_land": {"kind": "land"}}}}
+      },
+      "expect": null
+    },
+    {
+      "name": "world surface contains bad name",
+      "src": "surface_contains(1, [0, 0])",
+      "error": "type"
+    },
+    {
+      "name": "world surface contains bad point",
+      "src": "surface_contains('island_land', 1)",
+      "error": "type"
+    },
+    {
+      "name": "world MP-0485 drop distance and land prechecks",
+      "src": "nearest_target_dist(offset(target.pos, 90, op.params.drop_offset_m), 'person') >= op.params.drop_min_person_m && surface_contains('island_land', offset(target.pos, 90, op.params.drop_offset_m))",
+      "geo": true,
+      "ctx": {
+        "target": {"tid": "p1", "cls": "person", "pos": [0, 0], "st": "confirmed"},
+        "self": {
+          "world": {
+            "targets": [
+              {"tid": "p1", "cls": "person", "pos": [0, 0], "st": "confirmed"}
+            ],
+            "surfaces": {
+              "island_land": {"kind": "land", "poly": [[-0.001, -0.001], [-0.001, 0.001], [0.001, 0.001], [0.001, -0.001]]}
+            }
+          }
+        },
+        "op": {
+          "params": {
+            "drop_offset_m": 20,
+            "drop_min_person_m": 20
+          }
+        }
+      },
+      "roots": ["op", "target"],
+      "expect": true
+    },
+    {
       "name": "syntax: empty",
       "src": "",
       "error": "syntax"
