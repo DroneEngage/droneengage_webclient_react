@@ -30,6 +30,7 @@ declare function describe(name: string, fn: () => void): void;
 declare function test(name: string, fn: () => void): void;
 declare const expect: (actual: any) => {
     toBe(expected: unknown): void;
+    toEqual(expected: unknown): void;
     toBeGreaterThan(expected: number): void;
     toContain(expected: unknown): void;
     toHaveLength(expected: number): void;
@@ -242,6 +243,93 @@ describe('TASK-EV-PAY payload bay gating', () => {
         expect(errs).toHaveLength(1);
         expect(errs[0].path)
             .toBe('missions.amb.drop.each_point.actions[0].approval');
+    });
+
+    test('MP-0519: each_point precheck compiles verbatim and bumps de.package/2.7', () => {
+        const op = fn_op({
+            missions: {
+                amb: { drop: fn_dropTemplate([
+                    {
+                        on: 'start', do: 'payload.left',
+                        approval: 'operator',
+                        precheck: ['${self.bat >= 30}', '${op.params.drop_enabled == true}'],
+                    },
+                ]) },
+            },
+            params: { drop_enabled: true },
+        });
+        const res = compileOperation(op,
+            { role: 'amb', vehicle: 'copter' }, { registry: U_TWO_BAY });
+        expect(res.ok).toBe(true);
+        expect(res.package?.schema).toBe('de.package/2.7');
+        expect(res.package?.templates?.drop?.each_point.actions[0].precheck)
+            .toEqual(['${self.bat >= 30}', '${op.params.drop_enabled == true}']);
+
+        const noPrecheck = fn_op({
+            missions: { amb: { drop: fn_dropTemplate([
+                { on: 'start', do: 'payload.left', approval: 'operator' },
+            ]) } },
+        });
+        const control = compileOperation(noPrecheck,
+            { role: 'amb', vehicle: 'copter' }, { registry: U_TWO_BAY });
+        expect(control.ok).toBe(true);
+        expect(control.package?.schema).toBe('de.package/2.3');
+    });
+
+    test('MP-0519: static actions and malformed action prechecks are validation errors', () => {
+        const staticOp = fn_op({
+            missions: {
+                amb: {
+                    main: {
+                        trigger: 'op.start', end: 'rtl',
+                        steps: [
+                            { id: 't', nav: 'takeoff', alt: 30 },
+                            {
+                                id: 'h', nav: 'loiter', pos: [30.1, 31.1, 50], time: 150,
+                                actions: [{
+                                    on: 'start', do: 'payload.left', approval: 'operator',
+                                    precheck: ['${self.bat >= 30}'],
+                                }],
+                            },
+                            { id: 'r', nav: 'rtl' },
+                        ],
+                    },
+                },
+            },
+        });
+        const staticRes = validateOperation(staticOp);
+        expect(staticRes.ok).toBe(false);
+        expect(staticRes.errors.filter((e) =>
+            e.path === 'missions.amb.main.steps[1].actions[0].precheck'
+            && e.message.includes('template each_point actions only'))).toHaveLength(1);
+
+        const bad = fn_op({
+            missions: { amb: { drop: fn_dropTemplate([
+                {
+                    on: 'start', do: 'payload.left', approval: 'operator',
+                    precheck: ['battery ${self.bat}'],
+                },
+            ]) } },
+        });
+        const badRes = validateOperation(bad);
+        expect(badRes.ok).toBe(false);
+        expect(badRes.errors.filter((e) =>
+            e.path === 'missions.amb.drop.each_point.actions[0].precheck[0]'
+            && e.message.includes('whole'))).toHaveLength(1);
+
+        const allocRoot = fn_op({
+            missions: { amb: { drop: fn_dropTemplate([
+                {
+                    on: 'start', do: 'payload.left', approval: 'operator',
+                    precheck: ['${alloc.index >= 0}'],
+                },
+            ]) } },
+        });
+        const allocRes = validateOperation(allocRoot);
+        expect(allocRes.ok).toBe(false);
+        expect(allocRes.errors.filter((e) =>
+            e.path === 'missions.amb.drop.each_point.actions[0].precheck[0]'
+            && e.message.includes("root 'alloc' is not available"))).toHaveLength(1);
     });
 
     test('each_point payload.<bay> defaults the template activation approval to operator', () => {

@@ -206,7 +206,10 @@ const MISSION_KEYS = fn_allowedKeys('mission');
 const BACKSTOP_KEYS = fn_allowedKeys('endBackstop');
 const TRIGGER_OBJ_KEYS = fn_allowedKeys('triggerObj');
 const STEP_KEYS = fn_allowedKeys('step');
-const ACTION_KEYS = fn_allowedKeys('stepAction');
+// MP-0519 — operation.v2.schema.json leaves stepAction open for forward
+// compatibility; precheck is now part of the authoring surface for
+// template each_point actions (the validator rejects it on static steps).
+const ACTION_KEYS = new Set([...fn_allowedKeys('stepAction'), 'precheck']);
 const GATE_KEYS = fn_allowedKeys('gateSpec');
 const COND_TERM_KEYS = fn_allowedKeys('condTermObj');
 const TIME_GATE_KEYS = fn_allowedKeys('timeGate');
@@ -343,6 +346,7 @@ function fn_buildExprAllowance(doc: Record<string, unknown>): (p: string) => boo
             if (Array.isArray(eachActions)) {
                 for (let i = 0; i < eachActions.length; ++i) {
                     allow.push(`${mpath}.each_point.actions[${i}].with`);
+                    allow.push(`${mpath}.each_point.actions[${i}].precheck`);
                 }
             }
             const steps = m.steps;
@@ -956,6 +960,9 @@ function fn_validateActions(step: Record<string, unknown>, nav: string | null, p
             err(`${apath}.on`, `'reached' is never reliable on ${nav}${nav === 'loiter' ? ' with unlim:true' : ''}`);
         }
         fn_checkCapDo(a.do, a.with, apath, ctx, err, warn);
+        if (a.precheck !== undefined) {
+            err(`${apath}.precheck`, 'precheck applies to template each_point actions only — static actions already know their activation context');
+        }
         // P4B-09 — a gated action needs a timed hold to wait out its
         // approval on: a nav:'loiter' step with `time`.
         if (a.approval !== undefined) {
@@ -2100,16 +2107,19 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
         }
     }
     const templateRoots = fn_exprRootSet(eventTrig, ctx.targetEvents.has(trigEvent), allocated);
+    // MP-0519 — action prechecks run after instantiation, when no alloc
+    // result object exists. They share the live template roots except alloc.
+    const actionPrecheckRoots = fn_exprRootSet(eventTrig, ctx.targetEvents.has(trigEvent), false);
     // ---- precheck ------------------------------------------------------------
     if (mission.precheck !== undefined) {
         const ppath = `${mpath}.precheck`;
         if (!Array.isArray(mission.precheck)) {
-            err(ppath, `precheck must be an array of '${'…'}' boolean expressions`);
+            err(ppath, 'precheck must be an array of whole boolean expressions');
         } else {
             for (let i = 0; i < mission.precheck.length; ++i) {
                 const e = mission.precheck[i];
                 if (typeof e !== 'string' || !fn_isExpr(e)) {
-                    err(`${ppath}[${i}]`, `precheck entries must be whole '${'…'}' expressions`);
+                    err(`${ppath}[${i}]`, 'precheck entries must be whole expressions');
                 } else {
                     fn_checkExprValue(e, `${ppath}[${i}]`, templateRoots, err);
                 }
@@ -2155,17 +2165,17 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
     if (ep !== undefined && !sensor) {
         const epath = `${mpath}.each_point`;
         if (!fn_isObject(ep)) {
-            err(epath, 'each_point must be an object {actions: [{on, do, with?, approval?}]}');
+            err(epath, 'each_point must be an object {actions: [{on, do, with?, approval?, precheck?}]}');
         } else {
             fn_warnUnknownKeys(ep, EACH_POINT_KEYS, epath, warn);
             if (!Array.isArray(ep.actions)) {
-                err(`${epath}.actions`, 'each_point.actions must be an array of {on, do, with?, approval?}');
+                err(`${epath}.actions`, 'each_point.actions must be an array of {on, do, with?, approval?, precheck?}');
             } else {
                 for (let i = 0; i < ep.actions.length; ++i) {
                     const a = ep.actions[i];
                     const apath = `${epath}.actions[${i}]`;
                     if (!fn_isObject(a)) {
-                        err(apath, 'an each_point action must be an object {on, do, with?, approval?}');
+                        err(apath, 'an each_point action must be an object {on, do, with?, approval?, precheck?}');
                         continue;
                     }
                     fn_warnUnknownKeys(a, ACTION_KEYS, apath, warn);
@@ -2173,6 +2183,24 @@ function fn_validateTemplate(mission: Record<string, unknown>, mpath: string, tr
                         err(`${apath}.on`, `each_point.actions[].on must be one of ${[...ACTION_ON].join('|')}`);
                     }
                     fn_checkCapDo(a.do, a.with, apath, ctx, err, warn, templateRoots);
+                    // MP-0519 — dispatch-time guards: whole boolean
+                    // `${…}` expressions with the template roots. The
+                    // supervisor evaluates them again when the row fires.
+                    if (a.precheck !== undefined) {
+                        const pcpath = `${apath}.precheck`;
+                        if (!Array.isArray(a.precheck)) {
+                            err(pcpath, 'precheck must be an array of whole boolean expressions');
+                        } else {
+                            for (let pi = 0; pi < a.precheck.length; ++pi) {
+                                const pe = a.precheck[pi];
+                                if (typeof pe !== 'string' || !fn_isExpr(pe)) {
+                                    err(`${pcpath}[${pi}]`, 'precheck entries must be whole expressions');
+                                } else {
+                                    fn_checkExprValue(pe, `${pcpath}[${pi}]`, actionPrecheckRoots, err);
+                                }
+                            }
+                        }
+                    }
                     if (a.approval !== undefined) {
                         fn_checkApproval(a.approval, `${apath}.approval`, err);
                         if (!fn_approvalIsAuto(a.approval)) {

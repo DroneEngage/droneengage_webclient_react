@@ -408,6 +408,7 @@ function fn_compileTemplate(mission: Mission, mid: string, mpath: string,
             on: a.on, do: a.do,
             ...(resolved.with !== undefined ? { with: resolved.with } : {}),
             ...(a.approval !== undefined ? { approval: a.approval } : {}),
+            ...(a.precheck !== undefined ? { precheck: [...a.precheck] } : {}),
         });
     }
     // Activation approval: explicit `approval`, else 'operator' when the
@@ -924,6 +925,15 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         (m as SensorMissionSegment).steps.some((s) => s.k === 'track'));
     if (hasTrackStep) {
         pkg.schema = 'de.package/2.6';
+    }
+
+    // MP-0519 — de.package/2.7: generated actions can carry
+    // dispatch-time prechecks. Bumps only when one exists — an old
+    // de_comm must refuse the package rather than drop the guard.
+    const hasActionPrecheck = Object.values(pkg.templates ?? {}).some((t) =>
+        t.each_point.actions.some((a) => (a.precheck ?? []).length > 0));
+    if (hasActionPrecheck) {
+        pkg.schema = 'de.package/2.7';
     }
 
     if (errors.length > 0) {

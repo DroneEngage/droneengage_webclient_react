@@ -34,7 +34,10 @@
               "do": "camera.capture",
               "with": {
                 "count": 1
-              }
+              },
+              "precheck": [
+                "${self.bat >= 30}"
+              ]
             }
           ]
         },
@@ -261,7 +264,10 @@
             "do": "camera.capture",
             "with": {
               "count": 1
-            }
+            },
+            "precheck": [
+              "${self.bat >= 30}"
+            ]
           },
           {
             "seq": 2,
@@ -278,7 +284,10 @@
             "do": "camera.capture",
             "with": {
               "count": 1
-            }
+            },
+            "precheck": [
+              "${self.bat >= 30}"
+            ]
           },
           {
             "seq": 3,

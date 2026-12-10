@@ -53,7 +53,8 @@ whole value. Expressions are allowed **only** in this whitelist
 | `allocate.*` (except `policy`) | sector partition fields |
 | `precheck[]` | boolean gate expressions |
 | `trigger.when` | template/sensor trigger predicate |
-| `each_point.actions[].with.*` | template point actions |
+| `each_point.actions[].with.*` | template point action arguments |
+| `each_point.actions[].precheck[]` | dispatch-time action guards (MP-0519) |
 | nav-step `pos` / `alt` inside a template | (templates take no `steps` in 4B) |
 | sensor `do.with.*` | only when the sensor mission's trigger is an event |
 
@@ -275,7 +276,7 @@ Where an event name is expected, the accepted sets differ:
 | `gen` | `{type, params?}` | templates | **P4B-01** — a P4B-03 generator (`lawnmower`, `expanding_square`, `orbit`, `transit`, `deliver`); makes this mission a **template** (below) |
 | `allocate` | `{policy, split, region, clip?, max_n, bid_window_s}` | — | **P4B-01** — partition the trigger region among bidders; absent = the triggered vehicle flies the whole body |
 | `precheck` | `"${…}"`[] | — | **P4B-01** — boolean expressions; all must be true to bid/activate |
-| `each_point` | `{actions: [{on, do, with?, approval?}]}` | — | **P4B-01** — actions anchored to every generated point (`on: reached\|start`) |
+| `each_point` | `{actions: [{on, do, with?, approval?, precheck?}]}` | — | **P4B-01** — actions anchored to every generated point (`on: reached\|start`); **MP-0519** — `precheck` guards dispatch |
 | `approval` | `auto` \| `operator` \| `{auto_with_veto: s}` | — | **P4B-09** — template activation approval; default `auto`, resolved to `operator` when the template carries `payload.*` actions or the role starts on the ground |
 | `transit` | bool | — | **P4B-07** — prepend a climb-first transit to the generated body (default `true` when `allocate` is present) |
 | `end` | `hold` \| `rtl` \| `land` \| `repeat` | yes | what the **supervisor** does on completion; `repeat` is sensor missions only (Appendix G) |
@@ -316,12 +317,30 @@ Template rules: `gen` xor `steps`; `allocate.policy` is `partition`;
 expressions, the literal `op.area`, a `"@name"` `polygon` place or an
 inline polygon array (DE-0001 — a place ref resolves to its plain points
 before compile); `precheck`/`gen.params`/
-`each_point.actions[].with`/`allocate.*` are the whitelisted expression
-fields (§1). An action whose `approval` ≠ `auto` must anchor on a hold
-item — for templates only `deliver`'s generated `drop_hold` qualifies,
-and `hover_s ≥ params.approval_timeout_s`. Sensor missions never carry
+`each_point.actions[].with`/`each_point.actions[].precheck`/`allocate.*`
+are the whitelisted expression fields (§1). An action whose `approval` ≠
+`auto` must anchor on a hold item — for templates only `deliver`'s
+generated `drop_hold` qualifies, and `hover_s ≥
+params.approval_timeout_s`. Sensor missions never carry
 `gen`/`allocate`/`each_point` ("sensor missions generate no geometry")
 and may not run `payload.*` actions (B1 — no hold anchor).
+
+**Action prechecks (MP-0519).** An `each_point` action may carry
+`precheck: ["${…}", …]`; static step actions may not. Unlike mission
+`precheck`, these expressions are **not** evaluated at template
+activation. The compiler copies them verbatim onto each generated action
+row (`de.package/2.7`), and the vehicle supervisor evaluates them in
+order when the anchor fires against the live dispatch context — the
+activation's `event`, its current `target`, the live `self` snapshot and
+`op` (`alloc` is instantiation-only and is rejected here). Every entry
+must be boolean `true`; `false`, a non-boolean value, an expression
+error or malformed row data refuses **only that action** and never
+dispatches it. An approval-gated action is checked once at the anchor
+before its approval request and again immediately before dispatch after
+the grant — operator approval is permission, not a frozen fact snapshot.
+Each decision journals `ACTION_ALLOW` or `ACTION_REFUSED` with the action,
+row, activation cause event id/source, stage (`anchor`/`grant`) and the
+evaluated evidence values.
 
 ### Operation-level additions (P4B-01/07/08/09)
 
@@ -1405,13 +1424,15 @@ the `end` rule, the `peer_lost` handler, or a reference to a fleet-produced
 | has `fleet.event_target_classes` | `de.package/2.4` |
 | a sensor mission has a `perceive` step | `de.package/2.5` |
 | a sensor mission has a `track` step | `de.package/2.6` |
+| a generated action has `precheck` | `de.package/2.7` |
 
 `2.2` **iff** `fleet` exists — sensor + fleet is still `2.2`, never a new
 version. `2.3` adds generated-mission templates, `2.4` adds the B4-02
 accepted-label map, `2.5` adds the sensor `perceive` step (MP-0215) and
-`2.6` adds the sensor `track` step (MP-0217) — each bumps only when the
-feature is present, and an old de_comm's exact-match check rejects a
-newer schema rather than half-running an op it cannot read.
+`2.6` adds the sensor `track` step (MP-0217) and `2.7` adds
+dispatch-time prechecks on generated actions (MP-0519) — each bumps only
+when the feature is present, and an old de_comm's exact-match check
+rejects a newer schema rather than half-running an op it cannot read.
 
 ### Manifest rows for conditions
 

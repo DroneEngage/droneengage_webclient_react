@@ -470,6 +470,9 @@ export function fn_instantiate(p_mission: string, p_template: PackageTemplate,
                 row.with = w;
             }
             if (a.approval !== undefined) row.approval = a.approval;
+            // MP-0519 — dispatch-time guards ride the row verbatim; the
+            // vehicle supervisor evaluates them when the anchor fires.
+            if (a.precheck !== undefined) row.precheck = [...a.precheck];
             rows.push(row);
         }
     }

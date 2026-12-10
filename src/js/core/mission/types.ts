@@ -283,6 +283,13 @@ export interface StepAction {
      * hold such as deliver's drop_hold).
      */
     approval?: Approval;
+    /**
+     * MP-0519 — boolean `${…}` guards on template `each_point` actions.
+     * The supervisor re-evaluates them at dispatch time; a false/error
+     * result refuses the action and never dispatches it. The validator
+     * rejects this field on static step actions.
+     */
+    precheck?: string[];
 }
 
 /**
@@ -1163,9 +1170,11 @@ export interface Package {
      *                    (MP-0215); bumps only when one exists.
      * 'de.package/2.6' — a sensor mission carries a 'track' step
      *                    (MP-0217); bumps only when one exists.
+     * 'de.package/2.7' — a generated action carries dispatch-time
+     *                    prechecks (MP-0519); bumps only when one exists.
      */
     schema: 'de.package/2' | 'de.package/2.1' | 'de.package/2.2' | 'de.package/2.3' |
-            'de.package/2.4' | 'de.package/2.5' | 'de.package/2.6';
+            'de.package/2.4' | 'de.package/2.5' | 'de.package/2.6' | 'de.package/2.7';
     op: string;
     /**
      * P4A-02 — "sha256:" + canonical JSON of the whole operation document
