@@ -1,9 +1,11 @@
 import React from 'react';
 import Draggable from 'react-draggable';
 import * as js_session from '../../js/state/session.js';
+import { js_localStorage } from '../../js/state/js_localStorage.js';
+import { fn_do_modal_confirmation } from '../../js/app/js_main.js';
 import { subscribeUnitField } from '../../js/store/unitStore.js';
 import ClssDialogBase from '../dialogs/jsc_dialog_base.jsx';
-import { fn_findCaptureNs, fn_captureRoutes } from '../../js/helpers/js_capture_routes.js';
+import { fn_findCaptureNs, fn_captureRoutes, fn_trackerChannel } from '../../js/helpers/js_capture_routes.js';
 
 /** de_capture stream-quality and camera-mode dialog. Values render only from published state. */
 export default class ClssCaptureQualityDialog extends ClssDialogBase {
@@ -67,20 +69,45 @@ export default class ClssCaptureQualityDialog extends ClssDialogBase {
             this.props.p_unit, 'stream', width, height, fps, 0);
     }
 
-    fn_setTrackerRate() {
-        const rate = Number(this.state.trk_rate || 0);
+    /**
+     * The trk channel's configured lower rate limit; 0 when the unit
+     * publishes no lim block.
+     */
+    fn_trkMinRate(trk) {
+        return Number(trk?.lim?.min_r || 0);
+    }
+
+    /**
+     * The rate the select shows and Set sends: the user's pick when it is
+     * a legal value, else the lowest legal option. Never below lim.min_r.
+     */
+    fn_trkRateChoice(trk) {
+        const minRate = this.fn_trkMinRate(trk);
+        const picked = Number(this.state.trk_rate || 0);
+        if (picked >= minRate && picked > 0) return picked;
+        const lowest = [5, 10, 15, 20, 30].filter((rate) => rate >= minRate)[0];
+        return lowest ?? (minRate > 0 ? minRate : picked);
+    }
+
+    fn_setTrackerRate(channel, trk) {
+        const rate = this.fn_trkRateChoice(trk);
         if (rate <= 0) return;
         js_session.fn_getAndruavFacade().API_CAPTURE_setChannelProfile(
-            this.props.p_unit, 'trk', 0, 0, rate, 0);
+            this.props.p_unit, channel, 0, 0, rate, 0);
     }
 
     fn_setCameraMode(cam) {
         if (!cam) return;
-        const text = 'This restarts the camera and reconnects its video consumers. Continue?';
-        if (!window.confirm(text)) return;
-        js_session.fn_getAndruavFacade().API_CAPTURE_setCameraMode(
-            this.props.p_unit, cam,
-            Number(this.state.mode_w), Number(this.state.mode_h), Number(this.state.mode_r));
+        const unit = this.props.p_unit;
+        const width = Number(this.state.mode_w);
+        const height = Number(this.state.mode_h);
+        const fps = Number(this.state.mode_r);
+        fn_do_modal_confirmation('Native camera mode',
+            'This restarts the camera. Every consumer of the camera reconnects. Continue?',
+            (approved) => {
+                if (approved !== true) return;
+                js_session.fn_getAndruavFacade().API_CAPTURE_setCameraMode(unit, cam, width, height, fps);
+            });
     }
 
     fn_renderBody() {
@@ -88,14 +115,18 @@ export default class ClssCaptureQualityDialog extends ClssDialogBase {
         const ns = fn_findCaptureNs(unit);
         const routes = fn_captureRoutes(unit, ns);
         const stream = routes.stream || {};
-        const trk = routes.trk || {};
+        const trkChannel = fn_trackerChannel(routes);
+        const trk = (trkChannel !== null ? routes[trkChannel] : null) || {};
         const result = unit?.m_Capture?.m_last_result;
-        const minRate = Number(trk.lim?.min_r || 0);
+        const minRate = this.fn_trkMinRate(trk);
         const rateOptions = [5, 10, 15, 20, 30].filter((rate) => rate >= minRate);
-        if (!rateOptions.includes(Number(this.state.trk_rate))) {
-            rateOptions.push(Number(this.state.trk_rate));
+        const pickedRate = Number(this.state.trk_rate || 0);
+        if (pickedRate >= minRate && pickedRate > 0 && !rateOptions.includes(pickedRate)) {
+            rateOptions.push(pickedRate);
             rateOptions.sort((a, b) => a - b);
         }
+        if (rateOptions.length === 0 && minRate > 0) rateOptions.push(minRate);
+        const trkRate = this.fn_trkRateChoice(trk);
         return (
             <div>
                 <div className="mb-2">
@@ -112,15 +143,16 @@ export default class ClssCaptureQualityDialog extends ClssDialogBase {
                     <div className="fw-bold">Tracker / AI rate</div>
                     <div className="d-flex gap-1 mt-1">
                         <select className="form-select form-select-sm bg-dark text-light"
-                            value={this.state.trk_rate}
+                            value={trkRate}
                             onChange={(e) => this.setState({ trk_rate: Number(e.target.value) })}>
                             {rateOptions.map((rate) => <option key={rate} value={rate}>{rate} fps</option>)}
                         </select>
-                        <button className="btn btn-sm btn-outline-light" onClick={() => this.fn_setTrackerRate()}>Set</button>
+                        <button className="btn btn-sm btn-outline-light" onClick={() => this.fn_setTrackerRate(trkChannel ?? 'trk', trk)}>Set</button>
                     </div>
                     <div className="text-muted mt-1">requested: {this.fn_profileText(trk.req)}; served: {this.fn_profileText(trk.srv)}</div>
                     {minRate > 0 && <div className="text-warning">minimum: {minRate} fps</div>}
                 </div>
+                {js_localStorage.fn_getAdvancedOptionsEnabled() === true && (
                 <div className="mb-1 border-top border-secondary pt-2">
                     <div className="fw-bold">Advanced native camera mode</div>
                     <div className="text-warning">Camera restart. Video consumers reconnect.</div>
@@ -130,7 +162,7 @@ export default class ClssCaptureQualityDialog extends ClssDialogBase {
                         <input className="form-control form-control-sm bg-dark text-light" type="number" value={this.state.mode_r} onChange={(e) => this.setState({ mode_r: e.target.value })} placeholder="fps" />
                     </div>
                     <button className="btn btn-sm btn-outline-warning mt-1" onClick={() => this.fn_setCameraMode(stream.cam)}>Restart camera</button>
-                </div>
+                </div>)}
                 {result && result.ok === false && <div className="text-danger mt-2">{result.err || 'capture action failed'}</div>}
             </div>
         );
