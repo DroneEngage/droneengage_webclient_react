@@ -25,6 +25,17 @@ export let CONST_TEST_MODE_PORT = '19408';
 export let CONST_TEST_MODE_ENABLE_LOG = true;
 export let CONST_TITLE = 'Drone Engage';
 
+// Deep-link transport override, set by the ?authserver= / ?server= URL
+// params when they carry an explicit scheme (e.g. ?authserver=https://host).
+// 'https' forces TLS (login over https, websocket over wss), 'http' forces
+// plain, null keeps the page-following behaviour. Needed because real
+// servers are TLS-only while a dev page can run on plain http.
+export let CONST_DEEP_LINK_PROTOCOL = null;
+
+export function fn_setDeepLinkProtocol(p_protocol) {
+    CONST_DEEP_LINK_PROTOCOL = (p_protocol === 'https' || p_protocol === 'http') ? p_protocol : null;
+}
+
 export let CONST_WEBCONNECTOR_CONFIG = {
     ENABLED: true,
     AUTH_PORT: 9211,

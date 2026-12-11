@@ -120,6 +120,10 @@ class ClssLoginControl extends React.Component {
     //   ?server=host[:port]      -> skip the HTTP login; connect straight to
     //                               the comm server (local_server_enabled /
     //                               fake server accept a bare de_auth frame)
+    // An explicit scheme (?authserver=https://host) forces that transport
+    // for the login and the websocket regardless of the page protocol —
+    // needed for TLS-only servers (airgap) reached from a plain-http dev
+    // page. Without a scheme the transport follows the page as before.
     // Either implies the WebConnector plugin is not part of this session.
     if (queryParams.authserver !== undefined || queryParams.server !== undefined) {
       const fn_hostPort = (v) => {
@@ -127,6 +131,13 @@ class ClssLoginControl extends React.Component {
         const i = s.lastIndexOf(':');
         return i > 0 ? [s.slice(0, i), s.slice(i + 1)] : [s, null];
       };
+      const fn_scheme = (v) => {
+        const m = String(v).match(/^([a-zA-Z]+):\/\//);
+        return m ? m[1].toLowerCase() : null;
+      };
+      const v_scheme = (queryParams.authserver !== undefined ? fn_scheme(queryParams.authserver) : null)
+        || (queryParams.server !== undefined ? fn_scheme(queryParams.server) : null);
+      if (v_scheme) js_siteConfig.fn_setDeepLinkProtocol(v_scheme);
       js_localStorage.fn_setWebConnectorEnabled(false);
       if (this.chkUsePluginRef.current) this.chkUsePluginRef.current.checked = false;
       this.setState({ use_plugin: false });

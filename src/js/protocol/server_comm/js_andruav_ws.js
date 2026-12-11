@@ -624,7 +624,12 @@ class CAndruavClientWS {
                 const port = this.m_server_port;
                 url = wsProtocol + '://' + this.m_server_ip + ':' + port + '?f=' + this.server_AuthKey + '&s=' + this.partyID + '&at=g' + pluginApiKeyQS;
             } else {
-                if (window.location.protocol === 'https:') {
+                // The deep-link override (?authserver=https://host) forces the
+                // transport for TLS-only servers reached from a plain-http page.
+                const v_secure = js_siteConfig.CONST_DEEP_LINK_PROTOCOL
+                    ? js_siteConfig.CONST_DEEP_LINK_PROTOCOL === 'https'
+                    : window.location.protocol === 'https:';
+                if (v_secure) {
                     // f: CONST_CS_LOGIN_TEMP_KEY
                     // g: CONST_CS_SERVER_PUBLIC_HOST
                     // s: SID

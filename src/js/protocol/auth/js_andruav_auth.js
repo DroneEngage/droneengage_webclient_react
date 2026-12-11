@@ -396,7 +396,8 @@ class CAndruavAuth {
      * @returns {string} The constructed URL.
      */
     #getBaseUrl(path) {
-        const protocol = window.location.protocol === 'https:' ? 'https' : 'http';
+        const protocol = js_siteConfig.CONST_DEEP_LINK_PROTOCOL
+            || (window.location.protocol === 'https:' ? 'https' : 'http');
         if (protocol === 'http' && window.location.hostname !== 'localhost') {
             console.warn('Using HTTP in production—switch to HTTPS for security');
         }
@@ -406,7 +407,8 @@ class CAndruavAuth {
 
     #getHealthURL()
     {
-        const protocol = window.location.protocol === 'https:' ? 'https' : 'http';
+        const protocol = js_siteConfig.CONST_DEEP_LINK_PROTOCOL
+            || (window.location.protocol === 'https:' ? 'https' : 'http');
         if (protocol === 'http' && window.location.hostname !== 'localhost') {
             console.warn('Using HTTP in production—switch to HTTPS for security');
         }
