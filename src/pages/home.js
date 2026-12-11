@@ -283,7 +283,7 @@ const Home = () => {
               </div>
               <div id="andruavUnitGlobals"></div>
               <ClssAndruavUnitGCSList />
-              <ClssMeshTreeView />
+              {CONST_FEATURE.DISABLE_SERVER_COMM_MESH_UI !== true && <ClssMeshTreeView />}
               <ClssAndruavUnitList
                 tab_planning={false}
                 tab_main={true}

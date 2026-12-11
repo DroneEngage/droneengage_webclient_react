@@ -1,6 +1,7 @@
 import { EVENTS as js_event } from '../../../events/js_eventList.js';
 import { js_eventEmitter } from '../../../events/js_eventEmitter.js';
 import * as js_andruavMessages from '../../messages/js_andruavMessages.js';
+import { CONST_FEATURE, fn_applyRuntimeConfig } from '../../../config/js_siteConfig.js';
 import { AndruavClientWS } from '../js_andruav_ws.js';
 
 jest.mock('../../../app/js_main.js', () => ({
@@ -44,13 +45,17 @@ function fn_stateMessage(p_payload) {
     });
 }
 
-describe('AndruavClientWS mesh tree state routing (WC-0086)', () => {
+describe('AndruavClientWS mesh tree state routing (WC-0086/WC-0090)', () => {
     const c_listener = {};
+    const c_default_mesh_ui = CONST_FEATURE.DISABLE_SERVER_COMM_MESH_UI;
     let v_mesh_payloads;
     let v_storage_payloads;
     let v_old_websocket;
+    let v_original_mesh_ui;
 
     beforeEach(() => {
+        v_original_mesh_ui = CONST_FEATURE.DISABLE_SERVER_COMM_MESH_UI;
+        CONST_FEATURE.DISABLE_SERVER_COMM_MESH_UI = false;
         v_mesh_payloads = [];
         v_storage_payloads = [];
         js_eventEmitter.fn_subscribe(js_event.EE_MeshTreeState, c_listener, (p_listener, p_payload) => v_mesh_payloads.push(p_payload));
@@ -69,6 +74,7 @@ describe('AndruavClientWS mesh tree state routing (WC-0086)', () => {
     });
 
     afterEach(() => {
+        CONST_FEATURE.DISABLE_SERVER_COMM_MESH_UI = v_original_mesh_ui;
         js_eventEmitter.fn_unsubscribe(js_event.EE_MeshTreeState, c_listener);
         js_eventEmitter.fn_unsubscribe(js_event.EE_StorageServerState, c_listener);
         AndruavClientWS.fn_destroy();
@@ -77,7 +83,18 @@ describe('AndruavClientWS mesh tree state routing (WC-0086)', () => {
         FakeWebSocket.last = null;
     });
 
-    test('subcommand 2 reaches EE_MeshTreeState with the tree payload', () => {
+    test('the flag defaults true and runtime config overrides it', () => {
+        expect(c_default_mesh_ui).toBe(true);
+
+        CONST_FEATURE.DISABLE_SERVER_COMM_MESH_UI = true;
+        fn_applyRuntimeConfig({ CONST_FEATURE: { DISABLE_SERVER_COMM_MESH_UI: false } });
+        expect(CONST_FEATURE.DISABLE_SERVER_COMM_MESH_UI).toBe(false);
+
+        fn_applyRuntimeConfig({ CONST_FEATURE: { DISABLE_SERVER_COMM_MESH_UI: true } });
+        expect(CONST_FEATURE.DISABLE_SERVER_COMM_MESH_UI).toBe(true);
+    });
+
+    test('subcommand 2 reaches EE_MeshTreeState with the tree payload when the flag is false', () => {
         const c_tree = { server_id: 'RootSrv', level: 0, children: [] };
         FakeWebSocket.last.onmessage({
             data: fn_stateMessage({ sc: 2, v: true, st: 'ok', tree: c_tree }),
@@ -85,6 +102,17 @@ describe('AndruavClientWS mesh tree state routing (WC-0086)', () => {
 
         expect(v_mesh_payloads).toHaveLength(1);
         expect(v_mesh_payloads[0].tree).toEqual(c_tree);
+        expect(v_storage_payloads).toHaveLength(0);
+    });
+
+    test('subcommand 2 is dropped when the flag is true', () => {
+        CONST_FEATURE.DISABLE_SERVER_COMM_MESH_UI = true;
+        const c_tree = { server_id: 'RootSrv', level: 0, children: [] };
+        FakeWebSocket.last.onmessage({
+            data: fn_stateMessage({ sc: 2, v: true, st: 'ok', tree: c_tree }),
+        });
+
+        expect(v_mesh_payloads).toHaveLength(0);
         expect(v_storage_payloads).toHaveLength(0);
     });
 

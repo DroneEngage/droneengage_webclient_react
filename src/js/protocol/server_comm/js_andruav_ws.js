@@ -365,7 +365,9 @@ class CAndruavClientWS {
             }
             if (p_payload !== null && p_payload !== undefined && typeof p_payload === 'object'
                 && p_payload.sc === js_andruavMessages.CONST_TYPE_AndruavSystem_QueryServer_SubCmd_Mesh_Tree) {
-                js_eventEmitter.fn_dispatch(js_event.EE_MeshTreeState, p_payload);
+                if (js_siteConfig.CONST_FEATURE.DISABLE_SERVER_COMM_MESH_UI !== true) {
+                    js_eventEmitter.fn_dispatch(js_event.EE_MeshTreeState, p_payload);
+                }
             } else {
                 js_eventEmitter.fn_dispatch(js_event.EE_StorageServerState, p_payload);
             }

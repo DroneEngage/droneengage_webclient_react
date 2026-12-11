@@ -154,6 +154,7 @@ export let CONST_FEATURE = {
     DISABLE_TELNET: false,
     DISABLE_SENDING_NEWS: false,
     DISABLE_MISSION_PLANNING: false,
+    DISABLE_SERVER_COMM_MESH_UI: true,
 };
 
 /**
