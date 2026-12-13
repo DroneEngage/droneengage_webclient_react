@@ -1,6 +1,6 @@
 {
   "name": "droneengage_webclient",
-  "version": "3.2.35",
+  "version": "3.2.36",
   "build_number": "20261213-01",
   "description": "DroneEngage WebClient GCS Control Station.",
   "author": {

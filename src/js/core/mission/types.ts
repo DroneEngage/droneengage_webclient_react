@@ -275,10 +275,25 @@ export interface AirframeOverride {
 }
 
 /**
- * An `op.params` value: literal constants (ParamValue) plus the reserved
- * `airframe` key holding a role -> AirframeOverride map (P5-05).
+ * MP-0522 — one named polygon surface: a ring of [lat,lng] points under
+ * the op.area vertex rules (3..200 points, convex, at most 20 km
+ * across — geoContains is a convex-ring test).
  */
-export type OpParamValue = ParamValue | Record<string, AirframeOverride>;
+export type OpSurfacePolygon = [number, number][];
+
+/**
+ * MP-0522 — `op.params.surfaces`: surface name -> polygon. Transported
+ * verbatim into the package and exposed to expressions as
+ * self.world.surfaces.<name> for surface_contains(name, point).
+ */
+export type OpSurfaceMap = Record<string, OpSurfacePolygon>;
+
+/**
+ * An `op.params` value: literal constants (ParamValue) plus the reserved
+ * `airframe` key holding a role -> AirframeOverride map (P5-05) and the
+ * reserved `surfaces` key holding a name -> polygon map (MP-0522).
+ */
+export type OpParamValue = ParamValue | Record<string, AirframeOverride> | OpSurfaceMap;
 
 export interface StepAction {
     on: ActionOn;
@@ -797,8 +812,9 @@ export interface Operation {
     comment?: string;
     /**
      * Literal operation params. Typed keys: `airframe` (P5-05 override
-     * map — a {role: AirframeOverride} object) and `allow_auto_physical`
-     * (P5-03 SAF-020 opt-out boolean).
+     * map — a {role: AirframeOverride} object), `allow_auto_physical`
+     * (P5-03 SAF-020 opt-out boolean) and `surfaces` (MP-0522 — a
+     * {name: polygon} map that reaches the vehicle world surface table).
      */
     params?: Record<string, OpParamValue>;
     roles?: Record<string, Role>;

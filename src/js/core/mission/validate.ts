@@ -470,8 +470,55 @@ function fn_validateParams(params: unknown, path: string, err: Sink): void {
             fn_validateAirframeOverrides(v, fn_join(path, k), err);
             continue;
         }
+        if (path === 'params' && k === 'surfaces') {
+            // MP-0522 — op-level reserved key: {name: polygon}.
+            fn_validateSurfaces(v, fn_join(path, k), err);
+            continue;
+        }
         if (!(fn_isNum(v) || typeof v === 'string' || typeof v === 'boolean')) {
             err(fn_join(path, k), `param '${k}' must be a number, string or boolean literal`);
+        }
+    }
+}
+
+/**
+ * MP-0522 — validate `op.params.surfaces` (op-level only): an object
+ * {name: polygon} of named polygon surfaces. Each polygon follows the
+ * op.area vertex rules (3..200 [lat,lng] points, convex, at most 20 km
+ * across) — geoContains is a convex-ring test, so a concave or oversized
+ * ring would silently mis-answer on the vehicle. The map rides the
+ * package verbatim and lands in self.world.surfaces for
+ * surface_contains(name, point).
+ */
+function fn_validateSurfaces(v: unknown, path: string, err: Sink): void {
+    if (!fn_isObject(v)) {
+        err(path, 'params.surfaces must be an object {name: polygon}');
+        return;
+    }
+    for (const name of Object.keys(v)) {
+        const spath = fn_join(path, name);
+        if (!RE_ID.test(name)) {
+            err(spath, `surface name '${name}' must match ${RE_ID.source}`);
+            continue;
+        }
+        const poly = v[name];
+        if (!Array.isArray(poly) || poly.length < 3 || poly.length > 200) {
+            err(spath, `surface '${name}' must be a polygon of 3..200 [lat,lng] points`);
+            continue;
+        }
+        let ptsOk = true;
+        for (let i = 0; i < poly.length; ++i) {
+            if (!fn_isLatLngPt(poly[i])) {
+                err(`${spath}[${i}]`, 'a surface point must be [lat,lng] in range');
+                ptsOk = false;
+            }
+        }
+        if (!ptsOk) continue;
+        const ring = poly as LatLng[];
+        if (!fn_isConvex(ring)) {
+            err(spath, `surface '${name}' must be a convex polygon — surface_contains uses a convex-ring test`);
+        } else if (fn_spanM(fn_polyToEnu(ring).pts) > GEO_MAX_REGION_M) {
+            err(spath, `surface '${name}' must be at most 20 km across`);
         }
     }
 }
@@ -2956,6 +3003,29 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
     // template may carry approval:'auto' (the supervisor gates the launch
     // on the template's prechecks and journals the decision).
     const allowAutoPhysical = fn_isObject(doc.params) && doc.params.allow_auto_physical === true;
+
+    // MP-0522 — op.params rides the package only on de.package/2.3+
+    // (a template op): surfaces declared on an op with no gen mission
+    // never ship, so surface_contains would always answer null.
+    if (fn_isObject(doc.params) && fn_isObject(doc.params.surfaces)) {
+        let hasTemplate = false;
+        if (fn_isObject(doc.missions)) {
+            for (const lib of Object.values(doc.missions)) {
+                if (!fn_isObject(lib)) continue;
+                for (const m of Object.values(lib)) {
+                    if (fn_isObject(m) && m.gen !== undefined) {
+                        hasTemplate = true;
+                        break;
+                    }
+                }
+                if (hasTemplate) break;
+            }
+        }
+        if (!hasTemplate) {
+            warn('params.surfaces',
+                'params.surfaces is declared but no mission is a template (gen) — surfaces only reach the package on de.package/2.3+, so surface_contains will find nothing');
+        }
+    }
 
     // Declared events — collected before missions so steps can reference them.
     const declared = new Set<string>();

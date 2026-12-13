@@ -562,3 +562,25 @@ describe('MP-0499 — on_busy on a template mission', () => {
         }
     });
 });
+
+describe('MP-0522 — op.params.surfaces transport', () => {
+    const LAND = [[30.04, 31.04], [30.04, 31.041], [30.041, 31.041], [30.041, 31.04]];
+
+    it('validates a named polygon surface on a template op without the no-template warning', () => {
+        const res = fn_scan(fn_op((d) => {
+            d.params.surfaces = { island_land: LAND };
+        }));
+        expect(res.errors).toEqual([]);
+        expect(res.warnings.filter((w) => w.path === 'params.surfaces')).toEqual([]);
+    });
+
+    it('carries the named polygon surface unchanged into the package params', () => {
+        const res = compileOperation(fn_op((d) => {
+            d.params.surfaces = { island_land: LAND };
+        }), BINDING);
+        expect(res.errors).toEqual([]);
+        const pkg = res.package as Package;
+        expect(pkg.schema).toBe('de.package/2.3');
+        expect(pkg.params?.surfaces).toEqual({ island_land: LAND });
+    });
+});

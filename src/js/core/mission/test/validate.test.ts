@@ -724,6 +724,63 @@ describe('positions, radius and params', () => {
     });
 });
 
+describe('MP-0522 — op.params.surfaces named polygons', () => {
+    const LAND = [[30, 31], [30, 31.001], [30.001, 31.001], [30.001, 31]];
+
+    it('accepts a named polygon surface', () => {
+        const op = clone(TINY);
+        op.params = { surfaces: { island_land: LAND } };
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+        // TINY has no gen mission — params never reach a package, so
+        // the surfaces warning fires
+        expectWarnAt(res, 'params.surfaces');
+    });
+
+    it('rejects a surfaces value that is not an object', () => {
+        const op = clone(TINY);
+        op.params = { surfaces: LAND };
+        expectErrAt(validateOperation(op), 'params.surfaces');
+    });
+
+    it('rejects a malformed surface name', () => {
+        const op = clone(TINY);
+        op.params = { surfaces: { 'bad name': LAND } };
+        expectErrAt(validateOperation(op), 'params.surfaces.bad name');
+    });
+
+    it('rejects a polygon with fewer than 3 points', () => {
+        const op = clone(TINY);
+        op.params = { surfaces: { s: [[30, 31], [30, 31.001]] } };
+        expectErrAt(validateOperation(op), 'params.surfaces.s');
+    });
+
+    it('rejects a polygon with a malformed point', () => {
+        const op = clone(TINY);
+        op.params = { surfaces: { s: [[30, 31], [30, 31.001], [30.001, 200]] } };
+        expectErrAt(validateOperation(op), 'params.surfaces.s[2]');
+    });
+
+    it('rejects a concave polygon — surface_contains uses a convex-ring test', () => {
+        const op = clone(TINY);
+        // dart/arrowhead ring — concave at the inner vertex
+        op.params = { surfaces: { s: [[30, 31], [30, 31.004], [30.002, 31.002], [30.004, 31.004], [30.004, 31]] } };
+        expectErrAt(validateOperation(op), 'params.surfaces.s');
+    });
+
+    it('rejects a polygon over 20 km across', () => {
+        const op = clone(TINY);
+        op.params = { surfaces: { s: [[30, 31], [30, 31.2], [30.2, 31.2], [30.2, 31]] } };
+        expectErrAt(validateOperation(op), 'params.surfaces.s');
+    });
+
+    it('keeps surfaces op-level — a mission params object still rejects it', () => {
+        const op = clone(TINY);
+        m1(op).params = { surfaces: { s: LAND } };
+        expectErrAt(validateOperation(op), 'missions.r.m1.params.surfaces');
+    });
+});
+
 describe('types.ts stays in sync with the schema', () => {
     // Each list is typed with the types.ts union: a value missing from the
     // union fails `npm run typecheck`; a value missing from the list fails
