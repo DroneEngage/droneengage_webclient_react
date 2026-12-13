@@ -724,6 +724,8 @@
     "reqDutyAck": "reconnaître une hypothèse",
     "libFleetFit": "convient à votre flotte",
     "libFleetMiss": "ne convient pas à votre flotte",
+    "libFleetTitle": "Profils de la flotte",
+    "libFleetTip": "endurance par unité — les champs vides utilisent les valeurs de la classe",
     "aiImportReqTitle": "paquet de mission '{{name}}' — besoins avant import",
     "aiImportReqFit": "convient à votre flotte",
     "aiImportReqMiss": "manquant : {{what}}",

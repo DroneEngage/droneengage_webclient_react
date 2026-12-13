@@ -724,6 +724,8 @@
     "reqDutyAck": "acknowledge an assumption",
     "libFleetFit": "fits your fleet",
     "libFleetMiss": "doesn't fit your fleet",
+    "libFleetTitle": "Fleet airframes",
+    "libFleetTip": "per-unit endurance numbers — empty fields fall back to the class defaults",
     "aiImportReqTitle": "mission package '{{name}}' — requirements before import",
     "aiImportReqFit": "fits your fleet",
     "aiImportReqMiss": "missing: {{what}}",

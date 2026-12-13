@@ -724,6 +724,8 @@
     "reqDutyAck": "reconocer una suposición",
     "libFleetFit": "encaja en su flota",
     "libFleetMiss": "no encaja en su flota",
+    "libFleetTitle": "Perfil de la flota",
+    "libFleetTip": "valores de autonomía por unidad — los campos vacíos usan los valores de la clase",
     "aiImportReqTitle": "paquete de misión '{{name}}' — requisitos antes de importar",
     "aiImportReqFit": "encaja en su flota",
     "aiImportReqMiss": "falta: {{what}}",

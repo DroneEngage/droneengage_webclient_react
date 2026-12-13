@@ -724,6 +724,8 @@
     "reqDutyAck": "الإقرار بافتراض",
     "libFleetFit": "يناسب أسطولك",
     "libFleetMiss": "لا يناسب أسطولك",
+    "libFleetTitle": "ملامح طيران الأسطول",
+    "libFleetTip": "أرقام التحمل لكل وحدة — الحقول الفارغة ترجع إلى قيم الفئة الافتراضية",
     "aiImportReqTitle": "حزمة مهمة '{{name}}' — المتطلبات قبل الاستيراد",
     "aiImportReqFit": "يناسب أسطولك",
     "aiImportReqMiss": "ناقص: {{what}}",
