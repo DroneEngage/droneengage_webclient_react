@@ -82,6 +82,25 @@ export interface VerifyCtx {
      * reports "not checked: no dynamic" through the needs mechanism.
      */
     dynamic?: DynCheckOpts;
+    /**
+     * MP-0507 — the wind condition the endurance estimates fly in. A
+     * deploy-time input, NOT part of the operation (the op hash does
+     * not change). Absent = still air: every estimate is identical to
+     * before. JSON-able — it crosses the Worker boundary.
+     */
+    wind?: WindModel;
+}
+
+/**
+ * MP-0507 — wind for the endurance/timing estimates (ESTIMATES.md
+ * "Wind"). `speed_mps` > 0 turns the model on; `from_deg` is the
+ * meteorological direction the wind blows FROM, degrees clockwise
+ * from north. Absent `from_deg` = worst case: a full headwind on
+ * every leg.
+ */
+export interface WindModel {
+    speed_mps: number;
+    from_deg?: number;
 }
 
 /**

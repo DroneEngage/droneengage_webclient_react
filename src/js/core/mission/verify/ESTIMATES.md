@@ -83,6 +83,46 @@ The result also carries `steps` (step id → arrival on all clocks),
 starts). No `home` in `opts` → rtl/farthest legs count 0 plus an
 assumption.
 
+## Wind — `ctx.wind` / `opts.wind` (MP-0507)
+
+Wind is a **deploy-time condition**, not part of the operation — it
+rides `VerifyCtx.wind` (`{ speed_mps, from_deg? }`, JSON-able across
+the Worker boundary) and never touches the op or its hash. Absent or
+`speed_mps <= 0` = still air: every figure is identical to before.
+
+`from_deg` is the meteorological direction the wind blows **FROM**,
+degrees clockwise from north. For each horizontal leg the estimator
+solves the wind triangle at the leg's airspeed `v` (the in-force
+`set.speed`, else `cruise_mps`; `max_mps` on the `t_min` clock;
+`cruise_mps` on rtl/transfer/home legs):
+
+- leg bearing `β` = `fn_bearing(from, to)`; the wind blows TOWARD
+  `from_deg + 180`;
+- along-track wind `w∥ = w·cos(to − β)`, cross-track `w⟂ = w·sin(to − β)`;
+- ground speed `g = w∥ + √(v² − w⟂²)` — the vehicle crabs into the
+  crosswind and keeps `v` through the air.
+
+**Worst case — no `from_deg`:** every leg takes a full headwind,
+`g = v − w`.
+
+**No headway:** `g <= 0` or no real solution (`w⟂ > v`) → the leg is
+unflyable. Its time is counted at a token 0.1 m/s (the estimate stays
+finite and huge) and `wind_blocked` is set — **END-005** reports one
+error per role/unit. In the worst-case rule that is exactly
+`wind >= airspeed`; with a direction it is only the legs the triangle
+actually leaves standing still (a strong tailwind still flies).
+
+Applied to: `nav`/`gate`/`branch` approach legs, `land` legs, authored
+`nav.rtl`, the end contingency's way home, the role-level transfer
+legs and the farthest-point RTL (`fn_homeLeg`). NOT applied to
+loiter-turn circles (a turn pattern has no single bearing) or to
+vertical time. TIM-* rules do not see wind — they read the same
+`fn_estimateMission` clocks without `opts.wind`.
+
+END-001..END-004 all compare the wind-adjusted times; every finding's
+`assumptions` names the wind (speed + direction, or the worst-case
+rule).
+
 ## Role endurance — `END-*` (`needs: ['fleet']` for homes)
 
 Per (role, bound unit); unbound roles are estimated role-level with the
@@ -110,7 +150,9 @@ Rules: END-001 error `cost_nom > available`; END-002 warning
 (`op.params.battery_low_pct`, else the de_comm default
 `sv_battery_low_pct` = 25) `< ret_farthest_s / endurance_s × 100` —
 checked only when `handlers.battery_low` is declared; END-004 info — the
-estimates table per role/unit.
+estimates table per role/unit; END-005 error — `ctx.wind` leaves a
+planned leg with no headway (see "Wind" above; silent when no wind is
+given).
 
 ## Timing — `TIM-*`
 
@@ -137,7 +179,6 @@ start.
 
 ## What is ignored
 
-- **Wind** — no wind model (Phase 7). Distances are ground distances.
 - **Payload mass** — endurance is the no-payload figure; a `payload.*`
   mission is optimistic by its payload's share.
 - **Temperature and battery ageing** — `endurance_s` is a nameplate

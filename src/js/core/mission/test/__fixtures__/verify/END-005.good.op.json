@@ -1,0 +1,20 @@
+{
+    "_note": "MP-0507 — END-005 GOOD: the same plan under a 3 m/s wind — every leg keeps headway (5 - 3 = 2 m/s), no END-005.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "end005_good",
+    "roles": { "solo": { "count": 1, "vehicle": "copter" } },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    { "id": "t", "nav": "takeoff", "pos": [30.0, 31.0], "alt": 30 },
+                    { "id": "w", "nav": "wp", "pos": [30.001, 31.0, 50] },
+                    { "id": "r", "nav": "rtl" }
+                ]
+            }
+        }
+    }
+}

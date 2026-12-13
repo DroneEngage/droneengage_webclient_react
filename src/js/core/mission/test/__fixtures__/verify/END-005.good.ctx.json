@@ -1,0 +1,6 @@
+{
+    "_note": "MP-0507 — END-005 GOOD ctx: 3 m/s wind, no direction — every leg keeps 2 m/s of headway.",
+    "binding": { "solo": ["u1"] },
+    "fleet": { "u1": { "cls": "copter", "home": [30.0, 31.0, 0] } },
+    "wind": { "speed_mps": 3 }
+}

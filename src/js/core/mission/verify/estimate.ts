@@ -33,7 +33,7 @@
  */
 
 import { compileOperation } from '../compile';
-import { fn_dist } from '../geo/geoCore';
+import { fn_dist, fn_bearing } from '../geo/geoCore';
 import {
     MAV_CMD_NAV_LOITER_TIME,
     MAV_CMD_NAV_LOITER_TURNS,
@@ -50,7 +50,7 @@ import type {
     AirframeOverride, ManifestRow, MissionSegment, Operation, Package, Pos,
     VehicleClass,
 } from '../types';
-import type { Airframe, VerifyCtx } from './types';
+import type { Airframe, VerifyCtx, WindModel } from './types';
 
 /* ------------------------------------------------------------------ *
  *  Airframe profiles (defaults — ESTIMATES.md)                         *
@@ -89,7 +89,8 @@ export function fn_defaultAirframe(p_cls: VehicleClass): Airframe {
  * `spd`, P4A-10). `p_cls` is the compiled vehicle class.
  */
 export function fn_airframeFor(p_op: Operation, p_role: string, p_unit: string | undefined,
-    p_cls: VehicleClass, p_ctx: VerifyCtx): { af: Airframe; source: string } {
+    p_cls: VehicleClass, p_ctx: VerifyCtx):
+    { af: Airframe; source: string; kind: 'unit' | 'op' | 'class' } {
     const unitAf = p_unit !== undefined ? p_ctx.airframes?.[p_unit] : undefined;
     const base = fn_defaultAirframe(unitAf?.cls ?? p_cls);
     const airKey = p_op.params?.airframe;
@@ -98,10 +99,12 @@ export function fn_airframeFor(p_op: Operation, p_role: string, p_unit: string |
             ? (airKey as Record<string, AirframeOverride>)[p_role] : undefined;
     const merged: Airframe = { ...base, ...(opAf ?? {}), ...(unitAf ?? {}) };
     if (p_cls !== 'static') merged.cls = unitAf?.cls ?? p_cls;
-    const source = unitAf !== undefined ? `unit ${p_unit} profile`
-        : opAf !== undefined ? 'op.params.airframe override'
+    const kind = unitAf !== undefined ? 'unit'
+        : opAf !== undefined ? 'op' : 'class';
+    const source = kind === 'unit' ? `unit ${p_unit} profile`
+        : kind === 'op' ? 'op.params.airframe override'
         : `${p_cls} defaults`;
-    return { af: merged, source };
+    return { af: merged, source, kind };
 }
 
 /**
@@ -155,6 +158,11 @@ export interface EstimateOpts {
     startSpeed_mps?: number;
     /** first seq to walk (fn_estimateRemaining); default = segment.start. */
     fromSeq?: number;
+    /**
+     * MP-0507 — wind condition (VerifyCtx.wind); absent = still air and
+     * every figure is identical to before. See ESTIMATES.md "Wind".
+     */
+    wind?: WindModel;
 }
 
 /** One walked FC item's contribution. */
@@ -213,6 +221,12 @@ export interface MissionEstimate {
     ret_m: number;
     ret_s: number;
     ret_cost_s: number;
+    /**
+     * MP-0507 — true when the wind left at least one leg with no
+     * headway (END-005 reports it; the leg's time was counted at a
+     * token 0.1 m/s so the estimate stays finite).
+     */
+    wind_blocked: boolean;
     /** V6 — everything this estimate assumed. */
     assumptions: string[];
 }
@@ -226,14 +240,59 @@ interface WalkPos {
 }
 
 /**
+ * MP-0507 — ground speed along one leg under wind (ESTIMATES.md
+ * "Wind"). `p_legBearingDeg` is the direction of travel (fn_bearing,
+ * degrees clockwise from north); pass undefined for the worst case —
+ * no wind direction given, the whole wind sits on the nose. Returns
+ * the along-track ground speed in m/s, or null when the wind leaves
+ * no headway (END-005 reports the leg; callers count a token 0.1 m/s
+ * so the estimate stays finite).
+ */
+export function fn_windGroundMps(p_airMps: number, p_legBearingDeg: number | undefined,
+    p_wind: WindModel | undefined): number | null {
+    const w = p_wind?.speed_mps;
+    if (w === undefined || !(w > 0) || !(p_airMps > 0)) return p_airMps;
+    if (p_legBearingDeg === undefined
+        || p_wind?.from_deg === undefined || !isFinite(p_wind.from_deg)) {
+        // no direction — worst case: the full wind as a headwind
+        const g = p_airMps - w;
+        return g > 0 ? g : null;
+    }
+    // wind triangle: ground velocity = air velocity + wind; |air| = p_airMps.
+    // the wind blows FROM from_deg, i.e. TOWARD from_deg + 180.
+    const toDeg = (p_wind.from_deg + 180) % 360;
+    const rel = (toDeg - p_legBearingDeg) * Math.PI / 180;
+    const wAlong = w * Math.cos(rel);
+    const wCross = w * Math.sin(rel);
+    const disc = p_airMps * p_airMps - wCross * wCross;
+    if (disc < 0) return null;
+    const g = wAlong + Math.sqrt(disc);
+    return g > 0 ? g : null;
+}
+
+/**
  * Way home at cruise + sink descent: the shared RTL-from-a-point figure
  * (end contingency legs and END-002/003's farthest-point RTL).
+ * MP-0507 — `p_wind` (VerifyCtx.wind) turns the cruise leg into its
+ * wind-triangle ground speed; `wind_blocked` reports a leg with no
+ * headway (counted at a token 0.1 m/s).
  */
 export function fn_homeLeg(p_af: Airframe, p_from: [number, number], p_alt: number,
-    p_home: Pos): { dist_m: number; t_s: number } {
+    p_home: Pos, p_wind?: WindModel): { dist_m: number; t_s: number; wind_blocked?: boolean } {
     const dist = fn_dist([p_from[0], p_from[1]], [p_home[0], p_home[1]]);
     const sink = p_af.sink_mps > 0 ? p_af.sink_mps : 1;
-    return { dist_m: dist, t_s: dist / Math.max(0.1, p_af.cruise_mps) + p_alt / sink };
+    let g = Math.max(0.1, p_af.cruise_mps);
+    let blocked = false;
+    if (p_wind !== undefined && p_wind.speed_mps > 0) {
+        const gw = fn_windGroundMps(g, fn_bearing([p_from[0], p_from[1]], [p_home[0], p_home[1]]), p_wind);
+        if (gw === null) {
+            blocked = true;
+            g = 0.1;
+        } else {
+            g = gw;
+        }
+    }
+    return { dist_m: dist, t_s: dist / g + p_alt / sink, ...(blocked ? { wind_blocked: true } : {}) };
 }
 
 /** manifest rows by seq (1-based) + anchored (at_seq) rows of a segment. */
@@ -264,6 +323,25 @@ export function fn_estimateMission(p_pkg: Package, p_mission: string, p_af: Airf
     if (seg === undefined || !('segment' in seg)) return null;
     const opts = p_opts ?? {};
     const assumptions: string[] = [];
+    const wind = opts.wind;
+    const windOn = wind !== undefined && wind.speed_mps > 0;
+    if (windOn) {
+        assumptions.push(wind.from_deg !== undefined
+            ? `wind ${wind.speed_mps} m/s from ${Math.round(wind.from_deg)}° — legs fly the wind triangle`
+            : `wind ${wind.speed_mps} m/s, no direction — worst case: full headwind on every leg`);
+    }
+    let windBlocked = false;
+    /** MP-0507 — ground speed for a leg of `d` metres; 0.1 m/s when unflyable. */
+    const groundMps = (v: number, from: [number, number] | null,
+        to: [number, number] | null, d: number): number => {
+        if (!windOn || d <= 0 || from === null || to === null) return v;
+        const g = fn_windGroundMps(v, fn_bearing(from, to), wind);
+        if (g === null) {
+            windBlocked = true;
+            return 0.1;
+        }
+        return g;
+    };
     const { bySeq, anchored } = fn_rows(p_pkg, seg);
 
     const home = opts.home;
@@ -325,8 +403,8 @@ export function fn_estimateMission(p_pkg: Package, p_mission: string, p_af: Airf
                 assumptions.push('non-rel altitude frames compared as bare metres (no home/DEM datum)');
             }
         }
-        const tNom = d / speed + tVert;
-        const tMin = d / maxSpd + tVert;
+        const tNom = d / groundMps(speed, cur.pos, to, d) + tVert;
+        const tMin = d / groundMps(maxSpd, cur.pos, to, d) + tVert;
         cumNom += tNom;
         cumMin += tMin;
         cumWorst += tNom;
@@ -379,11 +457,14 @@ export function fn_estimateMission(p_pkg: Package, p_mission: string, p_af: Airf
         let t = 0;
         let d = 0;
         if (home !== undefined && cur.pos !== null) {
-            const h = fn_homeLeg(p_af, cur.pos, cur.alt, home);
+            const h = fn_homeLeg(p_af, cur.pos, cur.alt, home, wind);
             d = h.dist_m;
             t = h.t_s;
+            if (h.wind_blocked === true) windBlocked = true;
         }
-        const tMin = d / maxSpd + (p_af.sink_mps > 0 ? cur.alt / p_af.sink_mps : 0);
+        const tMin = d / groundMps(maxSpd, cur.pos,
+            home !== undefined ? [home[0], home[1]] as [number, number] : null, d)
+            + (p_af.sink_mps > 0 ? cur.alt / p_af.sink_mps : 0);
         if (clocks.nom) cumNom += t;
         if (clocks.min) cumMin += tMin;
         cumWorst += t;
@@ -409,8 +490,8 @@ export function fn_estimateMission(p_pkg: Package, p_mission: string, p_af: Airf
         let d = 0;
         if (to !== null && cur.pos !== null) d = fn_dist([cur.pos[0], cur.pos[1]], [to[0], to[1]]);
         const tVert = p_af.sink_mps > 0 ? cur.alt / p_af.sink_mps : 0;
-        const tNom = d / speed + tVert;
-        const tMin = d / maxSpd + tVert;
+        const tNom = d / groundMps(speed, cur.pos, to, d) + tVert;
+        const tMin = d / groundMps(maxSpd, cur.pos, to, d) + tVert;
         cumNom += tNom;
         cumMin += tMin;
         cumWorst += tNom;
@@ -635,6 +716,7 @@ export function fn_estimateMission(p_pkg: Package, p_mission: string, p_af: Airf
         ret_m,
         ret_s,
         ret_cost_s: ret_cost,
+        wind_blocked: windBlocked,
         assumptions,
     };
 }
@@ -668,5 +750,6 @@ export function fn_estimateRemaining(p_pkg: Package, p_state: RemainingState, p_
         startPos: p_state.pos ?? p_opts?.startPos,
         startSpeed_mps: p_state.speed_mps ?? p_opts?.startSpeed_mps,
         fromSeq: Math.max(1, p_state.seq),
+        wind: p_opts?.wind,
     });
 }

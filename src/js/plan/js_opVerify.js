@@ -70,6 +70,14 @@ class ClssOpVerify {
          * THIS list; the editor renders m_findings.
          */
         this.m_deployFindings = [];
+        /**
+         * MP-0507 — the deploy-time wind condition (VerifyCtx.wind):
+         * { speed_mps, from_deg? } or null = still air. Set by the
+         * Deploy wizard's Verify step; fn_buildCtx carries it into
+         * every verify (it is JSON-able — safe across the Worker
+         * boundary) and it never touches the operation or its hash.
+         */
+        this.m_wind = null;
         js_eventEmitter.fn_subscribe(js_event.EE_operationUpdated, this,
             () => this.fn_schedule());
     }
@@ -91,7 +99,8 @@ class ClssOpVerify {
      * binding from the op store's `deploy` slice — the ONE binding the
      * Flow chips and the Deploy wizard share — each bound unit's
      * capability registry and vehicle class, its reported home and
-     * battery level, its saved-fleet airframe profile (MP-0506), and the op's own fences. Empty maps are left
+     * battery level, its saved-fleet airframe profile (MP-0506), and
+     * the op's own fences. Empty maps are left
      * undefined so a rule that needs them reports "not checked" instead
      * of guessing. p_binding (optional) overrides the store binding.
      */
@@ -157,7 +166,30 @@ class ClssOpVerify {
         if (op !== null && Array.isArray(op.fences) && op.fences.length > 0) {
             ctx.fences = op.fences;
         }
+        if (this.m_wind !== null) ctx.wind = this.m_wind;
         return ctx;
+    }
+
+    /**
+     * MP-0507 — set (or clear, p_wind null) the wind condition the
+     * endurance estimates fly in. Sanitize here so ctx stays
+     * JSON-able: speed_mps must be a positive finite number, from_deg
+     * a finite number wrapped to [0,360) — anything else drops out.
+     */
+    fn_setWind(p_wind) {
+        if (p_wind === null || p_wind === undefined) {
+            this.m_wind = null;
+            return;
+        }
+        const c_speed = Number(p_wind.speed_mps);
+        if (!Number.isFinite(c_speed) || c_speed <= 0) {
+            this.m_wind = null;
+            return;
+        }
+        const c_wind = { speed_mps: c_speed };
+        const c_dir = Number(p_wind.from_deg);
+        if (Number.isFinite(c_dir)) c_wind.from_deg = ((c_dir % 360) + 360) % 360;
+        this.m_wind = c_wind;
     }
 
     /** role -> [party] — the opStore deploy binding (P6-05 single source). */

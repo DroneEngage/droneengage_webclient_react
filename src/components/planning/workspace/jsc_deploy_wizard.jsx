@@ -86,6 +86,11 @@ function fn_T(p_key, p_default, p_opts) {
     return i18n.t(p_key, { ns: 'opDeploy', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
 }
 
+/** MP-0507 — shared 'translation' keys (wind / m/s / dir exist in all locales). */
+function fn_TT(p_key, p_default, p_opts) {
+    return i18n.t(p_key, { ns: 'translation', defaultValue: p_default ?? p_key, ...(p_opts ?? {}) });
+}
+
 /** P4F-06 — fn_summarizeEnvelope's dotted keys -> flat opDeploy keys
  *  (i18next resolves '.' as a nested path). */
 const C_SUM_KEY = {
@@ -174,6 +179,9 @@ export class ClssDeployWizard extends React.Component {
             /** MR-E3 — the requirements page shows until the operator Next's
              *  past it; a different op document re-opens it. */
             m_reqSeen: false,
+            /** MP-0507 — Verify-step wind inputs (strings; '' = unset). */
+            m_windSpeed: '',
+            m_windDir: '',
             /** MP-0504 — the Quick fly unit pick ('' = first eligible). */
             m_quickParty: '',
         };
@@ -339,6 +347,37 @@ export class ClssDeployWizard extends React.Component {
         const c_deploy = js_opStore.fn_getSnapshot()?.deploy;
         js_opVerify.fn_verifyNow(c_deploy.binding);
         js_opVerify.fn_checkTemplates({ binding: c_deploy.binding, anchors: 20 });
+        this.fn_repaint();
+    }
+
+    /**
+     * MP-0507 — the Verify step's wind fields: speed m/s (empty = still
+     * air) and an optional direction in degrees (empty = worst case,
+     * full headwind on every leg). The value lives on js_opVerify so
+     * fn_buildCtx carries it into every verify — including the deploy
+     * gate — without touching the operation or its hash.
+     */
+    fn_onWindSpeed(p_v) {
+        this.setState({ m_windSpeed: p_v });
+        this.fn_applyWind(p_v, this.state.m_windDir);
+    }
+
+    fn_onWindDir(p_v) {
+        this.setState({ m_windDir: p_v });
+        this.fn_applyWind(this.state.m_windSpeed, p_v);
+    }
+
+    fn_applyWind(p_speed, p_dir) {
+        const c_speed = parseFloat(p_speed);
+        const c_deploy = js_opStore.fn_getSnapshot()?.deploy;
+        let c_wind = null;
+        if (Number.isFinite(c_speed) && c_speed > 0) {
+            c_wind = { speed_mps: c_speed };
+            const c_dir = parseFloat(p_dir);
+            if (Number.isFinite(c_dir)) c_wind.from_deg = c_dir;
+        }
+        js_opVerify.fn_setWind(c_wind);
+        js_opVerify.fn_verifyNow(c_deploy?.binding);
         this.fn_repaint();
     }
 
@@ -934,6 +973,19 @@ export class ClssDeployWizard extends React.Component {
                             ? fn_T('dynRunning', 'checking templates…')
                             : fn_T('reverify', 'Re-verify')}
                     </button>
+                </div>
+                <div className="d-flex align-items-center gap-2 mb-2" data-role="verify-wind">
+                    <span className="small text-muted">{fn_TT('wind', 'Wind')}</span>
+                    <input type="number" className="form-control form-control-sm" style={{ width: '4.5em' }}
+                        data-role="wind-speed" min="0" step="0.1" inputMode="decimal"
+                        value={this.state.m_windSpeed} placeholder="0"
+                        onChange={(e) => me.fn_onWindSpeed(e.target.value)} />
+                    <span className="small text-muted">{fn_TT('metersPerSecond', 'm/s')}</span>
+                    <input type="number" className="form-control form-control-sm" style={{ width: '4.5em' }}
+                        data-role="wind-dir" step="1" inputMode="numeric"
+                        value={this.state.m_windDir} placeholder="°"
+                        onChange={(e) => me.fn_onWindDir(e.target.value)} />
+                    <span className="small text-muted">{fn_TT('direction', 'dir')}</span>
                 </div>
                 {c_errors.length > 0 && (
                     <div className="alert alert-danger py-1 small" data-role="verify-errors">

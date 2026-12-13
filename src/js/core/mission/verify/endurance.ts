@@ -23,6 +23,9 @@
  *                     op.params.battery_low_pct) is below the reserve
  *                     needed to RTL from the farthest point at cruise
  *   END-004  info     the estimates table per role/unit
+ *   END-005  error    MP-0507 — ctx.wind leaves a planned leg with no
+ *                     headway (wind >= the leg's airspeed head-on, or
+ *                     no real wind-triangle solution)
  *
  * `available = endurance_s * (1 - reserve_pct)`, optionally x the unit's
  * current battery (ctx.fleet[unit].battery_pct — the Phase-6 live use).
@@ -43,17 +46,19 @@ import {
 import { fn_registerRule } from './registry';
 import {
     fn_airframeFor, fn_estimateMission, fn_homeLeg, fn_rolePackage, fn_roleVehicle,
+    fn_windGroundMps,
     type MissionEstimate,
 } from './estimate';
-import { fn_dist } from '../geo/geoCore';
+import { fn_dist, fn_bearing } from '../geo/geoCore';
 import { fn_missionIsSensor } from '../validate';
-import type { AirframeOverride, Mission, Operation, Pos } from '../types';
-import type { Airframe, VerifyCtx } from './types';
+import type { Mission, Operation, Pos } from '../types';
+import type { Airframe, VerifyCtx, WindModel } from './types';
 
 export const END_NOMINAL_RULE = 'END-001';
 export const END_WORST_RULE = 'END-002';
 export const END_RESERVE_RULE = 'END-003';
 export const END_TABLE_RULE = 'END-004';
+export const END_WIND_RULE = 'END-005';
 
 /** de_comm default for sv_battery_low_pct (PROTOCOL.md) — op.params.battery_low_pct overrides. */
 export const BATTERY_LOW_DEFAULT_PCT = 25;
@@ -84,24 +89,16 @@ export interface RolePlan {
     extraMissions: string[];
     estimates: MissionEstimate[];
     assumptions: string[];
+    /**
+     * MP-0507 — true when the ctx wind left at least one planned leg
+     * (mission leg, transfer leg or way home) with no headway — END-005.
+     */
+    wind_blocked: boolean;
 }
 
 /** true when the authored mission produces FC items (not a sensor lane, not a template). */
 function fn_isFlightMission(p_m: Mission): boolean {
     return p_m.gen === undefined && !fn_missionIsSensor(p_m);
-}
-
-type AirframeKind = 'unit' | 'op' | 'class';
-
-/** MP-0506 — which layer supplied the airframe fn_airframeFor merged. */
-function fn_airframeKind(p_op: Operation, p_role: string, p_unit: string | undefined,
-    p_ctx: VerifyCtx): AirframeKind {
-    const unitAf = p_unit !== undefined ? p_ctx.airframes?.[p_unit] : undefined;
-    if (unitAf !== undefined) return 'unit';
-    const airKey = p_op.params?.airframe;
-    const opAf = (airKey !== null && typeof airKey === 'object' && !Array.isArray(airKey))
-        ? (airKey as Record<string, AirframeOverride>)[p_role] : undefined;
-    return opAf !== undefined ? 'op' : 'class';
 }
 
 /**
@@ -114,6 +111,12 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
     const plans: RolePlan[] = [];
     const g = fn_eventGraph(p_op, p_ctx);
     const l = fn_eventLiveness(g);
+    const wind = p_ctx.wind;
+    const windOn = wind !== undefined && wind.speed_mps > 0;
+    const windNote = !windOn ? null
+        : wind.from_deg !== undefined
+            ? `wind ${wind.speed_mps} m/s from ${Math.round(wind.from_deg)}° — leg times use the wind triangle`
+            : `wind ${wind.speed_mps} m/s, no direction — worst case: full headwind on every leg`;
     const airNote = (unitAf: boolean, src: string): string =>
         `airframe: ${src}${unitAf ? ' (ctx.airframes)' : ''}`;
 
@@ -132,19 +135,20 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
         const targets: (string | undefined)[] =
             (units !== undefined && units.length > 0) ? [...units] : [undefined];
         for (const unit of targets) {
-            const { af, source } = fn_airframeFor(p_op, role, unit, cls, p_ctx);
-            const af_kind = fn_airframeKind(p_op, role, unit, p_ctx);
+            const { af, source, kind } = fn_airframeFor(p_op, role, unit, cls, p_ctx);
             const assumptions: string[] = [
                 airNote(unit !== undefined && p_ctx.airframes?.[unit] !== undefined, source),
                 'cruise legs at the in-force set speed (else cruise); holds/dwells x hover_factor',
             ];
+            if (windNote !== null) assumptions.push(windNote);
             if (pkg === null) {
                 plans.push({
-                    role, unit, cls, af, af_kind, ok: false,
+                    role, unit, cls, af, af_kind: kind, ok: false,
                     note: `role '${role}' could not be compiled for estimation`,
                     dist_m: 0, t_nom_s: 0, t_worst_s: 0, cost_nom_s: 0, cost_worst_s: 0,
                     available_s: 0, ret_farthest_s: 0, ret_farthest_m: 0,
                     nominalMissions: [], extraMissions: [], estimates: [], assumptions,
+                    wind_blocked: false,
                 });
                 continue;
             }
@@ -156,7 +160,7 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
             const extra: string[] = [];
             const est = new Map<string, MissionEstimate | null>();
             const fn_est = (mid: string): MissionEstimate | null => {
-                if (!est.has(mid)) est.set(mid, fn_estimateMission(pkg, mid, af, { home }));
+                if (!est.has(mid)) est.set(mid, fn_estimateMission(pkg, mid, af, { home, wind }));
                 return est.get(mid) ?? null;
             };
             // the then/else exits of one branch never both run: only the
@@ -192,6 +196,7 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
                 assumptions.push('branch then/else alternatives: only the dearest one per branch counts as nominal');
             }
             let endLegs = false;
+            let windBlocked = false;
             const estimates: MissionEstimate[] = [];
             let dist_m = 0;
             let t_nom = 0;
@@ -210,6 +215,7 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
                 const e = fn_est(mid);
                 if (e === null) continue;
                 estimates.push(e);
+                if (e.wind_blocked) windBlocked = true;
                 dist_m += e.dist_m;
                 t_nom += e.t_nom_s;
                 t_worst += e.t_worst_s - e.ret_s;
@@ -217,10 +223,11 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
                 costWorst += e.cost_worst_s - e.ret_cost_s;
                 // the supervisor's own mission end (end: rtl | land) is
                 // flown in the nominal plan too — not only on a backstop
-                const endS = fn_missionEndS(e, (lib as Record<string, Mission>)[mid].end, af, home);
-                if (endS > 0) endLegs = true;
-                t_nom += endS;
-                costNom += endS;
+                const endR = fn_missionEndS(e, (lib as Record<string, Mission>)[mid].end, af, home, wind);
+                if (endR.s > 0) endLegs = true;
+                if (endR.wind_blocked) windBlocked = true;
+                t_nom += endR.s;
+                costNom += endR.s;
                 noteFar(e);
             }
             if (endLegs) {
@@ -230,6 +237,7 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
                 const e = fn_est(mid);
                 if (e === null) continue;
                 estimates.push(e);
+                if (e.wind_blocked) windBlocked = true;
                 // the transfer leg: from the farthest point visited so far
                 // to the preempting mission's first item, at cruise
                 let tLeg = 0;
@@ -240,7 +248,16 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
                         : undefined);
                     if (from !== undefined) {
                         dLeg = fn_dist([from[0], from[1]], [e.entry[0], e.entry[1]]);
-                        tLeg = dLeg / Math.max(0.1, af.cruise_mps);
+                        const gLeg = windOn
+                            ? fn_windGroundMps(Math.max(0.1, af.cruise_mps),
+                                fn_bearing([from[0], from[1]], [e.entry[0], e.entry[1]]), wind)
+                            : Math.max(0.1, af.cruise_mps);
+                        if (gLeg === null) {
+                            windBlocked = true;
+                            tLeg = dLeg / 0.1;
+                        } else {
+                            tLeg = dLeg / gLeg;
+                        }
                     }
                 }
                 dist_m += e.dist_m + dLeg;
@@ -252,9 +269,10 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
             let retM = 0;
             let retS = 0;
             if (home !== undefined && farPos !== undefined) {
-                const h = fn_homeLeg(af, [farPos[0], farPos[1]], farPos[2], home);
+                const h = fn_homeLeg(af, [farPos[0], farPos[1]], farPos[2], home, wind);
                 retM = h.dist_m;
                 retS = h.t_s;
+                if (h.wind_blocked === true) windBlocked = true;
             }
             t_worst += retS;
             costWorst += retS;
@@ -268,13 +286,13 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
                 assumptions.push(`unit battery ${bat}% scales available`);
             }
             plans.push({
-                role, unit, cls, af, af_kind, ok: true,
+                role, unit, cls, af, af_kind: kind, ok: true,
                 dist_m, t_nom_s: t_nom, t_worst_s: t_worst,
                 cost_nom_s: costNom, cost_worst_s: costWorst,
                 available_s: available,
                 ret_farthest_s: retS, ret_farthest_m: retM,
                 nominalMissions: nominal, extraMissions: extra,
-                estimates, assumptions,
+                estimates, assumptions, wind_blocked: windBlocked,
             });
         }
     }
@@ -285,17 +303,20 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
  * Seconds the supervisor's mission end costs after the segment: 'rtl' =
  * home at cruise from the end-hold point (+ sink), 'land' = the descent,
  * 'hold'/'repeat' = 0 (the backstop is the worst case's business).
+ * MP-0507 — `p_wind` (VerifyCtx.wind) applies to the rtl leg;
+ * `wind_blocked` reports a home leg with no headway.
  */
 export function fn_missionEndS(p_e: MissionEstimate, p_end: Mission['end'], p_af: Airframe,
-    p_home: Pos | undefined): number {
+    p_home: Pos | undefined, p_wind?: WindModel): { s: number; wind_blocked: boolean } {
     const at = p_e.legs.find((x) => x.kind === 'end.hold')?.pos;
-    if (at === undefined) return 0;
+    if (at === undefined) return { s: 0, wind_blocked: false };
     const sink = p_af.sink_mps > 0 ? p_af.sink_mps : 1;
-    if (p_end === 'land') return at[2] / sink;
+    if (p_end === 'land') return { s: at[2] / sink, wind_blocked: false };
     if (p_end === 'rtl' && p_home !== undefined) {
-        return fn_homeLeg(p_af, [at[0], at[1]], at[2], p_home).t_s;
+        const h = fn_homeLeg(p_af, [at[0], at[1]], at[2], p_home, p_wind);
+        return { s: h.t_s, wind_blocked: h.wind_blocked === true };
     }
-    return 0;
+    return { s: 0, wind_blocked: false };
 }
 
 const STRENGTH_RANK: Record<EventStrength, number> = { internal: 3, external: 2, operator: 1 };
@@ -490,6 +511,40 @@ fn_registerRule({
                      `nominal ~${fn_round(p.cost_nom_s)} s, worst ~${fn_round(p.cost_worst_s)} s, ` +
                      `available ~${fn_round(p.available_s)} s, margin ~${margin}% ` +
                      `— airframe ${AF_KIND_LABEL[p.af_kind]}`,
+            });
+        }
+    },
+});
+
+/* ------------------------------------------------------------------ *
+ *  END-005 — the wind leaves a planned leg with no headway             *
+ * ------------------------------------------------------------------ */
+
+fn_registerRule({
+    id: END_WIND_RULE,
+    title: 'wind makes a planned leg unflyable',
+    level: 'op',
+    needs: ['fleet'],
+    run(input, ctx, emit) {
+        const op = input as Operation;
+        const wind = ctx.wind;
+        if (wind === undefined || !(wind.speed_mps > 0)) return;
+        const wTxt = wind.from_deg !== undefined
+            ? `${wind.speed_mps} m/s from ${Math.round(wind.from_deg)}°`
+            : `${wind.speed_mps} m/s (no direction — full headwind assumed)`;
+        for (const p of fn_rolePlans(op, ctx)) {
+            if (!p.ok || !p.wind_blocked) continue;
+            emit({
+                sev: 'error',
+                path: `missions.${p.role}`,
+                where: { role: p.role },
+                data: {
+                    unit: p.unit, wind_mps: wind.speed_mps, wind_from_deg: wind.from_deg,
+                    cruise_mps: p.af.cruise_mps,
+                },
+                assumptions: p.assumptions,
+                msg: `${fn_label(p)}: wind ${wTxt} leaves a planned leg with no headway ` +
+                     `(cruise ${p.af.cruise_mps} m/s) — the vehicle cannot make progress`,
             });
         }
     },
