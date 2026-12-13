@@ -28,6 +28,8 @@ import {
     VER_DYN_PENDING_RULE, DEPLOY_ANCHORS,
 } from '../core/mission/verify/index';
 import { fn_classFromAndruav, fn_isStaticUnit } from '../core/mission/vehicleClass';
+import { fn_fleetAirframe } from '../core/mission/fleet/fleet';
+import { fn_savedFleet } from './js_templates.js';
 
 // TASK-VG-03 — the pending-template gate rule id moved to verify/gate.ts;
 // the re-export keeps the js_opVerify import path working
@@ -89,7 +91,7 @@ class ClssOpVerify {
      * binding from the op store's `deploy` slice — the ONE binding the
      * Flow chips and the Deploy wizard share — each bound unit's
      * capability registry and vehicle class, its reported home and
-     * battery level, and the op's own fences. Empty maps are left
+     * battery level, its saved-fleet airframe profile (MP-0506), and the op's own fences. Empty maps are left
      * undefined so a rule that needs them reports "not checked" instead
      * of guessing. p_binding (optional) overrides the store binding.
      */
@@ -102,10 +104,20 @@ class ClssOpVerify {
         if (ctx.binding !== undefined) {
             const registries = {};
             const fleet = {};
+            const airframes = {};
             const list = js_session.fn_getAndruavUnitList();
+            // MP-0506 — the saved de.fleet/1 doc carries each unit's own
+            // endurance profile; a bound party matches by party id, then
+            // by unit name (fn_fleetAirframe). An unusable profile
+            // (non-finite endurance_s/reserve_pct) counts as absent.
+            const c_fleetDoc = fn_savedFleet();
             for (const parties of Object.values(ctx.binding)) {
                 for (const party of parties) {
                     const unit = list?.fn_getUnit(party);
+                    const c_af = fn_fleetAirframe(c_fleetDoc, party,
+                        (typeof unit?.m_unitName === 'string' && unit.m_unitName !== '')
+                            ? unit.m_unitName : undefined);
+                    if (c_af !== undefined) airframes[party] = c_af;
                     if (unit === null || unit === undefined) continue;
                     if (unit.m_Capabilities !== null && unit.m_Capabilities !== undefined) {
                         // the serialized 1089 view, NOT a live registry:
@@ -139,6 +151,7 @@ class ClssOpVerify {
             }
             if (Object.keys(registries).length > 0) ctx.registries = registries;
             if (Object.keys(fleet).length > 0) ctx.fleet = fleet;
+            if (Object.keys(airframes).length > 0) ctx.airframes = airframes;
         }
         const op = js_operation.m_operation;
         if (op !== null && Array.isArray(op.fences) && op.fences.length > 0) {

@@ -142,6 +142,41 @@ export function fn_fleetFromVehicles(
 }
 
 /* ------------------------------------------------------------------ *
+ *  airframe lookup (MP-0506)                                          *
+ * ------------------------------------------------------------------ */
+
+/**
+ * MP-0344 — an airframe profile counts only when its two verdict
+ * numbers are finite: a hand-edited de.fleet/1 missing endurance_s or
+ * reserve_pct (or carrying a non-number) is 'no profile', never a NaN
+ * endurance. The same rule gates fn_limitReasons in fit.ts.
+ */
+export function fn_airframeUsable(p_af: Airframe | undefined): p_af is Airframe {
+    return p_af !== undefined
+        && Number.isFinite(p_af.endurance_s)
+        && Number.isFinite(p_af.reserve_pct);
+}
+
+/**
+ * The saved fleet's airframe for one bound party: match by the unit's
+ * recorded party id first (the `party` field, then a key equal to the
+ * party id), then by unit name (the file key). Returns undefined when
+ * no entry matches or the match's profile is not usable.
+ */
+export function fn_fleetAirframe(
+    p_fleet: FleetFile | null | undefined,
+    p_party: string,
+    p_name?: string,
+): Airframe | undefined {
+    const c_units = p_fleet?.units ?? {};
+    const c_unit = Object.values(c_units).find((u) => u.party === p_party)
+        ?? c_units[p_party]
+        ?? (p_name !== undefined && p_name !== '' ? c_units[p_name] : undefined);
+    const c_af = c_unit?.airframe;
+    return fn_airframeUsable(c_af) ? c_af : undefined;
+}
+
+/* ------------------------------------------------------------------ *
  *  de.fleet/1 -> the fit view (MR-C2 adapts through this)             *
  * ------------------------------------------------------------------ */
 

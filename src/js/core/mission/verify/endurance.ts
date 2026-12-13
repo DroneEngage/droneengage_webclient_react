@@ -47,7 +47,7 @@ import {
 } from './estimate';
 import { fn_dist } from '../geo/geoCore';
 import { fn_missionIsSensor } from '../validate';
-import type { Mission, Operation, Pos } from '../types';
+import type { AirframeOverride, Mission, Operation, Pos } from '../types';
 import type { Airframe, VerifyCtx } from './types';
 
 export const END_NOMINAL_RULE = 'END-001';
@@ -65,6 +65,8 @@ export interface RolePlan {
     unit?: string;
     cls: string;
     af: Airframe;
+    /** where `af` came from — 'unit' profile, 'op' override or 'class' default (MP-0506). */
+    af_kind: 'unit' | 'op' | 'class';
     /** false when the role could not be compiled/estimated — `note` says why. */
     ok: boolean;
     note?: string;
@@ -87,6 +89,19 @@ export interface RolePlan {
 /** true when the authored mission produces FC items (not a sensor lane, not a template). */
 function fn_isFlightMission(p_m: Mission): boolean {
     return p_m.gen === undefined && !fn_missionIsSensor(p_m);
+}
+
+type AirframeKind = 'unit' | 'op' | 'class';
+
+/** MP-0506 — which layer supplied the airframe fn_airframeFor merged. */
+function fn_airframeKind(p_op: Operation, p_role: string, p_unit: string | undefined,
+    p_ctx: VerifyCtx): AirframeKind {
+    const unitAf = p_unit !== undefined ? p_ctx.airframes?.[p_unit] : undefined;
+    if (unitAf !== undefined) return 'unit';
+    const airKey = p_op.params?.airframe;
+    const opAf = (airKey !== null && typeof airKey === 'object' && !Array.isArray(airKey))
+        ? (airKey as Record<string, AirframeOverride>)[p_role] : undefined;
+    return opAf !== undefined ? 'op' : 'class';
 }
 
 /**
@@ -118,13 +133,14 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
             (units !== undefined && units.length > 0) ? [...units] : [undefined];
         for (const unit of targets) {
             const { af, source } = fn_airframeFor(p_op, role, unit, cls, p_ctx);
+            const af_kind = fn_airframeKind(p_op, role, unit, p_ctx);
             const assumptions: string[] = [
                 airNote(unit !== undefined && p_ctx.airframes?.[unit] !== undefined, source),
                 'cruise legs at the in-force set speed (else cruise); holds/dwells x hover_factor',
             ];
             if (pkg === null) {
                 plans.push({
-                    role, unit, cls, af, ok: false,
+                    role, unit, cls, af, af_kind, ok: false,
                     note: `role '${role}' could not be compiled for estimation`,
                     dist_m: 0, t_nom_s: 0, t_worst_s: 0, cost_nom_s: 0, cost_worst_s: 0,
                     available_s: 0, ret_farthest_s: 0, ret_farthest_m: 0,
@@ -252,7 +268,7 @@ export function fn_rolePlans(p_op: Operation, p_ctx: VerifyCtx): RolePlan[] {
                 assumptions.push(`unit battery ${bat}% scales available`);
             }
             plans.push({
-                role, unit, cls, af, ok: true,
+                role, unit, cls, af, af_kind, ok: true,
                 dist_m, t_nom_s: t_nom, t_worst_s: t_worst,
                 cost_nom_s: costNom, cost_worst_s: costWorst,
                 available_s: available,
@@ -315,6 +331,13 @@ export function fn_branchAltKey(p_g: EventGraph, p_l: EventLiveness, p_node: str
 }
 
 const fn_round = (v: number): number => Math.round(v);
+
+/** MP-0506 — the END-004 source label per airframe kind. */
+const AF_KIND_LABEL: Record<RolePlan['af_kind'], string> = {
+    unit: 'unit profile',
+    op: 'operation override',
+    class: 'class default',
+};
 
 const fn_label = (p: RolePlan): string =>
     `role '${p.role}'${p.unit !== undefined ? ` unit ${p.unit}` : ''}`;
@@ -459,12 +482,14 @@ fn_registerRule({
                     worst_s: fn_round(p.cost_worst_s),
                     available_s: fn_round(p.available_s),
                     margin_pct: margin,
+                    airframe_source: AF_KIND_LABEL[p.af_kind],
                     nominal: p.nominalMissions, extra: p.extraMissions,
                 },
                 assumptions: p.assumptions,
                 msg: `${fn_label(p)}: estimated dist ~${fn_round(p.dist_m)} m, ` +
                      `nominal ~${fn_round(p.cost_nom_s)} s, worst ~${fn_round(p.cost_worst_s)} s, ` +
-                     `available ~${fn_round(p.available_s)} s, margin ~${margin}%`,
+                     `available ~${fn_round(p.available_s)} s, margin ~${margin}% ` +
+                     `— airframe ${AF_KIND_LABEL[p.af_kind]}`,
             });
         }
     },

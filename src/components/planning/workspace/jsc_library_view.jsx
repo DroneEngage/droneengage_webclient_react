@@ -45,10 +45,12 @@ import {
 import { fn_builtinTemplates } from '../../../js/core/mission/library/builtins';
 import {
     fn_listTemplates, fn_loadTemplate,
-    fn_listPayload, fn_rowPayload, fn_savedFleet,
+    fn_listPayload, fn_rowPayload, fn_savedFleet, fn_saveFleet,
 } from '../../../js/plan/js_templates.js';
 import { fn_deriveRequirements } from '../../../js/core/mission/requirements/requirements';
 import { fn_fitFleet } from '../../../js/core/mission/fleet/fit';
+import { fn_defaultAirframe } from '../../../js/core/mission/verify/estimate';
+import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import { ClssSaveTemplateDialog } from './jsc_template_save_dialog.jsx';
 
 // the schema's stepId pattern — an operation name must pass validation
@@ -312,6 +314,93 @@ export function fn_fitPolyParams(p_tpl, p_params) {
         else if (!c_asPath && c_closed && c_v.length >= 4) c_out[name] = c_v.slice(0, -1);
     }
     return c_out;
+}
+
+/** MP-0506 — the editable airframe numbers, in display order. */
+const C_AF_FIELDS = [
+    ['cruise_mps', 'cruise m/s'],
+    ['climb_mps', 'climb m/s'],
+    ['sink_mps', 'sink m/s'],
+    ['max_mps', 'max m/s'],
+    ['endurance_s', 'endurance s'],
+    ['reserve_pct', 'reserve %'],
+];
+
+/**
+ * MP-0506 — the fleet section's airframe editor: one row per unit of
+ * the saved de.fleet/1 doc (js_templates.fn_savedFleet) with the six
+ * endurance numbers the verifier's END rules read. Every edit merges
+ * into the unit's airframe (seeded from the class defaults on first
+ * touch, so a profile always carries the full field set) and saves
+ * through fn_saveFleet; a cleared field drops out of the profile,
+ * which the MP-0344 rule then reads as 'no profile' — class defaults.
+ * The inputs are uncontrolled: each keystroke persists immediately
+ * and re-renders must not rewrite what the operator is typing.
+ */
+class ClssFleetAirframes extends React.Component {
+    /** one field edit -> merge -> fn_saveFleet -> re-verify. */
+    fn_set(p_name, p_field, p_raw) {
+        const c_fleet = this.props.p_fleet;
+        const c_unit = { ...(c_fleet.units?.[p_name] ?? { caps: {} }) };
+        const c_cls = (c_unit.vehicle === 'static' || c_unit.vehicle === undefined)
+            ? 'copter' : c_unit.vehicle;
+        const c_af = { ...fn_defaultAirframe(c_cls), ...(c_unit.airframe ?? {}) };
+        c_af.cls = c_unit.vehicle ?? c_af.cls;
+        const c_num = (p_raw === '') ? undefined : Number(p_raw);
+        const c_val = (p_field === 'reserve_pct' && c_num !== undefined)
+            ? c_num / 100 : c_num;
+        if (c_val === undefined || !Number.isFinite(c_val)) delete c_af[p_field];
+        else c_af[p_field] = c_val;
+        c_unit.airframe = c_af;
+        fn_saveFleet({
+            ...c_fleet,
+            units: { ...c_fleet.units, [p_name]: c_unit },
+        });
+        // findings read the fleet file through fn_buildCtx — an edit
+        // must re-verify or the END table keeps the old numbers
+        js_eventEmitter.fn_dispatch(js_event.EE_operationUpdated, null);
+        this.props.p_onChange?.();
+    }
+
+    render() {
+        const c_units = Object.entries(this.props.p_fleet?.units ?? {});
+        if (c_units.length === 0) return null;
+        const me = this;
+        return (
+            <div className="border border-secondary rounded p-1 mb-1" data-role="lib-fleet"
+                style={{ fontSize: '11px' }}>
+                <strong className="txt-theme-aware">
+                    {fn_T('libFleetTitle', 'Fleet airframes')}</strong>
+                <span className="text-muted">
+                    {' '}{fn_T('libFleetTip', 'per-unit endurance numbers — empty fields fall back to the class defaults')}</span>
+                {c_units.map(([c_name, c_u]) => {
+                    const c_af = c_u.airframe ?? {};
+                    return (
+                        <div key={'fa' + c_name} className="d-flex align-items-center gap-1 mt-1"
+                            data-role="lib-fleet-unit" data-unit={c_name}>
+                            <span className="txt-theme-aware" style={{ width: '110px' }}
+                                title={c_u.party ?? ''}>{c_name}</span>
+                            {C_AF_FIELDS.map(([c_field, c_label]) => {
+                                const c_raw = c_af[c_field];
+                                const c_shown = (c_field === 'reserve_pct')
+                                    ? (typeof c_raw === 'number' ? c_raw * 100 : '')
+                                    : (typeof c_raw === 'number' ? c_raw : '');
+                                return (
+                                    <span key={c_field} className="d-inline-flex align-items-center gap-1">
+                                        <span className="text-muted">{fn_T('libAf' + c_field, c_label)}</span>
+                                        <input type="number" step="any"
+                                            className="form-control form-control-sm"
+                                            style={{ width: '72px' }}
+                                            data-role="lib-af-input" data-field={c_field}
+                                            defaultValue={c_shown === '' ? '' : String(c_shown)}
+                                            onChange={(e) => me.fn_set(c_name, c_field, e.target.value)} />
+                                    </span>);
+                            })}
+                        </div>);
+                })}
+            </div>
+        );
+    }
 }
 
 /** the map centre — the last-resort anchor when no op area exists. */
@@ -851,6 +940,11 @@ export class ClssLibraryView extends React.Component {
                     p_kind="operation" p_body={c_op}
                     p_onClose={() => me.setState({ m_saveOp: false })}
                     p_onSaved={() => { me.setState({ m_saveOp: false }); me.fn_refresh(); }} />)}
+
+            {/* MP-0506 — the saved fleet's per-unit airframe numbers */}
+            {c_fleet !== null && c_fleet !== undefined && (
+                <ClssFleetAirframes p_fleet={c_fleet}
+                    p_onChange={() => me.setState((prev) => ({ m_update: prev.m_update + 1 }))} />)}
 
             <div className="d-flex gap-2 mt-1" data-role="lib-body">
                 {/* catalog list */}

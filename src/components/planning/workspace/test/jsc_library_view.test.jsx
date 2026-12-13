@@ -21,7 +21,8 @@ import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_operation } from '../../../../js/plan/js_operation.js';
 import { js_eventEmitter } from '../../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../../js/events/js_eventList.js';
-import { fn_saveFleet, fn_clearSavedFleet } from '../../../../js/plan/js_templates.js';
+import { fn_saveFleet, fn_clearSavedFleet, fn_savedFleet } from '../../../../js/plan/js_templates.js';
+import { fn_parseFleet } from '../../../../js/core/mission/fleet/fleet';
 import * as js_fit from '../../../../js/core/mission/fleet/fit';
 
 // checked at act() call time — safe to set after the imports
@@ -508,6 +509,47 @@ describe('ClssLibraryView', () => {
         act(() => { root.render(<ClssLibraryView />); });
         expect(fn_card(view, 'home_guard')
             .querySelector('[data-role="lib-fleet-fit"]')).toBeNull();
+    });
+
+    /**
+     * MP-0506 — the fleet section's airframe editor: one row per saved
+     * unit; an edit writes the numbers into the de.fleet/1 doc and
+     * fn_parseFleet reads them back.
+     */
+    test('the fleet editor writes airframe numbers into the saved de.fleet/1', () => {
+        fn_saveFleet({
+            fileType: 'de_fleet', schema: 'de.fleet/1',
+            units: {
+                sky_one: { vehicle: 'copter', caps: {}, party: 'UAV_1' },
+                yard_bot: { vehicle: 'rover', caps: {} },
+            },
+        });
+        const { view } = renderLib();
+        const c_section = view.querySelector('[data-role="lib-fleet"]');
+        expect(c_section).not.toBeNull();
+        const c_row = c_section.querySelector('[data-role="lib-fleet-unit"][data-unit="sky_one"]');
+        expect(c_row).not.toBeNull();
+        // no profile yet — the inputs start empty
+        expect(c_row.querySelector('[data-field="endurance_s"]').value).toBe('');
+        fn_type(c_row.querySelector('[data-field="endurance_s"]'), '600');
+        fn_type(c_row.querySelector('[data-field="reserve_pct"]'), '30');
+        fn_type(c_row.querySelector('[data-field="cruise_mps"]'), '7');
+        // the stored doc carries the numbers; untouched fields kept the
+        // class defaults the editor seeded
+        const c_saved = fn_savedFleet();
+        const c_af = c_saved.units.sky_one.airframe;
+        expect(c_af.endurance_s).toBe(600);
+        expect(c_af.reserve_pct).toBe(0.3);
+        expect(c_af.cruise_mps).toBe(7);
+        expect(c_af.climb_mps).toBe(2.5);
+        expect(c_af.cls).toBe('copter');
+        // fn_parseFleet reads the written doc back verbatim
+        const c_parsed = fn_parseFleet(JSON.parse(window.localStorage.getItem('de_fleet_v1')));
+        expect(c_parsed.ok).toBe(true);
+        expect(c_parsed.fleet.units.sky_one.airframe.endurance_s).toBe(600);
+        expect(c_parsed.fleet.units.sky_one.airframe.reserve_pct).toBe(0.3);
+        // the other unit is untouched
+        expect(c_parsed.fleet.units.yard_bot.airframe).toBeUndefined();
     });
 });
 

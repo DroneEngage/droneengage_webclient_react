@@ -24,7 +24,7 @@
 import type { Operation } from '../types';
 import { fn_vehicleFitsRole, fn_suggestBinding } from '../deploy/binding';
 import type { RequirementsSheet } from '../requirements/requirements';
-import { fn_fleetToVehicles, type FleetFile, type FleetUnit } from './fleet';
+import { fn_fleetToVehicles, fn_airframeUsable, type FleetFile, type FleetUnit } from './fleet';
 
 export type FleetFitCode =
     | 'type'      // no candidate has the right vehicle class
@@ -122,9 +122,7 @@ function fn_limitReasons(
     const c_out: FleetFitReason[] = [];
     const c_af = p_unit?.airframe;
     if (c_af === undefined) return c_out;
-    if (p_limits.endurance_s !== null
-        && Number.isFinite(c_af.endurance_s)
-        && Number.isFinite(c_af.reserve_pct)) {
+    if (p_limits.endurance_s !== null && fn_airframeUsable(c_af)) {
         const c_usable = c_af.endurance_s * (1 - c_af.reserve_pct);
         c_out.push(c_usable >= p_limits.endurance_s
             ? {

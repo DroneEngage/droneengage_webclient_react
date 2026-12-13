@@ -29,6 +29,7 @@ declare const expect: (actual: any) => {
     toEqual(expected: unknown): void;
     toBeNull(): void;
     toBeDefined(): void;
+    toBeUndefined(): void;
     toBeGreaterThan(expected: number): void;
     toBeCloseTo(expected: number, digits?: number): void;
     toContain(expected: unknown): void;
@@ -373,5 +374,64 @@ describe('review fixes — home datum, branch alternatives, mission end, TIM-001
         expect(TIM(fn_barrier({ any_of: [{ event: 'op1.go', from: 'late', n: 1 },
             { event: 'op1.go', from: 'early', n: 1 }] }))).toHaveLength(0);
         expect(TIM(fn_barrier({ any_of: [{ event: 'op1.go', from: 'late', n: 1 }] }))).toHaveLength(1);
+    });
+});
+
+describe('MP-0506 — the bound unit airframe profile drives END', () => {
+    /** nominal ~687 s at copter defaults: > 600*0.75, < 1200*0.75. */
+    const fn_op = (p_params?: Record<string, unknown>): Operation => ({
+        fileType: 'de_operation', schema: 'de.operation/2', op: 'af_unit',
+        ...(p_params !== undefined ? { params: p_params } : {}),
+        roles: { solo: { count: 1, vehicle: 'copter' } },
+        missions: { solo: { main: {
+            trigger: 'op.start', end: 'hold',
+            steps: [
+                { id: 't', nav: 'takeoff', alt: 30 },
+                { id: 'w', nav: 'wp', pos: [30.03, 31.0, 50] },
+            ],
+        } } },
+    } as unknown as Operation);
+    const CTX: VerifyCtx = {
+        binding: { solo: ['u1'] },
+        fleet: { u1: { cls: 'copter', home: [30.0, 31.0, 0] } },
+    };
+    const fn_end = (op: Operation, ctx: VerifyCtx, rule: string) =>
+        fn_verifyOperation(op, ctx).find((f) => f.rule === rule);
+
+    test('a 600 s unit profile flags END-001 where the class default does not', () => {
+        const c_unitCtx: VerifyCtx = {
+            ...CTX,
+            airframes: { u1: { ...AIRFRAME_DEFAULTS.copter, endurance_s: 600 } },
+        };
+        expect(fn_end(fn_op(), c_unitCtx, 'END-001')).toBeDefined();
+        expect(fn_end(fn_op(), CTX, 'END-001')).toBeUndefined();
+    });
+
+    test('END-004 names the source for each role and unit', () => {
+        const c_unit = fn_end(fn_op(), {
+            ...CTX,
+            airframes: { u1: { ...AIRFRAME_DEFAULTS.copter, endurance_s: 600 } },
+        }, 'END-004');
+        expect(c_unit?.data?.airframe_source).toBe('unit profile');
+        expect(c_unit?.msg).toContain('unit profile');
+
+        const c_op = fn_end(fn_op({
+            airframe: { solo: { endurance_s: 900 } },
+        }), CTX, 'END-004');
+        expect(c_op?.data?.airframe_source).toBe('operation override');
+        expect(c_op?.msg).toContain('operation override');
+
+        const c_cls = fn_end(fn_op(), CTX, 'END-004');
+        expect(c_cls?.data?.airframe_source).toBe('class default');
+        expect(c_cls?.msg).toContain('class default');
+
+        // a unit profile outranks an operation override
+        const c_both = fn_end(fn_op({
+            airframe: { solo: { endurance_s: 900 } },
+        }), {
+            ...CTX,
+            airframes: { u1: { ...AIRFRAME_DEFAULTS.copter, endurance_s: 600 } },
+        }, 'END-004');
+        expect(c_both?.data?.airframe_source).toBe('unit profile');
     });
 });

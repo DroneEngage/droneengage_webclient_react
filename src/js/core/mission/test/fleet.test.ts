@@ -8,6 +8,7 @@
 
 import {
     fn_fleetFromVehicles, fn_fleetToVehicles, fn_parseFleet,
+    fn_airframeUsable, fn_fleetAirframe,
 } from '../fleet/fleet';
 import type { DeployVehicle } from '../deploy/deployTypes';
 import type { CapCapsMap } from '../capTypes';
@@ -171,6 +172,56 @@ describe('de.fleet/1 — parse + round-trip', () => {
         });
         expect(bad.ok).toBe(false);
         expect(bad.errors[0]).toContain('zeppelin');
+    });
+});
+
+describe('de.fleet/1 — airframe lookup for a bound party (MP-0506)', () => {
+    const AF = {
+        cls: 'copter' as const, cruise_mps: 5, climb_mps: 2.5, sink_mps: 1.5,
+        max_mps: 12, endurance_s: 600, reserve_pct: 0.25, hover_factor: 1.1,
+    };
+    const FLEET = fn_parseFleet({
+        fileType: 'de_fleet', schema: 'de.fleet/1',
+        units: {
+            sky_one: { vehicle: 'copter', caps: {}, party: 'UAV_1', airframe: AF },
+            yard_bot: { vehicle: 'rover', caps: {}, airframe: { ...AF, cls: 'rover' as const } },
+        },
+    }).fleet;
+
+    it('matches by the recorded party id first', () => {
+        expect(fn_fleetAirframe(FLEET, 'UAV_1')).toBe(AF);
+        // the party match wins over a same-named different unit
+        expect(fn_fleetAirframe(FLEET, 'UAV_1', 'yard_bot')).toBe(AF);
+    });
+
+    it('falls back to a unit key equal to the party id, then to the unit name', () => {
+        const keyed = fn_parseFleet({
+            fileType: 'de_fleet', schema: 'de.fleet/1',
+            units: { UAV_2: { vehicle: 'copter', caps: {}, airframe: AF } },
+        }).fleet;
+        expect(fn_fleetAirframe(keyed, 'UAV_2')).toBe(AF);
+        expect(fn_fleetAirframe(FLEET, 'UNKNOWN', 'sky_one')).toBe(AF);
+        expect(fn_fleetAirframe(FLEET, 'UNKNOWN')).toBeUndefined();
+        expect(fn_fleetAirframe(null, 'UAV_1')).toBeUndefined();
+    });
+
+    it('a profile with non-finite endurance_s or reserve_pct counts as absent', () => {
+        const bad = fn_parseFleet({
+            fileType: 'de_fleet', schema: 'de.fleet/1',
+            units: {
+                no_end: { vehicle: 'copter', caps: {}, party: 'U1',
+                    airframe: { ...AF, endurance_s: undefined } },
+                bad_end: { vehicle: 'copter', caps: {}, party: 'U2',
+                    airframe: { ...AF, endurance_s: 'lots' } },
+                bad_res: { vehicle: 'copter', caps: {}, party: 'U3',
+                    airframe: { ...AF, reserve_pct: NaN } },
+            },
+        }).fleet;
+        expect(fn_fleetAirframe(bad, 'U1')).toBeUndefined();
+        expect(fn_fleetAirframe(bad, 'U2')).toBeUndefined();
+        expect(fn_fleetAirframe(bad, 'U3')).toBeUndefined();
+        expect(fn_airframeUsable(AF)).toBe(true);
+        expect(fn_airframeUsable(undefined)).toBe(false);
     });
 });
 
