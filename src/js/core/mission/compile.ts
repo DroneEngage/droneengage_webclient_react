@@ -376,6 +376,9 @@ function fn_compileSensorMission(mission: Mission, mpath: string, ctx: WalkCtx, 
     return {
         trigger: fn_normalizeTrigger(mission.trigger),
         priority: mission.priority ?? 0,
+        // MP-0499 — 'queue' is the default: only drop/replace ship
+        ...(mission.on_busy !== undefined && mission.on_busy !== 'queue'
+            ? { on_busy: mission.on_busy } : {}),
         sensor: true,
         end_state: mission.end === 'repeat' ? 'repeat' : 'hold',
         ...(mission.end === 'repeat' ? { repeat_min_s: mission.repeat_min_s ?? 5 } : {}),
@@ -435,6 +438,9 @@ function fn_compileTemplate(mission: Mission, mid: string, mpath: string,
     return {
         trigger: fn_normalizeTrigger(mission.trigger),
         priority: mission.priority ?? 0,
+        // MP-0499 — 'queue' is the default: only drop/replace ship
+        ...(mission.on_busy !== undefined && mission.on_busy !== 'queue'
+            ? { on_busy: mission.on_busy } : {}),
         precheck: mission.precheck ?? [],
         approval,
         ...(mission.allocate !== undefined ? { allocate: { ...mission.allocate } } : {}),
@@ -714,6 +720,9 @@ export function compileOperation(p_op: unknown, p_binding: RoleBinding,
         pkg.missions[mid] = {
             trigger: fn_normalizeTrigger(mission.trigger),
             priority: mission.priority ?? 0,
+            // MP-0499 — 'queue' is the default: only drop/replace ship
+            ...(mission.on_busy !== undefined && mission.on_busy !== 'queue'
+                ? { on_busy: mission.on_busy } : {}),
             segment: { start: startSeq, end: pkg.fc_items.length },
             end_state: mission.end as MissionSegment['end_state'],
             end_backstop: bs,

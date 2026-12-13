@@ -58,6 +58,15 @@ export type MissionEnd = 'hold' | 'rtl' | 'land' | 'repeat';
 /** What the FC does on its own after end_backstop.timeout ($defs.backstopThen). */
 export type BackstopThen = 'rtl' | 'land';
 
+/**
+ * MP-0499 — per-mission trigger policy while the mission lane is busy
+ * ($defs.onBusy): 'queue' (default) keeps the trigger in the supervisor's
+ * FIFO queue, 'drop' discards it, 'replace' lets a newer trigger for this
+ * mission replace the kept one. The compiler omits 'queue' from the
+ * package, so a package mission's on_busy is only ever 'drop' | 'replace'.
+ */
+export type OnBusy = 'queue' | 'drop' | 'replace';
+
 /** Role vehicle constraint ($defs.vehicleType). 'static' = a unit with no FC. */
 export type VehicleType = 'copter' | 'plane' | 'rover' | 'any' | 'static';
 
@@ -683,6 +692,8 @@ export interface Mission {
     /** event name | {event: "...", when?, once_per?} | "manual" | "op.start". */
     trigger: string | TriggerRef;
     priority?: number;
+    /** MP-0499 — busy-lane trigger policy; absent = 'queue'. */
+    on_busy?: OnBusy;
     params?: Record<string, ParamValue>;
     /**
      * The static step list — required for ordinary/sensor missions, and
@@ -966,6 +977,8 @@ export type Trigger =
 export interface MissionSegment {
     trigger: Trigger;
     priority: number;
+    /** MP-0499 — busy-lane trigger policy; absent = 'queue' (the compiler never writes 'queue'). */
+    on_busy?: 'drop' | 'replace';
     /** inclusive seq range; start is always a NAV item */
     segment: { start: number; end: number };
     /** supervisor policy on completion */
@@ -1001,6 +1014,8 @@ export type SensorStep =
 export interface SensorMissionSegment {
     trigger: Trigger;
     priority: number;
+    /** MP-0499 — busy-lane trigger policy; absent = 'queue' (the compiler never writes 'queue'). */
+    on_busy?: 'drop' | 'replace';
     /** always true — distinguishes the sensor lane from MissionSegment */
     sensor: true;
     /** supervisor policy on completion */
@@ -1028,6 +1043,8 @@ export interface SensorMissionSegment {
 export interface PackageTemplate {
     trigger: Trigger;
     priority: number;
+    /** MP-0499 — busy-lane trigger policy; absent = 'queue' (the compiler never writes 'queue'). */
+    on_busy?: 'drop' | 'replace';
     precheck: string[];
     /** resolved activation approval (defaults applied — 'operator' for payload.* / ground-start roles). */
     approval: Approval;

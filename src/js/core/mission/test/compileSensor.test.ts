@@ -532,3 +532,22 @@ describe('the static binding', () => {
         expect((res.package?.hash ?? '').length).toBeGreaterThan(0);
     });
 });
+
+describe('on_busy on a sensor mission (MP-0499)', () => {
+    it('drop/replace ship into the package entry; queue and absent do not', () => {
+        for (const v of ['drop', 'replace']) {
+            const res = compile(opLib({
+                watch: { ...SENSOR_MISSION, on_busy: v },
+            }), { role: 'r', vehicle: 'static' });
+            expect(res.errors).toEqual([]);
+            expect(sensorEntry(res, 'watch')?.on_busy).toBe(v);
+        }
+        for (const extra of [{}, { on_busy: 'queue' }]) {
+            const res = compile(opLib({
+                watch: { ...SENSOR_MISSION, ...extra },
+            }), { role: 'r', vehicle: 'static' });
+            expect(res.errors).toEqual([]);
+            expect(sensorEntry(res, 'watch')?.on_busy).toBeUndefined();
+        }
+    });
+});

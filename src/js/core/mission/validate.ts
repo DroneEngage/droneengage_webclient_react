@@ -130,6 +130,7 @@ const BRANCH_ON_TIMEOUT = fn_enumSet('branchOnTimeout');
 const DO_ON_ERROR = fn_enumSet('doOnError');
 const MISSION_ENDS = fn_enumSet('missionEnd');
 const BACKSTOP_THENS = fn_enumSet('backstopThen');
+const ON_BUSY = fn_enumSet('onBusy');
 const VEHICLE_TYPES = fn_enumSet('vehicleType');
 const HANDLER_KEYS = fn_enumSet('handlerKey');
 const HANDLER_ACTIONS = fn_enumSet('handlerAction');
@@ -2243,6 +2244,11 @@ function fn_validateMission(mission: unknown, path: string, missionId: string, r
     fn_validateTrigger(mission.trigger, `${path}.trigger`, ctx, err, warn);
     if (mission.priority !== undefined && !fn_isInt(mission.priority)) {
         err(`${path}.priority`, 'priority must be an integer');
+    }
+    // MP-0499 — the busy-lane trigger policy is a closed enum
+    if (mission.on_busy !== undefined
+        && (typeof mission.on_busy !== 'string' || !ON_BUSY.has(mission.on_busy))) {
+        err(`${path}.on_busy`, `on_busy must be one of ${[...ON_BUSY].join('|')}`);
     }
     // DE-0056 — MP-0399's mission colour: display only, lowercase
     // #rrggbb (operation.v2.schema.json and opStore refuse anything else)

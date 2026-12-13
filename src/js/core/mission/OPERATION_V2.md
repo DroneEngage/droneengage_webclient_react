@@ -270,6 +270,7 @@ Where an event name is expected, the accepted sets differ:
 |---|---|---|---|
 | `trigger` | string \| `{"event": name, "when"?, "once_per"?}` | yes | activation: `manual`, `op.start`, declared/reserved/v1 event. **P4B-01** adds `when` (a `"${…}"` boolean predicate over the event) and `once_per` (`target` \| `event` \| `run` dedup; `target` needs a `sys.target_*`/target-bearing event) — event triggers only |
 | `priority` | int | — | default 0; used by the supervisor for preemption |
+| `on_busy` | `queue` \| `drop` \| `replace` | — | **MP-0499** — what a trigger for this mission does while the lane is busy: `queue` (default) keeps it in the supervisor's FIFO queue, `drop` discards it, `replace` lets a newer trigger for this mission replace the kept one. The compiler writes the field into the package mission only when it is not `queue`; an older unit ignores it and queues |
 | `color` | `#rrggbb` (lowercase) | — | map line colour, display only; waypoint icons take its RGB complement |
 | `params` | object | — | per-mission literal constants |
 | `steps` | array | yes\* | ≥ 1 step; \*forbidden together with `gen` (P4B-01) |

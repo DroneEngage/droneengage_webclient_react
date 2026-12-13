@@ -106,6 +106,8 @@ const C_DRAG_MISSION = 'application/x-de-flow-mission';
 const C_END_FLIGHT = ['hold', 'rtl', 'land'];
 const C_END_SENSOR = ['hold', 'repeat'];
 const C_APPROVALS = ['auto', 'operator'];
+/* MP-0499 — the busy-lane trigger policies; 'queue' is the absent default */
+const C_ON_BUSY = ['queue', 'drop', 'replace'];
 
 const C_LANE_DETACH = '__detach__';
 const C_ROLE_CLASSES = ['copter', 'plane', 'rover', 'static'];
@@ -1168,7 +1170,9 @@ export class ClssFlowView extends React.Component {
         const c_find = fn_blockFindings(p_block.role, p_block.mission);
         const c_ends = p_block.kind === 'sensor' ? C_END_SENSOR : C_END_FLIGHT;
         const c_ovNode = fn_blockOverlay(p_block);
-        const c_sum = fn_blockSummary(p_block, c_op?.missions?.[p_block.role]?.[p_block.mission]);
+        const c_mn = c_op?.missions?.[p_block.role]?.[p_block.mission];
+        const c_sum = fn_blockSummary(p_block, c_mn);
+        const c_onBusy = c_mn?.on_busy ?? 'queue';
         // SG-08: overlay on + never reached -> dim; still running -> pulse
         const c_dim = c_overlay !== null && c_ovNode !== null
             && c_ovNode.reached !== true;
@@ -1328,6 +1332,15 @@ export class ClssFlowView extends React.Component {
                                     });
                                 }
                             }} />
+                        <select className={c_selectCls} data-role="block-on-busy" style={{ fontSize: '14px' }}
+                            disabled={c_readOnly}
+                            value={c_onBusy}
+                            onChange={(e) => fn_dispatch({
+                                type: 'updateMission', role: p_block.role, id: p_block.mission,
+                                changes: { on_busy: e.target.value === 'queue' ? null : e.target.value },
+                            })}>
+                            {C_ON_BUSY.map((v) => <option key={'ob' + v} value={v}>{v}</option>)}
+                        </select>
                     </div>
                     <div className="d-flex flex-wrap align-items-center gap-1 mt-1">
                         <button type="button" className="btn btn-outline-secondary btn-sm py-0"

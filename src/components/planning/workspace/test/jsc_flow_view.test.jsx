@@ -334,6 +334,21 @@ describe('ClssFlowView', () => {
         expect(js_opStore.fn_getSnapshot().op.missions.scout.report.priority).toBe(7);
     });
 
+    test('on-busy select writes through the store; undo removes it (MP-0499)', () => {
+        const { view } = renderFlow();
+        fn_loadExpanded(view, OP_FLOW);
+        const sel = fn_block(view, 'scan').querySelector('[data-role="block-on-busy"]');
+        expect(sel.value).toBe('queue');
+        fn_select(sel, 'drop');
+        expect(js_opStore.fn_getSnapshot().op.missions.scout.scan.on_busy).toBe('drop');
+        // back to the default clears the field rather than storing 'queue'
+        fn_select(sel, 'queue');
+        expect(js_opStore.fn_getSnapshot().op.missions.scout.scan.on_busy).toBeUndefined();
+        fn_select(sel, 'replace');
+        act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
+        expect(js_opStore.fn_getSnapshot().op.missions.scout.scan.on_busy).toBeUndefined();
+    });
+
     test('search hides non-matching blocks', () => {
         const { view } = renderFlow();
         fn_loadExpanded(view, OP_FLOW);

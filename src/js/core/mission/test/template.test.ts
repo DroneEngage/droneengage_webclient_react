@@ -539,3 +539,26 @@ describe('P4B-01 — compile details', () => {
         expect(a.hash).not.toBe(b.hash);
     });
 });
+
+describe('MP-0499 — on_busy on a template mission', () => {
+    it('drop/replace ship into the package template; queue and absent do not', () => {
+        for (const v of ['drop', 'replace']) {
+            const res = compileOperation(fn_op((d) => {
+                d.missions.searcher.sector_scan.on_busy = v;
+            }), BINDING);
+            expect(res.errors).toEqual([]);
+            const tpl = ((res.package as Package).templates as Record<string, any>).sector_scan;
+            expect(tpl.on_busy).toBe(v);
+        }
+        for (const extra of [{}, { on_busy: 'queue' }]) {
+            const res = compileOperation(fn_op((d) => {
+                for (const [k, val] of Object.entries(extra)) {
+                    d.missions.searcher.sector_scan[k] = val;
+                }
+            }), BINDING);
+            expect(res.errors).toEqual([]);
+            const tpl = ((res.package as Package).templates as Record<string, any>).sector_scan;
+            expect(tpl.on_busy).toBeUndefined();
+        }
+    });
+});

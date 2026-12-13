@@ -770,6 +770,11 @@ export class ClssOpStore {
             if (c_ch.approval === null) delete c_m.approval;
             else c_m.approval = c_ch.approval as Mission['approval'];
         }
+        // MP-0499 — busy-lane trigger policy (null clears back to 'queue')
+        if (c_ch.on_busy !== undefined) {
+            if (c_ch.on_busy === null) delete c_m.on_busy;
+            else c_m.on_busy = c_ch.on_busy as Mission['on_busy'];
+        }
         // P4B-01 — trigger refinements ride the event-object form; a bare
         // event string is promoted so 'when'/'once_per' have a place.
         fn_applyTriggerRefinements(c_m, c_ch);

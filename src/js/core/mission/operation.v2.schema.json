@@ -269,6 +269,10 @@
             "enum": ["rtl", "land"],
             "description": "What the FC does on its own if the companion never acts after completion."
         },
+        "onBusy": {
+            "enum": ["queue", "drop", "replace"],
+            "description": "MP-0499 — per-mission trigger policy while the mission lane is busy: 'queue' (default) keeps the trigger in the FIFO queue, 'drop' discards it, 'replace' lets a newer trigger for this mission replace the kept one."
+        },
         "vehicleType": {
             "enum": ["copter", "plane", "rover", "any", "static"],
             "description": "'static' = a unit with no flight controller (fixed SDR, mast camera); it may hold sensor missions only."
@@ -734,6 +738,8 @@
             "properties": {
                 "trigger":  { "$ref": "#/$defs/triggerRef" },
                 "priority": { "type": "integer", "default": 0 },
+                "on_busy":  { "$ref": "#/$defs/onBusy",
+                              "description": "MP-0499 — what a trigger for this mission does while the lane is busy: 'queue' (default), 'drop' or 'replace'. Absent = 'queue'." },
                 "color":    { "type": "string", "pattern": "^#[0-9a-f]{6}$",
                               "description": "MP-0399 — the mission's map line colour, lowercase #rrggbb; display only, never compiled. Its waypoint icons take the RGB complement." },
                 "params":   { "$ref": "#/$defs/params" },

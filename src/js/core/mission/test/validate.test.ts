@@ -12,7 +12,7 @@ import {
     RESERVED_MISSION_TARGET, MANUAL_TRIGGER, RESERVED_STEP_ID,
     NavKind, SetKind, FrameKind, ActionOn, GateOnTimeout, BranchOnTimeout,
     MissionEnd, BackstopThen, VehicleType, HandlerKey, HandlerAction, PayloadType,
-    PeerLostAction, EndThenAction,
+    PeerLostAction, EndThenAction, OnBusy,
 } from '../types';
 
 // jest injects describe/it/expect at runtime. No @types/jest is installed and
@@ -371,6 +371,17 @@ describe('missions', () => {
         const op = clone(TINY);
         m1(op).steps = [];
         expectErrAt(validateOperation(op), 'missions.r.m1.steps');
+    });
+
+    it('accepts every on_busy enum value and rejects a non-enum (MP-0499)', () => {
+        for (const v of ['queue', 'drop', 'replace']) {
+            const op = clone(TINY);
+            m1(op).on_busy = v;
+            expect(validateOperation(op).errors).toEqual([]);
+        }
+        const op = clone(TINY);
+        m1(op).on_busy = 'retry';
+        expectErrAt(validateOperation(op), 'missions.r.m1.on_busy');
     });
 });
 
@@ -736,11 +747,12 @@ describe('types.ts stays in sync with the schema', () => {
         const pact: PeerLostAction[] = ['continue', 'hold_gates', 'rtl', 'land'];
         const eact: EndThenAction[] = ['rtl', 'land', 'hold'];
         const payload: PayloadType[] = ['geo', 'number', 'string', 'boolean'];
+        const onBusy: OnBusy[] = ['queue', 'drop', 'replace'];
         same(nav, 'navKind'); same(set, 'setKind'); same(frame, 'frameKind');
         same(on, 'actionOn'); same(gate, 'gateOnTimeout'); same(branch, 'branchOnTimeout');
         same(end, 'missionEnd'); same(backstop, 'backstopThen'); same(vehicle, 'vehicleType');
         same(hkey, 'handlerKey'); same(hact, 'handlerAction'); same(pact, 'peerLostAction');
-        same(eact, 'endThenAction'); same(payload, 'payloadType');
+        same(eact, 'endThenAction'); same(payload, 'payloadType'); same(onBusy, 'onBusy');
     });
 
     it('reserved constants match $defs consts', () => {

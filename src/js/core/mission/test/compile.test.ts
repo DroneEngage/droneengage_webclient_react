@@ -650,3 +650,32 @@ describe('heterogeneous fleet compile (MP-0139)', () => {
             && e.message.includes('visual_tracker') && e.message.includes('sdr1'))).toBe(true);
     });
 });
+
+/* ------------------------------------------------------------------ *
+ *  MP-0499 — on_busy busy-lane trigger policy                          *
+ * ------------------------------------------------------------------ */
+
+describe('on_busy (MP-0499)', () => {
+    const NAV_STEPS = [
+        { id: 't', nav: 'takeoff', alt: 30 },
+        { id: 'r', nav: 'rtl' },
+    ];
+
+    it('a drop/replace mission compiles to a package mission with the same on_busy', () => {
+        for (const v of ['drop', 'replace']) {
+            const res = compile(opWith(NAV_STEPS, { on_busy: v }));
+            expect(res.errors).toEqual([]);
+            expect((res.package?.missions.m1 as MissionSegment).on_busy).toBe(v);
+        }
+    });
+
+    it('no on_busy, or on_busy queue, compiles to a package mission with no on_busy field', () => {
+        for (const extra of [{}, { on_busy: 'queue' }]) {
+            const res = compile(opWith(NAV_STEPS, extra));
+            expect(res.errors).toEqual([]);
+            const c_pkg = res.package?.missions.m1 as MissionSegment;
+            expect(c_pkg.on_busy).toBe(undefined);
+            expect('on_busy' in c_pkg).toBe(false);
+        }
+    });
+});
