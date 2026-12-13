@@ -8,7 +8,7 @@
   },
   "errors": 0,
   "warnings": 6,
-  "info": 15,
+  "info": 16,
   "findings": [
     {
       "sev": "warning",
@@ -142,6 +142,13 @@
       "path": "",
       "msg": "not checked — no bound vehicles online",
       "ack": "END-004@#684f92ed"
+    },
+    {
+      "sev": "info",
+      "rule": "END-005",
+      "path": "",
+      "msg": "not checked — no bound vehicles online",
+      "ack": "END-005@#684f92ed"
     },
     {
       "sev": "info",
