@@ -1463,7 +1463,8 @@ export class ClssDeployWizard extends React.Component {
                 const c_sheet = fn_deriveRequirements(c_op);
                 c_data = {
                     sheet: c_sheet,
-                    fit: fn_fitFleet(c_sheet, fn_fleetFromVehicles(c_vehicles)),
+                    fit: fn_fitFleet(c_sheet, fn_fleetFromVehicles(c_vehicles),
+                        js_opDeploy.fn_rolePkgSchemas()),
                 };
             }
             this.m_reqCache = { op: c_op, fleetSig: c_fleetSig, data: c_data };

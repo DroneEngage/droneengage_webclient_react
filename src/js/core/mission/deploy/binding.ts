@@ -16,6 +16,9 @@
  *  - one party may not be bound to two roles; all vehicles of a role must
  *    share one class (which also forbids static+flying mixes, S16)
  *  - a unit already bound to / running ANOTHER operation does not fit
+ *  - MP-0509: a flying unit whose autopilot is not ArduPilot/Generic
+ *    does not fit a flying role; the unit's advertised pkgSchemas must
+ *    include the role's compiled package schema (unknown never blocks)
  *  - Suggest (P6-05): a matching over the fitting vehicles, scarcest
  *    role first, filling every role up to its MIN only — the operator
  *    adds extras by hand; a vehicle fitting two roles cannot starve a
@@ -110,14 +113,52 @@ export function fn_roleVehicleClass(
 }
 
 /**
+ * MP-0509 — MAV_AUTOPILOT_* wire values the fit gates on, kept local so
+ * this module stays free of the mavlink bundle (same rule as the
+ * FENCE_TYPE_* constants in compile.ts). Mission v2 nav is ArduPilot
+ * only: de_comm refuses the rest at PREPARE (MP-0508), so the bind
+ * grid flags them first.
+ */
+const AP_GENERIC = 0;          // MAV_AUTOPILOT_GENERIC — de_mavlink treats as ArduPilot
+const AP_ARDUPILOTMEGA = 3;    // MAV_AUTOPILOT_ARDUPILOTMEGA
+const AP_PX4 = 12;             // MAV_AUTOPILOT_PX4
+
+/** display names for the autopilot ids the fit does not accept. */
+const AP_NAMES: Record<number, string> = {
+    1: 'reserved', 2: 'SLUGS', 4: 'OpenPilot',
+    5: 'generic waypoints', 6: 'generic waypoints+nav', 7: 'generic mission',
+    8: 'invalid', 9: 'PPZ', 10: 'UDB', 11: 'FlexiPilot',
+    13: 'SMACCMPilot', 14: 'AutoQuad', 15: 'Armazila', 16: 'AeroB',
+    17: 'ASLUAV', 18: 'SmartAP', 19: 'AirRails', 20: 'Fusion Reflex',
+};
+
+/** the 'autopilot' fit reason for one MAV_AUTOPILOT_* id. */
+function fn_autopilotReason(p_ap: number): FitReason {
+    if (p_ap === AP_ARDUPILOTMEGA) {
+        return { ok: true, code: 'autopilot', text: 'autopilot ArduPilot' };
+    }
+    if (p_ap === AP_GENERIC) {
+        return { ok: true, code: 'autopilot', text: 'autopilot generic (ArduPilot-compatible)' };
+    }
+    if (p_ap === AP_PX4) {
+        return { ok: false, code: 'autopilot', text: 'PX4 is not supported by mission v2' };
+    }
+    return { ok: false, code: 'autopilot',
+        text: `autopilot ${AP_NAMES[p_ap] ?? `#${p_ap}`} is not supported by mission v2` };
+}
+
+/**
  * Why a vehicle fits (or not) one role. `partyRole` is the party->role map
  * of the binding being edited (so "already bound" reads live).
+ * `p_pkgSchema` is the de.package schema the role's compiled package
+ * carries (undefined = not known — the schema reason stays 'unknown').
  */
 export function fn_vehicleFitsRole(
     op: Operation,
     roleName: string,
     v: DeployVehicle,
     partyRole: Record<string, string>,
+    p_pkgSchema?: string,
 ): RoleFit {
     const reasons: FitReason[] = [];
     const role = op.roles?.[roleName];
@@ -154,6 +195,13 @@ export function fn_vehicleFitsRole(
         reasons.push({ ok: true, code: 'type', text: cls });
     }
 
+    // MP-0509 — a flying unit whose autopilot mission v2 cannot fly is
+    // flagged at bind time (de_comm refuses it at PREPARE). A static
+    // unit has no FC — no autopilot reason; an unreported id stays silent.
+    if (cls !== 'static' && want !== 'static' && typeof v.autopilot === 'number') {
+        reasons.push(fn_autopilotReason(v.autopilot));
+    }
+
     // S1: a static-bound role may carry sensor missions only
     if (cls === 'static' && !fn_roleAllSensor(op, roleName)) {
         reasons.push({ ok: false, code: 'sensor',
@@ -185,16 +233,21 @@ export function fn_vehicleFitsRole(
             text: `running '${v.busyOp}'${v.busyState ? ` (${v.busyState})` : ''}` });
     }
 
-    // X1: a fleet deploy compiles to de.package/2.2 — a unit that lists
-    // the package schemas it accepts (comm.pkg_schemas) but not this one
-    // would answer 'fail "bad package"' at PREPARE; flag it at bind
-    // instead. An unreported list shows 'unknown', never a blocker.
-    if (v.pkgSchemas !== undefined) {
-        reasons.push(v.pkgSchemas.includes('de.package/2.2')
-            ? { ok: true, code: 'schema', text: 'accepts de.package/2.2' }
-            : { ok: false, code: 'schema', text: 'needs de.package/2.2' });
+    // X1/MP-0509: the role's COMPILED package schema vs the schemas the
+    // unit advertises (comm.pkg_schemas) — the compiler emits
+    // de.package/2 to 2.7, not a fixed 2.2. A unit that does not report
+    // the list, or a role whose package will not compile, shows
+    // 'unknown' and never blocks: an older supervisor may still take it.
+    if (v.pkgSchemas === undefined) {
+        reasons.push({ ok: true, code: 'schema',
+            text: 'pkg schema unknown — the unit can have an older supervisor' });
+    } else if (p_pkgSchema === undefined) {
+        reasons.push({ ok: true, code: 'schema',
+            text: 'package schema unknown — the unit can have an older supervisor' });
     } else {
-        reasons.push({ ok: true, code: 'schema', text: 'pkg schema unknown' });
+        reasons.push(v.pkgSchemas.includes(p_pkgSchema)
+            ? { ok: true, code: 'schema', text: `accepts ${p_pkgSchema}` }
+            : { ok: false, code: 'schema', text: `needs ${p_pkgSchema}` });
     }
 
     return { party: v.party, fit: !reasons.some((r) => !r.ok), reasons };
@@ -208,6 +261,7 @@ export function fn_fitMatrix(
     op: Operation,
     vehicles: DeployVehicle[],
     binding: RoleBinding,
+    p_pkgSchemas?: Record<string, string>,
 ): Record<string, Record<string, RoleFit>> {
     const partyRole: Record<string, string> = {};
     for (const [role, parties] of Object.entries(binding)) {
@@ -217,7 +271,7 @@ export function fn_fitMatrix(
     for (const roleName of Object.keys(op.roles ?? {})) {
         fits[roleName] = {};
         for (const v of vehicles) {
-            fits[roleName][v.party] = fn_vehicleFitsRole(op, roleName, v, partyRole);
+            fits[roleName][v.party] = fn_vehicleFitsRole(op, roleName, v, partyRole, p_pkgSchemas?.[roleName]);
         }
     }
     return fits;
@@ -232,6 +286,7 @@ export function fn_validateBinding(
     op: Operation,
     binding: RoleBinding,
     vehicles: DeployVehicle[],
+    p_pkgSchemas?: Record<string, string>,
 ): BindingCheck {
     const errors: BindingDiag[] = [];
     const byParty: Record<string, DeployVehicle> = {};
@@ -299,7 +354,7 @@ export function fn_validateBinding(
         for (const p of parties) {
             const v = byParty[p];
             if (v === undefined) continue;   // already reported
-            const fit = fn_vehicleFitsRole(op, roleName, v, partyRoleFinal);
+            const fit = fn_vehicleFitsRole(op, roleName, v, partyRoleFinal, p_pkgSchemas?.[roleName]);
             for (const r of fit.reasons) {
                 if (!r.ok && r.code !== 'bound') {
                     errors.push({ path: `roles.${roleName}`,
@@ -336,6 +391,7 @@ function fn_vehicleCls(p_v: DeployVehicle): VehicleClass | undefined {
 export function fn_suggestBinding(
     op: Operation,
     vehicles: DeployVehicle[],
+    p_pkgSchemas?: Record<string, string>,
 ): RoleBinding {
     const roleNames = Object.keys(op.roles ?? {});
     const binding: RoleBinding = {};
@@ -347,7 +403,7 @@ export function fn_suggestBinding(
     const c_clsList: Record<string, VehicleClass[]> = {};
     for (const c_roleName of roleNames) {
         c_cand[c_roleName] = vehicles.filter((p_v) =>
-            fn_vehicleFitsRole(op, c_roleName, p_v, {}).fit);
+            fn_vehicleFitsRole(op, c_roleName, p_v, {}, p_pkgSchemas?.[c_roleName]).fit);
         c_min[c_roleName] = fn_roleCountRange(op.roles?.[c_roleName]?.count).min;
         const c_cls: VehicleClass[] = [];
         for (const c_v of c_cand[c_roleName]) {

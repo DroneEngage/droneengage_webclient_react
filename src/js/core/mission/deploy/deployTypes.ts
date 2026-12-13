@@ -43,6 +43,8 @@ export interface DeployVehicle {
     deVersion?: string;
     /** P6-05 — the unit reported a supervisor (1087): false = it cannot hold a deploy package */
     hasSupervisor?: boolean;
+    /** MP-0509 — MAV_AUTOPILOT_* id (AndruavUnit.m_autoPilot, the AP field); undefined = unreported */
+    autopilot?: number;
 }
 
 export type FitReasonCode =
@@ -52,7 +54,8 @@ export type FitReasonCode =
     | 'caps'      // a required namespace is missing
     | 'bound'     // already bound to another role in this binding
     | 'busy'      // bound to / running another operation
-    | 'schema';   // the unit does not accept the deploy package schema (P6-05)
+    | 'schema'    // the unit does not accept the deploy package schema (P6-05)
+    | 'autopilot';// the unit's autopilot cannot fly mission v2 (MP-0509)
 
 export interface FitReason {
     ok: boolean;

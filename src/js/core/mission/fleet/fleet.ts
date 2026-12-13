@@ -17,8 +17,10 @@
  *    a live snapshot cannot know them — the operator fills them in,
  *    absent = limits stay 'unknown' in fit
  *  - `pkg_schemas` — the unit's accepted package schemas when reported
- *    (a unit missing de.package/2.2 fails bind the same way it would
- *    answer 'fail bad package' at PREPARE)
+ *    (a unit missing the role's package schema fails bind the same way
+ *    it would answer 'fail bad package' at PREPARE)
+ *  - `autopilot` — the MAV_AUTOPILOT_* id when reported (MP-0509): a
+ *    non-ArduPilot flying unit fails fit like it would at PREPARE
  *
  * The file is hand-editable: units added by name with no `party` work
  * the same in fit — `party` is snapshot provenance only.
@@ -51,6 +53,8 @@ export interface FleetUnit {
     airframe?: Airframe;
     /** accepted package schemas when the unit reports comm.pkg_schemas. */
     pkg_schemas?: string[];
+    /** MAV_AUTOPILOT_* id when the unit reported one (MP-0509). */
+    autopilot?: number;
     /** live-snapshot provenance — the party id the entry came from. */
     party?: string;
 }
@@ -120,6 +124,7 @@ export function fn_fleetFromVehicles(
         if (c_v.isStatic) c_unit.vehicle = 'static';
         else if (c_v.vehicleClass !== undefined) c_unit.vehicle = c_v.vehicleClass;
         if (c_v.pkgSchemas !== undefined) c_unit.pkg_schemas = [...c_v.pkgSchemas];
+        if (typeof c_v.autopilot === 'number') c_unit.autopilot = c_v.autopilot;
         if (c_v.party !== undefined && c_v.party !== '') c_unit.party = c_v.party;
         // name collisions (two units reporting the same name) keep the
         // first and take a '#2' suffix — names are the file's keys
@@ -219,6 +224,7 @@ export function fn_fleetToVehicles(p_fleet: FleetFile): DeployVehicle[] {
             caps: c_caps,
             armed: false,
             pkgSchemas: c_u.pkg_schemas !== undefined ? [...c_u.pkg_schemas] : undefined,
+            autopilot: typeof c_u.autopilot === 'number' ? c_u.autopilot : undefined,
         });
     }
     return c_out;
@@ -304,6 +310,9 @@ export function fn_parseFleet(p_json: unknown): FleetParse {
         if (Array.isArray(c_u.pkg_schemas)) {
             c_unit.pkg_schemas = (c_u.pkg_schemas as unknown[])
                 .filter((x): x is string => typeof x === 'string');
+        }
+        if (typeof c_u.autopilot === 'number' && Number.isFinite(c_u.autopilot)) {
+            c_unit.autopilot = c_u.autopilot;
         }
         if (typeof c_u.party === 'string' && c_u.party !== '') c_unit.party = c_u.party;
         c_out[c_name] = c_unit;

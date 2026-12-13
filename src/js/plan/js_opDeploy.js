@@ -159,6 +159,9 @@ class ClssOpDeploy {
         // restored session cannot prove its doc) — the op-change ask
         // then falls back to the MP-0429 ABORT/UNDO dialog.
         this.m_boundOp = null;
+        // MP-0509 — {op, map: role -> de.package schema} cache for the
+        // bind fit's schema check; keyed on the loaded op's identity
+        this.m_pkgSchemas = null;
         // store watch: op swap -> abort a stale run; deploy change -> persist
         this.m_lastOp = undefined;
         this.m_lastDeploy = undefined;
@@ -698,6 +701,10 @@ class ClssOpDeploy {
             deVersion: (typeof c_ver === 'string' && c_ver !== '' && c_ver !== 'unknown')
                 ? c_ver : undefined,
             hasSupervisor: sv !== null && sv !== undefined,
+            // MP-0509 — the FC autopilot id (AP field); the bind fit
+            // flags non-ArduPilot units before PREPARE does
+            autopilot: (typeof p_unit.m_autoPilot === 'number')
+                ? p_unit.m_autoPilot : undefined,
             ...busy,
         };
     }
@@ -774,7 +781,49 @@ class ClssOpDeploy {
     fn_fit(p_role, p_vehicle) {
         const op = js_operation.m_operation;
         if (op === null) return { party: p_vehicle.party, fit: false, reasons: [] };
-        return fn_vehicleFitsRole(op, p_role, p_vehicle, this.fn_partyRole());
+        return fn_vehicleFitsRole(op, p_role, p_vehicle, this.fn_partyRole(),
+            this.fn_rolePkgSchemas()[p_role]);
+    }
+
+    /**
+     * MP-0509 — the de.package schema each role's compiled package
+     * carries, learned by running the same compileOperation call
+     * fn_compileAll makes ({fleet:true}, '$input.' values resolved).
+     * Cached per loaded operation — the bind grid asks once per cell.
+     * A role that does not compile maps to undefined: the fit then
+     * reports 'schema unknown', never a blocker.
+     */
+    fn_rolePkgSchemas() {
+        const op = js_operation.m_operation;
+        if (op === null || op === undefined) return {};
+        if (this.m_pkgSchemas !== null && this.m_pkgSchemas.op === op) {
+            return this.m_pkgSchemas.map;
+        }
+        const c_binding = this.fn_binding();
+        const c_vehicles = this.fn_vehicles();
+        const byParty = {};
+        for (const v of c_vehicles) byParty[v.party] = v;
+        // MP-0335 — substitute bound '$input.' values first, like
+        // fn_compileAll; the authored op is the fallback
+        let c_op = op;
+        try {
+            const c_in = fn_deployResolveInputs(op, c_binding,
+                this.fn_deploy()?.inputs, c_vehicles);
+            if (c_in.ok === true && c_in.op !== undefined) c_op = c_in.op;
+        } catch (e) { /* the authored op still predicts the schema */ }
+        const map = {};
+        for (const roleName of Object.keys(op.roles ?? {})) {
+            const parties = c_binding[roleName] ?? [];
+            const cls = fn_roleVehicleClass(op.roles[roleName], parties, byParty);
+            const c_decl = op.roles[roleName]?.vehicle;
+            const vehicle = cls.cls
+                ?? (typeof c_decl === 'string' && c_decl !== 'any' ? c_decl : 'copter');
+            const res = compileOperation(c_op, { role: roleName, vehicle }, { fleet: true });
+            map[roleName] = (res.ok === true && res.package !== undefined)
+                ? res.package.schema : undefined;
+        }
+        this.m_pkgSchemas = { op, map };
+        return map;
     }
 
     /**
@@ -843,7 +892,7 @@ class ClssOpDeploy {
     fn_suggest() {
         const op = js_operation.m_operation;
         if (op === null) return;
-        this.fn_setBinding(fn_suggestBinding(op, this.fn_vehicles()));
+        this.fn_setBinding(fn_suggestBinding(op, this.fn_vehicles(), this.fn_rolePkgSchemas()));
     }
 
     // ------------------------------------------------------------ quick fly (MP-0504)
@@ -1015,7 +1064,8 @@ class ClssOpDeploy {
     fn_validate() {
         const op = js_operation.m_operation;
         if (op === null) return { ok: false, errors: [{ path: 'operation', message: 'no operation loaded' }], partyRole: {}, roleClass: {} };
-        const check = fn_validateBinding(op, this.fn_binding(), this.fn_vehicles());
+        const check = fn_validateBinding(op, this.fn_binding(), this.fn_vehicles(),
+            this.fn_rolePkgSchemas());
         // MP-0335/DE-0015 — every declared input must be bound too
         check.errors.push(...fn_checkInputBindings(
             op, this.fn_binding(), this.fn_deploy()?.inputs, this.fn_vehicles()));
@@ -1744,7 +1794,8 @@ class ClssOpDeploy {
             if (c_cls !== c_roleClass) continue;
             if (v.hasSupervisor === false) continue;
             if (v.busyState === 'RUNNING' || v.busyState === 'PAUSED') continue;
-            if (fn_vehicleFitsRole(c_op, c_from.role, v, c_partyRole).fit !== true) continue;
+            if (fn_vehicleFitsRole(c_op, c_from.role, v, c_partyRole,
+                this.fn_rolePkgSchemas()[c_from.role]).fit !== true) continue;
             const c_unit = c_unitList?.fn_getUnit?.(v.party);
             const c_registry = (c_unit?.m_Capabilities !== null && c_unit?.m_Capabilities !== undefined)
                 ? fn_registryFromUnitCaps(c_unit.m_Capabilities, v.party)

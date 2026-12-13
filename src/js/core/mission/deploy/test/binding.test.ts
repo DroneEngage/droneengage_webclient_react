@@ -176,19 +176,74 @@ describe('fn_vehicleFitsRole - capabilities', () => {
         expect(fn_vehicleFitsRole(op, 'cam', same, {}).fit).toBe(true);
     });
 
-    it('P6-05 — a unit that lists package schemas without de.package/2.2 fails fit', () => {
+    it('P6-05 — a unit that lists package schemas without the role schema fails fit', () => {
         const c_caps = { camera: capEntry('m'), payload: capEntry('g') };
         const old = mkV('U1', { caps: c_caps, pkgSchemas: ['de.package/2', 'de.package/2.1'] });
-        const f = fn_vehicleFitsRole(op, 'cam', old, {});
+        const f = fn_vehicleFitsRole(op, 'cam', old, {}, 'de.package/2.2');
         expect(f.fit).toBe(false);
         expect(f.reasons.some((r) => r.code === 'schema' && !r.ok)).toBe(true);
         const ok = mkV('U1', { caps: c_caps, pkgSchemas: ['de.package/2.1', 'de.package/2.2'] });
-        expect(fn_vehicleFitsRole(op, 'cam', ok, {}).fit).toBe(true);
+        expect(fn_vehicleFitsRole(op, 'cam', ok, {}, 'de.package/2.2').fit).toBe(true);
         // an unreported list shows 'unknown' and never blocks
         const silent = mkV('U1', { caps: c_caps });
-        const g = fn_vehicleFitsRole(op, 'cam', silent, {});
+        const g = fn_vehicleFitsRole(op, 'cam', silent, {}, 'de.package/2.2');
         expect(g.fit).toBe(true);
         expect(g.reasons.some((r) => r.code === 'schema' && r.ok)).toBe(true);
+    });
+
+    it('MP-0509 — the schema check reads the role package schema, not a fixed 2.2', () => {
+        const c_caps = { camera: capEntry('m'), payload: capEntry('g') };
+        // a role compiling to de.package/2.6 does not fit a unit that
+        // stops at 2.5 — and the reason names 2.6
+        const old = mkV('U1', { caps: c_caps,
+            pkgSchemas: ['de.package/2', 'de.package/2.5'] });
+        const f = fn_vehicleFitsRole(op, 'cam', old, {}, 'de.package/2.6');
+        expect(f.fit).toBe(false);
+        const c_schema = f.reasons.find((r) => r.code === 'schema');
+        expect(c_schema?.ok).toBe(false);
+        expect(c_schema?.text).toContain('de.package/2.6');
+        // a unit with no pkgSchemas fits; the text says the schema is
+        // unknown and the unit can have an older supervisor
+        const silent = mkV('U1', { caps: c_caps });
+        const g = fn_vehicleFitsRole(op, 'cam', silent, {}, 'de.package/2.6');
+        expect(g.fit).toBe(true);
+        const c_unknown = g.reasons.find((r) => r.code === 'schema');
+        expect(c_unknown?.ok).toBe(true);
+        expect(c_unknown?.text).toContain('unknown');
+        expect(c_unknown?.text).toContain('older supervisor');
+    });
+});
+
+describe('fn_vehicleFitsRole - autopilot (MP-0509)', () => {
+    const op = mkOp(
+        { cop: { count: 1, vehicle: 'copter' }, stat: { count: 1, vehicle: 'static' } },
+        { cop: { m: NAV_MISSION }, stat: { m: SENSOR_MISSION } },
+    ) as Operation;
+
+    it('autopilot 12 (PX4) on a flying role fails with the PX4 text', () => {
+        const v = mkV('U1', { autopilot: 12 });
+        const f = fn_vehicleFitsRole(op, 'cop', v, {});
+        expect(f.fit).toBe(false);
+        const c_ap = f.reasons.find((r) => r.code === 'autopilot');
+        expect(c_ap?.ok).toBe(false);
+        expect(c_ap?.text).toBe('PX4 is not supported by mission v2');
+    });
+
+    it('autopilot 3 and 0 fit; other ids fail', () => {
+        expect(fn_vehicleFitsRole(op, 'cop', mkV('U1', { autopilot: 3 }), {}).fit).toBe(true);
+        expect(fn_vehicleFitsRole(op, 'cop', mkV('U1', { autopilot: 0 }), {}).fit).toBe(true);
+        const f = fn_vehicleFitsRole(op, 'cop', mkV('U1', { autopilot: 4 }), {});
+        expect(f.fit).toBe(false);
+        expect(f.reasons.some((r) => r.code === 'autopilot' && !r.ok)).toBe(true);
+    });
+
+    it('a static unit gets no autopilot reason', () => {
+        const v = mkV('S1', { isStatic: true, vehicleClass: 'static', autopilot: 12 });
+        const f = fn_vehicleFitsRole(op, 'stat', v, {});
+        expect(f.reasons.some((r) => r.code === 'autopilot')).toBe(false);
+        // an unreported autopilot stays silent too
+        const g = fn_vehicleFitsRole(op, 'cop', mkV('U2'), {});
+        expect(g.reasons.some((r) => r.code === 'autopilot')).toBe(false);
     });
 });
 

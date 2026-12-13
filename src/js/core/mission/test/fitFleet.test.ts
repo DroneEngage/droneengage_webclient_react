@@ -152,6 +152,45 @@ describe('fn_fitFleet — home_guard', () => {
         expect(c_failing[0].text.includes('NaN')).toBe(false);
     });
 
+    it('MP-0509 — pkg_schemas in de.fleet/1 give the same schema verdict', () => {
+        // the role packages compile to 2.6; a unit stopping at 2.5 fails
+        const c_fleet = fn_fleet({
+            yard_rover: {
+                ...FLEET_FITS.units['yard_rover'],
+                pkg_schemas: ['de.package/2', 'de.package/2.5'],
+            },
+            guard_drone: {
+                ...FLEET_FITS.units['guard_drone'],
+                pkg_schemas: ['de.package/2.5', 'de.package/2.6'],
+            },
+        });
+        const c_schemas = { rover_scout: 'de.package/2.6', drone_guard: 'de.package/2.6' };
+        const r = fn_fitFleet(sheet, c_fleet, c_schemas);
+        expect(r.roles['rover_scout'].fit).toBe(false);
+        const c_schema = r.roles['rover_scout'].reasons
+            .find((x) => x.code === 'schema');
+        expect(c_schema?.ok).toBe(false);
+        expect(c_schema?.text).toContain('de.package/2.6');
+        expect(r.roles['drone_guard'].fit).toBe(true);
+        // without the schema map the same file stays 'unknown', never a verdict
+        const r_unknown = fn_fitFleet(sheet, c_fleet);
+        expect(r_unknown.fits).toBe(true);
+    });
+
+    it('MP-0509 — autopilot in de.fleet/1 flags a non-ArduPilot flyer', () => {
+        const c_fleet = fn_fleet({
+            yard_rover: FLEET_FITS.units['yard_rover'],
+            guard_drone: { ...FLEET_FITS.units['guard_drone'], autopilot: 12 },
+        });
+        const r = fn_fitFleet(sheet, c_fleet);
+        expect(r.roles['drone_guard'].fit).toBe(false);
+        const c_ap = r.roles['drone_guard'].reasons
+            .find((x) => x.code === 'autopilot');
+        expect(c_ap?.ok).toBe(false);
+        expect(c_ap?.text).toBe('PX4 is not supported by mission v2');
+        expect(r.roles['rover_scout'].fit).toBe(true);
+    });
+
     it('an incomplete airframe reads as unknown — never a verdict', () => {
         // hand-edited de.fleet/1: airframe present but its numbers are
         // not (or are not numbers) — MP-0344

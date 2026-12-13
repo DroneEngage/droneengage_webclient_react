@@ -32,7 +32,8 @@ export type FleetFitCode =
     | 'caps'      // a used capability no candidate advertises
     | 'count'     // fewer fitting units than count.min
     | 'limits'    // endurance/ceiling outruns the airframe
-    | 'schema';   // the unit does not accept de.package/2.2
+    | 'schema'    // the unit does not accept the role's package schema
+    | 'autopilot';// the unit's autopilot cannot fly mission v2 (MP-0509)
 
 export interface FleetFitReason {
     ok: boolean;
@@ -140,10 +141,13 @@ function fn_limitReasons(
 /**
  * Fit a fleet to a requirements sheet. `p_fleet` is a parsed
  * de.fleet/1 doc (fn_parseFleet); the answer is per role: fit verdict,
- * the suggested unit assignment and the reasons.
+ * the suggested unit assignment and the reasons. `p_pkgSchemas` maps
+ * role -> the de.package schema its compiled package carries (MP-0509)
+ * — absent, the schema reason stays 'unknown' like an unreported unit.
  */
 export function fn_fitFleet(
     p_sheet: RequirementsSheet, p_fleet: FleetFile,
+    p_pkgSchemas?: Record<string, string>,
 ): FleetFit {
     const c_op = fn_opFromSheet(p_sheet);
     const c_vehicles = fn_fleetToVehicles(p_fleet);
@@ -156,7 +160,8 @@ export function fn_fitFleet(
         c_fit[c_roleName] = {};
         const c_limits = p_sheet.roles[c_roleName].limits;
         for (const c_v of c_vehicles) {
-            const c_live = fn_vehicleFitsRole(c_op, c_roleName, c_v, {});
+            const c_live = fn_vehicleFitsRole(c_op, c_roleName, c_v, {},
+                p_pkgSchemas?.[c_roleName]);
             const c_reasons: FleetFitReason[] = c_live.reasons
                 .filter((r) => r.code !== 'busy' && r.code !== 'offline' && r.code !== 'bound')
                 .map((r) => ({
@@ -171,7 +176,7 @@ export function fn_fitFleet(
     }
 
     // the suggested assignment — the live suggester, same candidates
-    const c_suggest = fn_suggestBinding(c_op, c_vehicles);
+    const c_suggest = fn_suggestBinding(c_op, c_vehicles, p_pkgSchemas);
     const c_nameByParty = new Map(c_vehicles.map((v) => [v.party, v.name]));
 
     const c_roles: Record<string, FleetFitRole> = {};
@@ -183,11 +188,15 @@ export function fn_fitFleet(
             .filter((n): n is string => n !== undefined);
 
         // a used capability NO fitting candidate advertises names its
-        // because step — 'missing sound (warn.say)'
+        // because step — 'missing sound (warn.say)'. A unit blocked only
+        // by caps/limits/schema/autopilot still advertises its caps —
+        // it stays a candidate so the provenance never blames a cap the
+        // unit actually has (MP-0509).
         const c_candidates = c_vehicles.filter(
             (v) => c_fit[c_roleName][v.name]?.ok === true
                 || c_fit[c_roleName][v.name]?.reasons.every(
-                    (r) => r.ok || r.code === 'caps' || r.code === 'limits'));
+                    (r) => r.ok || r.code === 'caps' || r.code === 'limits'
+                        || r.code === 'schema' || r.code === 'autopilot'));
         for (const c_cap of c_role.capabilities) {
             if (!fn_isUsed(c_cap.because)) continue;
             const c_some = c_candidates.some(
@@ -216,6 +225,21 @@ export function fn_fitFleet(
                 ok: false, code: 'count',
                 text: `not enough units — ${c_fitting} fit, role needs ${c_role.count.min}`,
             });
+            // MP-0509 — a unit the suggester skipped on schema/autopilot
+            // never reaches the per-unit loop; name those intrinsic
+            // blockers so the short role says WHY the fleet falls short
+            const c_seen = new Set<string>();
+            for (const c_v of c_vehicles) {
+                for (const c_r of c_fit[c_roleName][c_v.name]?.reasons ?? []) {
+                    if (!c_r.ok && (c_r.code === 'schema' || c_r.code === 'autopilot')) {
+                        const c_key = `${c_r.code}:${c_r.text}`;
+                        if (!c_seen.has(c_key)) {
+                            c_seen.add(c_key);
+                            c_reasons.push(c_r);
+                        }
+                    }
+                }
+            }
         }
 
         c_roles[c_roleName] = {
