@@ -112,3 +112,51 @@ export interface RolePackage {
     warnings: BindingDiag[];
     ok: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// MP-0503 — the one-drone quick fly (quickFly.ts)
+// ---------------------------------------------------------------------------
+
+/** the quick-fly pipeline: one unit, no wizard steps. */
+export type QuickFlyStep = 'bind' | 'verify' | 'prepare' | 'arm' | 'start' | 'run';
+
+/** where the quick fly is — the impure layer persists/steps this. */
+export interface QuickFlyState {
+    step: QuickFlyStep;
+}
+
+/**
+ * Every gate fn_quickFlyNext reads, computed by the caller each pass:
+ *   bound     fn_quickFly() produced a binding          bind    -> verify
+ *   verifyOk  the deploy verdict is clean               verify  -> prepare
+ *   ready     the unit answered READY for this run      prepare -> arm
+ *   armed     the unit is armed (arm-exempt resolved)   arm     -> start
+ *   started   the unit answered 'started'               start   -> run
+ */
+export interface QuickFlyGates {
+    bound: boolean;
+    verifyOk: boolean;
+    ready: boolean;
+    armed: boolean;
+    started: boolean;
+}
+
+/** fn_quickFlyNext's answer: the step reached, or the step a gate blocks. */
+export interface QuickFlyNext {
+    step: QuickFlyStep;
+    /** set when a gate failed — why the step did not advance */
+    reason?: string;
+}
+
+/** fn_quickFly's answer: eligibility plus the one-role binding it implies. */
+export interface QuickFlyPlan {
+    eligible: boolean;
+    /** why not eligible — one line per blocker; empty when eligible */
+    reasons: string[];
+    /** {role: [party]} when eligible */
+    binding: RoleBinding;
+    /** the role the unit binds to (undefined when not eligible) */
+    role?: string;
+    /** the role's start mission id (the op.start mission, else the first) */
+    startMission?: string;
+}
