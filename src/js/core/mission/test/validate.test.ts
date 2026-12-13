@@ -1835,6 +1835,47 @@ describe('P4B-09 approvals', () => {
 });
 
 /* ------------------------------------------------------------------ *
+ *  MP-0518 — automatic ground launch: approval 'auto' compiles only    *
+ *  under the params.allow_auto_physical signed-plan opt-in            *
+ * ------------------------------------------------------------------ */
+
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+function opAutoLaunchRole(precheck?: unknown): any {
+    const op = opGroundRole('auto', 150);
+    op.params.allow_auto_physical = true;
+    op.missions.amb.deliver_med.precheck = precheck ?? ['${self.bat >= 50}'];
+    return op;
+}
+
+describe('MP-0518 automatic ground launch', () => {
+    it('approval:auto compiles on a ground-start auto_launch role when the op opts in', () => {
+        const res = validateOperation(opAutoLaunchRole());
+        expect(res.errors).toEqual([]);
+        expect(res.ok).toBe(true);
+    });
+
+    it('approval:auto without the opt-in is still an error', () => {
+        const op = opGroundRole('auto', 150);
+        op.missions.amb.deliver_med.precheck = ['${self.bat >= 50}'];
+        expectErrAt(validateOperation(op), 'missions.amb.deliver_med.approval');
+    });
+
+    it('an auto-launch template with no prechecks warns', () => {
+        const res = validateOperation(opAutoLaunchRole([]));
+        expect(res.errors).toEqual([]);
+        expectWarnAt(res, 'missions.amb.deliver_med.precheck');
+    });
+
+    it('a launch.missions template may be auto when the op opts in', () => {
+        const op = opLaunchRole();
+        op.params.allow_auto_physical = true;
+        op.missions.amb.deliver_med.approval = 'auto';
+        const res = validateOperation(op);
+        expect(res.errors).toEqual([]);
+    });
+});
+
+/* ------------------------------------------------------------------ *
  *  P4F-04 — the role launch envelope (unattended launch grant)        *
  * ------------------------------------------------------------------ */
 

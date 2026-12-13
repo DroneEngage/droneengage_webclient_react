@@ -2540,6 +2540,9 @@ interface RoleLaunchCtx {
     launchMinBat?: number;
     /** op.alt_layers {base, step} when declared — the layer-alt check */
     altLayers?: { base: number; step: number };
+    /** MP-0518 — params.allow_auto_physical: the signed-plan opt-in that
+     *  lets a ground-start auto_launch role carry approval:'auto' */
+    allowAutoPhysical?: boolean;
 }
 
 /**
@@ -2598,8 +2601,9 @@ function fn_validateRoleLaunch(role: Record<string, unknown>, roleName: string,
             }
             if (fn_isObject(m) && m.gen !== undefined) {
                 // ground-start resolves an absent approval to 'operator';
-                // only an explicit 'auto' can fail
-                if (fn_approvalIsAuto(m.approval)) {
+                // only an explicit 'auto' can fail - unless the operation
+                // opts into automatic physical approval (MP-0518)
+                if (fn_approvalIsAuto(m.approval) && !ctx.allowAutoPhysical) {
                     err(`${ipath}.approval`, `launch mission '${mid}' must have an approval of 'operator' or {auto_with_veto} — never 'auto'`);
                 }
             }
@@ -2948,6 +2952,10 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
             err('params.allow_auto_physical', 'allow_auto_physical must be a boolean (default false)');
         }
     }
+    // MP-0518 — the signed-plan opt-in: a ground-start auto_launch role's
+    // template may carry approval:'auto' (the supervisor gates the launch
+    // on the template's prechecks and journals the decision).
+    const allowAutoPhysical = fn_isObject(doc.params) && doc.params.allow_auto_physical === true;
 
     // Declared events — collected before missions so steps can reference them.
     const declared = new Set<string>();
@@ -3351,6 +3359,7 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
             altLayers: fn_isObject(doc.alt_layers) && fn_isNum(doc.alt_layers.base)
                     && fn_isNum(doc.alt_layers.step)
                 ? { base: doc.alt_layers.base, step: doc.alt_layers.step } : undefined,
+            allowAutoPhysical,
         };
         // P4B-07 — altitude layers are claimed: one role owns each layer.
         const usedLayers = new Set<number>();
@@ -3508,7 +3517,17 @@ export function validateOperation(p_doc: unknown, p_opts?: { registry?: CapRegis
                         : m.approval === 'operator';
                     if (fn_isObject(roleObj) && roleObj.start === 'ground' && roleObj.auto_launch === true
                         && m.approval !== undefined && !apprOk) {
-                        err(`${libPath}.${mid}.approval`, `template '${mid}' launches a ground-started role — a launch approval must be 'operator'${inLaunchSet ? ' or {auto_with_veto}' : ''} (never 'auto'${inLaunchSet ? '' : ' or {auto_with_veto}'})`);
+                        if (fn_approvalIsAuto(m.approval) && allowAutoPhysical) {
+                            // MP-0518 — the signed-plan path: the launch is
+                            // gated by the template's prechecks, not an
+                            // operator. An empty precheck list leaves the
+                            // launch with no operation-level gate.
+                            if (!Array.isArray(m.precheck) || m.precheck.length === 0) {
+                                warn(`${libPath}.${mid}.precheck`, `template '${mid}' auto-launches a ground-started role with no prechecks — the launch has no operation-level gate`);
+                            }
+                        } else {
+                            err(`${libPath}.${mid}.approval`, `template '${mid}' launches a ground-started role — a launch approval must be 'operator'${inLaunchSet ? ' or {auto_with_veto}' : ''} (never 'auto'${inLaunchSet ? '' : ' or {auto_with_veto}'})`);
+                        }
                     }
                 }
                 for (const ns of sensorNs) {

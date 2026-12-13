@@ -278,7 +278,7 @@ Where an event name is expected, the accepted sets differ:
 | `allocate` | `{policy, split, region, clip?, max_n, bid_window_s}` | — | **P4B-01** — partition the trigger region among bidders; absent = the triggered vehicle flies the whole body |
 | `precheck` | `"${…}"`[] | — | **P4B-01** — boolean expressions; all must be true to bid/activate |
 | `each_point` | `{actions: [{on, do, with?, approval?, precheck?}]}` | — | **P4B-01** — actions anchored to every generated point (`on: reached\|start`); **MP-0519** — `precheck` guards dispatch |
-| `approval` | `auto` \| `operator` \| `{auto_with_veto: s}` | — | **P4B-09** — template activation approval; default `auto`, resolved to `operator` when the template carries `payload.*` actions or the role starts on the ground |
+| `approval` | `auto` \| `operator` \| `{auto_with_veto: s}` | — | **P4B-09** — template activation approval; default `auto`, resolved to `operator` when the template carries `payload.*` actions or the role starts on the ground. On a `start:"ground"` + `auto_launch:true` role, `auto` is accepted only when `params.allow_auto_physical` opts the operation in — the launch is then gated by the template's `precheck` list (MP-0518) |
 | `transit` | bool | — | **P4B-07** — prepend a climb-first transit to the generated body (default `true` when `allocate` is present) |
 | `end` | `hold` \| `rtl` \| `land` \| `repeat` | yes | what the **supervisor** does on completion; `repeat` is sensor missions only (Appendix G) |
 | `end_backstop` | `{timeout: s>0, then: rtl\|land}` | — | what the **FC** does if the companion never acts; default `{timeout:300, then:"rtl"}`; illegal in sensor missions |
@@ -343,6 +343,23 @@ Each decision journals `ACTION_ALLOW` or `ACTION_REFUSED` with the action,
 row, activation cause event id/source, stage (`anchor`/`grant`) and the
 evaluated evidence values.
 
+**Automatic ground launch (MP-0518).** A `start:"ground"` +
+`auto_launch:true` role normally launches only after an operator
+approves. When the operation sets `params.allow_auto_physical: true`, a
+template whose own `approval` is `auto` may launch the vehicle by itself:
+the supervisor evaluates every `precheck` expression when the trigger
+fires and activates only when all of them are boolean `true` — a `false`
+value or an expression error leaves the vehicle disarmed. The launch
+still rides the normal controlled-launch sequence (load-only upload →
+preflight → non-forced arm → goto), and a declared `launch` envelope
+still route-checks the generated segment; a route refusal falls back to
+the live operator approval. The decision journals `LAUNCH_AUTO` (or
+`LAUNCH_AUTO_REFUSED` with the failed index, result and the evaluated
+precheck evidence). The site switch `sv_allow_auto_launch` must still be
+on — the opt-in never overrides it. An `auto`-approved template with an
+empty `precheck` list compiles but draws a validator warning: the launch
+then has no operation-level gate.
+
 ### Operation-level additions (P4B-01/07/08/09)
 
 | field | type | meaning |
@@ -350,7 +367,7 @@ evaluated evidence values.
 | `area` | `[[lat,lng],…]` \| `"@name"` | the convex search boundary (3..200 points, ≤ 20 km across); `allocate` clips to it as `op.area`; DE-0001 — or a `"@name"` `polygon` place (resolves to the plain polygon before compile) |
 | `alt_layers` | `{base, step, count}` | shared altitude layers (relative frame): layer i flies at `base + i·step`; `step ≥ params.min_vsep_m` |
 | `confirm` | `{<class>: policy}` | **P4B-08** — per-target-class confirmation: `operator_confirm` \| `k_sources_within` (`k`, `d_m` req) \| `auto` (`min_conf`?) \| `{auto_with_veto: s}`; keys must be declared `target` classes |
-| `params` | `{name: literal}` | op-level constants readable as `op.params.x` — also the typed defaults: `min_hsep_m` (20), `min_vsep_m` (5), `sep_policy` (`alert`\|`block_new`), `approval_timeout_s` (120), `launch_min_bat` (60) |
+| `params` | `{name: literal}` | op-level constants readable as `op.params.x` — also the typed defaults: `min_hsep_m` (20), `min_vsep_m` (5), `sep_policy` (`alert`\|`block_new`), `approval_timeout_s` (120), `launch_min_bat` (60), `allow_auto_physical` (false — MP-0518 signed-plan opt-in for automatic physical approval, incl. ground launches) |
 
 ## 5. Steps
 
@@ -1591,7 +1608,7 @@ unchanged).
 | field | rule |
 |---|---|
 | `sources` | non-empty; each entry a role of this op, `gcs` or `self` (a self-listing warns — self-trigger by a sibling of the same role) |
-| `missions` | non-empty; each names a flight mission/template of this role (never `sensor`); a template's approval must not be `auto` |
+| `missions` | non-empty; each names a flight mission/template of this role (never `sensor`); a template's approval must not be `auto` unless `params.allow_auto_physical` opts the operation into automatic physical approval (MP-0518) |
 | `area` | must resolve; polygon convex, 3..200 pts, ≤ 20 km across; warns when not inside `op.area`; error when the role's layer altitude exceeds `max_alt_m` |
 | `min_bat` | warns below `params.launch_min_bat` (the vehicle uses the max of both) |
 | geofence | a `launch` role requires `handlers.geofence` of `rtl` or `land` (D6) |
