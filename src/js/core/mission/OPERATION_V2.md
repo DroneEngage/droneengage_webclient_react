@@ -189,6 +189,15 @@ Two optional declaration fields were added in Phase 4A:
 | `serves` | class name `^[a-z][a-z0-9_]*$` | **P4B-08** — emitting this event marks the named target class **served** (e.g. `payload.dropped` serves `"person"`). The payload **must** declare `tid:"string"`. |
 | `classes` | non-empty array of distinct strings, 1–64 chars | **B4-02** — the detector labels that count for this `target` (valid only together with `target`). Labels need not match the class-id pattern (`"cell phone"`, `"human"` are fine). When present, a payload `class` string counts only if listed — the equality-against-`target` rule is *replaced*, not extended. A missing/null payload `class` still counts. The world-model target class is always `target`. |
 
+**Position stamping (MP-0521).** When a declared event's payload schema
+carries `pos:"geo"` and the producer omits `pos` (or sends `null`), the
+supervisor stamps the emitting unit's own position before the event
+latches or rides the fleet bus — a module like `de_precland` knows the
+failure happened but has no fix of its own. A `target` detection is
+never stamped: its `pos` is the target's, not the unit's. A producer
+that knows a better position (the detection point, not the vehicle)
+should send `pos` itself and the stamp is skipped.
+
 ### Facts and signals (P4F-01)
 
 Most events are **signals** — "go now" matters for a few minutes, then is
@@ -655,6 +664,17 @@ only use `hold` — it cannot fly home or land — and that includes a `"*"`
 that would reach it: list it with `hold` or make `"*"` `hold`. The supervisor emits `sys.op_end` and tells
 each vehicle to run its role's action or its mission `end` state, whichever
 applies first.
+
+**Post-end recovery lane (MP-0521).** The operation end does not freeze
+the vehicle: while it is still airborne on the return leg, a declared
+event may still activate a **static** mission — the island-rescue
+`deck.landing_failed` → `safe_land_fallback` path is the reference case.
+Templates stay suppressed (their approval/allocation machinery is wound
+down at end), a manual `activate` is refused as before, and a mission
+still active at end is *abandoned*, not parked — it cannot resume
+mid-landing. The activation and the event's `reason` are journaled, and
+the run still completes on disarm. Author recovery missions as ordinary
+event-triggered static missions; there is no separate "recovery" flag.
 
 ---
 
