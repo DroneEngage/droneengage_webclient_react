@@ -15,6 +15,7 @@ import { useOpStore } from '../../../../js/hooks/useOpStore.js';
 import { fn_do_modal_prompt } from '../../../../js/app/js_main.js';
 import { AndruavClientFacade } from '../../../../js/protocol/server_comm/js_andruav_facade.js';
 import { fn_fcItemsToMission } from '../../../../js/plan/js_plan_fc_import.js';
+import { js_opDeploy } from '../../../../js/plan/js_opDeploy.js';
 import * as M from '../../../../js/protocol/messages/js_andruavMessages.js';
 
 window.IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,7 +42,9 @@ jest.mock('../../../../js/state/session.js', () => ({
 jest.mock('../../../../js/protocol/server_comm/js_andruav_facade.js', () => ({
     AndruavClientFacade: { API_requestWayPoints: jest.fn() },
 }));
-jest.mock('../../../../js/plan/js_opDeploy.js', () => ({ js_opDeploy: {} }));
+jest.mock('../../../../js/plan/js_opDeploy.js', () => ({
+    js_opDeploy: { fn_requestQuickFly: jest.fn() },
+}));
 jest.mock('../../../../js/plan/js_opVerify.js', () => ({ js_opVerify: { fn_findings: () => [] } }));
 jest.mock('../../../../js/maps/js_leafletmap.js', () => ({
     js_leafletmap: { m_Map: null, m_isMapInit: false, fn_hideItem: () => {}, fn_showItem: () => {} },
@@ -83,6 +86,7 @@ const fn_reply = (p_event) => act(() => {
 
 beforeEach(() => {
     js_opMapEditor.m_diag = null;
+    js_opDeploy.fn_requestQuickFly.mockClear();
     act(() => { js_opStore.fn_dispatch({ type: 'load', op: OP }); });
 });
 afterEach(() => {
@@ -130,6 +134,19 @@ describe('Read FC on the Map panel', () => {
 
         act(() => { js_opStore.fn_dispatch({ type: 'undo' }); });
         expect(js_opStore.fn_getSnapshot().op.missions?.solo?.fc_a).toBeUndefined();
+    });
+
+    test('a committed Read FC offers Fly this on the unit and it asks Deploy to pick it', () => {
+        const view = fn_render();
+        fn_do_modal_prompt.mockImplementation((t, m, v, cb) => cb('fc_a'));
+        act(() => { fn_btn(view).click(); });
+        fn_reply({ partyID: 'UAV_1', wps: WPS });
+
+        const c_link = view.querySelector('[data-role="map-fly-this"]');
+        expect(c_link).not.toBeNull();
+        expect(c_link.textContent).toContain('UAV_1');
+        act(() => { c_link.click(); });
+        expect(js_opDeploy.fn_requestQuickFly).toHaveBeenCalledWith('UAV_1');
     });
 
     test('a reply with no read armed, or from another unit, is ignored', () => {

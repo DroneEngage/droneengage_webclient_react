@@ -937,5 +937,7 @@
     "mapNoDetachedMission": "no hay misión sin asignar — crea una con el + del panel de Misiones",
     "flowDetachedLane": "(sin asignar)",
     "flowDetachedLaneTip": "trayectorias de misión borrador — no forman parte de la operación",
-    "flowDeleteDetachedConfirm": "¿Eliminar la misión borrador '{{mission}}'?"
+    "flowDeleteDetachedConfirm": "¿Eliminar la misión borrador '{{mission}}'?",
+    "mapFlyThis": "Volar esto en {{name}}",
+    "mapFlyThisTip": "abrir Despliegue con esta unidad elegida para Quick fly"
 }

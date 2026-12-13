@@ -18,6 +18,7 @@ import { js_eventEmitter } from '../../../js/events/js_eventEmitter.js';
 import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
 import { js_opMapEditor } from '../../../js/plan/js_op_map_editor.js';
+import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { js_patternLayer } from '../../../js/plan/js_pattern_layer.js';
 import { fn_mapArea, fn_mapLayerLegend, fn_opWithDetached, CONST_DETACHED_ROLE } from '../../../js/core/mission/workspace/mapProjection';
 import { fn_patternGate } from '../../../js/core/mission/workspace/patternProjection';
@@ -82,6 +83,8 @@ export class ClssMapReadFc extends React.Component {
             m_update: 0,
             m_party: '',
             m_note: null,
+            /** MP-0504 — the unit+mission a successful Read FC can quick-fly. */
+            m_fly: null,
         };
         this.m_flag_mounted = false;
         this.m_armed = null;
@@ -127,10 +130,10 @@ export class ClssMapReadFc extends React.Component {
         const { items, skipped } = fn_fcWayPointsToPlanItems(p_event.wps);
         if (items.length === 0) {
             me.setState({ m_note: { cls: 'text-warning', text: fn_T('mapReadFcEmpty',
-                'Read FC: the FC mission has no waypoints that can be imported.') } });
+                'Read FC: the FC mission has no waypoints that can be imported.') }, m_fly: null });
             return;
         }
-        me.setState({ m_note: null });
+        me.setState({ m_note: null, m_fly: null });
         fn_do_modal_prompt(
             fn_T('mapReadFc', 'Read FC'),
             fn_T('mapReadFcName', 'mission name ({{n}} items):', { n: items.length }), 'fc_mission',
@@ -151,6 +154,15 @@ export class ClssMapReadFc extends React.Component {
                     type: 'addMission', role: c_target, id: c_name,
                     mission: fn_fcItemsToMission(items, c_first),
                 });
+                if (c_res?.ok === true) {
+                    const c_unit = js_session.fn_getAndruavUnitList()?.fn_getUnit?.(p_event.partyID);
+                    me.setState({ m_fly: {
+                        party: p_event.partyID,
+                        name: c_unit?.m_unitName ?? p_event.partyID,
+                        role: c_target,
+                        mission: c_name,
+                    } });
+                }
                 if (c_res?.ok === true && skipped.length > 0) {
                     fn_mapDiagLine([fn_T('mapReadFcSkipped',
                         'Read FC: skipped {{n}} item(s): {{list}}', {
@@ -165,14 +177,14 @@ export class ClssMapReadFc extends React.Component {
         if (c_unit === undefined) return;
         this.m_armed = c_unit.getPartyID();
         this.setState({ m_note: { cls: 'text-info', text: fn_T('mapReadFcReading',
-            'Read FC: reading the mission from {{name}} ...', { name: c_unit.m_unitName }) } });
+            'Read FC: reading the mission from {{name}} ...', { name: c_unit.m_unitName }) }, m_fly: null });
         AndruavClientFacade.API_requestWayPoints(c_unit, true);
     }
 
     render() {
         const me = this;
         const { p_state, p_noteSlot } = this.props;
-        const { m_party, m_note } = this.state;
+        const { m_party, m_note, m_fly } = this.state;
         const c_list = js_session.fn_getAndruavUnitList();
         const c_units = (c_list?.fn_getUnitsSorted?.() ?? []).filter(fn_isReadFcDrone);
         const c_party = (m_party !== '' && c_units.some((u) => u.getPartyID() === m_party))
@@ -182,8 +194,23 @@ export class ClssMapReadFc extends React.Component {
         const c_role = fn_readFcRole(p_state);
 
         // the menu closes after Read, so in the toolbar the outcome shows below it
-        const c_note = (m_note === null) ? null : (
-            <small className={m_note.cls} data-role="map-read-fc-note">{m_note.text}</small>);
+        const c_fly = (m_fly === null || m_fly === undefined) ? null : (
+            <button type="button" className="btn btn-outline-danger btn-sm py-0 ms-2"
+                data-role="map-fly-this"
+                title={fn_T('mapFlyThisTip', 'open Deploy with this unit picked for Quick fly')}
+                onClick={() => {
+                    if (typeof js_opDeploy.fn_requestQuickFly === 'function') {
+                        js_opDeploy.fn_requestQuickFly(m_fly.party);
+                    }
+                }}>
+                {fn_T('mapFlyThis', 'Fly this on {{name}}', { name: m_fly.name })}
+            </button>);
+        const c_note = (m_note === null && c_fly === null) ? null : (
+            <span className="d-inline-flex align-items-center gap-1">
+                {m_note !== null && (
+                    <small className={m_note.cls} data-role="map-read-fc-note">{m_note.text}</small>)}
+                {c_fly}
+            </span>);
 
         return (
             <div className="ws-menu-form" data-role="map-read-fc">

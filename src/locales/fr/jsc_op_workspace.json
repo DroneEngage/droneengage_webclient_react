@@ -937,5 +937,7 @@
     "mapNoDetachedMission": "aucune mission non assignée — créez-en une avec le + du panneau Missions",
     "flowDetachedLane": "(non assignée)",
     "flowDetachedLaneTip": "trajets de mission brouillons — ne font pas partie de l'opération",
-    "flowDeleteDetachedConfirm": "Supprimer la mission brouillon '{{mission}}' ?"
+    "flowDeleteDetachedConfirm": "Supprimer la mission brouillon '{{mission}}' ?",
+    "mapFlyThis": "Voler ceci sur {{name}}",
+    "mapFlyThisTip": "ouvrir Déploiement avec cette unité choisie pour Quick fly"
 }

@@ -937,5 +937,7 @@
     "mapNoDetachedMission": "no unattached mission — create one with the Missions panel's +",
     "flowDetachedLane": "(unattached)",
     "flowDetachedLaneTip": "draft mission paths — not part of the operation",
-    "flowDeleteDetachedConfirm": "Remove draft mission '{{mission}}'?"
+    "flowDeleteDetachedConfirm": "Remove draft mission '{{mission}}'?",
+    "mapFlyThis": "Fly this on {{name}}",
+    "mapFlyThisTip": "open Deploy with this unit picked for Quick fly"
 }

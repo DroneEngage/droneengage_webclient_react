@@ -937,5 +937,7 @@
     "mapNoDetachedMission": "لا توجد مهمة غير مرتبطة — أنشئ واحدة بزر + في قسم المهمات",
     "flowDetachedLane": "(غير مرتبطة)",
     "flowDetachedLaneTip": "مسارات مهمات مسودة — ليست جزءاً من العملية",
-    "flowDeleteDetachedConfirm": "حذف مهمة المسودة '{{mission}}'؟"
+    "flowDeleteDetachedConfirm": "حذف مهمة المسودة '{{mission}}'؟",
+    "mapFlyThis": "طِر بهذا على {{name}}",
+    "mapFlyThisTip": "افتح النشر مع اختيار هذه الوحدة للطيران السريع"
 }

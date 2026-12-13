@@ -145,6 +145,21 @@ function fn_exemptReason(p_op, p_role, p_vehicle) {
     return fn_T('exemptSensor', 'sensor — no arming');
 }
 
+/** MP-0504 — one line of launch-grant state for the Quick fly confirm. */
+function fn_quickLaunchText(p_view) {
+    if (p_view === null || p_view === undefined) {
+        return fn_T('quickFlyLaunchNone', 'no launch grant reported');
+    }
+    if (p_view.st === 'valid') {
+        return fn_T('quickFlyLaunchValid', 'grant valid ({{left}} left)',
+            { left: fn_fmtGrantLeft(p_view.leftS) });
+    }
+    if (p_view.st === 'rejected') return fn_T('quickFlyLaunchRejected', 'grant rejected');
+    if (p_view.st === 'used') return fn_T('quickFlyLaunchUsed', 'grant used');
+    if (p_view.st === 'void') return fn_T('quickFlyLaunchVoid', 'grant void');
+    return fn_T('quickFlyLaunchNone', 'no launch grant reported');
+}
+
 export class ClssDeployWizard extends React.Component {
     constructor(props) {
         super(props);
@@ -159,6 +174,8 @@ export class ClssDeployWizard extends React.Component {
             /** MR-E3 — the requirements page shows until the operator Next's
              *  past it; a different op document re-opens it. */
             m_reqSeen: false,
+            /** MP-0504 — the Quick fly unit pick ('' = first eligible). */
+            m_quickParty: '',
         };
         this.m_flag_mounted = false;
         this.m_opUnsub = null;
@@ -167,6 +184,8 @@ export class ClssDeployWizard extends React.Component {
         this.m_prevOp = null;
         /** memo for the requirements page's derive+fit, keyed on (op, fleet sig). */
         this.m_reqCache = { op: undefined, fleetSig: undefined, data: null };
+        /** MP-0504 — cached Quick fly preview {key, value} for fn_renderQuickFly. */
+        this.m_quickPreview = null;
     }
 
     componentDidMount() {
@@ -182,6 +201,12 @@ export class ClssDeployWizard extends React.Component {
         // a GCS reload restores the persisted wizard record once the SAME
         // operation is loaded (fn_restore is op-hash gated — safe to nudge)
         js_opDeploy.fn_restore();
+        // MP-0504 — a Map-panel 'Fly this on <unit>' pick that landed while
+        // this pane was unmounted still preselects the Quick fly unit
+        const c_pick = js_opDeploy.fn_consumeQuickFlyPick();
+        if (typeof c_pick === 'string' && c_pick !== '') {
+            this.setState({ m_quickParty: c_pick });
+        }
         // AN-0229: units with no 1087 yet are asked for status, so an idle
         // unit (no package) shows its supervisor in the bind grid
         js_opDeploy.fn_probeSupervisors();
@@ -562,6 +587,135 @@ export class ClssDeployWizard extends React.Component {
         );
     }
 
+    /* ------------------------------- quick fly (MP-0504) ------------------------------- */
+
+    /** the Map panel's 'Fly this on <unit>' pick: preselect + stay on Deploy. */
+    fn_consumeQuickPick() {
+        const c_party = js_opDeploy.fn_consumeQuickFlyPick();
+        if (c_party === null || c_party === undefined) return;
+        this.setState({ m_quickParty: c_party });
+        if (typeof this.props.p_onSwitchTab === 'function') this.props.p_onSwitchTab('deploy');
+    }
+
+    fn_onQuickParty(p_party) {
+        this.setState({ m_quickParty: p_party });
+    }
+
+    /** the live Quick fly state line — visible on every deploy step. */
+    fn_renderQuickStatus() {
+        const c_qs = js_opDeploy.fn_quickFlyState();
+        if (c_qs === null || c_qs === undefined) return null;
+        const c_name = js_opDeploy.fn_vehicleByParty(c_qs.party)?.name ?? c_qs.party;
+        const c_text = c_qs.phase === 'failed'
+            ? fn_T('quickFlyFailed', 'Quick fly failed: {{reason}}', { reason: c_qs.reason ?? '' })
+            : fn_T('quickFlyPhase', 'Quick fly: {{name}} — {{phase}}',
+                { name: c_name, phase: c_qs.phase });
+        return (
+            <div className={`alert py-1 small ${c_qs.phase === 'failed' ? 'alert-danger' : 'alert-info'}`}
+                data-role="quick-fly-status" data-phase={c_qs.phase}>
+                {c_text}
+            </div>);
+    }
+
+    fn_renderQuickFly(c_vehicles) {
+        const me = this;
+        const c_options = (c_vehicles ?? [])
+            .map((v) => ({ v, plan: js_opDeploy.fn_quickFlyPlan(v.party) }))
+            .filter((o) => o.plan.eligible === true);
+        if (c_options.length === 0) {
+            return (
+                <div className="quick-fly mb-2" data-role="quick-fly">
+                    <span className="small text-secondary" data-role="quick-fly-none">
+                        {fn_T('quickFlyNone', 'No unit can fly this operation alone.')}
+                    </span>
+                </div>);
+        }
+        let c_party = c_options.find((o) => o.v.party === me.state.m_quickParty)?.v.party;
+        if (c_party === undefined) c_party = c_options[0].v.party;
+        // the preview runs the verifier — cache it per (pick, fleet, findings)
+        // so the 1 s repaint does not recompute it every tick
+        const c_key = `${c_party}|${JSON.stringify(c_options)}` +
+            `|${js_opVerify.m_sig ?? ''}|${js_opVerify.fn_dynRunning()}` +
+            `|${js_opVerify.m_dyn?.sig ?? ''}|${js_opVerify.m_dyn?.anchors ?? ''}` +
+            `|${JSON.stringify(js_opVerify.m_wind ?? null)}`;
+        if (this.m_quickPreview?.key !== c_key) {
+            this.m_quickPreview = { key: c_key, value: js_opDeploy.fn_quickFlyPreview(c_party) };
+        }
+        const c_preview = this.m_quickPreview.value;
+        const c_qs = js_opDeploy.fn_quickFlyState();
+        const c_busy = c_qs !== null && c_qs !== undefined && c_qs.phase !== 'failed';
+        const c_can = c_preview.plan.eligible === true
+            && c_preview.errors.length === 0 && c_busy !== true;
+        return (
+            <div className="quick-fly mb-2" data-role="quick-fly">
+                <div className="d-flex align-items-center gap-2 flex-wrap">
+                    <strong>{fn_T('quickFlyTitle', 'Quick fly')}</strong>
+                    <select className="form-select form-select-sm w-auto py-0"
+                        data-role="quick-fly-unit" value={c_party}
+                        onChange={(e) => me.fn_onQuickParty(e.target.value)}>
+                        {c_options.map((o) => (
+                            <option key={o.v.party} value={o.v.party}>
+                                {o.v.name} — {o.plan.role}
+                            </option>))}
+                    </select>
+                    <button type="button" className="btn btn-outline-danger btn-sm py-0"
+                        data-role="quick-fly-btn" disabled={!c_can}
+                        onClick={() => me.fn_onQuickFly(c_party)}>
+                        {fn_T('quickFlyBtn', 'Fly')}
+                    </button>
+                </div>
+                {c_preview.errors.length > 0 && (
+                    <div className="small text-danger mt-1" data-role="quick-fly-errors">
+                        {c_preview.errors.map((e, i) => <div key={i}>{e.message}</div>)}
+                    </div>)}
+                {c_preview.warnings.length > 0 && (
+                    <div className="small text-warning mt-1" data-role="quick-fly-warnings">
+                        {fn_T('quickFlyWarnings', '{{n}} warning(s) will be acknowledged.',
+                            { n: c_preview.warnings.length })}
+                    </div>)}
+            </div>);
+    }
+
+    /** one confirmation, then js_opDeploy runs bind→verify→prepare→arm→start. */
+    fn_onQuickFly(p_party) {
+        const me = this;
+        const c_preview = js_opDeploy.fn_quickFlyPreview(p_party);
+        if (c_preview.errors.length > 0 || c_preview.plan.eligible !== true) {
+            this.setState({ m_stepErrors: c_preview.errors.length > 0
+                ? c_preview.errors
+                : [{ path: 'quickFly', message: 'no eligible unit' }] });
+            return;
+        }
+        const c_name = c_preview.vehicle?.name ?? p_party;
+        let c_lines = '';
+        c_lines += `\n${fn_T('quickFlyUnit', 'Unit')}: ${c_name} (${p_party})`;
+        c_lines += `\n${fn_T('quickFlyRole', 'Role')}: ${c_preview.plan.role}`;
+        if (c_preview.plan.startMission !== undefined && c_preview.plan.startMission !== '') {
+            c_lines += `\n${fn_T('quickFlyStart', 'Start mission')}: ${c_preview.plan.startMission}`;
+        }
+        if (c_preview.launch !== null && c_preview.launch !== undefined) {
+            c_lines += `\n${fn_T('quickFlyLaunch', 'Launch grant')}: ${fn_quickLaunchText(c_preview.launch)}`;
+        }
+        for (const f of c_preview.warnings) {
+            c_lines += `\n${fn_T('quickFlyWarning', 'Warning')}: ${f.rule} — ${fn_findingText(f)}`;
+        }
+        c_lines += c_preview.needsArm === true
+            ? `\n${fn_T('quickFlyArm', 'This arms the motors of {{name}}.', { name: c_name })}`
+            : `\n${fn_T('quickFlyNoArm', 'This does not arm {{name}}.', { name: c_name })}`;
+        fn_do_modal_confirmation(
+            fn_T('quickFlyConfirmTitle', 'Quick fly'),
+            fn_T('quickFlyConfirmBody', 'Fly this operation on {{name}}?', { name: c_name })
+                + c_lines,
+            (p_ok) => {
+                if (p_ok !== true) return;
+                const c_res = js_opDeploy.fn_quickFly(p_party, c_preview.warnings);
+                me.setState({ m_stepErrors: c_res.ok === true ? []
+                    : (c_res.errors ?? [{ path: '', message: 'quick fly failed' }]) });
+            },
+            fn_T('quickFlyConfirmBtn', 'Fly'),
+            c_preview.needsArm === true ? 'bg-danger txt-theme-aware' : 'bg-primary txt-theme-aware');
+    }
+
     fn_renderBind(c_op, c_deploy, c_vehicles, c_check, c_inputStates, c_inputsErrors) {
         const me = this;
         const m_hoverCell = this.state.m_hoverCell;
@@ -623,6 +777,7 @@ export class ClssDeployWizard extends React.Component {
                         {fn_T('suggest', 'Suggest')}
                     </button>
                 </div>
+                {this.fn_renderQuickFly(c_vehicles)}
                 <div className="table-responsive">
                     <table className="bind-grid">
                         <thead>
@@ -1282,6 +1437,7 @@ export class ClssDeployWizard extends React.Component {
                     if (js_opDeploy.fn_deploy().step === 'verify') {
                         js_opVerify.fn_verifyNow(js_opDeploy.fn_binding());
                     }
+                    me.fn_consumeQuickPick();
                     me.fn_repaint();
                 }} />
                 <EventBridge eventName={js_event.EE_opVerifyUpdated} onEvent={() => me.fn_repaint()} />
@@ -1325,6 +1481,7 @@ export class ClssDeployWizard extends React.Component {
                         {m_stepErrors.map((e, i) => (
                             <div key={i}>{e.path !== '' ? `${e.path}: ` : ''}{e.message}</div>))}
                     </div>)}
+                {this.fn_renderQuickStatus()}
 
                 {c_showReq && this.fn_renderReq(c_op, c_vehicles, c_reqData)}
                 {c_deploy.step === 'bind' && !c_showReq && this.fn_renderBind(c_op, c_deploy, c_vehicles, c_check, c_inputStates, c_inputsErrors)}

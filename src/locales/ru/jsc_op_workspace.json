@@ -937,5 +937,7 @@
     "mapNoDetachedMission": "нет непривязанной миссии — создайте её кнопкой + в панели «Миссии»",
     "flowDetachedLane": "(не привязана)",
     "flowDetachedLaneTip": "черновые маршруты миссий — не часть операции",
-    "flowDeleteDetachedConfirm": "Удалить черновую миссию '{{mission}}'?"
+    "flowDeleteDetachedConfirm": "Удалить черновую миссию '{{mission}}'?",
+    "mapFlyThis": "Выполнить на {{name}}",
+    "mapFlyThisTip": "открыть Развёртывание с выбранной единицей для Quick fly"
 }

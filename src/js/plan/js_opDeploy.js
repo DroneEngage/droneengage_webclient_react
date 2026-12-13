@@ -48,6 +48,11 @@ import {
     fn_vehicleFitsRole, fn_validateBinding, fn_suggestBinding,
     fn_roleVehicleClass, fn_roleMissions, fn_roleNeedsArm,
 } from '../core/mission/deploy/binding';
+import { fn_quickFly as fn_quickFlyPlanCore } from '../core/mission/deploy/quickFly';
+import {
+    fn_verifyOperation, fn_mergeDynamic, fn_dynSig as fn_dynSigPure,
+    DEPLOY_ANCHORS,
+} from '../core/mission/verify/index';
 import {
     fn_checkInputBindings, fn_deployResolveInputs,
 } from '../core/mission/deploy/inputBindings';
@@ -76,6 +81,8 @@ const C_STATUS_INTERVAL_MS = 60000;
 const C_ARMED_STALE_MS = 5000;
 /** AN-0229 — a unit with no 1087 yet is re-asked for status at most this often. */
 const C_SV_PROBE_MS = 10000;
+/** MP-0504 — a quick-fly arm command gets this long to report armed. */
+const C_QUICK_ARM_TIMEOUT_MS = 30000;
 /** P4F-06 — authorize resend: every 3 s, at most 3 sends (the card then
  *  reports 'no answer'). */
 const C_GRANT_RESEND_MS = 3000;
@@ -110,6 +117,11 @@ class ClssOpDeploy {
         this.m_grantPending = new Map();  // party -> {kind, sends, exhausted, timer}
         // P4F-06 — the unit whose envelope is previewed on the map (null = none)
         this.m_launchPreview = null;
+        // MP-0504 — a party the Map panel asked the Deploy tab to preselect
+        this.m_quickFlyPick = null;
+        // MP-0504 — the one-drone quick fly in flight/failed: {party, role,
+        // startMission, phase, reason}; never persisted (a reload restarts it)
+        this.m_quickFly = null;
         // store watch: op swap -> abort a stale run; deploy change -> persist
         this.m_lastOp = undefined;
         this.m_lastDeploy = undefined;
@@ -174,6 +186,7 @@ class ClssOpDeploy {
                     me.fn_sendAbort('operation changed');
                     me.m_session = null;
                     me.m_fleetStart = null;
+                    me.m_quickFly = null;
                     me.m_archived = false;
                     me.fn_grantClearAll();
                     return;
@@ -188,6 +201,7 @@ class ClssOpDeploy {
                     me.fn_sendAbort('operation changed');
                     me.m_session = null;
                     me.m_fleetStart = null;
+                    me.m_quickFly = null;
                     me.m_archived = false;
                     me.fn_grantClearAll();
                 }
@@ -349,6 +363,7 @@ class ClssOpDeploy {
         if (fn_deployBindingEqual(c_state.deploy.binding, p_binding)) return;
         const c_hadSession = this.m_session !== null;
         this.m_compile = null;
+        this.m_quickFly = null;   // MP-0504 — a binding edit ends any quick fly
         if (c_hadSession) {
             this.fn_sendAbort('binding changed');
             this.m_session = null;
@@ -401,6 +416,172 @@ class ClssOpDeploy {
         const op = js_operation.m_operation;
         if (op === null) return;
         this.fn_setBinding(fn_suggestBinding(op, this.fn_vehicles()));
+    }
+
+    // ------------------------------------------------------------ quick fly (MP-0504)
+
+    /** the pure one-unit plan for `p_party` (eligible + binding/role/start). */
+    fn_quickFlyPlan(p_party) {
+        const op = js_operation.m_operation;
+        if (op === null) {
+            return { eligible: false, reasons: ['no operation loaded'], binding: {} };
+        }
+        return fn_quickFlyPlanCore(op, this.fn_vehicles(), p_party);
+    }
+
+    /** the unit's 1087 launch block as a grant view (no 1094 fold yet). */
+    fn_unitLaunchView(p_party) {
+        const c_unit = js_session.fn_getAndruavUnitList()?.fn_getUnit?.(p_party);
+        return fn_launchView(c_unit?.m_Supervisor?.launch, null);
+    }
+
+    /**
+     * Everything the Quick fly confirmation needs for `p_party`, computed
+     * WITHOUT touching the verifier store: the pure plan, the deploy-grade
+     * findings for the candidate binding (20-anchor dynamic merge), the
+     * launch-grant view and the arm requirement. `errors` are
+     * {path,message} — verifier errors and fit reasons alike; `warnings`
+     * stay Finding objects so fn_quickFly can ack exactly what was shown.
+     */
+    fn_quickFlyPreview(p_party) {
+        const c_plan = this.fn_quickFlyPlan(p_party);
+        const c_vehicle = this.fn_vehicleByParty(p_party);
+        const c_launch = this.fn_unitLaunchView(p_party);
+        if (c_plan.eligible !== true) {
+            return {
+                plan: c_plan, vehicle: c_vehicle, launch: c_launch,
+                errors: c_plan.reasons.map((m) => ({ path: 'quickFly', message: m })),
+                warnings: [], needsArm: false,
+            };
+        }
+        const op = js_operation.m_operation;
+        const c_ctx = js_opVerify.fn_buildCtx(c_plan.binding);
+        const c_sig = fn_dynSigPure(op, c_plan.binding);
+        const c_live = fn_verifyOperation(op, c_ctx);
+        const c_findings = fn_mergeDynamic(c_live, op, c_sig, js_opVerify.m_dyn,
+            { running: js_opVerify.fn_dynRunning(), minAnchors: DEPLOY_ANCHORS });
+        const c_errors = c_findings.filter((f) => f.sev === 'error')
+            .map((f) => ({ path: f.path, message: `${f.rule}: ${f.msg}` }));
+        const c_warnings = c_findings.filter((f) => f.sev === 'warning'
+            && !js_opVerify.fn_isAcked(f));
+        const c_byParty = {};
+        for (const v of this.fn_vehicles()) c_byParty[v.party] = v;
+        const c_cls = fn_roleVehicleClass(op.roles?.[c_plan.role],
+            c_plan.binding[c_plan.role] ?? [], c_byParty);
+        const c_needsArm = c_cls.cls !== undefined
+            ? fn_roleNeedsArm(op, c_plan.role, c_cls.cls, c_plan.startMission) : false;
+        return {
+            plan: c_plan, vehicle: c_vehicle, launch: c_launch,
+            errors: c_errors, warnings: c_warnings, needsArm: c_needsArm,
+        };
+    }
+
+    /** the quick fly's live state for the Deploy tab ({party, role, phase, reason}). */
+    fn_quickFlyState() { return this.m_quickFly; }
+
+    /** the Map panel's 'Fly this on <unit>' link parks a party for the wizard. */
+    fn_requestQuickFly(p_party) {
+        if (typeof p_party !== 'string' || p_party === '') return;
+        this.m_quickFlyPick = p_party;
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    fn_consumeQuickFlyPick() {
+        const c_pick = this.m_quickFlyPick;
+        this.m_quickFlyPick = null;
+        return c_pick;
+    }
+
+    fn_quickSet(p_patch) {
+        if (this.m_quickFly === null) return;
+        this.m_quickFly = { ...this.m_quickFly, ...p_patch };
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    /** one operator journal line + the Deploy-tab reason; fires once per fly. */
+    fn_quickFail(p_reason, p_run) {
+        if (this.m_quickFly === null || this.m_quickFly.phase === 'failed') return;
+        const c_run = (typeof p_run === 'string' && p_run !== '')
+            ? p_run : (this.m_session?.fn_run() ?? 'quick-fly');
+        const c_text = `quick fly ${this.m_quickFly.party}` +
+            `${this.m_quickFly.role !== undefined ? ` ${this.m_quickFly.role}` : ''}: ${p_reason}`;
+        this.m_quickFly = { ...this.m_quickFly, phase: 'failed', reason: p_reason };
+        js_gcsJournal.fn_noteOperator(c_run, c_text);
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    /** the existing arm command path, scoped to the one quick-fly unit. */
+    fn_quickArm(p_party) {
+        if (js_andruavAuth.fn_do_canControl?.() !== true) {
+            return { ok: false, error: 'no arm permission' };
+        }
+        const c_unit = js_session.fn_getAndruavUnitList()?.fn_getUnit?.(p_party);
+        const c_facade = js_session.fn_getAndruavFacade?.();
+        if (c_unit === null || c_unit === undefined || c_facade?.API_do_Arm === undefined) {
+            return { ok: false, error: 'unit is not available' };
+        }
+        c_facade.API_do_Arm(c_unit, true, false);
+        return { ok: true };
+    }
+
+    /** why a pending quick fly cannot reach START (Deploy-tab reason). */
+    fn_quickFailureReason(p_party, p_prepareFailed) {
+        const u = this.m_session?.fn_unit(p_party);
+        if (u === undefined) return 'unit is not in the run';
+        if (u.phase === 'fail') {
+            if (u.why === 'no answer') return 'no READY before timeout';
+            return `PREPARE failed: ${u.why ?? 'failed'}`;
+        }
+        if (u.phase === 'ready' && u.needsArm === true && u.armed !== true) {
+            return 'arm not confirmed';
+        }
+        if (u.fs?.gcs === 0) return 'gcs failsafe disabled (FS_GCS_ENABLE=0)';
+        return p_prepareFailed === true ? 'unit is not READY' : 'no READY before timeout';
+    }
+
+    /**
+     * MP-0504 — the confirmed one-drone fly: set the {role:[party]} binding,
+     * ack exactly the warnings the confirmation listed, then run the normal
+     * PREPARE. READY drives arm (needsArm only) and the fleet-start drive
+     * sends START; every failure stops the chain with a Deploy-tab reason.
+     */
+    fn_quickFly(p_party, p_warnings) {
+        const c_plan = this.fn_quickFlyPlan(p_party);
+        if (c_plan.eligible !== true) {
+            const c_reason = c_plan.reasons.join(' · ');
+            this.m_quickFly = { party: p_party, phase: 'failed', reason: c_reason };
+            js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+            return { ok: false, errors: [{ path: 'quickFly', message: c_reason }] };
+        }
+        this.fn_setBinding(c_plan.binding);
+        for (const f of (p_warnings ?? [])) {
+            if (f !== null && typeof f === 'object' && f.sev === 'warning') {
+                js_opVerify.fn_setAck(f, true);
+            }
+        }
+        this.m_quickFly = {
+            party: p_party, role: c_plan.role,
+            startMission: c_plan.startMission, phase: 'prepare', reason: null,
+        };
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+        const c_res = this.fn_prepare();
+        if (c_res.ok !== true) {
+            const c_reason = (c_res.errors ?? []).map((e) => e.message).join(' · ')
+                || 'PREPARE failed';
+            this.fn_quickFail(c_reason, 'quick-fly');
+            return c_res;
+        }
+        if (c_plan.startMission !== undefined && c_plan.startMission !== '') {
+            this.fn_setStartMission(c_plan.role, c_plan.startMission);
+        }
+        this.m_fleetStart = {
+            missions: (c_plan.startMission !== undefined && c_plan.startMission !== '')
+                ? { [c_plan.role]: c_plan.startMission } : {},
+            deadline: Date.now() + DEPLOY_PREPARE_TIMEOUT_MS + C_TICK_MS + C_QUICK_ARM_TIMEOUT_MS,
+            quick: { party: p_party, armSent: false, armSentAt: 0 },
+        };
+        this.fn_driveFleetStart();
+        return { ok: true, errors: [] };
     }
 
     fn_validate() {
@@ -781,12 +962,41 @@ class ClssOpDeploy {
         const p = this.m_fleetStart;
         if (p === null || this.m_session === null) return;
         this.fn_syncArmed();
+        const c_quick = p.quick;
+        if (c_quick !== undefined && c_quick !== null) {
+            const c_unit = this.m_session.fn_unit(c_quick.party);
+            if (c_unit !== undefined && c_unit.phase === 'ready'
+                && c_unit.needsArm === true && c_unit.armed !== true) {
+                if (c_quick.armSent !== true) {
+                    const c_arm = this.fn_quickArm(c_quick.party);
+                    if (c_arm.ok !== true) {
+                        this.m_fleetStart = null;
+                        this.fn_quickFail(c_arm.error ?? 'arm failed');
+                        return;
+                    }
+                    c_quick.armSent = true;
+                    c_quick.armSentAt = Date.now();
+                    this.fn_quickSet({ phase: 'arm' });
+                    return;
+                }
+                if (Date.now() - (c_quick.armSentAt ?? Date.now()) > C_QUICK_ARM_TIMEOUT_MS) {
+                    this.m_fleetStart = null;
+                    this.fn_quickFail('arm not confirmed');
+                    return;
+                }
+            }
+        }
         if (this.m_session.fn_canStart()) {
             this.m_fleetStart = null;
             const res = this.fn_sendStart(p.missions);
             if (res.ok !== true) {
                 js_gcsJournal.fn_noteOperator(this.m_session.fn_run(),
                     `fleet start: ${res.error ?? 'start failed'}`);
+                if (c_quick !== undefined && c_quick !== null) {
+                    this.fn_quickFail(res.error ?? 'start failed');
+                }
+            } else if (c_quick !== undefined && c_quick !== null) {
+                this.fn_quickSet({ phase: 'start' });
             }
             return;
         }
@@ -794,8 +1004,12 @@ class ClssOpDeploy {
             !this.m_session.fn_units().every((u) => u.phase === 'ready');
         if (failed === true || Date.now() > p.deadline) {
             this.m_fleetStart = null;
-            js_gcsJournal.fn_noteOperator(this.m_session.fn_run(),
-                'fleet start: not all units ready - START not sent');
+            if (c_quick !== undefined && c_quick !== null) {
+                this.fn_quickFail(this.fn_quickFailureReason(c_quick.party, failed === true));
+            } else {
+                js_gcsJournal.fn_noteOperator(this.m_session.fn_run(),
+                    'fleet start: not all units ready - START not sent');
+            }
         }
     }
 
@@ -823,6 +1037,7 @@ class ClssOpDeploy {
             this.fn_sendAbort(p_why ?? (c_res.run !== '' ? c_res.run : 'operator'));
             this.m_session = null;
             this.m_fleetStart = null;
+            this.m_quickFly = null;
         }
         this.fn_grantClearAll();
         this.m_compile = null;
@@ -1065,6 +1280,9 @@ class ClssOpDeploy {
             if (this.m_session.fn_allStarted()
                 && this.fn_deploy().step !== 'run') {
                 this.fn_setDeploy(fn_deployAllStarted(this.fn_deploy()));
+                if (this.m_quickFly !== null && this.m_quickFly.phase !== 'failed') {
+                    this.fn_quickSet({ phase: 'run' });
+                }
             }
             this.fn_persist();
             js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
@@ -1080,6 +1298,9 @@ class ClssOpDeploy {
         if (this.m_session === null || this.m_startAborted) return;
         if (this.m_session.fn_startBroken(Date.now())) {
             this.m_startAborted = true;
+            if (this.m_quickFly !== null) {
+                this.fn_quickFail('start incomplete', this.m_session.fn_run());
+            }
             this.fn_sendAbort('start incomplete');
             js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
         }
@@ -1137,6 +1358,7 @@ class ClssOpDeploy {
         if (this.m_session !== null) this.fn_sendAbort('new deploy');
         this.m_session = null;
         this.m_fleetStart = null;
+        this.m_quickFly = null;
         this.fn_grantClearAll();
         this.m_compile = null;
         this.m_archived = false;
