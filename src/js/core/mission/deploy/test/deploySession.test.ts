@@ -8,6 +8,7 @@
 import {
     CDeploySession, fn_prepareMsg, fn_startMsg, fn_abortMsg, fn_statusMsg,
     fn_authorizeMsg, fn_revokeLaunchMsg, fn_buildGrant, fn_sanitizeSession,
+    fn_rebindMsg,
     CLaunchGrantError,
     DEPLOY_PREPARE_TIMEOUT_MS, DEPLOY_START_IN_MS,
     type DeploySessionData,
@@ -388,5 +389,62 @@ describe('P4F-04 launch grants — never stored', () => {
         expect(sanitized.units[0].grant).toBeUndefined();          // persisted clean
         expect(sanitized.units[0].party).toBe('U1');
         expect(sanitized.run).toBe('run-1');
+    });
+});
+
+describe('MP-0497 unit replace', () => {
+    function mkRunSession(): CDeploySession {
+        const data: DeploySessionData = {
+            op: 'rescue', opHash: 'oh1', run: 'run-1',
+            binding: { scout: ['u1', 'u2'], relay: ['u3'] },
+            packages: {},
+            units: [
+                { party: 'u1', role: 'scout', phase: 'started', armed: true, needsArm: false },
+                { party: 'u2', role: 'scout', phase: 'started', armed: true, needsArm: false },
+                { party: 'u3', role: 'relay', phase: 'started', armed: true, needsArm: false },
+            ],
+        };
+        return new CDeploySession(data);
+    }
+
+    it('fn_applyReplace swaps the binding slot and the unit row', () => {
+        const s = mkRunSession();
+        expect(s.fn_applyReplace('u1', 'u9')).toBe(true);
+        expect(s.fn_data().binding).toEqual({ scout: ['u9', 'u2'], relay: ['u3'] });
+        expect(s.fn_unit('u1')).toBeUndefined();
+        const nu = s.fn_unit('u9');
+        expect(nu?.role).toBe('scout');
+        expect(nu?.phase).toBe('started');
+        expect(s.fn_allStarted()).toBe(true);
+    });
+
+    it('fn_applyReplace folds the ready fields but keeps phase started', () => {
+        const s = mkRunSession();
+        s.fn_applyReplace('u1', 'u9', {
+            hash: 'sha256:aa', site_auto_launch: true,
+            launch: { has_envelope: true, envelope_hash: 'env1' },
+            fs: { gcs: 1 }, warn: ['w1'],
+        });
+        const nu = s.fn_unit('u9');
+        expect(nu?.phase).toBe('started');
+        expect(nu?.hash).toBe('sha256:aa');
+        expect(nu?.siteAutoLaunch).toBe(true);
+        expect(nu?.launchEnvelopeHash).toBe('env1');
+        expect(nu?.fs?.gcs).toBe(1);
+        expect(nu?.fsWarn).toEqual(['w1']);
+    });
+
+    it('fn_applyReplace refuses unknown/duplicate parties', () => {
+        const s = mkRunSession();
+        expect(s.fn_applyReplace('uX', 'u9')).toBe(false);
+        expect(s.fn_applyReplace('u1', 'u2')).toBe(false);   // already bound
+        expect(s.fn_applyReplace('u1', 'u3')).toBe(false);   // bound to another role
+        expect(s.fn_applyReplace('u1', 'u1')).toBe(false);
+        expect(s.fn_data().binding.scout).toEqual(['u1', 'u2']);
+    });
+
+    it('fn_rebindMsg is the {a:"rebind"} wire shape', () => {
+        expect(fn_rebindMsg({ run: 'run-1', role: 'scout', from: 'u1', to: 'u9' }))
+            .toEqual({ a: 'rebind', run: 'run-1', role: 'scout', from: 'u1', to: 'u9' });
     });
 });

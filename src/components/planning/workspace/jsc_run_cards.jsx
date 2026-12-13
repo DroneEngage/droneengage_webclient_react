@@ -104,6 +104,40 @@ function fn_dur(p_s) {
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/* ------------------------------------------------------------------ */
+/* MP-0497 — unit replace                                              */
+/* ------------------------------------------------------------------ */
+
+/** the deploy session's live replace record when this card's run is the
+ *  session's run (fn_replaceState already gates on the session). */
+function fn_replaceRec(p_card) {
+    const c_rec = js_opDeploy.fn_replaceState();
+    if (c_rec === null || c_rec === undefined || c_rec.run !== p_card.run_id) return null;
+    return c_rec;
+}
+
+/** party id -> the unit's display name (falls back to the party id). */
+function fn_partyName(p_party) {
+    const c_list = js_session.fn_getAndruavUnitList();
+    const c_unit = (c_list !== null && c_list !== undefined &&
+        typeof c_list.fn_getUnit === 'function') ? c_list.fn_getUnit(p_party) : null;
+    return c_unit?.m_unitName || p_party;
+}
+
+/**
+ * The replace picker is offered only while the deploy session's run is
+ * live and started and this card's unit is bound in it — the same gate
+ * fn_replaceUnit enforces, surfaced early so an ineligible card shows
+ * no dead control.
+ */
+function fn_replaceEligible(p_card) {
+    const c_sess = js_opDeploy.fn_session();
+    if (c_sess === null || c_sess === undefined) return false;
+    if (c_sess.fn_run() !== p_card.run_id) return false;
+    if (c_sess.fn_unit(p_card.party_id) === undefined) return false;
+    return c_sess.fn_allStarted() === true;
+}
+
 export class ClssRunCards extends React.Component {
     constructor(props) {
         super(props);
@@ -242,6 +276,7 @@ class ClssRunCard extends React.Component {
         this.state = {
             m_actions: false,   // the actions strip collapsed by default
             m_actMid: '',       // the activate picker's selected mission
+            m_replacePick: '',  // MP-0497 — the replace picker's unit
         };
     }
 
@@ -272,6 +307,46 @@ class ClssRunCard extends React.Component {
                             data-role="run-card-state" title={c.engine_state}>
                             <i className={'bi ' + (C_ENGINE_ICON[c.engine_state] ?? 'bi-question-circle')} /></span>}
                 </div>
+
+                {/* MP-0497 — the unit-replace state: in-flight, done, or
+                    the part-applied rebind (refused units keep the old
+                    binding and say so) */}
+                {(() => {
+                    const c_rec = fn_replaceRec(c);
+                    if (c_rec === null) return null;
+                    const c_from = fn_partyName(c_rec.from);
+                    const c_to = fn_partyName(c_rec.to);
+                    const c_refused = Array.isArray(c_rec.refused) ? c_rec.refused : [];
+                    const c_isFrom = c.party_id === c_rec.from;
+                    const c_isTo = c.party_id === c_rec.to;
+                    const c_kept = c_rec.phase === 'done' && c_refused.includes(c.party_id);
+                    if (c_isFrom !== true && c_isTo !== true && c_kept !== true) return null;
+                    const c_swap = fn_T('runReplaceSwap', '{{from}} → {{to}}', { from: c_from, to: c_to });
+                    return (
+                        <div className="d-flex flex-wrap gap-1 mt-1" data-role="run-card-replace">
+                            {(c_isFrom === true || c_isTo === true) &&
+                                c_rec.phase !== 'done' && c_rec.phase !== 'failed' && (
+                                <span className="badge bg-info text-dark" data-role="run-card-replacing"
+                                    title={fn_T('runReplaceDoingTip', 'PREPARE sent — rebind, then the late-join START')}>
+                                    {fn_T('runReplaceDoing', 'replacing')} {c_swap}</span>)}
+                            {(c_isFrom === true || c_isTo === true) && c_rec.phase === 'done' && (
+                                <span className="badge bg-success" data-role="run-card-replaced"
+                                    title={fn_T('runReplaceDoneTip', 'the role moved to the new unit — the old unit keeps flying until stopped')}>
+                                    {fn_T('runReplaceDone', 'replaced')} {c_swap}</span>)}
+                            {(c_isFrom === true || c_isTo === true) && c_rec.phase === 'failed' && (
+                                <span className="badge bg-warning text-dark" data-role="run-card-replace-failed">
+                                    {fn_T('runReplaceFailed', 'replace failed: {{why}}',
+                                        { why: (typeof c_rec.reason === 'string' && c_rec.reason !== '') ? c_rec.reason : '?' })}</span>)}
+                            {c_isTo === true && c_rec.phase === 'done' && c_refused.length > 0 && (
+                                <span className="badge bg-warning text-dark" data-role="run-card-rebind-partial"
+                                    title={fn_T('runRebindPartialTip', 'these units refused the rebind — they keep the old binding (part-applied)')}>
+                                    {fn_T('runRebindPartial', 'rebind partial — {{count}} kept old', { count: c_refused.length })}</span>)}
+                            {c_kept === true && (
+                                <span className="badge bg-secondary" data-role="run-card-rebind-kept"
+                                    title={fn_T('runRebindKeptTip', 'the rebind to the replacement was refused — this unit keeps the old binding')}>
+                                    {fn_T('runRebindKept', 'kept old binding')}</span>)}
+                        </div>);
+                })()}
 
                 {/* mission / step / wait / stack */}
                 <div className="mt-1" data-role="run-card-mission">
@@ -502,6 +577,40 @@ class ClssRunCard extends React.Component {
                                             {fn_T('runActGo', 'go')}
                                         </button>
                                     </span>)}
+                                {/* MP-0497 — replace this unit with a free
+                                    unit of the same role: PREPARE the new
+                                    unit, rebind the fleet, late-join START.
+                                    Never an ABORT; offered only while the
+                                    deploy run is live and started. */}
+                                {(() => {
+                                    if (fn_replaceEligible(c) !== true) return null;
+                                    const c_cands = js_opDeploy.fn_replaceCandidates(c.party_id);
+                                    return (
+                                        <span className="d-inline-flex gap-1 align-items-center">
+                                            <select className="form-select form-select-sm py-0"
+                                                style={{ fontSize: '11px', width: 'auto', maxWidth: '120px' }}
+                                                aria-label={fn_T('runReplacePick', 'replace with…')}
+                                                data-role="run-card-replace-pick"
+                                                value={this.state.m_replacePick}
+                                                onChange={(e) => this.setState({ m_replacePick: e.target.value })}>
+                                                <option value="">{fn_T('runReplacePick', 'replace with…')}</option>
+                                                {c_cands.map((cd) => (
+                                                    <option key={cd.party} value={cd.party}>{cd.name}</option>))}
+                                            </select>
+                                            <button type="button"
+                                                className="btn btn-sm btn-outline-info py-0 px-1"
+                                                style={{ fontSize: '11px' }}
+                                                data-role="run-card-replace"
+                                                title={fn_T('runActReplaceTip', 'replace this unit — PREPARE the new unit, rebind the fleet, late-join START')}
+                                                disabled={this.state.m_replacePick === ''}
+                                                onClick={() => fn_cardAction(c,
+                                                    `${fn_T('runActReplace', 'replace')} ${fn_partyName(this.state.m_replacePick)}`,
+                                                    true,
+                                                    () => js_opDeploy.fn_replaceUnit(c.party_id, this.state.m_replacePick))}>
+                                                {fn_T('runActGo', 'go')}
+                                            </button>
+                                        </span>);
+                                })()}
                                 {/* P4F-06 — launch grant: revoke a live grant, re-authorize a
                                     dead one (re-auth needs the deploy session to mint the grant) */}
                                 {c.launch !== null && c.launch?.st === 'valid' && (

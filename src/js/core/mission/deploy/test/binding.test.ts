@@ -9,7 +9,7 @@
 import {
     fn_roleCountRange, fn_vehicleFitsRole, fn_validateBinding,
     fn_suggestBinding, fn_roleVehicleClass, fn_roleMissions,
-    fn_roleAllSensor, fn_roleNeedsArm,
+    fn_roleAllSensor, fn_roleNeedsArm, fn_bindingReplace,
 } from '../binding';
 import type { Operation } from '../../types';
 import type { DeployVehicle } from '../deployTypes';
@@ -335,5 +335,19 @@ describe('role helpers', () => {
             { g: { fly: NAV_MISSION }, g2: { fly: NAV_MISSION } }) as Operation;
         expect(fn_roleNeedsArm(op, 'g', 'copter')).toBe(false);   // auto-launch ground role
         expect(fn_roleNeedsArm(op, 'g2', 'copter')).toBe(true);   // ground without auto_launch still arms
+    });
+});
+
+describe('fn_bindingReplace (MP-0497)', () => {
+    it('swaps from->to inside the role, order preserved, other roles untouched', () => {
+        const b = { scout: ['u1', 'u2'], relay: ['u3'] };
+        expect(fn_bindingReplace(b, 'scout', 'u2', 'u9'))
+            .toEqual({ scout: ['u1', 'u9'], relay: ['u3'] });
+    });
+
+    it('returns the same object when from is not bound to the role', () => {
+        const b = { scout: ['u1'] };
+        expect(fn_bindingReplace(b, 'scout', 'uX', 'u9')).toBe(b);
+        expect(fn_bindingReplace(b, 'nope', 'u1', 'u9')).toBe(b);
     });
 });

@@ -150,15 +150,7 @@ export class CDeploySession {
         switch (msg.a) {
             case 'ready':
                 if (msg.run !== this.m_s.run) return false;   // another run's reply
-                u.phase = 'ready';
-                u.hash = typeof msg.hash === 'string' ? msg.hash : undefined;
-                // P4F-04 — additive launch fields on the ready reply
-                u.siteAutoLaunch = typeof msg.site_auto_launch === 'boolean' ? msg.site_auto_launch : undefined;
-                u.launchEnvelopeHash = fn_readyEnvelopeHash(msg.launch);
-                // D4 — additive failsafe fields on the ready reply
-                u.fs = fn_deployFs(msg.fs);
-                u.fsWarn = fn_stringArray(msg.warn);
-                u.why = undefined;
+                this.fn_foldReady(u, msg);
                 return true;
             case 'fail':
                 if (msg.run !== this.m_s.run) return false;
@@ -245,6 +237,66 @@ export class CDeploySession {
             }
         }
         return `${u.phase}|${u.why ?? ''}|${u.grant?.st ?? ''}` !== before;
+    }
+
+    /** the {a:"ready"} fold — shared by the reply path and MP-0497's
+     *  replacement commit (the late joiner's ready fields land on its
+     *  new unit row exactly like a normal PREPARE answer). */
+    private fn_foldReady(u: DeployUnitState, msg: {
+        hash?: string; site_auto_launch?: boolean; launch?: unknown;
+        fs?: unknown; warn?: unknown;
+    }): void {
+        u.phase = 'ready';
+        u.hash = typeof msg.hash === 'string' ? msg.hash : undefined;
+        // P4F-04 — additive launch fields on the ready reply
+        u.siteAutoLaunch = typeof msg.site_auto_launch === 'boolean' ? msg.site_auto_launch : undefined;
+        u.launchEnvelopeHash = fn_readyEnvelopeHash(msg.launch);
+        // D4 — additive failsafe fields on the ready reply
+        u.fs = fn_deployFs(msg.fs);
+        u.fsWarn = fn_stringArray(msg.warn);
+        u.why = undefined;
+    }
+
+    // ------------------------------------------------ MP-0497 unit replace
+
+    /**
+     * Commit a unit replacement inside the live run: `from` leaves its
+     * role's party list and `to` takes its slot; `from`'s unit row is
+     * replaced by `to` (phase 'started' — the caller sends the
+     * late-join START and only commits on the 'started' reply).
+     * `p_ready` is the replacement's {a:"ready"} reply so the launch /
+     * failsafe folds land like a normal PREPARE answer. Returns false
+     * when `from` is not a bound unit of this session or `to` is
+     * already known.
+     */
+    fn_applyReplace(p_from: string, p_to: string, p_ready?: {
+        hash?: string; site_auto_launch?: boolean; launch?: unknown;
+        fs?: unknown; warn?: unknown;
+    }): boolean {
+        const u = this.fn_unit(p_from);
+        if (u === undefined || p_to === '' || p_to === p_from) return false;
+        if (this.fn_unit(p_to) !== undefined) return false;
+        const role = u.role;
+        const parties = this.m_s.binding[role] ?? [];
+        if (!parties.includes(p_from)) return false;
+        if (parties.includes(p_to)) return false;
+        if (Object.values(this.m_s.binding).some((ps) => ps.includes(p_to))) return false;
+
+        this.m_s.binding = {
+            ...this.m_s.binding,
+            [role]: parties.map((p) => (p === p_from ? p_to : p)),
+        };
+        const nu: DeployUnitState = {
+            party: p_to, role, phase: 'started',
+            armed: false, needsArm: u.needsArm,
+        };
+        if (p_ready !== undefined && p_ready !== null) {
+            this.fn_foldReady(nu, p_ready);
+            nu.phase = 'started';   // the late-join START already went out
+        }
+        this.m_s.units = this.m_s.units.filter((x) => x.party !== p_from);
+        this.m_s.units.push(nu);
+        return true;
     }
 
     // ------------------------------------------------ START gate
@@ -356,6 +408,13 @@ export function fn_abortMsg(p: { run: string; why?: string }): Record<string, un
 /** {a:"status", run} */
 export function fn_statusMsg(p: { run: string }): Record<string, unknown> {
     return { a: 'status', run: p.run };
+}
+
+/** {a:"rebind", run, role, from, to} — MP-0496/MP-0497 unit replace. */
+export function fn_rebindMsg(p: {
+    run: string; role: string; from: string; to: string;
+}): Record<string, unknown> {
+    return { a: 'rebind', run: p.run, role: p.role, from: p.from, to: p.to };
 }
 
 // ---------------------------------------------------------------------------

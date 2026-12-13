@@ -13,6 +13,8 @@
  *   abort the operation   - 1094 {a:"abort", run, why} to every run unit
  *   release a sector      - 1094 {a:"release", run, aid, index} to the
  *                           sector's owner (P4B-06 takeover path)
+ *   rebind a unit         - 1094 {a:"rebind", run, role, from, to} to
+ *                           every still-bound unit (MP-0496/MP-0497)
  *   target decisions      - 1093 via js_worldModel.fn_decide (journals
  *                           itself)
  *
@@ -23,7 +25,7 @@ import { AndruavClientFacade } from '../protocol/server_comm/js_andruav_facade.j
 import { js_factLog } from './js_factLog.js';
 import { js_gcsJournal } from './js_gcsJournal.js';
 import { js_worldModel } from './js_worldModel.js';
-import { fn_abortMsg } from '../core/mission/deploy/deploySession';
+import { fn_abortMsg, fn_rebindMsg } from '../core/mission/deploy/deploySession';
 
 class COperatorActions {
 
@@ -123,6 +125,33 @@ class COperatorActions {
         }
         js_gcsJournal.fn_noteOperator(p_run,
             `abort why=${p_why ?? 'operator'}`);
+        return true;
+    }
+
+    /**
+     * MP-0497 — {a:"rebind", run, role, from, to} to every still-bound
+     * unit of the run (the replaced unit itself is excluded — it keeps
+     * the old binding until the operator aborts it separately).
+     * `p_journal === false` resends without a second OPERATOR line.
+     */
+    fn_rebindRun(p_run, p_role, p_from, p_to, p_parties, p_journal) {
+        if (typeof p_run !== 'string' || p_run === '' ||
+            typeof p_role !== 'string' || p_role === '' ||
+            typeof p_from !== 'string' || p_from === '' ||
+            typeof p_to !== 'string' || p_to === '' ||
+            !Array.isArray(p_parties) || p_parties.length === 0) return false;
+        const ms = fn_rebindMsg({ run: p_run, role: p_role, from: p_from, to: p_to });
+        let sent = 0;
+        for (const party of p_parties) {
+            if (typeof party !== 'string' || party === '' || party === p_from) continue;
+            AndruavClientFacade.API_sendOpControl(party, ms);
+            sent += 1;
+        }
+        if (sent === 0) return false;
+        if (p_journal !== false) {
+            js_gcsJournal.fn_noteOperator(p_run,
+                `rebind ${p_role} ${p_from} -> ${p_to} (${sent} units)`);
+        }
         return true;
     }
 

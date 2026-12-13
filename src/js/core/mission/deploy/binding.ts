@@ -477,3 +477,23 @@ export function fn_roleNeedsArm(
     }
     return true;
 }
+
+/**
+ * MP-0497 — the binding after a unit replacement inside a live run:
+ * `from` leaves `role`'s party list and `to` takes its slot (order
+ * preserved). Returns the same binding object when `from` is not bound
+ * to `role` — the caller's checks decide whether that is an error.
+ */
+export function fn_bindingReplace(
+    p_binding: RoleBinding,
+    p_role: string,
+    p_from: string,
+    p_to: string,
+): RoleBinding {
+    const parties = p_binding[p_role];
+    if (parties === undefined || !parties.includes(p_from)) return p_binding;
+    return {
+        ...p_binding,
+        [p_role]: parties.map((p) => (p === p_from ? p_to : p)),
+    };
+}

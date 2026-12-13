@@ -46,8 +46,9 @@ import { fn_registryFromUnitCaps, fn_registryFromStub } from '../core/mission/ca
 import { fn_classFromAndruav, fn_isStaticUnit } from '../core/mission/vehicleClass';
 import {
     fn_vehicleFitsRole, fn_validateBinding, fn_suggestBinding,
-    fn_roleVehicleClass, fn_roleMissions, fn_roleNeedsArm,
+    fn_roleVehicleClass, fn_roleMissions, fn_roleNeedsArm, fn_bindingReplace,
 } from '../core/mission/deploy/binding';
+import { js_operatorActions } from '../fleet/js_operatorActions.js';
 import { fn_quickFly as fn_quickFlyPlanCore } from '../core/mission/deploy/quickFly';
 import {
     fn_verifyOperation, fn_mergeDynamic, fn_dynSig as fn_dynSigPure,
@@ -90,6 +91,13 @@ const C_GRANT_SENDS_MAX = 3;
 /** P4F-06 — revoke resends until the unit reports void/used; bounded so
  *  a dead unit does not spin the loop forever. */
 const C_REVOKE_SENDS_MAX = 10;
+/** MP-0497 — a rebind that gets no answer is resent once at half the
+ *  window, then the late-join START proceeds (LIVE-OPERATIONS §6,
+ *  D-0228: all-acked-or-10 s, the run never aborts for a rebind). */
+const C_REBIND_RESEND_MS = 5000;
+const C_REBIND_ACK_MS = 10000;
+/** MP-0497 — the late-join START's 'started' answer bound. */
+const C_REPLACE_START_TIMEOUT_MS = 10000;
 
 function fn_newRunId() {
     return (typeof crypto !== 'undefined' && crypto.randomUUID)
@@ -122,6 +130,11 @@ class ClssOpDeploy {
         // MP-0504 — the one-drone quick fly in flight/failed: {party, role,
         // startMission, phase, reason}; never persisted (a reload restarts it)
         this.m_quickFly = null;
+        // MP-0497 — the unit replace in flight/last result: {from, to,
+        // role, run, phase, rebound, refused, pending, reason, ...};
+        // never persisted (a reload drops the orchestration — the units
+        // keep whatever the wire already did)
+        this.m_replace = null;
         // store watch: op swap -> abort a stale run; deploy change -> persist
         this.m_lastOp = undefined;
         this.m_lastDeploy = undefined;
@@ -1249,6 +1262,293 @@ class ClssOpDeploy {
         };
     }
 
+    // ------------------------------------------------ MP-0497 unit replace
+
+    /**
+     * The in-flight/last replace record for the run view, or null. A
+     * record whose run no longer matches the live session reads as null
+     * (a new deploy or an abort retires it).
+     */
+    fn_replaceState() {
+        const c_r = this.m_replace;
+        if (c_r === null || this.m_session === null ||
+            c_r.run !== this.m_session.fn_run()) return null;
+        return c_r;
+    }
+
+    /**
+     * MP-0497 — the free units that can take over `p_fromParty`'s role
+     * inside the live run. A candidate must share the role's vehicle
+     * class, pass every fit rule of the bind grid (fn_vehicleFitsRole:
+     * type, requires, schema, not busy with another op) and compile the
+     * role package against its OWN capability registry — the MP-0441
+     * rule that every bound unit compiles against its own advert. Units
+     * already bound to the run, the replaced unit itself and units whose
+     * engine is RUNNING/PAUSED (PREPARE would refuse them) are out.
+     */
+    fn_replaceCandidates(p_fromParty) {
+        const c_session = this.m_session;
+        if (c_session === null) return [];
+        const c_from = c_session.fn_unit(p_fromParty);
+        if (c_from === undefined || typeof c_from.role !== 'string' || c_from.role === '') return [];
+        const c_op = js_operation.m_operation;
+        if (c_op === null || c_op === undefined) return [];
+        const c_d = c_session.fn_data();
+        const c_vehicles = this.fn_vehicles();
+        const c_byParty = {};
+        for (const v of c_vehicles) c_byParty[v.party] = v;
+        // the class the replaced unit compiles as: the role's concrete
+        // vehicle, else the 'from' unit's own class ('any' roles)
+        const c_roleClass = fn_roleVehicleClass(
+            c_op.roles?.[c_from.role], [p_fromParty], c_byParty).cls;
+        if (c_roleClass === undefined) return [];
+        const c_bound = new Set();
+        const c_partyRole = {};
+        for (const [role, parties] of Object.entries(c_d.binding)) {
+            for (const p of parties) { c_bound.add(p); c_partyRole[p] = role; }
+        }
+        // the inputs-resolved op the packages were compiled from (MP-0335)
+        let c_resolvedOp = c_op;
+        try {
+            const c_in = fn_deployResolveInputs(c_op, c_d.binding,
+                this.fn_deploy()?.inputs, c_vehicles);
+            if (c_in.ok === true && c_in.op !== undefined) c_resolvedOp = c_in.op;
+        } catch (e) { /* fall back to the authored op */ }
+        const c_unitList = js_session.fn_getAndruavUnitList();
+        const out = [];
+        for (const v of c_vehicles) {
+            if (v.party === p_fromParty || c_bound.has(v.party)) continue;
+            const c_cls = v.isStatic === true ? 'static' : v.vehicleClass;
+            if (c_cls !== c_roleClass) continue;
+            if (v.hasSupervisor === false) continue;
+            if (v.busyState === 'RUNNING' || v.busyState === 'PAUSED') continue;
+            if (fn_vehicleFitsRole(c_op, c_from.role, v, c_partyRole).fit !== true) continue;
+            const c_unit = c_unitList?.fn_getUnit?.(v.party);
+            const c_registry = (c_unit?.m_Capabilities !== null && c_unit?.m_Capabilities !== undefined)
+                ? fn_registryFromUnitCaps(c_unit.m_Capabilities, v.party)
+                : fn_registryFromStub();
+            const c_res = compileOperation(c_resolvedOp,
+                { role: c_from.role, vehicle: c_roleClass },
+                { fleet: true, registry: c_registry });
+            if (c_res.ok !== true || c_res.package === undefined) continue;
+            out.push({ party: v.party, name: v.name, vehicleClass: c_cls });
+        }
+        return out;
+    }
+
+    /**
+     * MP-0497 — replace `p_fromParty` with `p_toParty` inside the live
+     * run (LIVE-OPERATIONS.md §6): PREPARE with the role package and
+     * the running run id to the new unit, then rebind to every other
+     * bound unit, then the late-join START. Every step failure stops
+     * the action — no ABORT ever goes out; the reason lands in
+     * fn_replaceState() and the GCS journal.
+     */
+    fn_replaceUnit(p_fromParty, p_toParty) {
+        const c_session = this.m_session;
+        if (c_session === null) return { ok: false, error: 'no deploy session' };
+        const c_active = this.fn_replaceState();
+        if (c_active !== null && c_active.phase !== 'done' && c_active.phase !== 'failed') {
+            return { ok: false, error: 'a replace is already in progress' };
+        }
+        const c_from = c_session.fn_unit(p_fromParty);
+        if (c_from === undefined) return { ok: false, error: 'unit is not in this run' };
+        const c_role = c_from.role;
+        if (typeof c_role !== 'string' || c_role === '') {
+            return { ok: false, error: 'unit has no role' };
+        }
+        if (c_session.fn_allStarted() !== true) {
+            return { ok: false, error: 'the run has not started' };
+        }
+        const c_d = c_session.fn_data();
+        const c_pkg = c_d.packages[c_role];
+        if (c_pkg === undefined) return { ok: false, error: `no package for role '${c_role}'` };
+        const c_pick = this.fn_replaceCandidates(p_fromParty)
+            .find((c) => c.party === p_toParty);
+        if (c_pick === undefined) {
+            return { ok: false, error: 'unit cannot take this role' };
+        }
+        const c_op = js_operation.m_operation;
+        if (c_op === null || c_op === undefined) return { ok: false, error: 'no operation loaded' };
+
+        // the fleet's new bind map: X out, Y in — the same map the
+        // running units will hold after the rebind round
+        const c_binding = fn_bindingReplace(c_d.binding, c_role, p_fromParty, p_toParty);
+        const c_bind = {};
+        for (const [role, parties] of Object.entries(c_binding)) {
+            for (const p of parties) c_bind[p] = role;
+        }
+        const c_run = c_session.fn_run();
+        AndruavClientFacade.API_sendOpControl(p_toParty, fn_prepareMsg({
+            op: c_d.op, opHash: c_d.opHash, run: c_run,
+            bind: c_bind, pkg: c_pkg.pkg, hash: c_pkg.hash,
+        }));
+        this.m_replace = {
+            from: p_fromParty, to: p_toParty, role: c_role, run: c_run,
+            phase: 'prepare', reason: null, ready: null,
+            rebound: [], refused: [], pending: [],
+            sentAt: Date.now(), rebindSentAt: 0, startSentAt: 0, resent: false,
+        };
+        js_gcsJournal.fn_noteOperator(c_run,
+            `replace ${p_fromParty} -> ${p_toParty} role=${c_role}`);
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+        return { ok: true };
+    }
+
+    /** one replace reply — true when the record consumed it. Called
+     *  from fn_noteReply BEFORE the session fold: a rebind 'fail' must
+     *  never flip a bound unit's deploy phase. */
+    fn_replaceNoteReply(p_party, p_entry) {
+        const c_r = this.m_replace;
+        const c_session = this.m_session;
+        if (c_r === null || c_session === null || c_r.run !== c_session.fn_run()) return false;
+        const c_a = p_entry?.a;
+        if (c_r.phase === 'failed' || p_entry?.run !== c_r.run) return false;
+        // after 'done' the record stays for the part-applied surface;
+        // swallow only a stray duplicate 'ready' from the replacement —
+        // fn_foldReady would regress its committed 'started' row to
+        // 'ready' and fn_startBroken could then ABORT the run. 'fail' /
+        // 'started' / 'grant' still fold into the session normally.
+        if (c_r.phase === 'done') {
+            return p_party === c_r.to && c_a === 'ready';
+        }
+
+        if (c_a === 'ready' && p_party === c_r.to && c_r.phase === 'prepare') {
+            c_r.ready = p_entry;
+            c_r.phase = 'rebind';
+            // every still-bound unit except the replaced one swaps X for Y
+            c_r.pending = c_session.fn_units()
+                .map((u) => u.party)
+                .filter((p) => p !== c_r.from && p !== c_r.to);
+            c_r.rebound = [];
+            c_r.refused = [];
+            c_r.rebindSentAt = Date.now();
+            js_operatorActions.fn_rebindRun(c_r.run, c_r.role, c_r.from, c_r.to,
+                c_r.pending);
+            return true;
+        }
+        if (c_a === 'fail') {
+            if (p_party === c_r.to && c_r.phase === 'prepare') {
+                this.fn_replaceFail(`PREPARE: ${p_entry.why ?? 'failed'}`);
+                return true;
+            }
+            if (p_party === c_r.to && c_r.phase === 'start') {
+                this.fn_replaceFail(`START: ${p_entry.why ?? 'failed'}`);
+                return true;
+            }
+            // a rebind refusal — the unit keeps the old binding (the
+            // part-applied state the run view shows)
+            if (c_r.phase === 'rebind' && c_r.pending.includes(p_party)) {
+                c_r.pending = c_r.pending.filter((p) => p !== p_party);
+                c_r.refused.push(p_party);
+                if (c_r.pending.length === 0) this.fn_replaceSendStart();
+                return true;
+            }
+            return false;
+        }
+        if (c_a === 'rebound' && c_r.phase === 'rebind' &&
+            p_entry.role === c_r.role && p_entry.from === c_r.from &&
+            p_entry.to === c_r.to && c_r.pending.includes(p_party)) {
+            c_r.pending = c_r.pending.filter((p) => p !== p_party);
+            c_r.rebound.push(p_party);
+            if (c_r.pending.length === 0) this.fn_replaceSendStart();
+            return true;
+        }
+        if (c_a === 'started' && p_party === c_r.to && c_r.phase === 'start') {
+            this.fn_replaceDone();
+            return true;
+        }
+        return false;
+    }
+
+    /** the late-join START to the replacement (start_in_ms 0 = NOW). */
+    fn_replaceSendStart() {
+        const c_r = this.m_replace;
+        const c_session = this.m_session;
+        if (c_r === null || c_session === null) return;
+        const c_d = c_session.fn_data();
+        const c_pkg = c_d.packages[c_r.role];
+        // D-0229: the role's normal start mission — the operator pick on
+        // the package, else the op.start mission; absent = package default
+        let c_mission = c_pkg?.startMission;
+        const c_op = js_operation.m_operation;
+        if ((typeof c_mission !== 'string' || c_mission === '') &&
+            c_op !== null && c_op !== undefined) {
+            const c_opt = fn_roleMissions(c_op, c_r.role).find((m) => m.isStart === true);
+            c_mission = c_opt?.id;
+        }
+        const c_start = (typeof c_mission === 'string' && c_mission !== '')
+            ? { [c_r.role]: c_mission } : undefined;
+        AndruavClientFacade.API_sendOpControl(c_r.to, fn_startMsg({
+            run: c_r.run, startInMs: 0, start: c_start }));
+        c_r.phase = 'start';
+        c_r.startSentAt = Date.now();
+        c_r.pending = [];   // acked/refused stay — the part-applied record
+        js_gcsJournal.fn_noteOperator(c_r.run,
+            `replace start ${c_r.to} (late join${c_start !== undefined ? ` ${c_mission}` : ''})`);
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    /** 'started' from the replacement — commit the binding swap. */
+    fn_replaceDone() {
+        const c_r = this.m_replace;
+        const c_session = this.m_session;
+        if (c_r === null || c_session === null) return;
+        const c_applied = c_session.fn_applyReplace(c_r.from, c_r.to,
+            c_r.ready ?? undefined);
+        if (c_applied !== true) {
+            this.fn_replaceFail('session refused the binding swap');
+            return;
+        }
+        // the deploy slice's binding follows the live run's — fn_setBinding
+        // would abort the run, and the swap already happened on the wire
+        this.fn_setDeploy({ ...this.fn_deploy(), binding: c_session.fn_data().binding });
+        c_r.phase = 'done';
+        c_r.reason = null;
+        js_gcsJournal.fn_noteOperator(c_r.run,
+            `replace ${c_r.from} -> ${c_r.to} done role=${c_r.role}`);
+        this.fn_persist();
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    fn_replaceFail(p_reason) {
+        const c_r = this.m_replace;
+        if (c_r === null) return;
+        c_r.phase = 'failed';
+        c_r.reason = p_reason;
+        js_gcsJournal.fn_noteOperator(c_r.run,
+            `replace ${c_r.from} -> ${c_r.to} failed: ${p_reason}`);
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    /** the replace timeouts — driven by fn_tick. */
+    fn_replaceTick(p_nowMs) {
+        const c_r = this.m_replace;
+        if (c_r === null || this.m_session === null) return;
+        if (c_r.run !== this.m_session.fn_run()) { this.m_replace = null; return; }
+        if (c_r.phase === 'prepare' &&
+            p_nowMs - c_r.sentAt > DEPLOY_PREPARE_TIMEOUT_MS) {
+            this.fn_replaceFail('no answer');
+            return;
+        }
+        if (c_r.phase === 'rebind') {
+            if (c_r.pending.length === 0) { this.fn_replaceSendStart(); return; }
+            if (c_r.resent !== true && p_nowMs - c_r.rebindSentAt > C_REBIND_RESEND_MS) {
+                c_r.resent = true;
+                js_operatorActions.fn_rebindRun(c_r.run, c_r.role,
+                    c_r.from, c_r.to, c_r.pending, false);
+            } else if (p_nowMs - c_r.rebindSentAt > C_REBIND_ACK_MS) {
+                // D-0228: all-acked-or-timeout — the stragglers keep the
+                // old binding; the run view keeps the part-applied record
+                this.fn_replaceSendStart();
+            }
+        }
+        if (c_r.phase === 'start' &&
+            p_nowMs - c_r.startSentAt > C_REPLACE_START_TIMEOUT_MS) {
+            this.fn_replaceFail('no answer');
+        }
+    }
+
     // ------------------------------------------------------------ replies
 
     /** __opControl pseudo-event from runtime.js: {unit, senderID, entry} */
@@ -1258,6 +1558,13 @@ class ClssOpDeploy {
         const party = p_data.unit?.getPartyID?.() ?? p_data.senderID;
         if (typeof party !== 'string') return;
         const c_grantPending = this.m_grantPending.get(party);
+        // MP-0497 — a replace in flight consumes its own replies first
+        // (a rebind 'fail' must never flip a bound unit's phase)
+        if (this.fn_replaceNoteReply(party, p_data.entry)) {
+            this.fn_persist();
+            js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+            return;
+        }
         if (this.m_session.fn_noteReply(party, p_data.entry)) {
             // P4F-06 — a {a:"grant"} reply resolves the resend loop when
             // the new fold satisfies it (authorize: valid|rejected;
@@ -1376,6 +1683,7 @@ class ClssOpDeploy {
     fn_tick() {
         if (this.m_session === null) return;
         const flipped = this.m_session.fn_tickTimeouts(Date.now());
+        this.fn_replaceTick(Date.now());
         this.fn_syncArmed();
         this.fn_checkStartBroken();
         this.fn_driveFleetStart();
