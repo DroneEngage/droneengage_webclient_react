@@ -8,6 +8,7 @@
  */
 import type { VehicleClass } from '../types';
 import type { CapCapsMap } from '../capTypes';
+import type { CapRegistry } from '../capRegistry';
 
 /**
  * One candidate/bound vehicle as the deploy core sees it. The impure layer
@@ -159,4 +160,77 @@ export interface QuickFlyPlan {
     role?: string;
     /** the role's start mission id (the op.start mission, else the first) */
     startMission?: string;
+}
+
+// ---------------------------------------------------------------------------
+// MP-0493 — live amend of a running operation (liveAmend.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * One bound unit's live run state, as the run store reports it (the
+ * decoded 1087 status of runStore.ts). The impure layer maps a RunUnit
+ * into this shape — the core stays free of the run-store import.
+ */
+export interface LiveAmendUnitState {
+    /** party id (ms.src on the wire) */
+    party: string;
+    /** the role the unit is bound to (sv.role / ms.role) */
+    role: string;
+    /** the unit's reported vehicle class; '' / undefined = not known yet */
+    vehicle_class?: string;
+    /** the mission the unit flies now (sv.mis); '' / undefined = none */
+    active_mission?: string;
+    /** mission ids on the unit's pause stack (sv.stack frames) */
+    pause_stack?: string[];
+    /** the package hash the unit holds (sv.pkg_hash) — the amend `base` */
+    pkg_hash?: string;
+}
+
+/** fn_liveAmend's input: the bound op, the edited op, the deploy inputs, the run state. */
+export interface LiveAmendInput {
+    /** the de.operation/2 document the run is bound to (authored form) */
+    bound_op: unknown;
+    /** the edited de.operation/2 document */
+    edited_op: unknown;
+    /** the deploy binding's chosen '$input.' values (deploy.inputs) */
+    inputs?: Record<string, unknown>;
+    /** every unit bound to the run, with its live mission state */
+    units: LiveAmendUnitState[];
+    /** optional capability registry for compileOperation (default: stub) */
+    registry?: CapRegistry;
+}
+
+/** one refused change: the doc path and the safe-subset rule that refused it. */
+export interface LiveAmendRefusal {
+    /** operation-doc path of the refused change ('missions.scout.survey.steps', …) */
+    path: string;
+    /** the LIVE-OPERATIONS.md safe-subset rule id that refused it */
+    rule: string;
+    /** human-readable detail (compile/resolve error text, …) */
+    message?: string;
+    /** set when the refusal binds one unit only (its mission is in flight) */
+    unit?: string;
+}
+
+/** the amended role package one bound unit must fly, with its wire hash and base. */
+export interface LiveAmendUnitPackage {
+    party: string;
+    role: string;
+    vehicle_class: VehicleClass;
+    /** canonical amended package — the 1094 amend `pkg` field, verbatim */
+    pkg: string;
+    /** "sha256:<hex>" of `pkg` — the amend `hash` field */
+    hash: string;
+    /** the package hash the unit holds — the amend `base` field */
+    base_hash: string;
+}
+
+export interface LiveAmendResult {
+    /** true when no refusal applies to any bound unit */
+    safe: boolean;
+    /** fn_runOpHash of the edited op — the amend `oh` / new run identity */
+    op_hash: string;
+    reasons: LiveAmendRefusal[];
+    /** one entry per bound unit whose role compiled — empty when the hash did not move */
+    packages: LiveAmendUnitPackage[];
 }
