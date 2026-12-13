@@ -738,6 +738,21 @@ const res = validateOperation(doc);
 // res.operation — the document, typed, when ok
 ```
 
+## 11. Live amend of a running operation
+
+An edit to a running operation does not have to abort it. When the
+operator changes the document mid-run, the deploy store classifies the
+diff against the live-safe subset (`deploy/liveAmend.ts`,
+LIVE-OPERATIONS.md §3): display fields and the body of missions no
+bound unit flies or pauses on may change; triggers, mission
+add/remove, fleet/phase/handler/fence fields and every in-flight
+mission refuse. A safe change offers APPLY LIVE — the two-phase
+`{a:"amend"}`/`{a:"commit"}` of de_comm 1094 goes to EVERY bound unit
+(`op_hash` is shared fleet state), and the run continues under the new
+hash. Anything else keeps the ABORT/UNDO ask. The full wire contract,
+the unit-side merge rules and the fleet-atomicity decisions live in
+`LIVE-OPERATIONS.md` (Tasks/mission_planner).
+
 ---
 
 ## Appendix A — Canonical JSON and hashing (TASK-02)

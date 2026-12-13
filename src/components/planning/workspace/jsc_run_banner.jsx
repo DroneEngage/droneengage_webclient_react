@@ -20,6 +20,7 @@ import { fn_runBanner } from '../../../js/core/mission/run/runView';
 import { js_fleetClock } from '../../../js/fleet/js_fleetClock.js';
 import { js_operatorActions } from '../../../js/fleet/js_operatorActions.js';
 import { js_opStore } from '../../../js/core/mission/workspace/opStore';
+import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
 import { fn_runOpHash } from '../../../js/core/mission/runOpHash';
 import { fn_shortHash } from '../../../js/core/mission/replay/collect';
 import { fn_do_modal_confirmation } from '../../../js/app/js_main.js';
@@ -117,6 +118,9 @@ export class ClssRunBanner extends React.Component {
             .map((st) => `${c_targets[st]} ${fn_T('runTarget_' + st, st)}`)
             .join(' · ') || fn_T('runTargetsNone', 'none');
         const c_opEvents = c_replay !== true ? this.fn_opEvents() : [];
+        // MP-0494 — the deploy store's live-amend record: in flight, done
+        // (the run carries the amended op) or failed (reason in title)
+        const c_amend = (c_replay !== true) ? js_opDeploy.fn_amendState() : null;
         const { m_fireEvent, m_fireTarget, m_abortOpen, m_abortText } = this.state;
 
         return (
@@ -178,6 +182,24 @@ export class ClssRunBanner extends React.Component {
                     <span className="badge bg-warning text-dark" data-role="run-approvals"
                         title={fn_T('runApprovalsTip', 'pending approvals — the approval panel (P6-07) answers them')}>
                         {fn_T('runApprovals', '{{count}} approval(s) pending', { count: c_banner.approvals })}
+                    </span>
+                )}
+
+                {/* MP-0494 — the run carries a live amend (or one is in
+                    flight / failed); the reason rides the title */}
+                {c_amend !== null && (
+                    <span className={'badge ' + (c_amend.phase === 'failed' ? 'bg-danger'
+                        : c_amend.phase === 'done' ? 'bg-info text-dark' : 'bg-warning text-dark')}
+                        data-role="run-amend"
+                        data-phase={c_amend.phase}
+                        title={typeof c_amend.reason === 'string' && c_amend.reason !== ''
+                            ? c_amend.reason
+                            : fn_T('runAmendTip', 'the run carries an amended operation — no abort went out')}>
+                        {c_amend.phase === 'failed'
+                            ? fn_T('runAmendFailed', 'amend failed')
+                            : c_amend.phase === 'done'
+                                ? fn_T('runAmendDone', 'live amend')
+                                : fn_T('runAmendLive', 'amending…')}
                     </span>
                 )}
 

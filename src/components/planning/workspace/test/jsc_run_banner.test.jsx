@@ -14,6 +14,7 @@ import { ClssRunBanner } from '../jsc_run_banner.jsx';
 import { js_runStore } from '../../../../js/fleet/js_runStore.js';
 import { js_opStore } from '../../../../js/core/mission/workspace/opStore';
 import { js_operation } from '../../../../js/plan/js_operation.js';
+import { js_opDeploy } from '../../../../js/plan/js_opDeploy.js';
 import { fn_opHash } from '../../../../js/core/mission/packageHash';
 import { fn_runOpHash } from '../../../../js/core/mission/runOpHash';
 
@@ -145,5 +146,41 @@ describe('ClssRunBanner — an op with places and inputs (MP-0437 D10)', () => {
         act(() => { root.render(<ClssRunBanner p_run={c_run} />); });
         expect(view.querySelector('[data-role="run-ophash-short"]')).not.toBeNull();
         expect(view.querySelector('[data-role="run-ophash-mismatch"]')).toBeNull();
+    });
+});
+
+describe('ClssRunBanner — the live-amend badge (MP-0494)', () => {
+    test('no amend record -> no badge; a record -> phase + reason surface', () => {
+        const c_run = fn_seedRun('sha256:run', 'banner_test');
+        const { view, root } = renderBanner(c_run);
+        expect(view.querySelector('[data-role="run-amend"]')).toBeNull();
+
+        const c_spy = jest.spyOn(js_opDeploy, 'fn_amendState');
+        try {
+            act(() => {
+                c_spy.mockReturnValue({ phase: 'amend', reason: null });
+                root.render(<ClssRunBanner p_run={c_run} />);
+            });
+            let c_badge = view.querySelector('[data-role="run-amend"]');
+            expect(c_badge).not.toBeNull();
+            expect(c_badge.getAttribute('data-phase')).toBe('amend');
+
+            act(() => {
+                c_spy.mockReturnValue({ phase: 'failed', reason: 'u2: mission active' });
+                root.render(<ClssRunBanner p_run={c_run} />);
+            });
+            c_badge = view.querySelector('[data-role="run-amend"]');
+            expect(c_badge.getAttribute('data-phase')).toBe('failed');
+            expect(c_badge.getAttribute('title')).toContain('u2');
+
+            act(() => {
+                c_spy.mockReturnValue({ phase: 'done', reason: null });
+                root.render(<ClssRunBanner p_run={c_run} />);
+            });
+            c_badge = view.querySelector('[data-role="run-amend"]');
+            expect(c_badge.getAttribute('data-phase')).toBe('done');
+        } finally {
+            c_spy.mockRestore();
+        }
     });
 });

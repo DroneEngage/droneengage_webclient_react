@@ -38,6 +38,7 @@ import { AndruavClientFacade } from '../protocol/server_comm/js_andruav_facade.j
 import { js_fleetClock } from '../fleet/js_fleetClock.js';
 import { js_fleetRoster } from '../fleet/js_fleetRoster.js';
 import { js_gcsJournal } from '../fleet/js_gcsJournal.js';
+import { js_runStore } from '../fleet/js_runStore.js';
 import { js_opStore } from '../core/mission/workspace/opStore';
 import { compileOperation } from '../core/mission/compile';
 import { fn_packageWire } from '../core/mission/packageHash';
@@ -61,8 +62,10 @@ import { fn_opFenceAppliesToRole } from './js_op_fence.js';
 import {
     CDeploySession, fn_prepareMsg, fn_startMsg, fn_abortMsg, fn_statusMsg,
     fn_sanitizeSession, fn_buildGrant, fn_authorizeMsg, fn_revokeLaunchMsg,
+    fn_amendMsg, fn_commitMsg,
     DEPLOY_START_IN_MS, DEPLOY_PREPARE_TIMEOUT_MS,
 } from '../core/mission/deploy/deploySession';
+import { fn_liveAmend } from '../core/mission/deploy/liveAmend';
 import { fn_launchView } from '../core/mission/deploy/launchAuth';
 import { js_andruavAuth } from '../protocol/auth/js_andruav_auth.js';
 import {
@@ -98,6 +101,14 @@ const C_REBIND_RESEND_MS = 5000;
 const C_REBIND_ACK_MS = 10000;
 /** MP-0497 — the late-join START's 'started' answer bound. */
 const C_REPLACE_START_TIMEOUT_MS = 10000;
+/** MP-0494 — a staged amend gets this long for every bound unit's
+ *  'amended' answer (then the commit round the same bound); one silent
+ *  unit expires the amend — there is no revert under two-phase
+ *  (LIVE-OPERATIONS.md §5, D-0223). The rebind ack bound is the
+ *  precedent: the unit-side work is a validate+merge, not an upload. */
+const C_AMEND_ACK_MS = 10000;
+/** MP-0494 — an unanswered amend/commit is resent once at half the window. */
+const C_AMEND_RESEND_MS = 5000;
 
 function fn_newRunId() {
     return (typeof crypto !== 'undefined' && crypto.randomUUID)
@@ -135,6 +146,19 @@ class ClssOpDeploy {
         // never persisted (a reload drops the orchestration — the units
         // keep whatever the wire already did)
         this.m_replace = null;
+        // MP-0494 — the live amend in flight/last result: {run, opHash,
+        // phase, byParty, staged, pending, commitPending, refused,
+        // committed, sentAt, resent, reason, doc}; never persisted (a
+        // reload drops the orchestration — uncommitted amends expire
+        // unit-side, a half-committed one leaves the documented
+        // partition of LIVE-OPERATIONS.md §5)
+        this.m_amend = null;
+        // MP-0494 — a deep copy of the operation document the live run
+        // is bound to: fn_prepare snapshots it and the liveAmend
+        // classifier diffs bound -> edited. A GCS reload loses it (the
+        // restored session cannot prove its doc) — the op-change ask
+        // then falls back to the MP-0429 ABORT/UNDO dialog.
+        this.m_boundOp = null;
         // store watch: op swap -> abort a stale run; deploy change -> persist
         this.m_lastOp = undefined;
         this.m_lastDeploy = undefined;
@@ -171,8 +195,11 @@ class ClssOpDeploy {
     }
 
     /**
-     * D2 (MP-0429) — a hash-moving edit during a live session asks the
-     * operator before the ABORT goes out. Confirming aborts as before;
+     * D2 (MP-0429) / MP-0494 — a hash-moving edit during a live session
+     * first asks the liveAmend classifier (LIVE-OPERATIONS.md §3): a
+     * safe change offers APPLY LIVE (the two-phase amend+commit of
+     * §5), anything else keeps the MP-0429 ABORT/UNDO dialog — now
+     * carrying the refusal reasons. Confirming aborts as before;
      * declining undoes the edit so the workspace doc matches the op the
      * run is bound to. When the change cannot be undone (a fresh 'load'
      * leaves no undo step) the run still aborts - a diverged doc next to
@@ -180,11 +207,78 @@ class ClssOpDeploy {
      */
     fn_askAbortOnOpChange() {
         if (this.m_abortAskPending === true) return;
+        // MP-0494 — a newer divergence supersedes an in-flight amend:
+        // the staged packages match an older document, so the record
+        // drops (uncommitted amends expire unit-side — two-phase has
+        // no revert) and the newest diff classifies fresh
+        if (this.m_amend !== null &&
+            (this.m_amend.phase === 'amend' || this.m_amend.phase === 'commit')) {
+            this.fn_amendDrop('superseded by a newer edit');
+        }
+        const c_op = js_opStore.fn_getSnapshot().op;
+        const c_check = (c_op !== null) ? this.fn_liveAmendCheck(c_op) : null;
+        if (c_check !== null && c_check.safe === true && c_check.packages.length > 0) {
+            this.fn_askApplyLive();
+            return;
+        }
+        this.fn_askAbortUndo(c_check);
+    }
+
+    /**
+     * MP-0494 — the safe-change dialog: APPLY LIVE first; declining
+     * falls through to the MP-0429 ABORT/UNDO ask. The classification
+     * re-runs inside the callback — the doc may have moved again while
+     * the dialog sat open.
+     */
+    fn_askApplyLive() {
+        if (this.m_abortAskPending === true) return;
         const me = this;
         this.m_abortAskPending = true;
         js_dialogs.fn_showConfirmationDialog({
+            p_title: 'Apply the change live?',
+            p_message: 'The change is safe for the running operation - apply it to every bound unit without aborting the run?',
+            p_yesCaption: 'APPLY LIVE',
+            p_noCaption: 'OTHER…',
+            p_style: 'bg-primary txt-theme-aware',
+            p_callback: function (p_approved) {
+                me.m_abortAskPending = false;
+                if (me.m_session === null) return;
+                const c_op = js_opStore.fn_getSnapshot().op;
+                const c_differs = (c_op === null)
+                    || me.fn_safeOpHash(c_op) !== me.m_session.fn_data().opHash;
+                if (!c_differs) return;
+                if (p_approved === true) {
+                    const c_re = me.fn_liveAmendCheck(c_op);
+                    if (c_re !== null && c_re.safe === true && c_re.packages.length > 0) {
+                        me.fn_applyLive(c_re);
+                        return;
+                    }
+                    // the doc moved again and the change is no longer
+                    // safe — the classic ask now carries the reasons
+                    me.fn_askAbortUndo(c_re);
+                    return;
+                }
+                me.fn_askAbortUndo(me.fn_liveAmendCheck(c_op));
+            },
+        });
+    }
+
+    /** the MP-0429 dialog — ABORT or UNDO; `p_check` adds the liveAmend
+     *  refusal reasons when the classifier ran and refused. */
+    fn_askAbortUndo(p_check) {
+        if (this.m_abortAskPending === true) return;
+        const me = this;
+        this.m_abortAskPending = true;
+        let c_message = 'The operation changed - the live run is bound to the old version. Abort the run, or undo the change?';
+        if (p_check !== null && p_check !== undefined && p_check.safe === false
+            && Array.isArray(p_check.reasons) && p_check.reasons.length > 0) {
+            const c_why = p_check.reasons.slice(0, 4)
+                .map((r) => `${r.path}: ${r.rule}`).join('; ');
+            c_message += ` Live amend refused: ${c_why}.`;
+        }
+        js_dialogs.fn_showConfirmationDialog({
             p_title: 'Abort the live run?',
-            p_message: 'The operation changed - the live run is bound to the old version. Abort the run, or undo the change?',
+            p_message: c_message,
             p_yesCaption: 'ABORT',
             p_noCaption: 'UNDO',
             p_style: 'bg-danger txt-theme-aware',
@@ -194,13 +288,20 @@ class ClssOpDeploy {
                 const c_op = js_opStore.fn_getSnapshot().op;
                 const c_differs = (c_op === null)
                     || me.fn_safeOpHash(c_op) !== me.m_session.fn_data().opHash;
-                if (!c_differs) return;
+                if (!c_differs) {
+                    // the doc is back on the run's hash — a pending or
+                    // staged amend has nothing left to do
+                    if (me.m_amend !== null) me.fn_amendDrop('doc reverted');
+                    return;
+                }
                 if (p_approved === true) {
                     me.fn_sendAbort('operation changed');
                     me.m_session = null;
                     me.m_fleetStart = null;
                     me.m_quickFly = null;
                     me.m_archived = false;
+                    me.m_amend = null;
+                    me.m_boundOp = null;
                     me.fn_grantClearAll();
                     return;
                 }
@@ -216,10 +317,322 @@ class ClssOpDeploy {
                     me.m_fleetStart = null;
                     me.m_quickFly = null;
                     me.m_archived = false;
+                    me.m_amend = null;
+                    me.m_boundOp = null;
                     me.fn_grantClearAll();
+                } else if (me.m_amend !== null) {
+                    me.fn_amendDrop('doc reverted');
                 }
             },
         });
+    }
+
+    // ------------------------------------------------ MP-0494 live amend
+
+    /**
+     * The LiveAmendUnitState row of every session unit, built from the
+     * run store's decoded 1087/1092 state. A bound unit the run store
+     * never saw still gets a row — with no pkg_hash the classifier
+     * refuses 'missing-base-hash', so a partial amend can never leave
+     * the fleet split (D-0226). A sensor mission mid-pass counts as in
+     * flight the same way de_comm blocks every occupied sensor slot.
+     */
+    fn_amendUnits() {
+        const c_session = this.m_session;
+        if (c_session === null) return [];
+        const c_run = js_runStore.fn_run(c_session.fn_run());
+        const c_byParty = {};
+        for (const u of (c_run?.units?.values?.() ?? [])) c_byParty[u.party_id] = u;
+        return c_session.fn_units().map((u) => {
+            const c_ru = c_byParty[u.party];
+            const c_st = c_ru?.status;
+            const c_stack = (c_st?.stack ?? []).map((f) => f.mission_id);
+            for (const s of (c_st?.sensors ?? [])) {
+                if (typeof s?.m === 'string' && s.m !== '' && !c_stack.includes(s.m)) {
+                    c_stack.push(s.m);
+                }
+            }
+            const c_v = this.fn_vehicleByParty(u.party);
+            return {
+                party: u.party,
+                role: u.role,
+                vehicle_class: c_ru?.vehicle_class || c_v?.vehicleClass || undefined,
+                active_mission: c_st?.mission_id ?? undefined,
+                pause_stack: c_stack,
+                pkg_hash: c_st?.pkg_hash ?? undefined,
+            };
+        });
+    }
+
+    /**
+     * Run the MP-0493 classifier on bound -> edited. Returns the
+     * LiveAmendResult, or null when it cannot run — no bound-doc
+     * snapshot (a restored session), no edited doc, or a classifier
+     * fault; the caller then keeps the MP-0429 dialog.
+     */
+    fn_liveAmendCheck(p_editedOp) {
+        if (this.m_boundOp === null || this.m_session === null ||
+            p_editedOp === null || p_editedOp === undefined) return null;
+        try {
+            return fn_liveAmend({
+                bound_op: this.m_boundOp,
+                edited_op: p_editedOp,
+                inputs: this.fn_deploy()?.inputs,
+                units: this.fn_amendUnits(),
+            });
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * APPLY LIVE chosen: {a:"amend"} goes to EVERY bound unit — each
+     * with its own role package, its own held base hash and the shared
+     * new op hash (D-0226: op_hash is fleet state, a partial amend
+     * partitions the fleet). The commit waits for every 'amended';
+     * one refusal or one silence past the bound expires the amend
+     * without effect — no commit ever goes out.
+     */
+    fn_applyLive(p_check) {
+        const c_session = this.m_session;
+        if (c_session === null || p_check === null || p_check === undefined) return;
+        const c_run = c_session.fn_run();
+        const c_byParty = {};
+        for (const p of p_check.packages) c_byParty[p.party] = p;
+        this.m_amend = {
+            run: c_run,
+            opHash: p_check.op_hash,
+            doc: js_opStore.fn_getSnapshot().op,
+            phase: 'amend',
+            byParty: c_byParty,
+            staged: {},
+            pending: p_check.packages.map((p) => p.party),
+            commitPending: [],
+            committed: [],
+            refused: {},
+            sentAt: Date.now(),
+            resent: false,
+            reason: null,
+        };
+        for (const p of p_check.packages) {
+            AndruavClientFacade.API_sendOpControl(p.party, fn_amendMsg({
+                run: c_run, opHash: p_check.op_hash,
+                base: p.base_hash, pkg: p.pkg, hash: p.hash,
+            }));
+        }
+        js_gcsJournal.fn_noteOperator(c_run,
+            `amend ${p_check.op_hash} units=${this.m_amend.pending.length}`);
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    /** the in-flight/last amend record for the run view, or null. */
+    fn_amendState() {
+        const c_a = this.m_amend;
+        if (c_a === null || this.m_session === null ||
+            c_a.run !== this.m_session.fn_run()) return null;
+        return c_a;
+    }
+
+    /** every bound unit staged -> the per-unit commit round goes out. */
+    fn_amendSendCommit() {
+        const c_a = this.m_amend;
+        if (c_a === null || this.m_session === null) return;
+        c_a.phase = 'commit';
+        c_a.commitPending = Object.keys(c_a.staged);
+        c_a.committed = [];
+        c_a.sentAt = Date.now();
+        c_a.resent = false;
+        for (const p of c_a.commitPending) {
+            AndruavClientFacade.API_sendOpControl(p,
+                fn_commitMsg({ run: c_a.run, hash: c_a.staged[p] }));
+        }
+        js_gcsJournal.fn_noteOperator(c_a.run, 'amend commit sent');
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+    }
+
+    /**
+     * The commit round settled (every 'committed'/'fail' in, or the
+     * bound hit): the session's run identity moves to the amended op
+     * hash — the run id never moves and no ABORT went out. A unit that
+     * refused or never answered keeps the old package+oh: the documented
+     * partition of LIVE-OPERATIONS.md §5, surfaced in the record.
+     */
+    fn_amendFinalize() {
+        const c_a = this.m_amend;
+        const c_session = this.m_session;
+        if (c_a === null || c_session === null) return;
+        for (const p of c_a.commitPending) {
+            c_a.refused[p] = c_a.refused[p] ?? 'no answer';
+        }
+        c_a.commitPending = [];
+        const c_d = c_session.fn_data();
+        c_d.opHash = c_a.opHash;
+        // the session's role packages become the amended wire packages
+        // (the doc that was sent; the unit's held package is its own
+        // merge — that hash arrives on 'committed' and the next 1087)
+        const c_byRole = {};
+        for (const p of Object.values(c_a.byParty)) {
+            if (c_byRole[p.role] !== undefined) continue;
+            const c_old = c_d.packages[p.role];
+            c_byRole[p.role] = {
+                ...(c_old ?? {}),
+                role: p.role,
+                vehicleClass: p.vehicle_class,
+                pkg: p.pkg,
+                hash: p.hash,
+                ok: true,
+            };
+        }
+        c_d.packages = { ...c_d.packages, ...c_byRole };
+        for (const p of c_a.committed) {
+            const u = c_session.fn_unit(p);
+            if (u !== undefined) u.hash = c_a.staged[p];
+        }
+        c_a.phase = 'done';
+        c_a.reason = (Object.keys(c_a.refused).length > 0)
+            ? `commit refused: ${Object.entries(c_a.refused)
+                .map(([p, w]) => `${p} (${w})`).join(', ')}`
+            : null;
+        // the deploy record's run identity follows the amended op —
+        // the loaded doc IS the amended one now
+        this.fn_setDeploy({ ...this.fn_deploy(), opHash: c_a.opHash });
+        this.m_boundOp = c_a.doc;
+        js_gcsJournal.fn_noteOperator(c_a.run,
+            `amend ${c_a.opHash} committed units=${c_a.committed.length}`
+            + (c_a.reason !== null ? ` — ${c_a.reason}` : ''));
+        this.fn_persist();
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+        if (c_a.reason !== null) {
+            js_dialogs.fn_showAlertDialog({
+                p_title: 'Live amend partly applied',
+                p_message: `The run carries the amended operation, but ${c_a.reason}.`,
+            });
+        }
+    }
+
+    /** the amend died before any commit — nothing changed unit-side. */
+    fn_amendFail(p_reason) {
+        const c_a = this.m_amend;
+        if (c_a === null) return;
+        c_a.phase = 'failed';
+        c_a.reason = p_reason;
+        js_gcsJournal.fn_noteOperator(c_a.run, `amend failed: ${p_reason}`);
+        js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+        js_dialogs.fn_showAlertDialog({
+            p_title: 'Live amend refused',
+            p_message: `The change was not applied - ${p_reason}. The run continues unchanged.`,
+        });
+    }
+
+    /** drop the record without touching the wire (superseded/reverted). */
+    fn_amendDrop(p_reason) {
+        const c_a = this.m_amend;
+        this.m_amend = null;
+        if (c_a !== null && this.m_session !== null && c_a.run === this.m_session.fn_run()) {
+            js_gcsJournal.fn_noteOperator(c_a.run, `amend dropped: ${p_reason}`);
+        }
+    }
+
+    /** resend the outstanding amend/commit messages once (half window). */
+    fn_amendResend() {
+        const c_a = this.m_amend;
+        if (c_a === null) return;
+        if (c_a.phase === 'amend') {
+            for (const p of c_a.pending) {
+                const c_pkg = c_a.byParty[p];
+                if (c_pkg === undefined) continue;
+                AndruavClientFacade.API_sendOpControl(p, fn_amendMsg({
+                    run: c_a.run, opHash: c_a.opHash,
+                    base: c_pkg.base_hash, pkg: c_pkg.pkg, hash: c_pkg.hash,
+                }));
+            }
+        } else if (c_a.phase === 'commit') {
+            for (const p of c_a.commitPending) {
+                AndruavClientFacade.API_sendOpControl(p,
+                    fn_commitMsg({ run: c_a.run, hash: c_a.staged[p] }));
+            }
+        }
+    }
+
+    /** the amend timeouts — driven by fn_tick (the rebind precedent). */
+    fn_amendTick(p_nowMs) {
+        const c_a = this.m_amend;
+        if (c_a === null) return;
+        if (this.m_session === null || c_a.run !== this.m_session.fn_run()) {
+            this.m_amend = null;
+            return;
+        }
+        if (c_a.phase !== 'amend' && c_a.phase !== 'commit') return;
+        const c_pending = (c_a.phase === 'amend') ? c_a.pending : c_a.commitPending;
+        if (c_pending.length === 0) return;
+        if (c_a.resent !== true && p_nowMs - c_a.sentAt > C_AMEND_RESEND_MS) {
+            c_a.resent = true;
+            this.fn_amendResend();
+            return;
+        }
+        if (p_nowMs - c_a.sentAt > C_AMEND_ACK_MS) {
+            if (c_a.phase === 'amend') {
+                // no commit goes out — every staged amend expires
+                // unit-side and the run continues byte-identical
+                this.fn_amendFail(`no answer from ${c_pending.join(', ')}`);
+            } else {
+                // commit stragglers keep the old package+oh — the
+                // partition LIVE-OPERATIONS.md §5 documents; finalize
+                // with them recorded as refused
+                this.fn_amendFinalize();
+            }
+        }
+    }
+
+    /**
+     * One 1094 reply fold for the amend round — called from fn_noteReply
+     * BEFORE the session fold: an amend 'fail' must never flip a bound
+     * unit's deploy phase. Returns true when the record consumed it.
+     */
+    fn_amendNoteReply(p_party, p_entry) {
+        const c_a = this.m_amend;
+        const c_session = this.m_session;
+        if (c_a === null || c_session === null || c_a.run !== c_session.fn_run()) return false;
+        if (c_a.phase === 'done' || c_a.phase === 'failed') return false;
+        if (p_entry === null || typeof p_entry !== 'object' ||
+            p_entry.run !== c_a.run || c_a.byParty[p_party] === undefined) return false;
+        const c_a2 = p_entry.a;
+
+        if (c_a2 === 'amended' && c_a.phase === 'amend' && c_a.pending.includes(p_party)) {
+            if (typeof p_entry.hash !== 'string' || p_entry.hash === '') {
+                this.fn_amendFail(`${p_party} answered 'amended' without a hash`);
+                return true;
+            }
+            c_a.pending = c_a.pending.filter((p) => p !== p_party);
+            c_a.staged[p_party] = p_entry.hash;
+            if (c_a.pending.length === 0) this.fn_amendSendCommit();
+            return true;
+        }
+        if (c_a2 === 'committed' && c_a.phase === 'commit' &&
+            c_a.commitPending.includes(p_party)) {
+            c_a.commitPending = c_a.commitPending.filter((p) => p !== p_party);
+            c_a.committed.push(p_party);
+            if (c_a.commitPending.length === 0) this.fn_amendFinalize();
+            return true;
+        }
+        if (c_a2 === 'fail') {
+            if (c_a.phase === 'amend') {
+                // one refusal expires the whole amend — the commit
+                // counts only units that ALL acknowledged (D-0226)
+                this.fn_amendFail(`${p_party}: ${p_entry.why ?? 'refused'}`);
+                return true;
+            }
+            if (c_a.phase === 'commit' &&
+                (c_a.commitPending.includes(p_party) || c_a.committed.includes(p_party))) {
+                c_a.commitPending = c_a.commitPending.filter((p) => p !== p_party);
+                c_a.committed = c_a.committed.filter((p) => p !== p_party);
+                c_a.refused[p_party] = p_entry.why ?? 'refused';
+                if (c_a.commitPending.length === 0) this.fn_amendFinalize();
+                return true;
+            }
+            return false;
+        }
+        return false;
     }
 
     /** the run identity (MP-0437/D10): the hash the packages carry —
@@ -383,6 +796,8 @@ class ClssOpDeploy {
             this.m_fleetStart = null;
             this.m_archived = false;
             this.m_startAborted = false;
+            this.m_amend = null;
+            this.m_boundOp = null;
             this.fn_grantClearAll();
         }
         js_opVerify.fn_clearAcks();      // a changed binding clears acks (P6-05)
@@ -776,6 +1191,8 @@ class ClssOpDeploy {
             this.m_fleetStart = null;   // a fresh PREPARE cancels a pending tab start
             this.m_archived = false;
             this.m_startAborted = false;
+            this.m_amend = null;
+            this.m_boundOp = null;
             this.fn_grantClearAll();
         }
 
@@ -809,6 +1226,9 @@ class ClssOpDeploy {
             packages: compiled.packages,
             units,
         });
+        // MP-0494 — the doc this run is bound to; the liveAmend
+        // classifier diffs it against later edits
+        this.m_boundOp = JSON.parse(JSON.stringify(op));
         this.m_archived = false;
         this.m_startAborted = false;
         this.m_lastStatusAt = Date.now();
@@ -1051,6 +1471,8 @@ class ClssOpDeploy {
             this.m_session = null;
             this.m_fleetStart = null;
             this.m_quickFly = null;
+            this.m_amend = null;
+            this.m_boundOp = null;
         }
         this.fn_grantClearAll();
         this.m_compile = null;
@@ -1565,6 +1987,13 @@ class ClssOpDeploy {
             js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
             return;
         }
+        // MP-0494 — same for a live amend: an amend/commit 'fail' must
+        // never flip a bound unit's deploy phase either
+        if (this.fn_amendNoteReply(party, p_data.entry)) {
+            this.fn_persist();
+            js_eventEmitter.fn_dispatch(js_event.EE_opDeployUpdated, null);
+            return;
+        }
         if (this.m_session.fn_noteReply(party, p_data.entry)) {
             // P4F-06 — a {a:"grant"} reply resolves the resend loop when
             // the new fold satisfies it (authorize: valid|rejected;
@@ -1666,6 +2095,8 @@ class ClssOpDeploy {
         this.m_session = null;
         this.m_fleetStart = null;
         this.m_quickFly = null;
+        this.m_amend = null;
+        this.m_boundOp = null;
         this.fn_grantClearAll();
         this.m_compile = null;
         this.m_archived = false;
@@ -1684,6 +2115,7 @@ class ClssOpDeploy {
         if (this.m_session === null) return;
         const flipped = this.m_session.fn_tickTimeouts(Date.now());
         this.fn_replaceTick(Date.now());
+        this.fn_amendTick(Date.now());
         this.fn_syncArmed();
         this.fn_checkStartBroken();
         this.fn_driveFleetStart();
@@ -1797,6 +2229,11 @@ class ClssOpDeploy {
                                 units: c_units,
                                 tStart: c_wiz.tStart,
                             });
+                            // MP-0494 — a restored session cannot prove
+                            // its bound doc; live amend stays off until
+                            // the next fn_prepare snapshots one
+                            this.m_boundOp = null;
+                            this.m_amend = null;
                             this.m_startAborted = false;
                             this.fn_armTimer();
                             this.fn_sendStatus();
@@ -1836,6 +2273,10 @@ class ClssOpDeploy {
                         u.grant = undefined;   // P4F-04 — stored grants are never trusted
                     }
                     this.m_session = new CDeploySession(c_sess);
+                    // MP-0494 — same as the wizard-record path: the
+                    // restored run's bound doc is unknown
+                    this.m_boundOp = null;
+                    this.m_amend = null;
                     this.fn_setDeploy({
                         binding: fn_deploySanitizeBinding(c_sess.binding ?? c_binding),
                         step: this.m_session.fn_allStarted() ? 'run' : 'prepare',
@@ -1867,6 +2308,8 @@ class ClssOpDeploy {
         } catch (e) {
             this.m_session = null;
             this.m_fleetStart = null;
+            this.m_amend = null;
+            this.m_boundOp = null;
             return false;
         }
     }

@@ -417,6 +417,31 @@ export function fn_rebindMsg(p: {
     return { a: 'rebind', run: p.run, role: p.role, from: p.from, to: p.to };
 }
 
+/**
+ * {a:"amend", run, oh, base, pkg, hash} — MP-0494/MP-0492 stage: the
+ * two-phase live amend's first send. `oh` is the NEW operation hash,
+ * `base` the package hash the unit holds, `pkg`/`hash` the amended
+ * role package (canonical bytes + their sha256). The unit validates
+ * and stages a merge; nothing changes until the commit lands.
+ */
+export function fn_amendMsg(p: {
+    run: string; opHash: string; base: string; pkg: string; hash: string;
+}): Record<string, unknown> {
+    return { a: 'amend', run: p.run, oh: p.opHash, base: p.base,
+             pkg: p.pkg, hash: p.hash };
+}
+
+/**
+ * {a:"commit", run, hash} — MP-0494/MP-0492 apply: sent once every
+ * bound unit answered 'amended'. `hash` is THAT unit's staged merge
+ * hash from its 'amended' reply — the unit refuses a stale or foreign
+ * commit, so the commit goes out per unit, never fleet-wide with one
+ * hash.
+ */
+export function fn_commitMsg(p: { run: string; hash: string }): Record<string, unknown> {
+    return { a: 'commit', run: p.run, hash: p.hash };
+}
+
 // ---------------------------------------------------------------------------
 // P4F-04 — launch grants (authorize / revoke / grant replies)
 // ---------------------------------------------------------------------------
