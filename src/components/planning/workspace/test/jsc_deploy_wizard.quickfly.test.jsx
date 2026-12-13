@@ -113,6 +113,7 @@ describe('MP-0504 — Quick fly confirmation', () => {
         expect(c_body).toContain('solo');
         expect(c_body).toContain('main');
         expect(c_body).toContain('W-1');
+        expect(c_body).toContain('no launch grant reported');
         expect(c_body).toContain('arms the motors');
 
         fn_do_modal_confirmation.mock.calls[0][2](false);

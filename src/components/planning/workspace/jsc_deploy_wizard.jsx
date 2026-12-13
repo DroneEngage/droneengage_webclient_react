@@ -732,9 +732,7 @@ export class ClssDeployWizard extends React.Component {
         if (c_preview.plan.startMission !== undefined && c_preview.plan.startMission !== '') {
             c_lines += `\n${fn_T('quickFlyStart', 'Start mission')}: ${c_preview.plan.startMission}`;
         }
-        if (c_preview.launch !== null && c_preview.launch !== undefined) {
-            c_lines += `\n${fn_T('quickFlyLaunch', 'Launch grant')}: ${fn_quickLaunchText(c_preview.launch)}`;
-        }
+        c_lines += `\n${fn_T('quickFlyLaunch', 'Launch grant')}: ${fn_quickLaunchText(c_preview.launch)}`;
         for (const f of c_preview.warnings) {
             c_lines += `\n${fn_T('quickFlyWarning', 'Warning')}: ${f.rule} — ${fn_findingText(f)}`;
         }
