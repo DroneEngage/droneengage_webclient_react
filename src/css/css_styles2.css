@@ -1214,6 +1214,15 @@ div#displays {
 	overflow: hidden;
 }
 
+/* The pane must be a flex column, otherwise the video container's
+   height:100% is the full pane height and the container overflows the
+   bottom by the header/button rows height — the video looks pushed down
+   and cut. Only when active: inactive panes must stay display:none. */
+#div_video_control .tab-content .tab-pane.css_videoScreen.active {
+	display: flex;
+	flex-direction: column;
+}
+
 /* Keep header and control panel at content height; give the rest to video */
 #div_video_control .css_videoScreen>h4,
 #div_video_control #css_video_ctrl_panel {

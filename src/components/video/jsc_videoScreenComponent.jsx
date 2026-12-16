@@ -36,6 +36,38 @@ import ClssCVideoTrackerLayer from './jsc_videoTrackerLayer.jsx'
 import { fn_findCaptureNs, fn_trackerStreamState } from '../../js/helpers/js_capture_routes.js'
 import {EventBridge} from '../../js/hooks/EventBridge.jsx'
 
+export function fn_calculateRotatedVideoLayout(source_width, source_height, container_width, container_height, fit_mode) {
+    if ((source_width <= 0) || (source_height <= 0) || (container_width <= 0) || (container_height <= 0)) {
+        return null;
+    }
+
+    const rotated_aspect = source_height / source_width;
+    let visual_width = container_width;
+    let visual_height = container_height;
+
+    if (fit_mode === 'video_fit_stretch') {
+        visual_width = container_width;
+        visual_height = container_height;
+    }
+    else {
+        // A quarter-turned video always uses contain logic: fit-width and
+        // fit-height crop the rotated frame because the container does not rotate.
+        if ((container_width / container_height) > rotated_aspect) {
+            visual_height = container_height;
+            visual_width = visual_height * rotated_aspect;
+        }
+        else {
+            visual_width = container_width;
+            visual_height = visual_width / rotated_aspect;
+        }
+    }
+
+    return {
+        width: visual_height,
+        height: visual_width
+    };
+}
+
 export default class ClssCVideoScreen extends React.Component {
 
     constructor() {
@@ -85,6 +117,10 @@ export default class ClssCVideoScreen extends React.Component {
         this.m_transform_mirrored = "";
         this.videoRef = React.createRef();
         this.m_rotation = 0;
+        this.m_lastRotatedLayoutKey = '';
+        this.m_containerResizeObserver = null;
+        this.m_resizeRafId = null;
+        this.fnl_handleVideoMetadata = null;
 
         this.m_rotations = [0, 90, 180, 270];
         this.m_local_rotations = ["rotate(0deg)", "rotate(90deg)", "rotate(180deg)", "rotate(270deg)"];
@@ -153,11 +189,37 @@ export default class ClssCVideoScreen extends React.Component {
         document.addEventListener('webkitfullscreenchange', this.fnl_handleFullscreenChange);
         document.addEventListener('mozfullscreenchange', this.fnl_handleFullscreenChange);
         document.addEventListener('MSFullscreenChange', this.fnl_handleFullscreenChange);
+
+        const c_video = this.videoRef.current;
+        if (c_video) {
+            this.fnl_handleVideoMetadata = () => this.fn_updateRotatedVideoGeometry();
+            c_video.addEventListener('loadedmetadata', this.fnl_handleVideoMetadata);
+        }
+
+        this.fnl_handleWindowResize = () => this.fn_updateRotatedVideoGeometry();
+        window.addEventListener('resize', this.fnl_handleWindowResize);
+
+        // Panel drags resize the container without a window resize event.
+        // The rAF deferral keeps style writes out of the observer callback
+        // itself, which is what triggers "ResizeObserver loop" errors.
+        if (window.ResizeObserver && this.drawingContainerRef && this.drawingContainerRef.current) {
+            this.m_containerResizeObserver = new ResizeObserver(() => {
+                if (this.m_resizeRafId) return;
+                this.m_resizeRafId = requestAnimationFrame(() => {
+                    this.m_resizeRafId = null;
+                    this.fn_updateRotatedVideoGeometry();
+                });
+            });
+            this.m_containerResizeObserver.observe(this.drawingContainerRef.current);
+        }
+
+        this.fn_updateRotatedVideoGeometry();
     }
 
 
     componentDidUpdate() {
         this.fn_lnkVideo();
+        this.fn_updateRotatedVideoGeometry();
     }
 
 
@@ -170,6 +232,86 @@ export default class ClssCVideoScreen extends React.Component {
         document.removeEventListener('webkitfullscreenchange', this.fnl_handleFullscreenChange);
         document.removeEventListener('mozfullscreenchange', this.fnl_handleFullscreenChange);
         document.removeEventListener('MSFullscreenChange', this.fnl_handleFullscreenChange);
+
+        window.removeEventListener('resize', this.fnl_handleWindowResize);
+
+        if (this.m_containerResizeObserver) {
+            this.m_containerResizeObserver.disconnect();
+            this.m_containerResizeObserver = null;
+        }
+        if (this.m_resizeRafId) {
+            cancelAnimationFrame(this.m_resizeRafId);
+            this.m_resizeRafId = null;
+        }
+
+        const c_video = this.videoRef.current;
+        if (c_video && this.fnl_handleVideoMetadata) {
+            c_video.removeEventListener('loadedmetadata', this.fnl_handleVideoMetadata);
+            this.fnl_handleVideoMetadata = null;
+        }
+    }
+
+    fn_updateRotatedVideoGeometry() {
+        const c_video = this.videoRef && this.videoRef.current;
+        const c_container = this.drawingContainerRef && this.drawingContainerRef.current;
+        if (!c_video || !c_container) return;
+
+        if ((this.m_rotation % 2) === 0) {
+            if (this.m_lastRotatedLayoutKey === '') return;
+            this.m_lastRotatedLayoutKey = '';
+            c_video.style.removeProperty('width');
+            c_video.style.removeProperty('height');
+            c_video.style.removeProperty('max-width');
+            c_video.style.removeProperty('max-height');
+            c_video.style.removeProperty('flex-shrink');
+            c_video.style.removeProperty('margin');
+            return;
+        }
+
+        const source_width = c_video.videoWidth || 640;
+        const source_height = c_video.videoHeight || 480;
+
+        // Measure the container without the video in the flow. A container
+        // with no height of its own takes its height from the video; using
+        // that height here shrinks both on every pass down to one pixel.
+        c_video.style.setProperty('position', 'absolute', 'important');
+        const container_width = c_container.clientWidth;
+        let container_height = c_container.clientHeight;
+        c_video.style.removeProperty('position');
+        if (container_height === 0) {
+            // The video defines the height: use its natural rotated height.
+            container_height = Math.min(source_width, window.innerHeight);
+        }
+
+        const fit_mode = this.m_videoFitModes[this.m_videoFitModeIndex];
+        const layout = fn_calculateRotatedVideoLayout(source_width, source_height, container_width, container_height, fit_mode);
+        if (!layout) return;
+
+        const layout_key = [source_width, source_height, container_width, container_height, fit_mode].join(':');
+        if (layout_key === this.m_lastRotatedLayoutKey) return;
+        this.m_lastRotatedLayoutKey = layout_key;
+
+        this.fn_applyRotatedVideoLayout(c_video, layout);
+
+        // The taller frame can add a page scrollbar that makes the container
+        // narrower. Fit the video again, one time only, to the new width.
+        const narrow_width = c_container.clientWidth;
+        if (narrow_width > 0 && narrow_width < container_width) {
+            this.fn_applyRotatedVideoLayout(c_video,
+                fn_calculateRotatedVideoLayout(source_width, source_height, narrow_width, container_height, fit_mode));
+        }
+    }
+
+    fn_applyRotatedVideoLayout(c_video, layout) {
+        c_video.style.setProperty('width', layout.width + 'px', 'important');
+        c_video.style.setProperty('height', layout.height + 'px', 'important');
+        c_video.style.setProperty('max-width', 'none', 'important');
+        c_video.style.setProperty('max-height', 'none', 'important');
+        c_video.style.setProperty('flex-shrink', '0');
+        // CSS transforms do not change the flow box. These margins make the
+        // flow box equal to the rotated frame, so the container fits it.
+        const margin = (layout.width - layout.height) / 2;
+        c_video.style.setProperty('margin', margin + 'px ' + (-margin) + 'px', 'important');
     }
 
     
@@ -927,7 +1069,7 @@ export default class ClssCVideoScreen extends React.Component {
                 <button type="button" id="btn_mirrorX" className="btn btn-sm btn-outline-light me-1"
                     onClick={(e) => this.fnl_mirror_local(e)}>Mirror</button>
                 <button type="button" id="btn_rotate" className="btn btn-sm btn-outline-light me-1"
-                    onClick={(e) => this.fnl_rotate_local(e)}>Rotate</button>
+                    onClick={(e) => this.fnl_rotate_local(e)}>Rotate: {this.m_rotations[this.m_rotation]}°</button>
                 <button type="button" id="btn_video_fit_mode" className="btn btn-sm btn-outline-light me-1"
                     onClick={(e) => this.fnl_toggleVideoFitMode(e)}>
                     Fit: {this.m_videoFitModeLabels[this.m_videoFitModeIndex]}

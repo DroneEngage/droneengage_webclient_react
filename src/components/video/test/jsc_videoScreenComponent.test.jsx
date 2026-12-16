@@ -13,7 +13,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../js/i18n.js';
-import ClssCVideoScreen from '../jsc_videoScreenComponent.jsx';
+import ClssCVideoScreen, { fn_calculateRotatedVideoLayout } from '../jsc_videoScreenComponent.jsx';
 import ClssCtrlOpacityControl from '../../gadgets/jsc_ctrl_opacity_control.jsx';
 import ClssCaptureQualityDialog from '../jsc_capture_quality_dialog.jsx';
 import ClssIrFusionDialog from '../jsc_ir_fusion_dialog.jsx';
@@ -642,5 +642,94 @@ describe('WC-0087 tracker source rules on the video stream', () => {
         expect(mockFacade.API_EnableTracking).toHaveBeenCalledTimes(1);
         expect(mockFacade.API_SendTrackCRegion).toHaveBeenCalledTimes(1);
         expect(mockFacade.API_CAPTURE_routeCamera).not.toHaveBeenCalled();
+    });
+});
+
+
+describe('rotated video geometry', () => {
+    test('fit height swaps the layout axes for a quarter-turn rotation', () => {
+        const layout = fn_calculateRotatedVideoLayout(640, 480, 1024, 412, 'video_fit_height');
+
+        expect(layout.width).toBeCloseTo(412);
+        expect(layout.height).toBeCloseTo(309);
+    });
+
+    test('fit contain keeps the whole rotated video inside a wide container', () => {
+        const layout = fn_calculateRotatedVideoLayout(640, 480, 1024, 412, 'video_fit_contain');
+
+        expect(layout.width).toBeCloseTo(412);
+        expect(layout.height).toBeCloseTo(309);
+    });
+
+    test('fit width never crops the rotated frame', () => {
+        const layout = fn_calculateRotatedVideoLayout(640, 480, 1024, 412, 'video_fit_width');
+
+        expect(layout.width).toBeCloseTo(412);
+        expect(layout.height).toBeCloseTo(309);
+    });
+
+    test('fit height never crops the rotated frame in a tall container', () => {
+        const layout = fn_calculateRotatedVideoLayout(640, 480, 412, 1024, 'video_fit_height');
+
+        expect(layout.width).toBeCloseTo(549.333, 3);
+        expect(layout.height).toBeCloseTo(412);
+    });
+
+    test('stretch swaps both container axes', () => {
+        const layout = fn_calculateRotatedVideoLayout(640, 480, 1024, 412, 'video_fit_stretch');
+
+        expect(layout.width).toBeCloseTo(412);
+        expect(layout.height).toBeCloseTo(1024);
+    });
+
+    // jsdom has no layout engine. This fake container takes its height from
+    // the video unless the video is out of the flow, as the browser does.
+    function fn_makeScreen(own_height) {
+        const video = document.createElement('video');
+        Object.defineProperty(video, 'videoWidth', { value: 320 });
+        Object.defineProperty(video, 'videoHeight', { value: 240 });
+        const px = (name) => parseFloat(video.style.getPropertyValue(name)) || 0;
+        const container = {
+            clientWidth: 1029,
+            get clientHeight() {
+                if (own_height > 0) return own_height;
+                if (video.style.position === 'absolute') return 0;
+                return Math.round((px('height') || 240) + 2 * px('margin-top'));
+            }
+        };
+        const screen = new ClssCVideoScreen();
+        screen.videoRef = { current: video };
+        screen.drawingContainerRef = { current: container };
+        return { screen, video, container };
+    }
+
+    test('repeated updates do not shrink the video when it defines the container height', () => {
+        const { screen, video, container } = fn_makeScreen(0);
+        screen.m_rotation = 1;
+        for (let i = 0; i < 20; ++i) screen.fn_updateRotatedVideoGeometry();
+
+        expect(parseFloat(video.style.width)).toBeCloseTo(320);
+        expect(parseFloat(video.style.height)).toBeCloseTo(240);
+        expect(container.clientHeight).toBe(320);
+        expect(video.style.position).toBe('');
+    });
+
+    test('the rotated video fills a container that has its own height', () => {
+        const { screen, video } = fn_makeScreen(600);
+        screen.m_rotation = 3;
+        screen.fn_updateRotatedVideoGeometry();
+
+        expect(parseFloat(video.style.width)).toBeCloseTo(600);
+        expect(parseFloat(video.style.height)).toBeCloseTo(450);
+    });
+
+    test('a half turn removes all rotated layout styles', () => {
+        const { screen, video } = fn_makeScreen(0);
+        screen.m_rotation = 1;
+        screen.fn_updateRotatedVideoGeometry();
+        screen.m_rotation = 2;
+        screen.fn_updateRotatedVideoGeometry();
+
+        expect(video.style.length).toBe(0);
     });
 });

@@ -217,7 +217,8 @@ const Home = () => {
               <div className="monitorview" id="div_map3d_view" style={{ display: layout.showMap3d ? 'block' : 'none' }}>
                 <div id="mapid3d" className="org_border fullscreen"></div>
               </div>
-              <div className="cameraview" id="div_video_control" style={{ display: layout.showVideo ? 'block' : 'none' }}>
+              {/* No inline display when visible: css_styles2.css makes this a flex column that gives the video its height. */}
+              <div className="cameraview" id="div_video_control" style={{ display: layout.showVideo ? undefined : 'none' }}>
                 <ClssCVideoControl />
               </div>
               <div id="andruav_unit_list_array_fixed" className="css_ontop andruav_unit_list_array" style={{ display: profile.fixed ? 'block' : 'none' }}>
