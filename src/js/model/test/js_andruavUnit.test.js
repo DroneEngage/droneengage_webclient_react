@@ -82,6 +82,21 @@ describe('CAndruavUnitObject model (no DOM/map dependency)', () => {
         expect(unit.m_flightPathHistory).not.toBe(originalBuffer);
     });
 
+    test('fn_resetOnBoardConnection keeps the capabilities and companion battery, and clears FCB power', () => {
+        const unit = new CAndruavUnitObject();
+        unit.init();
+        const caps = { caps: { comm: { src: 'bridge' }, phone: {} }, state: {}, t: 1 };
+        unit.m_Capabilities = caps;
+        unit.m_Power._Mobile.p_Battery = { p_hasPowerInfo: true, BatteryLevel: 80 };
+        unit.m_Power._FCB.p_Battery.p_hasPowerInfo = true;
+
+        unit.fn_resetOnBoardConnection({ FI: true });
+
+        expect(unit.m_Capabilities).toBe(caps);
+        expect(unit.m_Power._Mobile.p_Battery).toEqual({ p_hasPowerInfo: true, BatteryLevel: 80 });
+        expect(unit.m_Power._FCB.p_Battery.p_hasPowerInfo).toBe(false);
+    });
+
     test('module sub-objects are created by init()', () => {
         const unit = new CAndruavUnitObject();
         unit.init();

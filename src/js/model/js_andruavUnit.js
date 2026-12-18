@@ -1636,6 +1636,11 @@ export class CAndruavUnitObject {
     // connection (js_webrtcstream.conversations + camera-info messages) and
     // must survive the reset or mounted video screens lose their talk.
     const video = this.m_Video;
+    // de_comm owns the capability registry. It sends the full list when it
+    // connects and only changes after that, so a list cleared here stays
+    // incomplete. The companion battery does not come from the FCB either.
+    const capabilities = this.m_Capabilities;
+    const mobilePower = this.m_Power._Mobile;
     
     // Module flags
     const has_viewlink = this.has_viewlink;
@@ -1657,6 +1662,8 @@ export class CAndruavUnitObject {
     this.m_VehicleType_TXT = VehicleType_TXT;
     this.m_wayPoint = wayPoint;
     this.m_Video = video;
+    this.m_Capabilities = capabilities;
+    this.m_Power._Mobile = mobilePower;
     
     // Restore module flags
     this.has_viewlink = has_viewlink;
