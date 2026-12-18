@@ -890,6 +890,11 @@ padding-left: 5px
   --bs-emphasis-color-rgb: 255, 255, 255;
 }
 
+[data-bs-theme=dark] .tooltip {
+  --bs-tooltip-bg: var(--bs-dark);
+  --bs-tooltip-color: var(--bs-emphasis-color);
+}
+
 /* Card-header titles follow the theme emphasis colour: on dark themes
    (data-bs-theme=dark, set in js_theme_utils.js) it is a light tone, so
    titles stay readable on the cap strip instead of the muted inherited
