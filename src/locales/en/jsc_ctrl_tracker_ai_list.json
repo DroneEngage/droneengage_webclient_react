@@ -1,6 +1,8 @@
 {
     "selectAll": "select all",
     "unselectAll": "unselect all",
+    "searchClasses": "search classes",
+    "noMatchingClasses": "no matching classes",
     "thermalGovernor": "thermal governor",
     "thermalHold": "thermal hold"
 }

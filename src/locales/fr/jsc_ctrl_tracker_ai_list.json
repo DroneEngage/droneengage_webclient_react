@@ -1,6 +1,8 @@
 {
     "selectAll": "tout sélectionner",
     "unselectAll": "tout désélectionner",
+    "searchClasses": "rechercher des classes",
+    "noMatchingClasses": "aucune classe correspondante",
     "thermalGovernor": "régulateur thermique",
     "thermalHold": "pause thermique"
 }

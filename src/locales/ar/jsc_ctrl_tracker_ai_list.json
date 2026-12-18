@@ -1,6 +1,8 @@
 {
     "selectAll": "اختر الكل",
     "unselectAll": "إلغاء تحديد الكل",
+    "searchClasses": "ابحث في الفئات",
+    "noMatchingClasses": "لا توجد فئات مطابقة",
     "thermalGovernor": "المنظّم الحراري",
     "thermalHold": "إيقاف حراري"
 }

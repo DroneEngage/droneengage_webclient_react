@@ -123,10 +123,17 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
             // Local UI state: which class labels are selected, per perceive
             // member namespace (each perceiver owns its own selection).
             m_selected_by_ns: {},
+            m_search: '',
         };
         this.key = Math.random().toString();
         this.m_flag_mounted = false;
         this.m_unsubs = [];
+        this.m_dropdown_root_node = null;
+        this.m_search_input_node = null;
+        this.fn_bindDropdownRoot = this.fn_bindDropdownRoot.bind(this);
+        this.fn_bindSearchInput = this.fn_bindSearchInput.bind(this);
+        this.fn_dropdownShown = this.fn_dropdownShown.bind(this);
+        this.fn_dropdownHidden = this.fn_dropdownHidden.bind(this);
     }
 
     componentDidMount() {
@@ -148,8 +155,43 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
 
     componentWillUnmount() {
         this.m_flag_mounted = false;
+        this.fn_unbindDropdownRoot();
         for (const fn of this.m_unsubs) fn();
         this.m_unsubs = [];
+    }
+
+    fn_bindDropdownRoot(node) {
+        if (this.m_dropdown_root_node === node) return;
+        this.fn_unbindDropdownRoot();
+        this.m_dropdown_root_node = node;
+        if (node === null || node === undefined) return;
+        node.addEventListener('shown.bs.dropdown', this.fn_dropdownShown);
+        node.addEventListener('hidden.bs.dropdown', this.fn_dropdownHidden);
+    }
+
+    fn_unbindDropdownRoot() {
+        if (this.m_dropdown_root_node === null || this.m_dropdown_root_node === undefined) return;
+        this.m_dropdown_root_node.removeEventListener('shown.bs.dropdown', this.fn_dropdownShown);
+        this.m_dropdown_root_node.removeEventListener('hidden.bs.dropdown', this.fn_dropdownHidden);
+        this.m_dropdown_root_node = null;
+    }
+
+    fn_bindSearchInput(node) {
+        this.m_search_input_node = node;
+    }
+
+    fn_dropdownShown() {
+        if (this.m_search_input_node !== null && this.m_search_input_node !== undefined)
+        {
+            this.m_search_input_node.focus();
+        }
+    }
+
+    fn_dropdownHidden() {
+        if (this.state.m_search !== '')
+        {
+            this.setState({ m_search: '' });
+        }
     }
 
     /** the perceive-config send: 1086 'fire' -> Sync_EventFire to the
@@ -260,6 +302,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         const { p_unit, title, className, displayMode, t } = this.props;
         const key = this.key;
         const selectedByNs = this.state.m_selected_by_ns;
+        const v_search_text = this.state.m_search.trim().toLowerCase();
 
         if ((js_siteConfig.CONST_FEATURE.DISABLE_TRACKING_AI === false)
                && (!p_unit.m_modules.has_ai_recognition))
@@ -323,16 +366,24 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         // one class list per perceive member of the unit (MP-0269): a group
         // header names the perceiver (its cam_id, else the namespace) and a
         // checkbox change configures that member only
+        let v_visible_class_count = 0;
+        let v_total_class_count = 0;
         for (const target of perceiveTargets) {
             const selectedClasses = selectedByNs[target.ns] ?? [];
             const v_label = target.cam ?? target.ns;
+            const visibleClasses = v_search_text === ''
+                ? target.classes
+                : target.classes.filter((classLabel) => classLabel.toLowerCase().includes(v_search_text));
+            v_total_class_count += target.classes.length;
+            v_visible_class_count += visibleClasses.length;
+            if (visibleClasses.length === 0 && target.thermal === null) continue;
             if (perceiveTargets.length > 1)
             {
                 c_items.push(
                             <h6 key={'hdr-' + target.ns + key} className="dropdown-header">{v_label}</h6>
                         );
             }
-            for (const v_unit of target.classes) {
+            for (const v_unit of visibleClasses) {
                 c_items.push(
                             <div key={target.ns + '-' + v_unit + key} className="dropdown-item">
                                 <div className="form-check">
@@ -378,15 +429,33 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
                 aria-labelledby={"btnGroupDrop2"+ key}
                 style={{ maxHeight: '200px', overflowY: 'auto' }}
             >
+                <div className="px-2 py-1" onClick={(e) => e.stopPropagation()}>
+                    <input
+                        id={'ai-class-search' + key}
+                        type="text"
+                        className="form-control form-control-sm"
+                        style={{ minWidth: '180px' }}
+                        placeholder={t('searchClasses')}
+                        aria-label={t('searchClasses')}
+                        autoComplete="off"
+                        value={this.state.m_search}
+                        onChange={(e) => this.setState({ m_search: e.target.value })}
+                        ref={this.fn_bindSearchInput}
+                    />
+                </div>
+                <div className="dropdown-divider"></div>
                 <a className="dropdown-item " href="#" onClick={(e) => this.fn_unSelectAll(e)}>{t('unselectAll')}</a>
                 <a className="dropdown-item " href="#" onClick={(e) => this.fn_selectAll(e)}>{t('selectAll')}</a>
+                {(v_search_text !== '' && v_total_class_count > 0 && v_visible_class_count === 0)
+                    ? <div className="dropdown-item-text text-muted small">{t('noMatchingClasses')}</div>
+                    : null}
                 {c_items}
             </div>
         );
 
         if (displayMode === 'video_bar') {
             return (
-                <span id={'aiq_1' + key} key={'aiq_1' + key} className={"dropdown d-inline-flex align-items-center " + className}>
+                <span id={'aiq_1' + key} key={'aiq_1' + key} className={"dropdown d-inline-flex align-items-center " + className} ref={this.fn_bindDropdownRoot}>
                     <i
                         className={"bi bi-eye-fill css_large_icon " + (aiSource ? "cursor_hand " : "") + css_Track}
                         title={css_Track_title}
@@ -403,7 +472,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         }
 
         return (
-                <div id={'aiq_1' + key} key={'aiq_1' + key} className={"btn-group flgtctrlbtn_icon_w " + className} role="group" aria-label="Button group with nested dropdown">
+                <div id={'aiq_1' + key} key={'aiq_1' + key} className={"btn-group flgtctrlbtn_icon_w " + className} role="group" aria-label="Button group with nested dropdown" ref={this.fn_bindDropdownRoot}>
                     <button
                         type="button"
                         className={"btn btn-sm  bi bi-eye-fill " + css_Track}

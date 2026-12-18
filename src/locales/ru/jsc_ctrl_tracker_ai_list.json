@@ -1,6 +1,8 @@
 {
     "selectAll": "выбрать все",
     "unselectAll": "снять выделение",
+    "searchClasses": "поиск классов",
+    "noMatchingClasses": "нет подходящих классов",
     "thermalGovernor": "терморегулятор",
     "thermalHold": "термопауза"
 }

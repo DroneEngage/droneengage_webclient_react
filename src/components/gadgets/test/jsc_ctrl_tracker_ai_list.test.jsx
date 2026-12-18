@@ -29,6 +29,12 @@ jest.mock('../../../js/fleet/js_operatorActions.js', () => ({
     },
 }));
 
+function fn_setInputValue(input, value) {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    setter.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 function fn_caps(p_members) {
     const caps = {};
     for (const [ns, m] of Object.entries(p_members)) {
@@ -250,6 +256,77 @@ describe('MP-0269 panel — one class list per member', () => {
         const labels = [...container.querySelectorAll('.dropdown-menu .form-check-label')]
             .map((l) => l.textContent);
         expect(labels).toEqual(['person', 'car', 'hotspot']);
+    });
+
+    test('the search box filters class labels case-insensitively', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={FAKE_UNIT} title="ai" className="" />);
+        });
+        const search = container.querySelector('input[type=text]');
+        expect(search).not.toBeNull();
+        expect(search.getAttribute('placeholder')).toBe('search classes');
+        act(() => {
+            fn_setInputValue(search, 'PER');
+        });
+        const labels = [...container.querySelectorAll('.dropdown-menu .form-check-label')]
+            .map((l) => l.textContent);
+        expect(labels).toEqual(['person']);
+        const headers = [...container.querySelectorAll('.dropdown-header')]
+            .map((h) => h.textContent);
+        expect(headers).toEqual(['rgb']);
+    });
+
+    test('the search box reports an empty result', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={FAKE_UNIT} title="ai" className="" />);
+        });
+        const search = container.querySelector('input[type=text]');
+        act(() => {
+            fn_setInputValue(search, 'zzzz');
+        });
+        expect(container.querySelectorAll('.dropdown-menu .form-check-label')).toHaveLength(0);
+        expect(container.querySelector('.dropdown-item-text').textContent).toBe('no matching classes');
+    });
+
+    test('select all keeps its global meaning while the list is filtered', () => {
+        const active_unit = {
+            ...FAKE_UNIT,
+            m_tracker_ai: { m_active: true, m_detected: false },
+        };
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={active_unit} title="ai" className="" />);
+        });
+        act(() => {
+            fn_setInputValue(container.querySelector('input[type=text]'), 'person');
+        });
+        const select_all = [...container.querySelectorAll('a.dropdown-item')]
+            .find((item) => item.textContent === 'select all');
+        act(() => {
+            select_all.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(fired).toHaveLength(2);
+        expect(fired[0].payload).toEqual({ classes: ['person', 'car'], cam: 'rgb' });
+        expect(fired[1].payload).toEqual({ classes: ['hotspot'], cam: 'thermal' });
+    });
+
+    test('the search gets focus when the dropdown opens and resets when it closes', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={FAKE_UNIT} title="ai" className="" displayMode="video_bar" />);
+        });
+        const toggle = container.querySelector('[data-bs-toggle="dropdown"]');
+        const search = container.querySelector('input[type=text]');
+        act(() => {
+            toggle.dispatchEvent(new Event('shown.bs.dropdown', { bubbles: true }));
+        });
+        expect(document.activeElement).toBe(search);
+        act(() => {
+            fn_setInputValue(search, 'person');
+        });
+        expect(search.value).toBe('person');
+        act(() => {
+            toggle.dispatchEvent(new Event('hidden.bs.dropdown', { bubbles: true }));
+        });
+        expect(search.value).toBe('');
     });
 });
 

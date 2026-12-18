@@ -1,6 +1,8 @@
 {
     "selectAll": "seleccionar todo",
     "unselectAll": "deseleccionar todo",
+    "searchClasses": "buscar clases",
+    "noMatchingClasses": "no hay clases coincidentes",
     "thermalGovernor": "regulador térmico",
     "thermalHold": "espera térmica"
 }
