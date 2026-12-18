@@ -6,6 +6,7 @@ import {EVENTS as js_event} from '../../js/events/js_eventList.js'
 import { js_eventEmitter } from '../../js/events/js_eventEmitter'
 import { js_operatorActions } from '../../js/fleet/js_operatorActions.js'
 import { subscribeUnitField } from '../../js/store/unitStore.js'
+import { fn_hasAiSource } from './jsc_ctrl_tracker_button.jsx'
 
 
 /**
@@ -141,6 +142,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_tracker_ai.m_active', fn_onField));
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_tracker_ai.m_detected', fn_onField));
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_Capabilities', fn_onField));
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_modules', fn_onField));
         }
     }
 
@@ -188,6 +190,8 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
 
     fn_trackerAIOnOff(e) {
         const p_unit = this.props.p_unit;
+        // WC-0092: with no live AI module the last status is stale
+        if (!fn_hasAiSource(p_unit)) return;
         if (p_unit.m_tracker_ai.m_active === true)
         {
             this.fn_trackerAIOff();
@@ -266,6 +270,9 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         }
         if (p_unit === null || p_unit === undefined) return null;
 
+        // WC-0092: a stopped AI module leaves its last status behind, so the
+        // eye is muted while no AI module runs (as the AI Driver chip)
+        const aiSource = fn_hasAiSource(p_unit);
         const trackerAiActive = p_unit.m_tracker_ai.m_active;
         const trackerAiDetected = p_unit.m_tracker_ai.m_detected;
         const perceiveTargets = fn_perceiveTargets(p_unit.m_Capabilities);
@@ -281,7 +288,12 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
 
         let css_Track = '';
         let css_Track_title = title ? title : 'object tracker';
-        if (thermalHold !== undefined)
+        if (!aiSource)
+        {
+            css_Track = ' text-muted disabled ';
+            css_Track_title += ' unavailable - no AI module runs ';
+        }
+        else if (thermalHold !== undefined)
         {
             css_Track = ' txt-theme-aware ';
             css_Track_title += ' ' + t('thermalHold') + ' ('
@@ -376,9 +388,10 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
             return (
                 <span id={'aiq_1' + key} key={'aiq_1' + key} className={"dropdown d-inline-flex align-items-center " + className}>
                     <i
-                        className={"bi bi-eye-fill css_large_icon cursor_hand " + css_Track}
+                        className={"bi bi-eye-fill css_large_icon " + (aiSource ? "cursor_hand " : "") + css_Track}
                         title={css_Track_title}
-                        onClick={(e) => this.fn_trackerAIOnOff(e)}></i>
+                        aria-disabled={aiSource ? undefined : 'true'}
+                        onClick={aiSource ? (e) => this.fn_trackerAIOnOff(e) : undefined}></i>
                     <i
                         id={"btnGroupDrop2"+ key}
                         className="bi bi-caret-down-fill css_large_icon cursor_hand txt-theme-aware ms-1"
@@ -395,7 +408,8 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
                         type="button"
                         className={"btn btn-sm  bi bi-eye-fill " + css_Track}
                         title={css_Track_title}
-                        onClick={(e) => this.fn_trackerAIOnOff(e)}></button>
+                        aria-disabled={aiSource ? undefined : 'true'}
+                        onClick={aiSource ? (e) => this.fn_trackerAIOnOff(e) : undefined}></button>
                     <div key={'aiq_12' + key} className="btn-group" role="group">
                         <button
                             id={"btnGroupDrop2"+ key}

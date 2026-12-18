@@ -252,3 +252,64 @@ describe('MP-0269 panel — one class list per member', () => {
         expect(labels).toEqual(['person', 'car', 'hotspot']);
     });
 });
+
+describe('WC-0092 AI eye — muted while no AI module runs', () => {
+    let container;
+    let root;
+
+    beforeEach(() => {
+        fired.length = 0;
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+
+    afterEach(() => {
+        act(() => { root.unmount(); });
+        container.remove();
+    });
+
+    const fn_unit = (alive, active, detected) => ({
+        ...FAKE_UNIT,
+        m_modules: { has_ai_recognition: true, has_ai_recognition_alive: alive },
+        m_tracker_ai: { m_active: active, m_detected: detected },
+    });
+
+    test('a stopped AI module mutes a stale red eye and ignores a click', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={fn_unit(false, true, true)} title="ai" className="" />);
+        });
+        const eye = container.querySelector('button.bi-eye-fill');
+        expect(eye.className).toContain('text-muted');
+        expect(eye.className).not.toContain('text-danger');
+        expect(eye.getAttribute('title')).toContain('no AI module runs');
+        expect(eye.getAttribute('aria-disabled')).toBe('true');
+        act(() => {
+            eye.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(fired).toHaveLength(0);
+    });
+
+    test('the video bar eye is muted the same way', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={fn_unit(false, true, false)} title="ai" className="" displayMode="video_bar" />);
+        });
+        const eye = container.querySelector('i.bi-eye-fill');
+        expect(eye.className).toContain('text-muted');
+        expect(eye.className).not.toContain('text-warning');
+        expect(eye.className).not.toContain('cursor_hand');
+    });
+
+    test('a live AI module keeps the detected (red) and active (yellow) colors', () => {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={fn_unit(true, true, true)} title="ai" className="" />);
+        });
+        expect(container.querySelector('button.bi-eye-fill').className).toContain('text-danger');
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={fn_unit(true, true, false)} title="ai" className="" />);
+        });
+        const eye = container.querySelector('button.bi-eye-fill');
+        expect(eye.className).toContain('text-warning');
+        expect(eye.getAttribute('aria-disabled')).toBeNull();
+    });
+});
