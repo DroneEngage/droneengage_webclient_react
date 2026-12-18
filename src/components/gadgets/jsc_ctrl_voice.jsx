@@ -97,12 +97,12 @@ export class ClssCtrlVOICE extends React.Component {
             );
         }
 
-        const listen_css = 'btn me-2 user-select-none ' + (this.state.m_listening ? 'btn-danger' : 'btn-outline-primary');
-        const talk_css = 'btn user-select-none ' + (this.state.m_talking ? 'btn-danger' : 'btn-outline-primary');
+        const listen_css = 'btn me-2 user-select-none ' + (this.state.m_listening ? 'btn-danger' : 'btn-outline-warning');
+        const talk_css = 'btn user-select-none ' + (this.state.m_talking ? 'btn-danger' : 'btn-outline-warning');
 
         return (
             <div className="pt-2">
-                <div className="d-flex align-items-center">
+                <div className="d-flex align-items-center ms-3">
                     {has_microphone === true && (
                         <button
                             type="button"
