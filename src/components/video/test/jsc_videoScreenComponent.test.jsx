@@ -13,7 +13,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../../js/i18n.js';
-import ClssCVideoScreen, { fn_calculateRotatedVideoLayout } from '../jsc_videoScreenComponent.jsx';
+import ClssCVideoScreen, { fn_calculateVideoLayout } from '../jsc_videoScreenComponent.jsx';
 import ClssCtrlOpacityControl from '../../gadgets/jsc_ctrl_opacity_control.jsx';
 import ClssCaptureQualityDialog from '../jsc_capture_quality_dialog.jsx';
 import ClssIrFusionDialog from '../jsc_ir_fusion_dialog.jsx';
@@ -646,37 +646,37 @@ describe('WC-0087 tracker source rules on the video stream', () => {
 });
 
 
-describe('rotated video geometry', () => {
+describe('video geometry', () => {
     test('fit height swaps the layout axes for a quarter-turn rotation', () => {
-        const layout = fn_calculateRotatedVideoLayout(640, 480, 1024, 412, 'video_fit_height');
+        const layout = fn_calculateVideoLayout(640, 480, 1024, 412, 'video_fit_height', true);
 
         expect(layout.width).toBeCloseTo(412);
         expect(layout.height).toBeCloseTo(309);
     });
 
     test('fit contain keeps the whole rotated video inside a wide container', () => {
-        const layout = fn_calculateRotatedVideoLayout(640, 480, 1024, 412, 'video_fit_contain');
+        const layout = fn_calculateVideoLayout(640, 480, 1024, 412, 'video_fit_contain', true);
 
         expect(layout.width).toBeCloseTo(412);
         expect(layout.height).toBeCloseTo(309);
     });
 
     test('fit width never crops the rotated frame', () => {
-        const layout = fn_calculateRotatedVideoLayout(640, 480, 1024, 412, 'video_fit_width');
+        const layout = fn_calculateVideoLayout(640, 480, 1024, 412, 'video_fit_width', true);
 
         expect(layout.width).toBeCloseTo(412);
         expect(layout.height).toBeCloseTo(309);
     });
 
     test('fit height never crops the rotated frame in a tall container', () => {
-        const layout = fn_calculateRotatedVideoLayout(640, 480, 412, 1024, 'video_fit_height');
+        const layout = fn_calculateVideoLayout(640, 480, 412, 1024, 'video_fit_height', true);
 
         expect(layout.width).toBeCloseTo(549.333, 3);
         expect(layout.height).toBeCloseTo(412);
     });
 
     test('stretch swaps both container axes', () => {
-        const layout = fn_calculateRotatedVideoLayout(640, 480, 1024, 412, 'video_fit_stretch');
+        const layout = fn_calculateVideoLayout(640, 480, 1024, 412, 'video_fit_stretch', true);
 
         expect(layout.width).toBeCloseTo(412);
         expect(layout.height).toBeCloseTo(1024);
@@ -686,11 +686,11 @@ describe('rotated video geometry', () => {
     // the video unless the video is out of the flow, as the browser does.
     function fn_makeScreen(own_height) {
         const video = document.createElement('video');
-        Object.defineProperty(video, 'videoWidth', { value: 320 });
-        Object.defineProperty(video, 'videoHeight', { value: 240 });
+        Object.defineProperty(video, 'videoWidth', { value: 320, writable: true });
+        Object.defineProperty(video, 'videoHeight', { value: 240, writable: true });
         const px = (name) => parseFloat(video.style.getPropertyValue(name)) || 0;
         const container = {
-            clientWidth: 1029,
+            clientWidth: 300,
             get clientHeight() {
                 if (own_height > 0) return own_height;
                 if (video.style.position === 'absolute') return 0;
@@ -706,29 +706,44 @@ describe('rotated video geometry', () => {
     test('repeated updates do not shrink the video when it defines the container height', () => {
         const { screen, video, container } = fn_makeScreen(0);
         screen.m_rotation = 1;
-        for (let i = 0; i < 20; ++i) screen.fn_updateRotatedVideoGeometry();
+        for (let i = 0; i < 20; ++i) screen.fn_updateVideoGeometry();
 
-        expect(parseFloat(video.style.width)).toBeCloseTo(320);
-        expect(parseFloat(video.style.height)).toBeCloseTo(240);
-        expect(container.clientHeight).toBe(320);
+        expect(parseFloat(video.style.width)).toBeCloseTo(400);
+        expect(parseFloat(video.style.height)).toBeCloseTo(300);
+        expect(container.clientHeight).toBe(400);
         expect(video.style.position).toBe('');
     });
 
     test('the rotated video fills a container that has its own height', () => {
-        const { screen, video } = fn_makeScreen(600);
+        const { screen, video } = fn_makeScreen(200);
         screen.m_rotation = 3;
-        screen.fn_updateRotatedVideoGeometry();
+        screen.fn_updateVideoGeometry();
 
-        expect(parseFloat(video.style.width)).toBeCloseTo(600);
-        expect(parseFloat(video.style.height)).toBeCloseTo(450);
+        expect(parseFloat(video.style.width)).toBeCloseTo(200);
+        expect(parseFloat(video.style.height)).toBeCloseTo(150);
     });
 
-    test('a half turn removes all rotated layout styles', () => {
+    test.each([[0, 0], [0, 200], [1, 0], [1, 200]])(
+        'a resolution change keeps the contain size (rotation %i, own height %i)', (rotation, own_height) => {
+            const { screen, video } = fn_makeScreen(own_height);
+            screen.m_rotation = rotation;
+            screen.fn_updateVideoGeometry();
+            const { width, height } = video.style;
+            video.videoWidth = 1280;
+            video.videoHeight = 960;
+            screen.fn_updateVideoGeometry();
+
+            expect(parseFloat(width)).toBeGreaterThan(0);
+            expect(parseFloat(video.style.width)).toBeCloseTo(parseFloat(width));
+            expect(parseFloat(video.style.height)).toBeCloseTo(parseFloat(height));
+        });
+
+    test('a CSS fit mode without a quarter turn removes the pixel layout', () => {
         const { screen, video } = fn_makeScreen(0);
-        screen.m_rotation = 1;
-        screen.fn_updateRotatedVideoGeometry();
-        screen.m_rotation = 2;
-        screen.fn_updateRotatedVideoGeometry();
+        screen.fn_updateVideoGeometry();
+        expect(video.style.width).not.toBe('');
+        screen.m_videoFitModeIndex = 1;
+        screen.fn_updateVideoGeometry();
 
         expect(video.style.length).toBe(0);
     });

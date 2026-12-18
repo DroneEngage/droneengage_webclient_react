@@ -36,36 +36,33 @@ import ClssCVideoTrackerLayer from './jsc_videoTrackerLayer.jsx'
 import { fn_findCaptureNs, fn_trackerStreamState } from '../../js/helpers/js_capture_routes.js'
 import {EventBridge} from '../../js/hooks/EventBridge.jsx'
 
-export function fn_calculateRotatedVideoLayout(source_width, source_height, container_width, container_height, fit_mode) {
+/**
+ * Returns the size of the video element, before its CSS rotation, that puts
+ * the whole frame in the container. With p_rotated (90 or 270 degrees) the
+ * element axes are swapped, because the container does not rotate.
+ */
+export function fn_calculateVideoLayout(source_width, source_height, container_width, container_height, fit_mode, p_rotated) {
     if ((source_width <= 0) || (source_height <= 0) || (container_width <= 0) || (container_height <= 0)) {
         return null;
     }
 
-    const rotated_aspect = source_height / source_width;
+    const visual_aspect = p_rotated ? (source_height / source_width) : (source_width / source_height);
     let visual_width = container_width;
     let visual_height = container_height;
 
-    if (fit_mode === 'video_fit_stretch') {
-        visual_width = container_width;
-        visual_height = container_height;
-    }
-    else {
-        // A quarter-turned video always uses contain logic: fit-width and
-        // fit-height crop the rotated frame because the container does not rotate.
-        if ((container_width / container_height) > rotated_aspect) {
-            visual_height = container_height;
-            visual_width = visual_height * rotated_aspect;
+    // Stretch fills both axes. All other modes keep the aspect ratio.
+    if (fit_mode !== 'video_fit_stretch') {
+        if ((container_width / container_height) > visual_aspect) {
+            visual_width = visual_height * visual_aspect;
         }
         else {
-            visual_width = container_width;
-            visual_height = visual_width / rotated_aspect;
+            visual_height = visual_width / visual_aspect;
         }
     }
 
-    return {
-        width: visual_height,
-        height: visual_width
-    };
+    return p_rotated
+        ? { width: visual_height, height: visual_width }
+        : { width: visual_width, height: visual_height };
 }
 
 export default class ClssCVideoScreen extends React.Component {
@@ -117,7 +114,7 @@ export default class ClssCVideoScreen extends React.Component {
         this.m_transform_mirrored = "";
         this.videoRef = React.createRef();
         this.m_rotation = 0;
-        this.m_lastRotatedLayoutKey = '';
+        this.m_lastLayoutKey = '';
         this.m_containerResizeObserver = null;
         this.m_resizeRafId = null;
         this.fnl_handleVideoMetadata = null;
@@ -192,11 +189,13 @@ export default class ClssCVideoScreen extends React.Component {
 
         const c_video = this.videoRef.current;
         if (c_video) {
-            this.fnl_handleVideoMetadata = () => this.fn_updateRotatedVideoGeometry();
+            this.fnl_handleVideoMetadata = () => this.fn_updateVideoGeometry();
             c_video.addEventListener('loadedmetadata', this.fnl_handleVideoMetadata);
+            // Fires when the stream resolution changes.
+            c_video.addEventListener('resize', this.fnl_handleVideoMetadata);
         }
 
-        this.fnl_handleWindowResize = () => this.fn_updateRotatedVideoGeometry();
+        this.fnl_handleWindowResize = () => this.fn_updateVideoGeometry();
         window.addEventListener('resize', this.fnl_handleWindowResize);
 
         // Panel drags resize the container without a window resize event.
@@ -207,19 +206,19 @@ export default class ClssCVideoScreen extends React.Component {
                 if (this.m_resizeRafId) return;
                 this.m_resizeRafId = requestAnimationFrame(() => {
                     this.m_resizeRafId = null;
-                    this.fn_updateRotatedVideoGeometry();
+                    this.fn_updateVideoGeometry();
                 });
             });
             this.m_containerResizeObserver.observe(this.drawingContainerRef.current);
         }
 
-        this.fn_updateRotatedVideoGeometry();
+        this.fn_updateVideoGeometry();
     }
 
 
     componentDidUpdate() {
         this.fn_lnkVideo();
-        this.fn_updateRotatedVideoGeometry();
+        this.fn_updateVideoGeometry();
     }
 
 
@@ -247,18 +246,28 @@ export default class ClssCVideoScreen extends React.Component {
         const c_video = this.videoRef.current;
         if (c_video && this.fnl_handleVideoMetadata) {
             c_video.removeEventListener('loadedmetadata', this.fnl_handleVideoMetadata);
+            c_video.removeEventListener('resize', this.fnl_handleVideoMetadata);
             this.fnl_handleVideoMetadata = null;
         }
     }
 
-    fn_updateRotatedVideoGeometry() {
+    /**
+     * Sets the video size in pixels for "contain" and for quarter turns. The
+     * CSS modes are sufficient for the other cases. WebRTC changes the stream
+     * resolution while it adapts to the bandwidth, so the size on the screen
+     * must depend on the container and the aspect ratio only.
+     */
+    fn_updateVideoGeometry() {
         const c_video = this.videoRef && this.videoRef.current;
         const c_container = this.drawingContainerRef && this.drawingContainerRef.current;
         if (!c_video || !c_container) return;
 
-        if ((this.m_rotation % 2) === 0) {
-            if (this.m_lastRotatedLayoutKey === '') return;
-            this.m_lastRotatedLayoutKey = '';
+        const fit_mode = this.m_videoFitModes[this.m_videoFitModeIndex];
+        const is_rotated = (this.m_rotation % 2) === 1;
+
+        if (!is_rotated && (fit_mode !== 'video_fit_contain')) {
+            if (this.m_lastLayoutKey === '') return;
+            this.m_lastLayoutKey = '';
             c_video.style.removeProperty('width');
             c_video.style.removeProperty('height');
             c_video.style.removeProperty('max-width');
@@ -279,30 +288,31 @@ export default class ClssCVideoScreen extends React.Component {
         let container_height = c_container.clientHeight;
         c_video.style.removeProperty('position');
         if (container_height === 0) {
-            // The video defines the height: use its natural rotated height.
-            container_height = Math.min(source_width, window.innerHeight);
+            // The video defines the height: fill the width, up to one screen.
+            const visual_aspect = is_rotated ? (source_height / source_width) : (source_width / source_height);
+            container_height = Math.min(container_width / visual_aspect, window.innerHeight);
         }
 
-        const fit_mode = this.m_videoFitModes[this.m_videoFitModeIndex];
-        const layout = fn_calculateRotatedVideoLayout(source_width, source_height, container_width, container_height, fit_mode);
+        const layout = fn_calculateVideoLayout(source_width, source_height, container_width, container_height, fit_mode, is_rotated);
         if (!layout) return;
 
-        const layout_key = [source_width, source_height, container_width, container_height, fit_mode].join(':');
-        if (layout_key === this.m_lastRotatedLayoutKey) return;
-        this.m_lastRotatedLayoutKey = layout_key;
+        const layout_key = [source_width, source_height, container_width, container_height, fit_mode, is_rotated].join(':');
+        if (layout_key === this.m_lastLayoutKey) return;
+        this.m_lastLayoutKey = layout_key;
 
-        this.fn_applyRotatedVideoLayout(c_video, layout);
+        this.fn_applyVideoLayout(c_video, layout, is_rotated);
 
         // The taller frame can add a page scrollbar that makes the container
         // narrower. Fit the video again, one time only, to the new width.
         const narrow_width = c_container.clientWidth;
         if (narrow_width > 0 && narrow_width < container_width) {
-            this.fn_applyRotatedVideoLayout(c_video,
-                fn_calculateRotatedVideoLayout(source_width, source_height, narrow_width, container_height, fit_mode));
+            this.fn_applyVideoLayout(c_video,
+                fn_calculateVideoLayout(source_width, source_height, narrow_width, container_height, fit_mode, is_rotated),
+                is_rotated);
         }
     }
 
-    fn_applyRotatedVideoLayout(c_video, layout) {
+    fn_applyVideoLayout(c_video, layout, is_rotated) {
         c_video.style.setProperty('width', layout.width + 'px', 'important');
         c_video.style.setProperty('height', layout.height + 'px', 'important');
         c_video.style.setProperty('max-width', 'none', 'important');
@@ -310,7 +320,7 @@ export default class ClssCVideoScreen extends React.Component {
         c_video.style.setProperty('flex-shrink', '0');
         // CSS transforms do not change the flow box. These margins make the
         // flow box equal to the rotated frame, so the container fits it.
-        const margin = (layout.width - layout.height) / 2;
+        const margin = is_rotated ? (layout.width - layout.height) / 2 : 0;
         c_video.style.setProperty('margin', margin + 'px ' + (-margin) + 'px', 'important');
     }
 

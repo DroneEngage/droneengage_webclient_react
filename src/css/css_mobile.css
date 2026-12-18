@@ -233,6 +233,29 @@ body.mobile-mode {
   justify-content: flex-start;
 }
 
+/* height:100% plus the desktop margin is taller than the screen area. */
+.mobile-video-container .localcontainer {
+  margin: 0 !important;
+}
+
+/* The toolbar keeps its height and the video container takes the rest.
+   Without the column the container is as tall as the pane, and the toolbar
+   pushes the bottom of the video out of view. */
+.mobile-video-container .css_videoScreen.active {
+  display: flex;
+  flex-direction: column;
+}
+
+.mobile-video-container #css_video_ctrl_panel,
+.mobile-video-container .video_view_actions {
+  flex: 0 0 auto;
+}
+
+.mobile-video-container .css_videoContainer {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 /* jsc_videoScreenComponent.jsx's isCompact branch already only renders
    close/switch-cam/snapshot/zoom/mirror/rotate/flash into the DOM for
    compact mode (see the p_compact prop threaded down from mobile.js), so
