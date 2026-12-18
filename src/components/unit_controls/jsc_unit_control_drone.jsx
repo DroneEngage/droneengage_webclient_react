@@ -314,7 +314,7 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
         }
 
         if ((js_siteConfig.CONST_FEATURE.DISABLE_GPIO != null) && (js_siteConfig.CONST_FEATURE.DISABLE_GPIO === false) && (this.state.tab_module === true) && (v_andruavUnit.m_modules.has_gpio === true)) {
-            container_tabs.push(<li key={v_andruavUnit.getPartyID() + 'li6'} className="nav-item">
+            container_tabs.push(<li key={v_andruavUnit.getPartyID() + 'li6gpio'} className="nav-item">
                 <a className="nav-link user-select-none bi bi-arrow-down-up txt-theme-aware " data-bs-toggle="tab" href={"#gpio" + v_andruavUnit.getPartyID()} title='GPIO'></a>
             </li>);
         }
@@ -325,7 +325,7 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
             && (v_andruavUnit.m_modules.has_sound === true))
             || (v_andruavUnit.fn_getIsDE() === false))// de already has audio
         {
-            container_tabs.push(<li key={v_andruavUnit.getPartyID() + 'li6'} className="nav-item">
+            container_tabs.push(<li key={v_andruavUnit.getPartyID() + 'li6audio'} className="nav-item">
                 <a className="nav-link user-select-none bi bi-megaphone-fill txt-theme-aware " data-bs-toggle="tab" href={"#audio" + v_andruavUnit.getPartyID()} title='Audio'></a>
             </li>);
         }
@@ -470,7 +470,7 @@ export class ClssAndruavUnitDrone extends ClssAndruavUnitBase {
         }
 
         if ((js_siteConfig.CONST_FEATURE.DISABLE_EXPERIMENTAL === false) && (this.state.tab_module === true) && (v_andruavUnit.fn_getIsDE() === true)) {
-            container_controls.push(<div key={v_andruavUnit.getPartyID() + 'myTabClssCtrlAUDIO'} className="tab-pane fade pt-2" id={"exp" + v_andruavUnit.getPartyID()}>
+            container_controls.push(<div key={v_andruavUnit.getPartyID() + 'myTabClssCtrlEXP'} className="tab-pane fade pt-2" id={"exp" + v_andruavUnit.getPartyID()}>
                 <ClssCtrlExperimental p_unit={v_andruavUnit} />
             </div>);
         }
