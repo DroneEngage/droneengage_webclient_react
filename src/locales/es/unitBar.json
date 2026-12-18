@@ -11,5 +11,18 @@
   "networkSignal": "{{networkType}} [{{networkName}}] {{level}} dBm",
   "removeUnit": "Eliminar unidad",
   "removeUnitTitle": "Eliminar Unidad",
-  "removeUnitBody": "¿Eliminar la unidad '{{name}}' del cliente web? Se borrarán su tarjeta y sus datos del mapa. Reaparecerá si se conecta de nuevo."
+  "removeUnitBody": "¿Eliminar la unidad '{{name}}' del cliente web? Se borrarán su tarjeta y sus datos del mapa. Reaparecerá si se conecta de nuevo.",
+  "thermalTemperature": "Temperatura: {{temp}}",
+  "noTemperatureData": "sin datos de temperatura",
+  "thermalLevel": "nivel térmico: {{level}}",
+  "thermalStateUnknown": "estado térmico desconocido",
+  "aiPausedForHeat": "IA en pausa por calor",
+  "noThermalControl": "sin control térmico reportado",
+  "thermalGovernor": "regulador térmico",
+  "thermalOn": "encendido",
+  "thermalOff": "apagado",
+  "pauseAiAt": "pausar IA en",
+  "thermalCritical": "Crítico",
+  "thermalEmergency": "Emergencia",
+  "thermalNever": "Nunca"
 }

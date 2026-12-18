@@ -4,9 +4,12 @@ import { withTranslation } from 'react-i18next';
 import * as js_siteConfig from '../../js/config/js_siteConfig.js'
 import {EVENTS as js_event} from '../../js/events/js_eventList.js'
 import { js_eventEmitter } from '../../js/events/js_eventEmitter'
-import { js_operatorActions } from '../../js/fleet/js_operatorActions.js'
 import { subscribeUnitField } from '../../js/store/unitStore.js'
 import { fn_hasAiSource } from './jsc_ctrl_tracker_button.jsx'
+import * as js_perceive_thermal from '../../js/js_perceive_thermal.js'
+
+export const fn_perceiveTargets = js_perceive_thermal.fn_perceiveTargets;
+export const fn_thermalLevelName = js_perceive_thermal.fn_thermalLevelName;
 
 
 /**
@@ -36,84 +39,6 @@ import { fn_hasAiSource } from './jsc_ctrl_tracker_button.jsx'
  * Local UI state (m_selected_by_ns) stays as ordinary component state — it
  * is genuinely local to this component and is not shared unit telemetry.
  */
-
-/** the perceive members this panel lists — one entry per cam-scoped
- *  namespace (MP-0269): an RGB de_perceive and a thermal de_ir_camera
- *  on one unit each get their own class list and their own selection,
- *  sent to the module that owns the namespace. Sorted with the bare
- *  'perceive' member first. For a 'perceive_<cam>' member the namespace
- *  suffix goes into the fire payload's cam pin so de_comm routes to the
- *  right perceiver; a bare 'perceive' stays unpinned so it can never
- *  misroute to another module's 'perceive_<cam>'.
- *  Labels are sent to the module as names, but the list still follows
- *  the module's class_names order so what the operator sees matches
- *  what the backend can run: the member's live state classes win when
- *  present; its advert's declared classes[] is the fallback before live
- *  state arrives. Never union the two — if they ever diverge (e.g.
- *  backend hot-swap) a union shows labels the module no longer serves. */
-export function fn_perceiveTargets(caps) {
-    const pick = (list) =>
-        Array.isArray(list) ? list.filter((c) => typeof c === 'string') : undefined;
-    if (caps === null || caps === undefined) return [];
-    const isMember = (n) => n === 'perceive' || n.startsWith('perceive_');
-    const members = new Set(
-        Object.keys(caps.caps ?? {}).filter(isMember)
-            .concat(Object.keys(caps.state ?? {}).filter(isMember)));
-    const targets = [];
-    for (const ns of [...members].sort()) {
-        const live = pick(caps.state?.[ns]?.classes);
-        const classes = live
-            ?? pick(caps.caps?.[ns]?.advert?.state?.classes?.default) ?? [];
-        // the cam pin applies only to cam-scoped members: the namespace
-        // suffix is the routing key de_comm resolves (camScopedNamespace
-        // normalizes the pin the same way), with the reported cam_id as
-        // fallback when the suffix is empty
-        const cam_scoped = ns !== 'perceive';
-        const suffix_cam = cam_scoped ? ns.slice('perceive_'.length) : '';
-        const live_cam = caps.state?.[ns]?.cam_id;
-        const cam_id = (suffix_cam !== '')
-            ? suffix_cam
-            : (typeof live_cam === 'string' && live_cam !== '')
-                ? live_cam
-                : caps.caps?.[ns]?.advert?.state?.cam_id?.default;
-        // DE-0278 — the thermal governor's live state (published by
-        // de_perceive AN-0202). Present only when the module reports
-        // thermal_enabled: an older module shows no governor control.
-        // enabled/paused drive the hold tooltip and the toggle; level is
-        // the device thermal status on the AThermal 0-6 scale.
-        const live_state = caps.state?.[ns];
-        const thermal = (live_state !== null && live_state !== undefined
-                && live_state.thermal_enabled !== undefined)
-            ? {
-                enabled: live_state.thermal_enabled === true,
-                paused: live_state.thermal_paused === true,
-                level: (typeof live_state.thermal_status === 'number')
-                    ? live_state.thermal_status : -1,
-            }
-            : null;
-        targets.push({
-            ns,
-            classes,
-            ...(cam_scoped && typeof cam_id === 'string' && cam_id !== '' ? { cam: cam_id } : {}),
-            thermal,
-        });
-    }
-    return targets;
-}
-
-/** AThermal 0-6 level -> short label for the hold tooltip (DE-0278). */
-export function fn_thermalLevelName(level) {
-    switch (level) {
-        case 0: return 'none';
-        case 1: return 'light';
-        case 2: return 'moderate';
-        case 3: return 'severe';
-        case 4: return 'critical';
-        case 5: return 'emergency';
-        case 6: return 'shutdown';
-        default: return 'unknown';
-    }
-}
 
 class ClssCtrlObjectTrackerAIList extends React.Component {
     constructor(props) {
@@ -199,15 +124,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
      *  cam-scoped perceiver is pinned through the payload's cam so
      *  de_comm resolves perceive_<cam>. */
     fn_perceiveSend(target, event, payload) {
-        const p_unit = this.props.p_unit;
-        const partyId = p_unit && p_unit.getPartyID ? p_unit.getPartyID() : undefined;
-        if (typeof partyId !== 'string' || partyId === '') return;
-        const run = (typeof p_unit?.m_Supervisor?.run === 'string')
-            ? p_unit.m_Supervisor.run : '';
-        const full = (target.cam !== undefined)
-            ? { ...payload, cam: target.cam } : payload;
-        js_operatorActions.fn_fireEvent(run, event, full, partyId);
-        js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
+        return js_perceive_thermal.fn_perceiveSend(this.props.p_unit, target, event, payload);
     }
 
     /** DE-0278 — the governor toggle: a thermal-only perceive.configure
@@ -215,10 +132,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
      *  the toggle shows comes from the unit's live state, so it survives
      *  a page reload. */
     fn_thermalToggle(target, e) {
-        if (e && e.preventDefault) e.preventDefault();
-        if (target === null || target === undefined || !target.thermal) return;
-        this.fn_perceiveSend(target, 'perceive.configure',
-            { thermal_enabled: !target.thermal.enabled });
+        return js_perceive_thermal.fn_thermalToggle(this.props.p_unit, target, e);
     }
 
     fn_trackerAIOff() {

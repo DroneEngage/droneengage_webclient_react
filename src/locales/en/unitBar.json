@@ -11,5 +11,18 @@
   "networkSignal": "{{networkType}} [{{networkName}}] {{level}} dBm",
   "removeUnit": "Remove unit",
   "removeUnitTitle": "Remove Unit",
-  "removeUnitBody": "Remove unit '{{name}}' from the webclient? Its card and map data will be deleted. It will reappear if it connects again."
+  "removeUnitBody": "Remove unit '{{name}}' from the webclient? Its card and map data will be deleted. It will reappear if it connects again.",
+  "thermalTemperature": "Temperature: {{temp}}",
+  "noTemperatureData": "no temperature data",
+  "thermalLevel": "thermal level: {{level}}",
+  "thermalStateUnknown": "thermal state unknown",
+  "aiPausedForHeat": "AI paused for heat",
+  "noThermalControl": "no heat control reported",
+  "thermalGovernor": "thermal governor",
+  "thermalOn": "on",
+  "thermalOff": "off",
+  "pauseAiAt": "pause AI at",
+  "thermalCritical": "Critical",
+  "thermalEmergency": "Emergency",
+  "thermalNever": "Never"
 }

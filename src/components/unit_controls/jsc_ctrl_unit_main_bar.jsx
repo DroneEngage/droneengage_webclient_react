@@ -27,6 +27,12 @@ import {
 
 import { flightPath_colors } from '../../js/config/assets.js'
 import { CONST_CPU_USAGE_WARNING_PCT, CONST_CPU_USAGE_DANGER_PCT } from '../../js/config/constants.js'
+import {
+  fn_primaryThermalTarget,
+  fn_thermalLevelName,
+  fn_thermalPauseFrom,
+  fn_thermalToggle
+} from '../../js/js_perceive_thermal.js'
 
 
 /**
@@ -54,6 +60,7 @@ class ClssCtrlUnitMainBar extends React.Component {
         'm_Power._Mobile.p_Battery.BatteryLevel',
         'm_Power._Mobile.p_Battery.PlugStatus',
         'm_Power._Mobile.p_Battery.p_hasPowerInfo',
+        'm_Power._Mobile.p_Battery.BatteryTemperature',
         'm_Power._Mobile.p_Battery.Voltage',
         'm_Power._Mobile.p_Battery.Health',
         'm_isArmed',
@@ -67,6 +74,7 @@ class ClssCtrlUnitMainBar extends React.Component {
         'm_FCBParameters.m_systemID',
         'm_Video.m_videoactiveTracks',
         'm_modules.m_list',
+        'm_Capabilities',
         'm_Permissions',
         'm_pathColor',
         'm_cpu',
@@ -306,6 +314,158 @@ class ClssCtrlUnitMainBar extends React.Component {
     };
   }
 
+  fn_thermalInfo(p_andruavUnit) {
+    const temperature = p_andruavUnit?.m_Power?._Mobile?.p_Battery?.BatteryTemperature;
+    const temperature_number = typeof temperature === 'number' ? temperature : parseFloat(temperature);
+    const has_temperature = Number.isFinite(temperature_number);
+    const target = fn_primaryThermalTarget(p_andruavUnit?.m_Capabilities);
+    const thermal = target?.thermal ?? null;
+
+    if (has_temperature !== true && thermal === null) return null;
+
+    let color_class = 'text-muted';
+    if (thermal !== null) {
+      if (thermal.paused === true || thermal.level >= 4) {
+        color_class = 'text-danger';
+      } else if (thermal.level >= 2) {
+        color_class = 'text-warning';
+      } else if (thermal.level >= 0) {
+        color_class = 'text-success';
+      }
+    }
+
+    return {
+      has_temperature,
+      temperature_text: has_temperature === true ? `${temperature_number.toFixed(1)} C` : '',
+      target,
+      thermal,
+      color_class,
+    };
+  }
+
+  fn_thermalTooltip(p_info) {
+    const { t } = this.props;
+    const lines = [];
+    if (p_info.has_temperature === true) {
+      lines.push(t('unitBar:thermalTemperature', { temp: p_info.temperature_text }));
+    } else {
+      lines.push(t('unitBar:noTemperatureData'));
+    }
+    if (p_info.thermal !== null) {
+      lines.push(t('unitBar:thermalLevel', { level: fn_thermalLevelName(p_info.thermal.level) }));
+      if (p_info.thermal.paused === true) {
+        lines.push(t('unitBar:aiPausedForHeat'));
+      }
+    } else {
+      lines.push(t('unitBar:thermalStateUnknown'));
+    }
+    return lines.join('\n');
+  }
+
+  fn_thermalMenu(p_andruavUnit, p_info) {
+    const { t } = this.props;
+    if (p_info.target === null || p_info.thermal === null) {
+      return (
+        <div className="dropdown-menu dropdown-menu-end css_unitbar_thermal_menu">
+          <span className="dropdown-item-text">{t('unitBar:noThermalControl')}</span>
+        </div>
+      );
+    }
+
+    const target = p_info.target;
+    const thermal = p_info.thermal;
+    const pause_choices = [
+      { label: t('unitBar:thermalCritical'), value: 4 },
+      { label: t('unitBar:thermalEmergency'), value: 5 },
+      { label: t('unitBar:thermalNever'), value: 7 },
+    ];
+
+    return (
+      <div className="dropdown-menu dropdown-menu-end css_unitbar_thermal_menu">
+        <button
+          id={`unitbar-thg-${target.ns}`}
+          type="button"
+          className="dropdown-item"
+          onClick={(e) => fn_thermalToggle(p_andruavUnit, target, e)}
+        >
+          {t('unitBar:thermalGovernor')}: {thermal.enabled === true ? t('unitBar:thermalOn') : t('unitBar:thermalOff')}
+        </button>
+        {thermal.pause_from !== undefined && (
+          <React.Fragment>
+            <div className="dropdown-divider"></div>
+            <h6 className="dropdown-header">{t('unitBar:pauseAiAt')}</h6>
+            {pause_choices.map((choice) => (
+              <button
+                key={`unitbar-thp-${target.ns}-${choice.value}`}
+                id={`unitbar-thp-${target.ns}-${choice.value}`}
+                type="button"
+                className={'dropdown-item' + (thermal.pause_from === choice.value ? ' active' : '')}
+                onClick={(e) => fn_thermalPauseFrom(p_andruavUnit, target, choice.value, e)}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </React.Fragment>
+        )}
+      </div>
+    );
+  }
+
+  fn_renderThermalControl(p_andruavUnit) {
+    const info = this.fn_thermalInfo(p_andruavUnit);
+    if (info === null) return null;
+
+    return (
+      <span className="dropdown d-inline-flex align-items-center css_unitbar_thermal ms-1">
+        <span
+          id={p_andruavUnit.getPartyID() + '_thermal_menu'}
+          className={'cursor_hand d-inline-flex align-items-center ' + info.color_class}
+          title={this.fn_thermalTooltip(info)}
+          data-bs-toggle="dropdown"
+          data-bs-popper-config='{"strategy":"fixed"}'
+          aria-haspopup="true"
+          aria-expanded="false"
+        >
+          <i className="bi bi-thermometer-half css_large_icon"></i>
+          {info.has_temperature === true && <span className="ms-1 small">{info.temperature_text}</span>}
+        </span>
+        {this.fn_thermalMenu(p_andruavUnit, info)}
+      </span>
+    );
+  }
+
+  fn_renderMobileBatteryColumns(p_andruavUnit, p_battery_display, p_id) {
+    const { t } = this.props;
+    const columns = [];
+
+    if (p_andruavUnit.fn_getIsDE() !== true) {
+      columns.push(
+        <div key={p_id + '__5'} className="col-1 padding_zero d-flex justify-content-center align-items-center">
+          <img
+            className={p_battery_display.css}
+            src={p_battery_display.m_battery_src}
+            title={t('unitBar:andruavBatteryTooltip', {
+              level: p_battery_display.level,
+              charging: p_battery_display.charging,
+              temp: p_battery_display.temp,
+            })}
+          />
+        </div>
+      );
+    }
+
+    const thermal_control = this.fn_renderThermalControl(p_andruavUnit);
+    if (thermal_control !== null) {
+      columns.push(
+        <div key={p_id + '__thermal'} className="col-auto padding_zero d-flex justify-content-center align-items-center">
+          {thermal_control}
+        </div>
+      );
+    }
+
+    return columns;
+  }
+
   render() {
     const { t } = this.props; // Access t function
     let v_andruavUnit = this.props.p_unit;
@@ -423,21 +583,7 @@ class ClssCtrlUnitMainBar extends React.Component {
       v_andruavUnit.m_IsShutdown === false &&
       v_andruavUnit.m_Power._FCB.p_Battery.p_hasPowerInfo === true
     ) {
-      if (v_andruavUnit.fn_getIsDE() !== true) {
-        rows.push(
-          <div key={id + '__5'} className="col-1 padding_zero d-flex justify-content-center align-items-center">
-            <img
-              className={v_battery_display.css}
-              src={v_battery_display.m_battery_src}
-              title={t('unitBar:andruavBatteryTooltip', {
-                level: v_battery_display.level,
-                charging: v_battery_display.charging,
-                temp: v_battery_display.temp,
-              })}
-            />
-          </div>
-        );
-      }
+      rows.push(...this.fn_renderMobileBatteryColumns(v_andruavUnit, v_battery_display, id));
       rows.push(
         <div key={id + 'fc1'} className="col-1 padding_zero d-flex justify-content-center align-items-center">
           <img
@@ -486,21 +632,7 @@ class ClssCtrlUnitMainBar extends React.Component {
         </div>
       );
     } else {
-      if (v_andruavUnit.fn_getIsDE() !== true) {
-        rows.push(
-          <div key={id + '__5'} className="col-1 padding_zero d-flex justify-content-center align-items-center">
-            <img
-              className={v_battery_display.css}
-              src={v_battery_display.m_battery_src}
-              title={t('unitBar:andruavBatteryTooltip', {
-                level: v_battery_display.level,
-                charging: v_battery_display.charging,
-                temp: v_battery_display.temp,
-              })}
-            />
-          </div>
-        );
-      }
+      rows.push(...this.fn_renderMobileBatteryColumns(v_andruavUnit, v_battery_display, id));
       rows.push(
         <div key={id + 'fc4'} className="col-2 padding_zero d-flex align-items-center" onClick={() => fn_gotoUnit(v_andruavUnit)}></div>
       );

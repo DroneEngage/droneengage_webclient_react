@@ -11,5 +11,18 @@
   "networkSignal": "ديسيبل {{level}}  [{{networkName}}] {{networkType}}",
   "removeUnit": "إزالة الوحدة",
   "removeUnitTitle": "إزالة الوحدة",
-  "removeUnitBody": "إزالة الوحدة '{{name}}' من عميل الويب؟ سيتم حذف بطاقتها وبيانات الخريطة الخاصة بها. ستظهر مرة أخرى إذا اتصلت مجددًا."
+  "removeUnitBody": "إزالة الوحدة '{{name}}' من عميل الويب؟ سيتم حذف بطاقتها وبيانات الخريطة الخاصة بها. ستظهر مرة أخرى إذا اتصلت مجددًا.",
+  "thermalTemperature": "درجة الحرارة: {{temp}}",
+  "noTemperatureData": "لا توجد بيانات حرارة",
+  "thermalLevel": "مستوى الحرارة: {{level}}",
+  "thermalStateUnknown": "حالة الحرارة غير معروفة",
+  "aiPausedForHeat": "توقف الذكاء الاصطناعي بسبب الحرارة",
+  "noThermalControl": "لم يبلغ عن تحكم في الحرارة",
+  "thermalGovernor": "منظم الحرارة",
+  "thermalOn": "تشغيل",
+  "thermalOff": "إيقاف",
+  "pauseAiAt": "إيقاف الذكاء الاصطناعي عند",
+  "thermalCritical": "حرج",
+  "thermalEmergency": "طارئ",
+  "thermalNever": "أبدًا"
 }

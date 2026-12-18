@@ -11,5 +11,18 @@
   "networkSignal": "{{networkType}} [{{networkName}}] {{level}} дБм",
   "removeUnit": "Удалить аппарат",
   "removeUnitTitle": "Удалить аппарат",
-  "removeUnitBody": "Удалить аппарат '{{name}}' из веб-клиента? Его карточка и данные на карте будут удалены. Он появится снова при повторном подключении."
+  "removeUnitBody": "Удалить аппарат '{{name}}' из веб-клиента? Его карточка и данные на карте будут удалены. Он появится снова при повторном подключении.",
+  "thermalTemperature": "Температура: {{temp}}",
+  "noTemperatureData": "нет данных о температуре",
+  "thermalLevel": "тепловой уровень: {{level}}",
+  "thermalStateUnknown": "тепловое состояние неизвестно",
+  "aiPausedForHeat": "ИИ приостановлен из-за перегрева",
+  "noThermalControl": "тепловое управление не сообщается",
+  "thermalGovernor": "тепловой регулятор",
+  "thermalOn": "включён",
+  "thermalOff": "выключен",
+  "pauseAiAt": "приостановить ИИ при",
+  "thermalCritical": "Критический",
+  "thermalEmergency": "Аварийный",
+  "thermalNever": "Никогда"
 }
