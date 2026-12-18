@@ -21,6 +21,14 @@ import { fn_findCaptureNs, fn_trackerStreamState, fn_captureHumanName } from '..
  * ordinary component state — it is genuinely local to this component and
  * is not shared unit telemetry.
  */
+/** WC-0091: true while the unit has a live AI recognition module
+ *  (e.g. de_perceive) - the only source that can drive the tracker. */
+export function fn_hasAiSource(p_unit) {
+    const modules = p_unit?.m_modules;
+    return modules?.has_ai_recognition === true
+        && modules?.has_ai_recognition_alive !== false;
+}
+
 class ClssCtrlObjectTracker extends React.Component {
     constructor(props) {
         super(props);
@@ -63,6 +71,7 @@ class ClssCtrlObjectTracker extends React.Component {
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_tracker.m_active', fn_onField));
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_tracker.m_ai_driven', fn_onAiDriven));
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_Capabilities', fn_onField));
+            this.m_unsubs.push(subscribeUnitField(partyId, 'm_modules', fn_onField));
             this.m_unsubs.push(subscribeUnitField(partyId, 'm_Video.m_videoTracks', fn_onField));
         }
     }
@@ -109,6 +118,7 @@ class ClssCtrlObjectTracker extends React.Component {
 
     fn_tracking_ai_driverOnOff(e) {
         const p_unit = this.props.p_unit;
+        if (!fn_hasAiSource(p_unit)) return;
         // Toggle local state and set pending to show yellow
         const new_local_state = !this.state.m_ai_driver_local_state;
         this.setState({
@@ -172,7 +182,13 @@ class ClssCtrlObjectTracker extends React.Component {
         let css_ai_driver = '';
         let css_ai_driver_title = 'AI Driver';
 
-        if (aiDriverPending) {
+        const aiSource = fn_hasAiSource(p_unit);
+        if (!aiSource) {
+            // WC-0091: no AI recognition module runs, so nothing can drive
+            // the tracker - de_tracker still reports its ai_priority setting
+            css_ai_driver = ' bi bi-cpu css_large_icon text-muted disabled ';
+            css_ai_driver_title += ' unavailable - no AI module runs ';
+        } else if (aiDriverPending) {
             // Always show yellow while waiting for feedback
             css_ai_driver = ' bi bi-cpu css_large_icon cursor_hand text-warning ';
             css_ai_driver_title += ' processing... ';
@@ -199,7 +215,7 @@ class ClssCtrlObjectTracker extends React.Component {
                         {displayText}
                     </span>
 
-                    <span id={"ai_" + id?id:key} title={css_ai_driver_title}  className='ps-2' onClick={(e) => this.fn_tracking_ai_driverOnOff(e)}>
+                    <span id={"ai_" + id?id:key} title={css_ai_driver_title}  className='ps-2' onClick={aiSource ? (e) => this.fn_tracking_ai_driverOnOff(e) : undefined} aria-disabled={aiSource ? undefined : 'true'}>
                         <i className={`${css_ai_driver_small} btn_bi_fixer`}></i>
                         AI Driver
                     </span>
@@ -211,7 +227,7 @@ class ClssCtrlObjectTracker extends React.Component {
                 <span id={"trackerOnOff_" + id?id:key} key={key} className={className}>
                     <i className={css_Track} title={css_Track_title} onClick={tracker_fixed_disabled ? undefined : (e) => this.fn_trackerOnOff(e)} aria-disabled={tracker_fixed_disabled ? 'true' : undefined}></i>
                     &nbsp;
-                    <i className={css_ai_driver} title={css_ai_driver_title} onClick={(e) => this.fn_tracking_ai_driverOnOff(e)}></i>
+                    <i className={css_ai_driver} title={css_ai_driver_title} onClick={aiSource ? (e) => this.fn_tracking_ai_driverOnOff(e) : undefined} aria-disabled={aiSource ? undefined : 'true'}></i>
                 </span>
             );
         }

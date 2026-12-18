@@ -131,3 +131,59 @@ describe('ClssCtrlObjectTracker tracker source rules', () => {
         expect(mockFacade.API_EnableTracking).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('ClssCtrlObjectTracker AI Driver chip (WC-0091)', () => {
+    let container;
+    let root;
+
+    beforeEach(() => {
+        for (const fn of Object.values(mockFacade)) fn.mockClear();
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+
+    afterEach(() => {
+        act(() => { root.unmount(); });
+        container.remove();
+    });
+
+    function fn_chip(p_modules, p_ai_driven) {
+        const unit = fn_makeUnit({});
+        unit.m_modules = p_modules;
+        unit.m_tracker.m_ai_driven = p_ai_driven;
+        act(() => {
+            root.render(<ClssCtrlObjectTracker p_unit={unit} title="object tracker" />);
+        });
+        return container.querySelector('.bi-cpu');
+    }
+
+    test('no AI module: the chip is muted, says why and ignores clicks, even with ai_priority on', () => {
+        const chip = fn_chip({ has_tracking: true }, true);
+        expect(chip.className).toContain('text-muted');
+        expect(chip.className).not.toContain('text-success');
+        expect(chip.getAttribute('title')).toContain('no AI module runs');
+        expect(chip.getAttribute('aria-disabled')).toBe('true');
+        act(() => { chip.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(mockFacade.API_EnableTracking_AIDriver).not.toHaveBeenCalled();
+    });
+
+    test('a stopped AI module also mutes the chip', () => {
+        const chip = fn_chip({ has_tracking: true, has_ai_recognition: true, has_ai_recognition_alive: false }, true);
+        expect(chip.className).toContain('text-muted');
+    });
+
+    test('a live AI module keeps the old behavior: green when AI-driven, clickable', () => {
+        const chip = fn_chip({ has_tracking: true, has_ai_recognition: true, has_ai_recognition_alive: true }, true);
+        expect(chip.className).toContain('text-success');
+        expect(chip.getAttribute('aria-disabled')).toBeNull();
+        act(() => { chip.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(mockFacade.API_EnableTracking_AIDriver).toHaveBeenCalledTimes(1);
+    });
+
+    test('a live AI module that does not drive shows the plain chip', () => {
+        const chip = fn_chip({ has_tracking: true, has_ai_recognition: true, has_ai_recognition_alive: true }, false);
+        expect(chip.className).not.toContain('text-success');
+        expect(chip.className).not.toContain('text-muted');
+    });
+});
