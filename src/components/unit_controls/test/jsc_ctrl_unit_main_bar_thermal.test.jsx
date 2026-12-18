@@ -166,12 +166,13 @@ describe('WC-0094 unit main bar thermal control', () => {
         expect(container.querySelector('#unit1_thermal_menu')).toBeNull();
     });
 
-    test('a DE unit with perceive thermal state still shows the icon', () => {
+    test('a DE (non-Andruav) unit shows no icon, also with temperature and perceive thermal state', () => {
         fn_render(fn_unit({
             isDE: true,
+            temperature: 40.0,
             capabilities: fn_caps({ thermal_enabled: true, thermal_paused: false, thermal_status: 1 }),
         }));
-        expect(container.querySelector('#unit1_thermal_menu')).not.toBeNull();
+        expect(container.querySelector('#unit1_thermal_menu')).toBeNull();
     });
 
     test('thermal status 1 is green, 2 is yellow and 4 is red', () => {
