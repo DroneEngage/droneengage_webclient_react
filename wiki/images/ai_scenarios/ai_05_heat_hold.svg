@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="470" viewBox="0 0 760 470" font-family="Arial, Helvetica, sans-serif">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ec5ff"/><stop offset="1" stop-color="#dff0ff"/></linearGradient></defs>
+<rect width="760" height="470" fill="#f1f3f5"/>
+<text x="30" y="36" fill="#212529" font-size="19" font-weight="bold">5. Heat hold - the governor paused the AI</text>
+<g transform="translate(0,80)">
+<rect x="30" y="60" width="470" height="300" fill="url(#sky)"/>
+<rect x="30" y="250" width="470" height="110" fill="#5b7a3a"/>
+<rect x="30" y="290" width="470" height="34" fill="#4a4a4a"/>
+<g transform="translate(90,250)"><ellipse cx="50" cy="40" rx="45" ry="24" fill="#e08a2c"/><circle cx="98" cy="18" r="20" fill="#e08a2c"/><path d="M84 4 L88 -16 L98 0 Z M102 0 L112 -16 L114 6 Z" fill="#e08a2c"/><circle cx="92" cy="15" r="3" fill="#111"/><circle cx="106" cy="15" r="3" fill="#111"/><path d="M6 36 Q-18 10 2 0" stroke="#e08a2c" stroke-width="7" fill="none"/><rect x="15" y="56" width="8" height="16" fill="#e08a2c"/><rect x="70" y="56" width="8" height="16" fill="#e08a2c"/></g>
+</g>
+<rect x="30" y="60" width="470" height="26" fill="#3c6382"/>
+<text x="265.0" y="78" fill="#fff" font-size="14" text-anchor="middle">phone track: camera 0</text>
+<rect x="30" y="86" width="470" height="54" fill="#212529"/>
+<text x="40" y="116" fill="#adb5bd" font-size="17" font-style="italic">15 fps</text>
+<rect x="108" y="100" width="90" height="16" rx="3" fill="#343a40"/>
+<text x="153" y="112" fill="#6c757d" font-size="10" text-anchor="middle">other video tools</text>
+<g transform="translate(215,108)" stroke="#f8f9fa" stroke-width="3" fill="none"><path d="M6 -14 L18 -5 L30 -14"/><path d="M6 14 L18 5 L30 14"/><path d="M2 0 L34 0"/></g>
+<text x="233" y="135" fill="#adb5bd" font-size="11" text-anchor="middle">TRACK</text>
+<g transform="translate(265,108)"><rect x="6" y="-17" width="3" height="6" fill="#f8f9fa"/><rect x="6" y="11" width="3" height="6" fill="#f8f9fa"/><rect x="15" y="-17" width="3" height="6" fill="#f8f9fa"/><rect x="15" y="11" width="3" height="6" fill="#f8f9fa"/><rect x="24" y="-17" width="3" height="6" fill="#f8f9fa"/><rect x="24" y="11" width="3" height="6" fill="#f8f9fa"/><rect x="0" y="-11" width="32" height="22" rx="3" fill="none" stroke="#f8f9fa" stroke-width="3"/><rect x="10" y="-4" width="12" height="8" fill="#f8f9fa"/></g>
+<text x="281" y="135" fill="#adb5bd" font-size="11" text-anchor="middle">CHIP</text>
+<g transform="translate(312,108)"><path d="M0 0 Q18 -16 36 0 Q18 16 0 0 Z" fill="#6c757d"/><circle cx="18" cy="0" r="6" fill="#212529"/><circle cx="18" cy="0" r="3" fill="#6c757d"/></g>
+<text x="330" y="135" fill="#adb5bd" font-size="11" text-anchor="middle">EYE</text>
+<path transform="translate(356,108)" d="M0 -5 L14 -5 L7 5 Z" fill="#f8f9fa"/>
+<text x="363" y="135" fill="#adb5bd" font-size="11" text-anchor="middle">list</text>
+<line x1="395" y1="92" x2="395" y2="134" stroke="#495057"/>
+<g transform="translate(425,108)"><rect x="6" y="-17" width="10" height="24" rx="5" fill="none" stroke="#dc3545" stroke-width="3"/><circle cx="11" cy="11" r="8" fill="#dc3545"/><rect x="9" y="-6" width="4" height="14" fill="#dc3545"/></g>
+<text x="436" y="135" fill="#adb5bd" font-size="11" text-anchor="middle">heat (unit bar)</text>
+<rect x="266" y="142" width="230" height="60" rx="6" fill="#ffffff" stroke="#ced4da"/>
+<text x="280" y="164" fill="#212529" font-size="13">thermal governor: on</text>
+<text x="280" y="188" fill="#dc3545" font-size="12">  - thermal hold (critical)</text>
+<text x="520" y="74" fill="#212529" font-size="15" font-weight="bold">What you see</text>
+<text x="520" y="102" fill="#343a40" font-size="13">heat red: level critical (4)</text>
+<text x="520" y="122" fill="#343a40" font-size="13">or the AI is paused.</text>
+<text x="520" y="142" fill="#343a40" font-size="13">EYE grey: tooltip "object tracker</text>
+<text x="520" y="162" fill="#343a40" font-size="13">thermal hold (critical)".</text>
+<text x="520" y="182" fill="#343a40" font-size="13">The cat has no box: no frames</text>
+<text x="520" y="202" fill="#343a40" font-size="13">are processed in the pause.</text>
+<text x="520" y="222" fill="#343a40" font-size="13"></text>
+<text x="520" y="242" fill="#343a40" font-size="13">Fix: cool the phone, or set</text>
+<text x="520" y="262" fill="#343a40" font-size="13">HEAT PAUSE (phone) or "pause AI</text>
+<text x="520" y="282" fill="#343a40" font-size="13">at" (heat menu) to Emergency</text>
+<text x="520" y="302" fill="#343a40" font-size="13">or Never.</text>
+<text x="492" y="432" fill="rgba(255,255,255,0.8)" font-size="12" text-anchor="end" font-weight="bold">FAKE CAMERA IMAGE</text>
+<rect x="30" y="60" width="470" height="380" fill="none" stroke="#495057"/>
+</svg>
