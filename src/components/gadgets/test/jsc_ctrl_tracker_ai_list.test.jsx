@@ -426,6 +426,57 @@ describe('WC-0095 unit-owned EYE state and class list', () => {
         expect(fired[0].payload.classes).toBeUndefined();
     });
 
+    function fn_click_menu_item(text) {
+        const item = [...container.querySelectorAll('a.dropdown-item')]
+            .find((el) => el.textContent === text);
+        act(() => {
+            item.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+    }
+
+    test('unselect all clears the ticks of a full list, and the first tick sends only that class', () => {
+        // the unit detects every class: an empty filter, every box ticked
+        fn_render(fn_bare_unit(true, []));
+        expect(container.querySelector('#checkbox-perceive-person').checked).toBe(true);
+        expect(container.querySelector('#checkbox-perceive-car').checked).toBe(true);
+
+        fn_click_menu_item('unselect all');
+        expect(fired).toHaveLength(1);
+        expect(fired[0].payload).toEqual({ detecting: false });
+
+        // the unit answers: detecting off, filter still empty
+        fn_render(fn_bare_unit(false, []));
+        expect(container.querySelector('#checkbox-perceive-person').checked).toBe(false);
+        expect(container.querySelector('#checkbox-perceive-car').checked).toBe(false);
+
+        act(() => {
+            container.querySelector('#checkbox-perceive-car').dispatchEvent(
+                new MouseEvent('click', { bubbles: true }));
+        });
+        expect(fired).toHaveLength(2);
+        expect(fired[1].event).toBe('perceive.configure');
+        expect(fired[1].payload).toEqual({ classes: ['car'] });
+    });
+
+    test('with no unselect all press an empty filter still shows every class ticked', () => {
+        fn_render(fn_bare_unit(false, []));
+        expect(container.querySelector('#checkbox-perceive-person').checked).toBe(true);
+    });
+
+    test('removing the last tick stops detection instead of sending an empty list', () => {
+        fn_render(fn_bare_unit(true, ['car']));
+        act(() => {
+            container.querySelector('#checkbox-perceive-car').dispatchEvent(
+                new MouseEvent('click', { bubbles: true }));
+        });
+        expect(fired).toHaveLength(1);
+        expect(fired[0].payload).toEqual({ detecting: false });
+
+        fn_render(fn_bare_unit(false, ['car']));
+        // the unit keeps its last list; the operator sees it again
+        expect(container.querySelector('#checkbox-perceive-car').checked).toBe(true);
+    });
+
     test('reset to default sends perceive.restore', () => {
         fn_render(fn_bare_unit(true, ['person']));
         const reset = [...container.querySelectorAll('a.dropdown-item')]

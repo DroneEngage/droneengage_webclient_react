@@ -37,7 +37,9 @@ export const fn_perceiveEffectiveClasses = js_perceive_thermal.fn_perceiveEffect
  *
  * WC-0095 — the selection is unit telemetry: the checkboxes read the
  * active_classes live state of each perceive member, so a page reload shows
- * the same list. No local selection copy exists in this component.
+ * the same list. The only local state is the "unselect all" draft: the
+ * unit has no empty-but-chosen list (an empty filter means every class),
+ * so after that press the list shows no ticks until a class is picked.
  */
 
 class ClssCtrlObjectTrackerAIList extends React.Component {
@@ -46,6 +48,10 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         this.state = {
             m_update: 0,
             m_search: '',
+            // namespaces where the operator pressed "unselect all": the unit
+            // keeps an empty filter (= every class) with detecting off, so
+            // the list shows no ticks until the first class is picked
+            m_cleared_ns: {},
         };
         this.key = Math.random().toString();
         this.m_flag_mounted = false;
@@ -168,11 +174,40 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
 
     fn_unSelectAll(e) {
         if (e && e.preventDefault) e.preventDefault();
+        const cleared = {};
+        for (const target of fn_perceiveTargets(this.props.p_unit?.m_Capabilities))
+        {
+            cleared[target.ns] = true;
+        }
+        this.setState({ m_cleared_ns: cleared });
         this.fn_trackerAIOff();
+    }
+
+    fn_clearDraft(ns) {
+        this.setState((prevState) => {
+            if (ns === undefined) return { m_cleared_ns: {} };
+            if (prevState.m_cleared_ns[ns] !== true) return null;
+            const cleared = { ...prevState.m_cleared_ns };
+            delete cleared[ns];
+            return { m_cleared_ns: cleared };
+        });
+    }
+
+    /** the ticks the operator sees: after "unselect all" an empty filter
+     *  with detecting off shows no ticks; otherwise the unit selection. */
+    fn_selectedClasses(target) {
+        const active = Array.isArray(target.active_classes) ? target.active_classes : [];
+        if (this.state.m_cleared_ns[target.ns] === true
+                && active.length === 0
+                && target.detecting !== true) {
+            return [];
+        }
+        return fn_perceiveEffectiveClasses(target);
     }
 
     fn_selectAll(e) {
         if (e && e.preventDefault) e.preventDefault();
+        this.fn_clearDraft();
         const p_unit = this.props.p_unit;
         for (const target of fn_perceiveTargets(p_unit.m_Capabilities))
         {
@@ -183,6 +218,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
 
     fn_resetDefault(e) {
         if (e && e.preventDefault) e.preventDefault();
+        this.fn_clearDraft();
         const p_unit = this.props.p_unit;
         for (const target of fn_perceiveTargets(p_unit.m_Capabilities))
         {
@@ -191,7 +227,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
     }
 
     fn_handleCheckboxChange(target, event, classLabel) {
-        const current = fn_perceiveEffectiveClasses(target);
+        const current = this.fn_selectedClasses(target);
         let newSelectedClasses;
 
         if (event.target.checked) {
@@ -200,6 +236,16 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
             newSelectedClasses = current.filter(label => label !== classLabel);
         }
 
+        if (newSelectedClasses.length === 0) {
+            // the last tick removed: an empty filter means every class on
+            // the wire, so stop detection and show the empty draft instead
+            this.setState((prevState) => ({
+                m_cleared_ns: { ...prevState.m_cleared_ns, [target.ns]: true },
+            }));
+            this.fn_perceiveSend(target, 'perceive.configure', { detecting: false });
+            return;
+        }
+        this.fn_clearDraft(target.ns);
         this.fn_perceiveSend(target, 'perceive.configure', { classes: newSelectedClasses });
     }
 
@@ -276,7 +322,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         let v_visible_class_count = 0;
         let v_total_class_count = 0;
         for (const target of perceiveTargets) {
-            const selectedClasses = fn_perceiveEffectiveClasses(target);
+            const selectedClasses = this.fn_selectedClasses(target);
             const v_label = target.cam ?? target.ns;
             const visibleClasses = v_search_text === ''
                 ? target.classes
