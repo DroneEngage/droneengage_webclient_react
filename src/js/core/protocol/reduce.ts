@@ -449,7 +449,7 @@ function reduceTrackingStatus(unit: CAndruavUnit, msg: Message): ReduceResult {
             payload: unit,
             method: 'm_tracker.fn_updateTrackerStatus',
             methodArg: msg.payload,
-            notifyFields: ['m_tracker.m_enable_gui_tracker', 'm_tracker.m_active', 'm_tracker.m_ai_driven'],
+            notifyFields: ['m_tracker.m_enable_gui_tracker', 'm_tracker.m_active', 'm_tracker.m_detected', 'm_tracker.m_ai_driven'],
         }],
     };
 }

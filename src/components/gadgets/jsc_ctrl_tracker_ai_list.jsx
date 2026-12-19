@@ -2,14 +2,13 @@ import React from 'react';
 import { withTranslation } from 'react-i18next';
 
 import * as js_siteConfig from '../../js/config/js_siteConfig.js'
-import {EVENTS as js_event} from '../../js/events/js_eventList.js'
-import { js_eventEmitter } from '../../js/events/js_eventEmitter'
 import { subscribeUnitField } from '../../js/store/unitStore.js'
 import { fn_hasAiSource } from './jsc_ctrl_tracker_button.jsx'
 import * as js_perceive_thermal from '../../js/js_perceive_thermal.js'
 
 export const fn_perceiveTargets = js_perceive_thermal.fn_perceiveTargets;
 export const fn_thermalLevelName = js_perceive_thermal.fn_thermalLevelName;
+export const fn_perceiveEffectiveClasses = js_perceive_thermal.fn_perceiveEffectiveClasses;
 
 
 /**
@@ -36,8 +35,9 @@ export const fn_thermalLevelName = js_perceive_thermal.fn_thermalLevelName;
  * index-based 1076 enable/select path is gone. An empty selection pauses
  * reporting (classes:[]); the restore command returns the unit default.
  *
- * Local UI state (m_selected_by_ns) stays as ordinary component state — it
- * is genuinely local to this component and is not shared unit telemetry.
+ * WC-0095 — the selection is unit telemetry: the checkboxes read the
+ * active_classes live state of each perceive member, so a page reload shows
+ * the same list. No local selection copy exists in this component.
  */
 
 class ClssCtrlObjectTrackerAIList extends React.Component {
@@ -45,9 +45,6 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         super(props);
         this.state = {
             m_update: 0,
-            // Local UI state: which class labels are selected, per perceive
-            // member namespace (each perceiver owns its own selection).
-            m_selected_by_ns: {},
             m_search: '',
         };
         this.key = Math.random().toString();
@@ -136,63 +133,65 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
     }
 
     fn_trackerAIOff() {
-        // perceive nothing — the override explicitly selects no classes
-        // on every perceiver of the unit
-        for (const target of fn_perceiveTargets(this.props.p_unit?.m_Capabilities))
-        {
-            this.fn_perceiveSend(target, 'perceive.configure', { classes: [] });
-        }
+        js_perceive_thermal.fn_perceiveSendDetecting(
+            this.props.p_unit,
+            fn_perceiveTargets(this.props.p_unit?.m_Capabilities),
+            false);
     }
 
     fn_trackerAIOnOff(e) {
         const p_unit = this.props.p_unit;
         // WC-0092: with no live AI module the last status is stale
         if (!fn_hasAiSource(p_unit)) return;
-        if (p_unit.m_tracker_ai.m_active === true)
+        const detection = js_perceive_thermal.fn_perceiveDetectionState(
+            p_unit?.m_Capabilities,
+            p_unit?.m_tracker_ai?.m_active === true);
+        if (detection.active === true)
         {
-            this.fn_trackerAIOff();
+            js_perceive_thermal.fn_perceiveSendDetecting(p_unit, detection.targets, false);
+            return;
         }
-        else
+
+        if (detection.reported === true)
         {
-            for (const target of fn_perceiveTargets(p_unit.m_Capabilities))
-            {
-                const staged = this.state.m_selected_by_ns[target.ns] ?? [];
-                if (staged.length > 0)
-                {
-                    this.fn_perceiveSend(target, 'perceive.configure', { classes: staged });
-                }
-                else
-                {
-                    // no staged selection — the unit default (all classes)
-                    this.fn_perceiveSend(target, 'perceive.restore', {});
-                }
-            }
+            js_perceive_thermal.fn_perceiveSendDetecting(p_unit, detection.targets, true);
+            return;
+        }
+
+        // Backward compatibility for a perceiver that does not publish the
+        // detecting state yet: restore is the legacy start command.
+        for (const target of detection.targets)
+        {
+            this.fn_perceiveSend(target, 'perceive.restore', {});
         }
     }
 
     fn_unSelectAll(e) {
-        this.setState({ m_selected_by_ns: {} });
+        if (e && e.preventDefault) e.preventDefault();
         this.fn_trackerAIOff();
     }
 
     fn_selectAll(e) {
+        if (e && e.preventDefault) e.preventDefault();
         const p_unit = this.props.p_unit;
-        const next = {};
         for (const target of fn_perceiveTargets(p_unit.m_Capabilities))
         {
             if (target.classes.length === 0) continue;
-            next[target.ns] = target.classes;
-            if (p_unit.m_tracker_ai.m_active === true)
-            {
-                this.fn_perceiveSend(target, 'perceive.configure', { classes: target.classes });
-            }
+            this.fn_perceiveSend(target, 'perceive.configure', { classes: target.classes });
         }
-        this.setState({ m_selected_by_ns: next });
+    }
+
+    fn_resetDefault(e) {
+        if (e && e.preventDefault) e.preventDefault();
+        const p_unit = this.props.p_unit;
+        for (const target of fn_perceiveTargets(p_unit.m_Capabilities))
+        {
+            this.fn_perceiveSend(target, 'perceive.restore', {});
+        }
     }
 
     fn_handleCheckboxChange(target, event, classLabel) {
-        const p_unit = this.props.p_unit;
-        const current = this.state.m_selected_by_ns[target.ns] ?? [];
+        const current = fn_perceiveEffectiveClasses(target);
         let newSelectedClasses;
 
         if (event.target.checked) {
@@ -201,21 +200,12 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
             newSelectedClasses = current.filter(label => label !== classLabel);
         }
 
-        // Update the selection and then immediately re-configure a live
-        // perceiver. An inactive one keeps the staged selection for the
-        // next enable.
-        this.setState({ m_selected_by_ns: { ...this.state.m_selected_by_ns, [target.ns]: newSelectedClasses } });
-        if (p_unit.m_tracker_ai.m_active === true)
-        {
-            this.fn_perceiveSend(target, 'perceive.configure', { classes: newSelectedClasses });
-        }
-        js_eventEmitter.fn_dispatch(js_event.EE_onTrackingAIStatusChanged, p_unit);
+        this.fn_perceiveSend(target, 'perceive.configure', { classes: newSelectedClasses });
     }
 
     render() {
         const { p_unit, title, className, displayMode, t } = this.props;
         const key = this.key;
-        const selectedByNs = this.state.m_selected_by_ns;
         const v_search_text = this.state.m_search.trim().toLowerCase();
 
         if ((js_siteConfig.CONST_FEATURE.DISABLE_TRACKING_AI === false)
@@ -230,9 +220,12 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         // WC-0092: a stopped AI module leaves its last status behind, so the
         // eye is muted while no AI module runs (as the AI Driver chip)
         const aiSource = fn_hasAiSource(p_unit);
-        const trackerAiActive = p_unit.m_tracker_ai.m_active;
-        const trackerAiDetected = p_unit.m_tracker_ai.m_detected;
         const perceiveTargets = fn_perceiveTargets(p_unit.m_Capabilities);
+        const detection = js_perceive_thermal.fn_perceiveDetectionState(
+            p_unit.m_Capabilities,
+            p_unit.m_tracker_ai?.m_active === true);
+        const trackerAiActive = detection.active;
+        const trackerAiDetected = p_unit.m_tracker_ai?.m_detected === true;
         // DE-0278 — a governor hold greys the eye and names the reason in
         // the tooltip instead of showing a silent 'enable tracking'
         const thermalHold = perceiveTargets.find(
@@ -252,7 +245,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         }
         else if (thermalHold !== undefined)
         {
-            css_Track = ' txt-theme-aware ';
+            css_Track = ' text-muted ';
             css_Track_title += ' ' + t('thermalHold') + ' ('
                 + fn_thermalLevelName(thermalHold.thermal.level) + ')';
         }
@@ -283,7 +276,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
         let v_visible_class_count = 0;
         let v_total_class_count = 0;
         for (const target of perceiveTargets) {
-            const selectedClasses = selectedByNs[target.ns] ?? [];
+            const selectedClasses = fn_perceiveEffectiveClasses(target);
             const v_label = target.cam ?? target.ns;
             const visibleClasses = v_search_text === ''
                 ? target.classes
@@ -360,6 +353,7 @@ class ClssCtrlObjectTrackerAIList extends React.Component {
                 <div className="dropdown-divider"></div>
                 <a className="dropdown-item " href="#" onClick={(e) => this.fn_unSelectAll(e)}>{t('unselectAll')}</a>
                 <a className="dropdown-item " href="#" onClick={(e) => this.fn_selectAll(e)}>{t('selectAll')}</a>
+                <a className="dropdown-item " href="#" onClick={(e) => this.fn_resetDefault(e)}>{t('resetDefault')}</a>
                 {(v_search_text !== '' && v_total_class_count > 0 && v_visible_class_count === 0)
                     ? <div className="dropdown-item-text text-muted small">{t('noMatchingClasses')}</div>
                     : null}

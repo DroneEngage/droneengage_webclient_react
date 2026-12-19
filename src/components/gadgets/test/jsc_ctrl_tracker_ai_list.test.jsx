@@ -65,6 +65,38 @@ const FAKE_UNIT = {
     m_Supervisor: { run: 'run-1' },
 };
 
+const BARE_CAPS = fn_caps({
+    perceive: { module: 'de_perceive', cam_id: '', classes: ['person', 'car'] },
+});
+
+function fn_unit_with_state(state_by_ns, overrides = {}) {
+    return {
+        ...FAKE_UNIT,
+        ...overrides,
+        m_Capabilities: {
+            caps: RGB_IR_CAPS.caps,
+            state: state_by_ns,
+        },
+    };
+}
+
+function fn_bare_unit(detecting, active_classes, tracker_ai = { m_active: detecting, m_detected: false }) {
+    return {
+        ...FAKE_UNIT,
+        m_tracker_ai: tracker_ai,
+        m_Capabilities: {
+            caps: BARE_CAPS.caps,
+            state: {
+                perceive: {
+                    detecting,
+                    classes: ['person', 'car'],
+                    active_classes,
+                },
+            },
+        },
+    };
+}
+
 describe('MP-0269 fn_perceiveTargets — one entry per perceive namespace', () => {
     test('two cam-scoped members give two targets with cam pins', () => {
         const targets = fn_perceiveTargets(RGB_IR_CAPS);
@@ -167,7 +199,8 @@ describe('DE-0278 thermal governor — hold display and toggle', () => {
                 { thermal_enabled: true, thermal_paused: true, thermal_status: 4 })} title="ai" className="" />);
         });
         const eye = container.querySelector('button.bi-eye-fill');
-        expect(eye.className).toContain('txt-theme-aware');
+        expect(eye.className).toContain('text-muted');
+        expect(eye.className).not.toContain('txt-theme-aware');
         expect(eye.getAttribute('title')).toContain('thermal hold (critical)');
         // the dropdown item shows the hold too
         expect(container.querySelector('#thg-perceive_rgb').textContent)
@@ -212,23 +245,24 @@ describe('MP-0269 panel — one class list per member', () => {
         expect(labels).toEqual(['person', 'car', 'hotspot']);
     });
 
-    test('a checkbox sends perceive.configure to its own member only', () => {
-        const active_unit = {
-            ...FAKE_UNIT,
-            m_tracker_ai: { m_active: true, m_detected: false },
-        };
+    test('a checkbox sends the new unit-owned class list to its own member only', () => {
+        const active_unit = fn_unit_with_state({
+            perceive_rgb: { detecting: true, classes: ['person', 'car'], active_classes: ['person'] },
+            perceive_thermal: { detecting: true, classes: ['hotspot'], active_classes: ['hotspot'] },
+        }, { m_tracker_ai: { m_active: true, m_detected: false } });
         act(() => {
             root.render(<ClssCtrlObjectTrackerAIList p_unit={active_unit} title="ai" className="" />);
         });
-        const hotspot = container.querySelector('#checkbox-perceive_thermal-hotspot');
+        const car = container.querySelector('#checkbox-perceive_rgb-car');
+        expect(car.checked).toBe(false);
         act(() => {
-            hotspot.dispatchEvent(
+            car.dispatchEvent(
                 new MouseEvent('click', { bubbles: true }));
         });
-        // exactly one fire, cam-pinned to the thermal perceiver
+        // exactly one fire, cam-pinned to the RGB perceiver
         expect(fired).toHaveLength(1);
         expect(fired[0].event).toBe('perceive.configure');
-        expect(fired[0].payload).toEqual({ classes: ['hotspot'], cam: 'thermal' });
+        expect(fired[0].payload).toEqual({ classes: ['person', 'car'], cam: 'rgb' });
     });
 
     test('the default flight-control-bar mode keeps the button group rendering', () => {
@@ -327,6 +361,105 @@ describe('MP-0269 panel — one class list per member', () => {
             toggle.dispatchEvent(new Event('hidden.bs.dropdown', { bubbles: true }));
         });
         expect(search.value).toBe('');
+    });
+});
+
+describe('WC-0095 unit-owned EYE state and class list', () => {
+    let container;
+    let root;
+
+    beforeEach(() => {
+        fired.length = 0;
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+
+    afterEach(() => {
+        act(() => { root.unmount(); });
+        container.remove();
+    });
+
+    function fn_render(unit) {
+        act(() => {
+            root.render(<ClssCtrlObjectTrackerAIList p_unit={unit} title="ai" className="" />);
+        });
+    }
+
+    function fn_click_eye() {
+        act(() => {
+            container.querySelector('button.bi-eye-fill').dispatchEvent(
+                new MouseEvent('click', { bubbles: true }));
+        });
+    }
+
+    test('the checkboxes show active_classes from the unit after a reload', () => {
+        fn_render(fn_unit_with_state({
+            perceive_rgb: { detecting: true, classes: ['person', 'car'], active_classes: ['person'] },
+            perceive_thermal: { detecting: true, classes: ['hotspot'], active_classes: ['hotspot'] },
+        }, { m_tracker_ai: { m_active: true, m_detected: false } }));
+
+        expect(container.querySelector('#checkbox-perceive_rgb-person').checked).toBe(true);
+        expect(container.querySelector('#checkbox-perceive_rgb-car').checked).toBe(false);
+        expect(container.querySelector('#checkbox-perceive_thermal-hotspot').checked).toBe(true);
+    });
+
+    test('EYE OFF sends detecting false and keeps the class list out of the payload', () => {
+        fn_render(fn_bare_unit(true, ['person']));
+
+        fn_click_eye();
+
+        expect(fired).toHaveLength(1);
+        expect(fired[0].event).toBe('perceive.configure');
+        expect(fired[0].payload).toEqual({ detecting: false });
+        expect(fired[0].payload.classes).toBeUndefined();
+    });
+
+    test('EYE ON sends detecting true and keeps the class list out of the payload', () => {
+        fn_render(fn_bare_unit(false, ['person']));
+
+        fn_click_eye();
+
+        expect(fired).toHaveLength(1);
+        expect(fired[0].event).toBe('perceive.configure');
+        expect(fired[0].payload).toEqual({ detecting: true });
+        expect(fired[0].payload.classes).toBeUndefined();
+    });
+
+    test('reset to default sends perceive.restore', () => {
+        fn_render(fn_bare_unit(true, ['person']));
+        const reset = [...container.querySelectorAll('a.dropdown-item')]
+            .find((item) => item.textContent === 'reset to default');
+        expect(reset).not.toBeUndefined();
+
+        act(() => {
+            reset.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+
+        expect(fired).toHaveLength(1);
+        expect(fired[0].event).toBe('perceive.restore');
+        expect(fired[0].payload).toEqual({});
+    });
+
+    test('the EYE colour table: white off, yellow running, red detected, grey heat pause', () => {
+        fn_render(fn_bare_unit(false, ['person'], { m_active: false, m_detected: false }));
+        expect(container.querySelector('button.bi-eye-fill').className).toContain('txt-theme-aware');
+        act(() => { root.unmount(); });
+        container.remove();
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+
+        fn_render(fn_bare_unit(true, ['person'], { m_active: true, m_detected: false }));
+        expect(container.querySelector('button.bi-eye-fill').className).toContain('text-warning');
+        act(() => { root.unmount(); });
+        container.remove();
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+
+        fn_render(fn_bare_unit(true, ['person'], { m_active: true, m_detected: true }));
+        expect(container.querySelector('button.bi-eye-fill').className).toContain('text-danger');
     });
 });
 

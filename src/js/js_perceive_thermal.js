@@ -50,6 +50,9 @@ export function fn_perceiveTargets(caps) {
         const live = pick(caps.state?.[ns]?.classes);
         const classes = live
             ?? pick(caps.caps?.[ns]?.advert?.state?.classes?.default) ?? [];
+        const active_classes = pick(caps.state?.[ns]?.active_classes);
+        const detecting = (typeof caps.state?.[ns]?.detecting === 'boolean')
+            ? caps.state[ns].detecting : undefined;
         // the cam pin applies only to cam-scoped members: the namespace
         // suffix is the routing key de_comm resolves (camScopedNamespace
         // normalizes the pin the same way), with the reported cam_id as
@@ -66,6 +69,8 @@ export function fn_perceiveTargets(caps) {
         targets.push({
             ns,
             classes,
+            active_classes,
+            detecting,
             ...(cam_scoped && typeof cam_id === 'string' && cam_id !== '' ? { cam: cam_id } : {}),
             thermal,
         });
@@ -73,6 +78,77 @@ export function fn_perceiveTargets(caps) {
     return targets;
 }
 
+/** The class selection the operator sees. active_classes is the unit's
+ *  saved filter; an empty filter means every advertised class on the
+ *  perceive wire contract. Older modules that do not publish the filter
+ *  yet also show the full class list. */
+export function fn_perceiveEffectiveClasses(target) {
+    if (target === null || target === undefined) return [];
+    const active = Array.isArray(target.active_classes)
+        ? target.active_classes.filter((c) => typeof c === 'string')
+        : undefined;
+    if (active !== undefined && active.length > 0) return active;
+    return Array.isArray(target.classes) ? target.classes : [];
+}
+
+/** The unit-owned detecting state. Capability state wins because it is the
+ *  saved de_perceive state; the legacy AI-recognition status is only the
+ *  fallback for a module that does not publish it yet. */
+export function fn_perceiveDetectionState(caps, fallback_active = false) {
+    const targets = fn_perceiveTargets(caps);
+    const reported = targets.filter((target) => typeof target.detecting === 'boolean');
+    if (reported.length === 0) {
+        return { active: fallback_active === true, reported: false, targets };
+    }
+    return {
+        active: reported.some((target) => target.detecting === true),
+        reported: true,
+        targets,
+    };
+}
+
+/** Send one detecting-only configure to every perceive target. The class
+ *  list deliberately stays out of the payload so the unit keeps its saved
+ *  selection. Returns the number of sends attempted. */
+export function fn_perceiveSendDetecting(p_unit, targets, detecting) {
+    let count = 0;
+    for (const target of targets ?? []) {
+        fn_perceiveSend(p_unit, target, 'perceive.configure', { detecting });
+        count += 1;
+    }
+    return count;
+}
+
+/** The visual_tracker capability state entries of one unit. The bare
+ *  namespace sorts before cam-scoped namespaces; the first entry is the
+ *  unit-level tracker on the common one-tracker unit. */
+export function fn_visualTrackerStates(caps) {
+    if (caps === null || caps === undefined) return [];
+    const isMember = (n) => n === 'visual_tracker' || n.startsWith('visual_tracker_');
+    const members = new Set(
+        Object.keys(caps.caps ?? {}).filter(isMember)
+            .concat(Object.keys(caps.state ?? {}).filter(isMember)));
+    const states = [];
+    for (const ns of [...members].sort()) {
+        const live = caps.state?.[ns] ?? {};
+        states.push({
+            ns,
+            cam_id: typeof live.cam_id === 'string' ? live.cam_id : undefined,
+            tracking: typeof live.tracking === 'string' ? live.tracking : undefined,
+            ai: typeof live.ai === 'string' ? live.ai : undefined,
+            ai_priority: typeof live.ai_priority === 'boolean' ? live.ai_priority : undefined,
+            lock: typeof live.lock === 'string' ? live.lock : undefined,
+        });
+    }
+    return states;
+}
+
+export function fn_primaryVisualTrackerState(caps) {
+    const states = fn_visualTrackerStates(caps);
+    return states.find((state) => typeof state.ai_priority === 'boolean')
+        ?? states[0]
+        ?? null;
+}
 export function fn_primaryThermalTarget(caps) {
     const targets = fn_perceiveTargets(caps)
         .filter((target) => target.thermal !== null && target.thermal !== undefined);

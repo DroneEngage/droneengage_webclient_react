@@ -4,5 +4,6 @@
     "searchClasses": "buscar clases",
     "noMatchingClasses": "no hay clases coincidentes",
     "thermalGovernor": "regulador térmico",
-    "thermalHold": "espera térmica"
+    "thermalHold": "espera térmica",
+    "resetDefault": "restablecer valores predeterminados"
 }

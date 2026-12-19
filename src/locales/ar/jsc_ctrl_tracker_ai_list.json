@@ -4,5 +4,6 @@
     "searchClasses": "ابحث في الفئات",
     "noMatchingClasses": "لا توجد فئات مطابقة",
     "thermalGovernor": "المنظّم الحراري",
-    "thermalHold": "إيقاف حراري"
+    "thermalHold": "إيقاف حراري",
+    "resetDefault": "إعادة التعيين إلى الافتراضي"
 }

@@ -4,5 +4,6 @@
     "searchClasses": "поиск классов",
     "noMatchingClasses": "нет подходящих классов",
     "thermalGovernor": "терморегулятор",
-    "thermalHold": "термопауза"
+    "thermalHold": "термопауза",
+    "resetDefault": "сбросить к значениям по умолчанию"
 }

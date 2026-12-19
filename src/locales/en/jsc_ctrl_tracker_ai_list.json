@@ -4,5 +4,6 @@
     "searchClasses": "search classes",
     "noMatchingClasses": "no matching classes",
     "thermalGovernor": "thermal governor",
-    "thermalHold": "thermal hold"
+    "thermalHold": "thermal hold",
+    "resetDefault": "reset to default"
 }
