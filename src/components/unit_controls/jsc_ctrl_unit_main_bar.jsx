@@ -315,16 +315,17 @@ class ClssCtrlUnitMainBar extends React.Component {
   }
 
   fn_thermalInfo(p_andruavUnit) {
-    // only an Andruav phone has a heat source today (POW BT and the
-    // Android heat status); a DE unit gets no thermometer
-    if (p_andruavUnit?.fn_getIsDE?.() === true) return null;
     const temperature = p_andruavUnit?.m_Power?._Mobile?.p_Battery?.BatteryTemperature;
     const temperature_number = typeof temperature === 'number' ? temperature : parseFloat(temperature);
     const has_temperature = Number.isFinite(temperature_number);
     const target = fn_primaryThermalTarget(p_andruavUnit?.m_Capabilities);
     const thermal = target?.thermal ?? null;
 
-    if (has_temperature !== true && thermal === null) return null;
+    // show the icon only with a real heat reading: a POW temperature or a
+    // de_perceive heat level 0..6. Today only an Andruav phone has one; a
+    // Linux unit reports level -1 (no heat source) and gets no icon.
+    const has_heat_level = thermal !== null && thermal.level >= 0;
+    if (has_temperature !== true && has_heat_level !== true) return null;
 
     let color_class = 'text-muted';
     if (thermal !== null) {

@@ -166,11 +166,18 @@ describe('WC-0094 unit main bar thermal control', () => {
         expect(container.querySelector('#unit1_thermal_menu')).toBeNull();
     });
 
-    test('a DE (non-Andruav) unit shows no icon, also with temperature and perceive thermal state', () => {
+    test('a DE unit with a real heat level (Andruav phone build) shows the icon', () => {
         fn_render(fn_unit({
             isDE: true,
-            temperature: 40.0,
             capabilities: fn_caps({ thermal_enabled: true, thermal_paused: false, thermal_status: 1 }),
+        }));
+        expect(container.querySelector('#unit1_thermal_menu')).not.toBeNull();
+    });
+
+    test('a DE unit with no temperature and heat level -1 (Linux, no heat source) shows no icon', () => {
+        fn_render(fn_unit({
+            isDE: true,
+            capabilities: fn_caps({ thermal_enabled: false, thermal_paused: false, thermal_status: -1 }),
         }));
         expect(container.querySelector('#unit1_thermal_menu')).toBeNull();
     });
