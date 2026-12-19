@@ -11,12 +11,15 @@ export class ClssCtrlAUDIO extends React.Component {
         super();
         this.state = {
             m_update: 0,
-            m_currentLanguage: 'en'
+            m_currentLanguage: 'en',
+            m_pitch: 50,
+            m_volume: 50
         };
 
         this.m_flag_mounted = false;
 
         this.m_langs = ['en', 'ar', 'es', 'ru', 'ja']
+        this.m_languageNames = { 'en': 'english', 'ar': 'عربي', 'es': 'español', 'ru': 'Русский', 'ja': '日本語' };
 
         this.m_textRef = React.createRef();
         this.m_pitchRef = React.createRef();
@@ -54,11 +57,7 @@ export class ClssCtrlAUDIO extends React.Component {
     }
 
     fn_setLanguage(en) {
-        const langNames = { 'en': 'english', 'ar': 'عربي', 'es': 'español', 'ru': 'Русский', 'ja': '日本語' };
-        this.state.m_currentLanguage = en;
-        if (this.m_languageRef.current) {
-            this.m_languageRef.current.textContent = langNames[en] || en;
-        }
+        this.setState({ m_currentLanguage: en });
     }
 
     fn_textToSpeech(p_andruavUnit) {
@@ -80,21 +79,20 @@ export class ClssCtrlAUDIO extends React.Component {
     }
 
     render() {
-        let css_txt_channel_ws_offline = ' txt-theme-aware bg-danger ';
         const v_andruavUnit = this.props.p_unit;
-        let v_vol_disabled;
-        let v_pitch_disabled;
-        let v_language_disabled;
-        let v_file_disabled;
+        let v_vol_disabled = false;
+        let v_pitch_disabled = false;
+        let v_language_disabled = false;
+        let v_file_disabled = false;
 
         if (v_andruavUnit.fn_getIsDE() === false)
         {
-            v_vol_disabled = 'true';
-            v_pitch_disabled = 'true';
-            v_language_disabled = 'true';
+            v_vol_disabled = true;
+            v_pitch_disabled = true;
+            v_language_disabled = true;
             // Play-file is only supported by the DroneEngage sound module, not
             // native Andruav firmware, which only implements text-to-speech.
-            v_file_disabled = 'true';
+            v_file_disabled = true;
         }
         const id = v_andruavUnit.getPartyID() + "_ctl_audio";
         // Sound file library received from the unit's sound module via
@@ -103,71 +101,78 @@ export class ClssCtrlAUDIO extends React.Component {
             ? v_andruavUnit.m_Sound.m_files
             : [];
         return (
-            <div id={id} key={id} className="ms-1">
+            <div id={id} key={id} className="px-2 py-1">
                 <EventBridge eventName={js_event.EE_BattViewToggle} onEvent={(data) => this.fn_toggle_global(data)} />
-                <div className="row ">
-                    <div className="col-6">
-                        <div key={v_andruavUnit.getPartyID() + 'audio_111'} className='col-12 user-select-none '>
-                            <p key={v_andruavUnit.getPartyID() + 'audio_2214'} className={css_txt_channel_ws_offline + ' rounded-3 cursor_hand  al_c'} title='Set Channel online/offline' onClick={() => this.fn_textToSpeech(v_andruavUnit)}>Speak</p>
+
+                <div className="border border-secondary rounded-3 p-3 mb-3 bg-4">
+                    <div className="d-flex align-items-start justify-content-between gap-2 mb-2">
+                        <div>
+                            <div className="small text-uppercase fw-semibold text-body-secondary">Text to speech</div>
+                            <label className="form-label mb-0" htmlFor={v_andruavUnit.getPartyID() + 'atxt'}>Message</label>
                         </div>
-
-                        <div key={v_andruavUnit.getPartyID() + 'audio_121'} className='col-12 user-select-none w-100 m-1 pb-1'>
-                            <textarea id={v_andruavUnit.getPartyID() + 'atxt'} ref={this.m_textRef} className="w-100 m-1" rows="2" style={{ height: 'auto' }} placeholder="What's up?" required
-                                onKeyDown={(e) => e.stopPropagation()}
-                                onKeyUp={(e) => e.stopPropagation()}></textarea>
-
-                        </div>
-
+                        <select id={v_andruavUnit.getPartyID() + "_aln"} ref={this.m_languageRef}
+                            className="form-select form-select-sm w-auto bg-dark text-light"
+                            aria-label="Speech language"
+                            value={this.state.m_currentLanguage}
+                            disabled={v_language_disabled}
+                            onChange={(e) => this.fn_setLanguage(e.target.value)}>
+                            {this.m_langs.map((language) => (
+                                <option key={v_andruavUnit.getPartyID() + '_aln_' + language} value={language}>
+                                    {this.m_languageNames[language] || language}
+                                </option>
+                            ))}
+                        </select>
                     </div>
 
-                    <div className="col-6 d-flex">
-                        <div className="col-8 col-sm-6">
-                            <div className="row ">
-                                <div key={v_andruavUnit.getPartyID() + 'audio_211'} className="btn-group">
-                                    <div className="btn-group" role="group">
-                                        <button id={v_andruavUnit.getPartyID() + "_aln"} ref={this.m_languageRef}
-                                            type="button"
-                                            className={"btn  btn-sm dropdown-toggle "}
-                                            data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false" disabled={v_language_disabled === 'true'}>english</button>
-                                        <div className="dropdown-menu" aria-labelledby="btnGroupDrop2">
-                                            <a className="dropdown-item " href="#" onClick={() => this.fn_setLanguage('en')}>english</a>
-                                            <a className="dropdown-item " href="#" onClick={() => this.fn_setLanguage('ar')}>عربي</a>
-                                            <a className="dropdown-item " href="#" onClick={() => this.fn_setLanguage('es')}>español</a>
-                                            <a className="dropdown-item " href="#" onClick={() => this.fn_setLanguage('ru')}>Русский</a>
-                                            <a className="dropdown-item " href="#" onClick={() => this.fn_setLanguage('ja')}>日本語</a>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                    <textarea id={v_andruavUnit.getPartyID() + 'atxt'} ref={this.m_textRef} className="form-control mb-3 bg-dark txt-theme-aware" rows="3" placeholder="What's up?" required
+                        onKeyDown={(e) => e.stopPropagation()}
+                        onKeyUp={(e) => e.stopPropagation()}></textarea>
 
-                            <div className="row ">
-                                <div key={v_andruavUnit.getPartyID() + 'audio_212'} className='col-8 col-sm-6 user-select-none '>
-                                    <label htmlFor={v_andruavUnit.getPartyID() + 'prng'} className="col-sm-4 col-form-label al_r flex" >Pitch</label>
-                                    <input type="range" min="0" max="100" className="form-range col-sm-4 width_fit ps-5 " id={v_andruavUnit.getPartyID() + 'prng'} ref={this.m_pitchRef} disabled={v_pitch_disabled === 'true'} />
-                                </div>
+                    <div className="row g-3 mb-3">
+                        <div className="col-6">
+                            <div className="d-flex justify-content-between small text-body-secondary">
+                                <label htmlFor={v_andruavUnit.getPartyID() + 'prng'}>Pitch</label>
+                                <span>{this.state.m_pitch}</span>
                             </div>
-
-                            <div className="row ">
-                                <div key={v_andruavUnit.getPartyID() + 'audio_213'} className='col-12 col-sm-12 user-select-none '>
-                                    <label htmlFor={v_andruavUnit.getPartyID() + 'vrng'} className="col-sm-4 col-form-label al_r flex" >Volume</label>
-                                    <input type="range" min="0" max="100" className="form-range col-sm-4 width_fit ps-5 " id={v_andruavUnit.getPartyID() + 'vrng'} ref={this.m_volumeRef} disabled={v_vol_disabled === 'true'} />
-                                </div>
+                            <input type="range" min="0" max="100" className="form-range w-100" id={v_andruavUnit.getPartyID() + 'prng'} ref={this.m_pitchRef} disabled={v_pitch_disabled} defaultValue="50"
+                                onChange={(e) => this.setState({ m_pitch: parseInt(e.target.value) })} />
+                        </div>
+                        <div className="col-6">
+                            <div className="d-flex justify-content-between small text-body-secondary">
+                                <label htmlFor={v_andruavUnit.getPartyID() + 'vrng'}>Volume</label>
+                                <span>{this.state.m_volume}</span>
                             </div>
-
-                            <div className="row ">
-                                <div key={v_andruavUnit.getPartyID() + 'audio_214'} className='col-12 col-sm-12 user-select-none d-flex'>
-                                    <select className="form-select form-select-sm w-100 m-1" id={v_andruavUnit.getPartyID() + 'asnd'} ref={this.m_soundSelectRef} disabled={v_file_disabled === 'true'} defaultValue="">
-                                        <option value="" disabled>Select sound...</option>
-                                        {v_soundFiles.map((entry, index) => (
-                                            <option key={v_andruavUnit.getPartyID() + 'asnd_' + index} value={entry.f}>{entry.n}</option>
-                                        ))}
-                                    </select>
-                                    <p key={v_andruavUnit.getPartyID() + 'audio_2215'} className={css_txt_channel_ws_offline + ' rounded-3 cursor_hand al_c m-1'} title='Play selected sound on the unit' onClick={() => this.fn_playFile(v_andruavUnit)}>Play</p>
-                                    <p key={v_andruavUnit.getPartyID() + 'audio_2216'} className={css_txt_channel_ws_offline + ' rounded-3 cursor_hand al_c m-1'} title='Stop sound playback on the unit' onClick={() => this.fn_stopFile(v_andruavUnit)}>Stop</p>
-                                </div>
-                            </div>
+                            <input type="range" min="0" max="100" className="form-range w-100" id={v_andruavUnit.getPartyID() + 'vrng'} ref={this.m_volumeRef} disabled={v_vol_disabled} defaultValue="50"
+                                onChange={(e) => this.setState({ m_volume: parseInt(e.target.value) })} />
                         </div>
                     </div>
+
+                    <div className="d-grid">
+                        <button key={v_andruavUnit.getPartyID() + 'audio_2214'} type="button" className="btn btn-danger" title="Speak the text on the unit" onClick={() => this.fn_textToSpeech(v_andruavUnit)}>
+                            <i className="bi bi-megaphone-fill me-1" aria-hidden="true"></i>
+                            Speak on unit
+                        </button>
+                    </div>
+                </div>
+
+                <div className="border border-secondary rounded-3 p-3 bg-4">
+                    <div className="small text-uppercase fw-semibold text-body-secondary mb-2">Sound file</div>
+                    <label className="form-label" htmlFor={v_andruavUnit.getPartyID() + 'asnd'}>Sample</label>
+                    <div className="d-flex gap-2">
+                        <select className="form-select bg-dark text-light flex-grow-1" style={{ minWidth: 0 }} id={v_andruavUnit.getPartyID() + 'asnd'} ref={this.m_soundSelectRef} disabled={v_file_disabled} defaultValue="" aria-label="Sound file">
+                            <option value="" disabled>Select sound...</option>
+                            {v_soundFiles.map((entry, index) => (
+                                <option key={v_andruavUnit.getPartyID() + 'asnd_' + index} value={entry.f}>{entry.n}</option>
+                            ))}
+                        </select>
+                        <button key={v_andruavUnit.getPartyID() + 'audio_2215'} type="button" className="btn btn-outline-danger" title="Play selected sound on the unit" aria-label="Play selected sound on the unit" onClick={() => this.fn_playFile(v_andruavUnit)}>
+                            <i className="bi bi-play-fill" aria-hidden="true"></i>
+                        </button>
+                        <button key={v_andruavUnit.getPartyID() + 'audio_2216'} type="button" className="btn btn-outline-light" title="Stop sound playback on the unit" aria-label="Stop sound playback on the unit" onClick={() => this.fn_stopFile(v_andruavUnit)}>
+                            <i className="bi bi-stop-fill" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <div className="form-text small mt-2">The list comes from the sound module on the unit.</div>
                 </div>
             </div>
         );
