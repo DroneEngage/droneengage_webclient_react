@@ -357,6 +357,7 @@ class ClssCtrlUnitMainBar extends React.Component {
     }
     if (p_info.thermal !== null) {
       lines.push(t('unitBar:thermalLevel', { level: fn_thermalLevelName(p_info.thermal.level) }));
+      lines.push(t('unitBar:thermalColorFromLevel'));
       if (p_info.thermal.paused === true) {
         lines.push(t('unitBar:aiPausedForHeat'));
       }
