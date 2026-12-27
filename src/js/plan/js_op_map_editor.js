@@ -38,6 +38,7 @@ import { fn_isStaticUnit } from '../core/mission/vehicleClass';
 import { fn_missionIsSensor } from '../core/mission/validate';
 import { fn_itemRuns } from '../core/mission/verify/geometry';
 import { fn_roleVehicle, fn_rolePackage } from '../core/mission/verify/estimate';
+import { fn_isGroundStartMission } from '../core/mission/verify/flight';
 import {
     fn_anchorPreview, ANCHOR_PREVIEW_DEFAULT_SPEED_MPS,
 } from '../core/mission/workspace/anchorPreview';
@@ -157,6 +158,59 @@ function fn_navStepIconUrl(p_color, p_kind) {
     return `data:image/svg+xml,${encodeURIComponent(c_svg)}`;
 }
 
+/**
+ * MP-0535 — the read-only start/end badges of one flight mission:
+ *   takeoff  a takeoff step with no own position (the seeded one) draws
+ *            at the launch point with its height ('↑ 40 m');
+ *   auto     a ground-start mission with no takeoff (MP-0536 inserts a
+ *            hidden takeoff there) draws '↑ auto' at the launch point;
+ *   end      the mission end: land '↓' at the last point, rtl '⌂' at
+ *            home, hold '⏸' at the last point — skipped when the last
+ *            nav step already is that land or rtl step.
+ * The launch point is the role's home place, else the first positioned
+ * mark. Pure: returns [{kind, glyph, label, pos}], no Leaflet.
+ */
+export function fn_mapEndpointBadges(p_op, p_grp) {
+    const c_out = [];
+    const c_mission = p_op?.missions?.[p_grp.role]?.[p_grp.mission];
+    if (c_mission === null || typeof c_mission !== 'object' || !Array.isArray(c_mission.steps)) return c_out;
+    const c_navMarks = (p_grp.marks ?? []).filter((m) => m.kind === 'nav' && m.ownPos !== false);
+    const c_home = fn_homePlacePos(p_op, p_grp.role);
+    const c_launch = c_home ?? c_navMarks[0]?.pos;
+    const c_last = c_navMarks[c_navMarks.length - 1]?.pos;
+    const c_navs = c_mission.steps.filter((s) => s !== null && typeof s === 'object' && typeof s.nav === 'string');
+    if (c_navs.length === 0) return c_out;
+    const c_first = c_navs[0];
+    if (c_first.nav === 'takeoff') {
+        if (!Array.isArray(c_first.pos) && c_launch !== undefined) {
+            c_out.push({ kind: 'takeoff', glyph: '↑',
+                label: typeof c_first.alt === 'number' ? `↑ ${c_first.alt} m` : '↑', pos: c_launch });
+        }
+    } else if (fn_isGroundStartMission(c_mission, p_op?.roles?.[p_grp.role]) && c_launch !== undefined) {
+        c_out.push({ kind: 'auto', glyph: '↑', label: fn_t('mapBadgeAuto', '↑ auto'), pos: c_launch });
+    }
+    const c_lastNav = c_navs[c_navs.length - 1].nav;
+    if (c_lastNav === 'land' || c_lastNav === 'rtl') return c_out;
+    if (c_mission.end === 'land' && c_last !== undefined) {
+        c_out.push({ kind: 'end', glyph: '↓', label: fn_t('mapBadgeEndLand', 'end: land'), pos: c_last });
+    } else if (c_mission.end === 'rtl' && (c_home ?? c_last) !== undefined) {
+        c_out.push({ kind: 'end', glyph: '⌂', label: fn_t('mapBadgeEndRtl', 'end: return home'), pos: c_home ?? c_last });
+    } else if (c_mission.end === 'hold' && c_last !== undefined) {
+        c_out.push({ kind: 'end', glyph: '⏸', label: fn_t('mapBadgeEndHold', 'end: hover'), pos: c_last });
+    }
+    return c_out;
+}
+
+/** MP-0535 — badge artwork: a smaller dashed ring, so it never reads as a step. */
+function fn_badgeIconUrl(p_color, p_glyph) {
+    const c_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+        + `<circle cx="16" cy="16" r="12" fill="${fn_mapColorComplement(p_color)}" fill-opacity="0.75" `
+        + 'stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/>'
+        + `<text x="16" y="22" text-anchor="middle" font-size="16" font-weight="700" fill="#fff">${p_glyph}</text>`
+        + '</svg>';
+    return `data:image/svg+xml,${encodeURIComponent(c_svg)}`;
+}
+
 /* mapPopupService loads lazily: statically it drags layoutStore and the
  * 3-D map adapter (js_mapboxVendor → window.mapboxgl) into every context
  * that imports this module — including jsdom test suites and the
@@ -183,6 +237,7 @@ export class ClssOpMapEditor {
         this.m_steps = new Map();       // `stp:<role>.<mid>.<idx>` -> L.marker
         this.m_holds = new Map();       // `hld:<role>.<mid>.<idx>` -> L.marker
         this.m_patterns = new Map();    // `pat:<role>.<mid>.<idx>` -> L.layer (P6-03B)
+        this.m_endpoints = new Map();   // `ept:<role>.<mid>.<kind>` -> L.marker (MP-0535)
         this.m_fences = new Map();      // `fnc:<id>` -> L.layer
         this.m_area = null;             // the editable op-area polygon
         this.m_areaTooltips = [];
@@ -500,6 +555,7 @@ export class ClssOpMapEditor {
         const c_seenStp = new Set();
         const c_seenHld = new Set();
         const c_seenPat = new Set();
+        const c_seenEpt = new Set();
 
         for (const c_grp of c_groups) {
             const c_selTop = (c_grp.selected === true);
@@ -562,7 +618,11 @@ export class ClssOpMapEditor {
                     && c_it.place === undefined;
                 const c_label = c_isHold
                     ? `${c_it.id}${c_it.holdLabel !== undefined && c_it.holdLabel !== '' ? ` ⏱${c_it.holdLabel}` : ''}`
-                    : `${c_it.index + 1}·${c_it.label}`;
+                    : `${c_it.index + 1}·${c_it.label}`
+                        // MP-0535 — a positioned takeoff shows its height
+                        + (c_it.navKind === 'takeoff'
+                            && typeof p_op?.missions?.[c_grp.role]?.[c_grp.mission]?.steps?.[c_it.index]?.alt === 'number'
+                            ? ` ↑${p_op.missions[c_grp.role][c_grp.mission].steps[c_it.index].alt} m` : '');
                 const c_title = `${c_mKey} ${c_label}`
                     + (c_it.alt !== undefined ? ` @${c_it.alt}m` : '')
                     + (c_it.place !== undefined ? ` · ${c_it.place}` : '');
@@ -596,6 +656,35 @@ export class ClssOpMapEditor {
                 if (!this.m_dragging.has(c_key)) c_mark.setLatLng(fn_ll(c_it.pos));
                 this.fn_decorateStepMark(c_mark, c_selStep === true, c_isHold ? []
                     : fn_mapStepEmits(p_op?.missions?.[c_grp.role]?.[c_grp.mission]?.steps, c_it.index));
+            }
+
+            /* ---- MP-0535 — start / end badges (read-only) ---- */
+            if (c_grp.kind === 'flight') {
+                for (const c_b of fn_mapEndpointBadges(p_op, c_grp)) {
+                    const c_key = `ept:${c_mKey}.${c_b.kind}`;
+                    c_seenEpt.add(c_key);
+                    const c_icon = fn_badgeIconUrl(c_grp.color, c_b.glyph);
+                    const c_title = `${c_mKey} ${c_b.label}`;
+                    let c_mark = this.m_endpoints.get(c_key);
+                    if (c_mark === undefined) {
+                        c_mark = js_leafletmap.fn_CreateMarker(
+                            c_icon, c_title, [-4, 22], false, false, c_b.label, [18, 18]);
+                        c_mark.m_opGrp = { role: c_grp.role, mid: c_grp.mission };
+                        c_mark.on('click', (e) => {
+                            const g = e.target.m_opGrp;
+                            js_operation.fn_dispatchEdit({
+                                type: 'select', selection: { role: g.role, mission: g.mid },
+                            });
+                        });
+                        this.m_endpoints.set(c_key, c_mark);
+                    } else {
+                        c_mark.m_opGrp = { role: c_grp.role, mid: c_grp.mission };
+                        c_mark.setIcon(js_leafletmap.fn_createIcon(
+                            c_icon, c_title, [-4, 22], false, false, c_b.label, [18, 18]));
+                    }
+                    c_mark.m_opBadge = c_b;
+                    c_mark.setLatLng(fn_ll(c_b.pos));
+                }
             }
 
             /* ---- authored pattern outlines (read-only; P6-03B owns
@@ -653,6 +742,7 @@ export class ClssOpMapEditor {
         this.fn_pruneGroup(this.m_steps, c_seenStp);
         this.fn_pruneGroup(this.m_holds, c_seenHld);
         this.fn_pruneGroup(this.m_patterns, c_seenPat);
+        this.fn_pruneGroup(this.m_endpoints, c_seenEpt);
     }
 
     /**
@@ -2183,7 +2273,7 @@ export class ClssOpMapEditor {
     fn_clearAll() {
         this.m_dragging.clear();
         for (const c_group of [this.m_tracks, this.m_steps, this.m_holds,
-            this.m_patterns, this.m_fences, this.m_statics, this.m_footprints,
+            this.m_patterns, this.m_endpoints, this.m_fences, this.m_statics, this.m_footprints,
             this.m_findings, this.m_preview]) {
             for (const c_layer of c_group.values()) {
                 js_leafletmap.fn_hideItem(c_layer);

@@ -11,7 +11,7 @@
 import L from 'leaflet';
 
 import { js_leafletmap } from '../../maps/js_leafletmap.js';
-import { js_opMapEditor } from '../js_op_map_editor.js';
+import { js_opMapEditor, fn_mapEndpointBadges } from '../js_op_map_editor.js';
 import { js_opStore } from '../../core/mission/workspace/opStore';
 import { js_patternLayer } from '../js_pattern_layer.js';
 import '../../i18n.js';
@@ -487,7 +487,8 @@ describe('op map editor — marks on step markers', () => {
 
     afterEach(() => {
         jest.restoreAllMocks();
-        for (const c_group of [js_opMapEditor.m_steps, js_opMapEditor.m_tracks]) c_group.clear();
+        for (const c_group of [js_opMapEditor.m_steps, js_opMapEditor.m_tracks,
+            js_opMapEditor.m_endpoints]) c_group.clear();
         m_map.remove();
         js_leafletmap.m_Map = null;
     });
@@ -549,6 +550,72 @@ describe('op map editor — marks on step markers', () => {
             expect(c_url).toMatch(/^data:image\/svg\+xml,/);
             expect(c_url).toContain('<path fill="#0000ff"');
             expect(c_url).toContain('fill="#ffff00"');
+        });
+    });
+
+    describe('start and end badges (MP-0535)', () => {
+        const fn_grp = (p_steps) => ({
+            role: 'solo', mission: 'm1',
+            marks: p_steps.filter((x) => Array.isArray(x.pos))
+                .map((x, i) => ({ kind: 'nav', ownPos: true, pos: x.pos.slice(0, 2), index: i })),
+        });
+        const fn_opWith = (p_mission, p_extra = {}) => ({
+            ...C_MARK_OP, ...p_extra, missions: { solo: { m1: p_mission } },
+        });
+        const W1 = { id: 'w1', nav: 'wp', pos: [30, 31, 40] };
+        const W2 = { id: 'w2', nav: 'wp', pos: [30.001, 31, 40] };
+
+        test('a seeded takeoff shows its height at the launch point; the hold end at the last point', () => {
+            const c_steps = [{ id: 'takeoff', nav: 'takeoff', alt: 40 }, W1, W2];
+            const c_b = fn_mapEndpointBadges(fn_opWith({ trigger: 'op.start', end: 'hold', steps: c_steps }),
+                fn_grp(c_steps));
+            expect(c_b.map((x) => x.kind)).toEqual(['takeoff', 'end']);
+            expect(c_b[0].label).toBe('↑ 40 m');
+            expect(c_b[0].pos).toEqual([30, 31]);
+            expect(c_b[1].glyph).toBe('⏸');
+            expect(c_b[1].pos).toEqual([30.001, 31]);
+        });
+
+        test('a ground-start mission with no takeoff shows the auto mark; rtl ends at home', () => {
+            const c_steps = [W1, W2];
+            const c_op = fn_opWith({ trigger: 'op.start', end: 'rtl', steps: c_steps },
+                { places: { home: { type: 'point', hint: 'home', pos: [29.9, 30.9] } } });
+            const c_b = fn_mapEndpointBadges(c_op, fn_grp(c_steps));
+            expect(c_b.map((x) => x.kind)).toEqual(['auto', 'end']);
+            expect(c_b[0].label).toBe('↑ auto');
+            expect(c_b[0].pos).toEqual([29.9, 30.9]);
+            expect(c_b[1].glyph).toBe('⌂');
+            expect(c_b[1].pos).toEqual([29.9, 30.9]);
+        });
+
+        test('an event mission gets no auto mark; a land end and a last land step', () => {
+            const c_steps = [W1, W2];
+            const c_ev = fn_mapEndpointBadges(fn_opWith({ trigger: 'manual', end: 'land', steps: c_steps }),
+                fn_grp(c_steps));
+            expect(c_ev.map((x) => x.kind)).toEqual(['end']);
+            expect(c_ev[0].glyph).toBe('↓');
+            const c_withLand = [W1, { id: 'l', nav: 'land', pos: [30.002, 31] }];
+            expect(fn_mapEndpointBadges(fn_opWith({ trigger: 'manual', end: 'hold', steps: c_withLand }),
+                fn_grp(c_withLand))).toEqual([]);
+        });
+
+        test('the map draws the badges and follows edit and undo', () => {
+            fn_sync({});
+            // C_MARK_OP: op.start + hold, no takeoff -> auto + end
+            expect([...js_opMapEditor.m_endpoints.keys()].sort())
+                .toEqual(['ept:solo.m1.auto', 'ept:solo.m1.end']);
+            js_opStore.fn_dispatch({
+                type: 'addStep', role: 'solo', mission: 'm1', index: 0,
+                step: { id: 'takeoff', nav: 'takeoff', alt: 35 },
+            });
+            fn_sync({});
+            expect([...js_opMapEditor.m_endpoints.keys()].sort())
+                .toEqual(['ept:solo.m1.end', 'ept:solo.m1.takeoff']);
+            expect(js_opMapEditor.m_endpoints.get('ept:solo.m1.takeoff').m_opBadge.label).toBe('↑ 35 m');
+            js_opStore.fn_dispatch({ type: 'undo' });
+            fn_sync({});
+            expect([...js_opMapEditor.m_endpoints.keys()].sort())
+                .toEqual(['ept:solo.m1.auto', 'ept:solo.m1.end']);
         });
     });
 
