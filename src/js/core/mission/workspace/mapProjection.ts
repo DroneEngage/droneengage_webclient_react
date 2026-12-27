@@ -354,8 +354,8 @@ function fn_patternOutline(p_step: Step, p_index: number): MapPatternMark | null
  * the same reading the verifier's GEO rules take. Steps with no static
  * position (emit/set/do, land-at-current) yield no mark. An rtl step
  * carries no position of its own, but it still gets a read-only mark at
- * the mission's first positioned nav item — the map's home proxy — so
- * the step is visible and selectable.
+ * the role's home place (fn_homePlacePos), else at the mission's first
+ * positioned nav item, so the step is visible and selectable.
  */
 export function fn_mapMissionDraw(p_op: Operation, p_role: string, p_mid: string,
     p_selectedRole: string | undefined, p_selectedMission: string | undefined): MapMissionDraw {
@@ -404,9 +404,14 @@ export function fn_mapMissionDraw(p_op: Operation, p_role: string, p_mid: string
         .map((run) => run.map((m) => m.pos));
 
     // MP-0537 — RTL returns home, so geometry yields no positioned item
-    // for it. Draw it at the first positioned nav item (the launch/home
-    // proxy), read-only: it is a sequence step, not a draggable point.
-    const c_home = c_items.find((it) => it.kind === 'nav');
+    // for it. Draw it at the role's home place (else the shared home);
+    // only an operation with no home place falls back to the first
+    // positioned nav item. Read-only: a sequence step, not a draggable
+    // point. A mission that starts in the air (event missions) can have
+    // its first waypoint far from home, so the home place comes first.
+    const c_homePos = fn_homePlacePos(p_op, p_role)
+        ?? c_items.find((it) => it.kind === 'nav')?.pos;
+    const c_home = c_homePos === undefined ? undefined : { pos: c_homePos };
     if (c_home !== undefined) {
         for (let i = 0; i < c_stepsAuth.length; ++i) {
             const c_step = c_stepsAuth[i];

@@ -158,6 +158,30 @@ describe('op map editor — geoman toolbar draws (MP-0368)', () => {
         }
     });
 
+    test('Takeoff on a mission that has one moves it - never a second takeoff', () => {
+        js_opStore.fn_dispatch({ type: 'reset' });
+        fn_load({
+            ...c_base,
+            roles: { solo: { count: 1, vehicle: 'copter' } },
+            missions: { solo: { m1: {
+                ...c_flight,
+                steps: [{ id: 'takeoff', nav: 'takeoff', alt: 40 }, ...c_flight.steps],
+            } } },
+        });
+        js_opStore.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'm1' } });
+        js_opMapEditor.fn_armStepTool('takeoff');
+        js_opMapEditor.fn_onToolbarDraw(fn_marker());
+        const c_steps = fn_snap().op.missions.solo.m1.steps;
+        expect(c_steps).toHaveLength(2);
+        expect(c_steps.filter((s) => s.nav === 'takeoff')).toHaveLength(1);
+        expect(c_steps[0].id).toBe('takeoff');
+        expect(c_steps[0].alt).toBe(40);
+        expect(c_steps[0].pos).toEqual([30.5, 31.5]);
+        expect(js_opMapEditor.m_stepTool).toBe(null);
+        js_opStore.fn_dispatch({ type: 'undo' });
+        expect(fn_snap().op.missions.solo.m1.steps[0].pos).toBeUndefined();
+    });
+
     test('Hover at adds the waypoint and its event gate as one undo step', () => {
         fn_load({
             ...c_base,

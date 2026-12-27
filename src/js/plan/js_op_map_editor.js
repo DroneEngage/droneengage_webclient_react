@@ -1358,6 +1358,23 @@ export class ClssOpMapEditor {
             const c_steps = fn_mapStepToolSteps(c_target.mission, p_kind, p_ll, p_opts);
             let c_index;
             if (p_kind === 'takeoff') {
+                // a mission has one takeoff: an existing one (for example
+                // the waypoint tool's seed) moves to the clicked launch
+                // point and keeps its id and altitude — never a second one
+                const c_have = (c_target.mission?.steps ?? [])
+                    .findIndex((s) => s !== null && typeof s === 'object' && s.nav === 'takeoff');
+                if (c_have >= 0) {
+                    this.fn_dispatchOp({
+                        type: 'updateStep', role: c_role, mission: c_mid, index: c_have,
+                        patch: { pos: c_steps[0].pos },
+                    });
+                    if (this.m_diag === null && (c_sel?.role !== c_role || c_sel?.mission !== c_mid)) {
+                        js_operation.fn_dispatchEdit({
+                            type: 'select', selection: { role: c_role, mission: c_mid },
+                        });
+                    }
+                    return true;
+                }
                 // first NAV, not first array slot — leading emit/set steps
                 // are the mission's preflight setup and keep their place
                 const c_old = c_target.mission?.steps ?? [];

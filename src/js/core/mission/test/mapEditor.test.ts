@@ -128,6 +128,17 @@ describe('P6-03 — mapProjection draws the op document', () => {
         const rtl = navMarks.find((m: any) => m.navKind === 'rtl');
         expect(rtl.pos).toEqual([30.001, 31.0008]);
         expect(rtl.ownPos).toBe(false);
+        // MP-0537 review fix — with a home place, rtl draws at home, not
+        // at the first waypoint (an air-started mission can be far away)
+        const withHome = {
+            ...OP_MAP,
+            places: { ...((OP_MAP as any).places ?? {}), home: { hint: 'home', pos: [30.2, 31.2] } },
+        } as unknown as Operation;
+        const mainHome: any = fn_mapMissions(withHome, { role: 'searcher', mission: 'main' })
+            .find((g) => g.mission === 'main');
+        const rtlHome = mainHome.marks.find((m: any) => m.kind === 'nav' && m.navKind === 'rtl');
+        expect(rtlHome.pos).toEqual([30.2, 31.2]);
+        expect(rtlHome.ownPos).toBe(false);
         expect(holds.length).toBe(1);
         expect(holds[0].holdLabel).toContain('45s');
         expect(holds[0].holdLabel).toContain('rtl');
