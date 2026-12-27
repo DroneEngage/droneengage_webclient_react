@@ -22,6 +22,7 @@ import { fn_fleetOpStatus } from '../../js/core/fleet/fleetOpStatus';
 import { fn_dePilotBlocksPlan } from '../../js/core/mission/dePilot';
 import { js_worldModel } from '../../js/fleet/js_worldModel.js';
 import { js_opDeploy } from '../../js/plan/js_opDeploy.js';
+import { js_operation } from '../../js/plan/js_operation.js';
 import { js_operatorActions } from '../../js/fleet/js_operatorActions.js';
 import { ClssCtrlSupervisorMissionMap, fn_supervisorMissionNames } from '../gadgets/jsc_ctrl_supervisor_mission_map.jsx';
 
@@ -473,6 +474,14 @@ class ClssCtrlSupervisor extends React.Component {
         const resyncing = (sv.reason === 'resync');
         const startable = !resyncing && (st === 'READY' || st === 'COMPLETED' || st === 'STOPPED');
         const canActivate = startable || running || paused;
+        // MP-0538 — home-page view mode: a fleet package starts through the
+        // operation loaded in the page (js_opDeploy.fn_startFleet). A page
+        // with no operation (the home page) cannot start it, so Start and
+        // Start with are disabled there with a pointer to the Planning
+        // page. Hold, Stop, Abort, Pause, Resume, Activate and Fire are
+        // direct unit commands and stay enabled on every page.
+        const homeMode = this.fn_isFleetPackage(sv) && js_operation.fn_hasOperation() !== true;
+        const startBlocked = startable && homeMode;
         // PAUSED still accepts events: they latch and triggers queue (P2-10)
         const canFire = (running || paused) && this.state.m_fire.trim() !== '';
         // Unload (action clear) = drop the v2 package (back to v1); refused mid-run by de_comm
@@ -562,6 +571,13 @@ class ClssCtrlSupervisor extends React.Component {
                         <span className="text-muted">start:</span> {this.state.m_startErr}
                     </div>}
 
+                {startBlocked &&
+                    <div className="mb-1 text-info" data-role="sv-start-home">
+                        {t('startFromPlanning')}{' '}
+                        <a href="/planning" target="_blank" rel="noopener noreferrer"
+                            data-role="sv-start-home-link">{t('openPlanning')}</a>
+                    </div>}
+
                 {Array.isArray(sv.stack) && sv.stack.length > 0 &&
                     <div className="mb-1">
                         <span className="text-muted">{t('stack')}:</span>
@@ -577,8 +593,9 @@ class ClssCtrlSupervisor extends React.Component {
                 <div className="col-12 al_l ctrldiv">
                     <div className="btn-group w-100 d-flex flex-wrap css_ctrlbtn_rail">
                         <button type="button" className="btn btn-sm flgtctrlbtn flex-grow-1 btn-success"
-                            disabled={!startable}
-                            title={t('startTitle')}
+                            disabled={!startable || startBlocked}
+                            data-role="sv-start"
+                            title={startBlocked ? t('startFromPlanningTitle') : t('startTitle')}
                             onClick={() => this.fn_startConfirmed(t('confirmStartTitle'), t('confirmStartMsg'), '')}>
                             {t('start')}
                         </button>
@@ -647,8 +664,10 @@ class ClssCtrlSupervisor extends React.Component {
                             value={this.state.m_activate}
                             onChange={(e) => this.setState({ m_activate: e.target.value })} />}
                     <button type="button" className="btn btn-primary btn-sm me-1 mb-1"
-                        disabled={!canActivate || activateName === ''}
-                        title={startable ? t('startWithTitle') : t('activateTitle')}
+                        disabled={!canActivate || activateName === '' || startBlocked}
+                        data-role="sv-start-with"
+                        title={startBlocked ? t('startFromPlanningTitle')
+                            : (startable ? t('startWithTitle') : t('activateTitle'))}
                         onClick={() => (startable
                             // no run yet: begin a new run with this mission (activate
                             // only works inside a running run)

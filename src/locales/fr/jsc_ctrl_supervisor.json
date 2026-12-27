@@ -87,6 +87,8 @@
   "covLost": "perdu",
   "covReleased": "libéré",
   "covTakeover": "repris par {{by}} depuis {{from}}",
-  "abortBlockedTitle": "cannot stop a manually-flown mission - the FC keeps its mission; change mode (RTL/LAND/LOITER or pause-hold) to stop the flight"
-
+  "abortBlockedTitle": "cannot stop a manually-flown mission - the FC keeps its mission; change mode (RTL/LAND/LOITER or pause-hold) to stop the flight",
+  "startFromPlanning": "Exécution de flotte : démarrez-la depuis la page Planification.",
+  "openPlanning": "ouvrir Planification",
+  "startFromPlanningTitle": "Une exécution de flotte démarre depuis la page Planification, où l'opération est chargée"
 }

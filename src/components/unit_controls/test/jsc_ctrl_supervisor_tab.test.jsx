@@ -18,6 +18,7 @@ import { EVENTS as js_event } from '../../../js/events/js_eventList.js';
 import { js_fleetRoster } from '../../../js/fleet/js_fleetRoster.js';
 import { js_worldModel } from '../../../js/fleet/js_worldModel.js';
 import { js_opDeploy } from '../../../js/plan/js_opDeploy.js';
+import { js_operation } from '../../../js/plan/js_operation.js';
 import { js_missionPlanLayer } from '../../../js/fleet/js_missionPlanLayer.js';
 
 function makeUnit(sv) {
@@ -325,6 +326,8 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
             .mockReturnValue({ API_supervisorAction: (u, a, x) => sent.push({ a, x }) });
         const spyConfirm = jest.spyOn(require('../../../js/app/js_main.js'), 'fn_do_modal_confirmation')
             .mockImplementation((title, msg, cb) => cb(true));
+        // the planning page: the operation is loaded (MP-0538)
+        const spyHasOp = jest.spyOn(js_operation, 'fn_hasOperation').mockReturnValue(true);
         const spyFleet = jest.spyOn(js_opDeploy, 'fn_startFleet')
             .mockImplementation((m) => { fleetCalls.push(m); return { ok: true }; });
         act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
@@ -336,6 +339,8 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         expect(sent.find((c) => c.a === 'start')).toBeUndefined();
         expect(fleetCalls).toEqual([{ sdr_scout: 'sweep' }]);
         expect(container.querySelector('[data-role="sv-start-err"]')).toBeNull();
+        expect(container.querySelector('[data-role="sv-start-home"]')).toBeNull();
+        spyHasOp.mockRestore();
         spyFleet.mockRestore();
         spyConfirm.mockRestore();
         spyFacade.mockRestore();
@@ -346,6 +351,8 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
             bus: { out: 0, in: 0 } });
         const spyConfirm = jest.spyOn(require('../../../js/app/js_main.js'), 'fn_do_modal_confirmation')
             .mockImplementation((title, msg, cb) => cb(true));
+        // the planning page: the operation is loaded (MP-0538)
+        const spyHasOp = jest.spyOn(js_operation, 'fn_hasOperation').mockReturnValue(true);
         const spyFleet = jest.spyOn(js_opDeploy, 'fn_startFleet')
             .mockReturnValue({ ok: false, errors: [{ path: 'operation', message: 'no operation loaded' }] });
         act(() => { root.render(<ClssCtrlSupervisor p_unit={unit} />); });
@@ -354,8 +361,64 @@ describe('TASK-P2-12 ClssCtrlSupervisor', () => {
         });
         expect(container.querySelector('[data-role="sv-start-err"]').textContent)
             .toContain('no operation loaded');
+        spyHasOp.mockRestore();
         spyFleet.mockRestore();
         spyConfirm.mockRestore();
+    });
+
+    describe('MP-0538 home-page view mode', () => {
+        const byRole = (r) => container.querySelector(`[data-role="${r}"]`);
+        const byText = (txt) => [...container.querySelectorAll('button')].find((b) => b.textContent === txt);
+        let spyHasOp;
+        afterEach(() => { spyHasOp?.mockRestore(); spyHasOp = undefined; });
+
+        test('fleet package, no operation in the page: Start and Start with are disabled, with a Planning link', () => {
+            spyHasOp = jest.spyOn(js_operation, 'fn_hasOperation').mockReturnValue(false);
+            const spyFleet = jest.spyOn(js_opDeploy, 'fn_startFleet');
+            renderWith({ ...V2, st: 'READY', mst: 'NONE', mis: null, seq: null, step: null,
+                missions: ['m1'], bus: { out: 0, in: 0 } });
+            expect(byRole('sv-start').disabled).toBe(true);
+            const sel = container.querySelector('select[data-role="activate"]');
+            act(() => { sel.value = 'm1'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+            expect(byRole('sv-start-with').disabled).toBe(true);
+            expect(byRole('sv-start-home').textContent).toContain('Planning page');
+            expect(byRole('sv-start-home-link').getAttribute('href')).toBe('/planning');
+            act(() => { byRole('sv-start').click(); });
+            expect(spyFleet).not.toHaveBeenCalled();
+            spyFleet.mockRestore();
+        });
+
+        test('fleet package, operation loaded: Start is enabled and no Planning line shows', () => {
+            spyHasOp = jest.spyOn(js_operation, 'fn_hasOperation').mockReturnValue(true);
+            renderWith({ ...V2, st: 'READY', mst: 'NONE', mis: null, seq: null, step: null,
+                bus: { out: 0, in: 0 } });
+            expect(byRole('sv-start').disabled).toBe(false);
+            expect(byRole('sv-start-home')).toBeNull();
+        });
+
+        test('single-unit package keeps its Start on the home page', () => {
+            spyHasOp = jest.spyOn(js_operation, 'fn_hasOperation').mockReturnValue(false);
+            renderWith({ ...V2, st: 'READY', mst: 'NONE', mis: null, seq: null, step: null });
+            expect(byRole('sv-start').disabled).toBe(false);
+            expect(byRole('sv-start-home')).toBeNull();
+        });
+
+        test('a running fleet run on the home page keeps Pause, Hold, Stop, Abort, Activate and Fire', () => {
+            spyHasOp = jest.spyOn(js_operation, 'fn_hasOperation').mockReturnValue(false);
+            renderWith({ ...V2, st: 'RUNNING', missions: ['m1', 'm2'], bus: { out: 0, in: 0 } });
+            expect(byText('Pause').disabled).toBe(false);
+            expect(byText('Hold').disabled).toBe(false);
+            expect(byText('Stop').disabled).toBe(false);
+            expect(byText('Abort').disabled).toBe(false);
+            const sel = container.querySelector('select[data-role="activate"]');
+            act(() => { sel.value = 'm2'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+            expect(byRole('sv-start-with').disabled).toBe(false);   // Activate inside the run
+            const fire = container.querySelector('input[placeholder="event name"]');
+            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+            act(() => { setter.call(fire, 'go'); fire.dispatchEvent(new Event('input', { bubbles: true })); });
+            expect(byText('Fire').disabled).toBe(false);
+            expect(byRole('sv-start-home')).toBeNull();
+        });
     });
 
     test('mission map gadget: map toggle / Unload - Unload removes the whole package', () => {
