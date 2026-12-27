@@ -1,8 +1,8 @@
 /**
  * MP-0534 — FLT-001 / FLT-002: the editor warns on a mission with no
- * takeoff or no landing; the deploy merge refuses only the ground-start
- * mission with no takeoff. Event and manual missions upload with a
- * warning (acknowledged like any other warning).
+ * takeoff or no landing. MP-0536: a ground-start mission with no takeoff
+ * is a warning at deploy too (de_mavlink adds the hidden takeoff on a
+ * copter), never a deploy error. Every FLT row uploads once acknowledged.
  */
 import { describe, test, expect } from '@jest/globals';
 import {
@@ -33,20 +33,23 @@ const fn_deploy = (p_op: Operation) =>
 const fn_rule = (p_list: any[], p_rule: string) => p_list.filter((f) => f.rule === p_rule);
 
 describe('MP-0534 — FLT-001 no takeoff', () => {
-    test('ground-start mission: a warning while editing, an error at deploy', () => {
+    test('ground-start mission: a warning that the takeoff is automatic, no deploy error', () => {
         const op = fn_op({ main: { trigger: 'op.start', end: 'rtl', steps: [WP] } });
         const c_ed = fn_rule(fn_editor(op), FLT_TAKEOFF_RULE);
         expect(c_ed).toHaveLength(1);
         expect(c_ed[0].sev).toBe('warning');
         expect(c_ed[0].msg).toContain("mission 'main'");
-        expect(c_ed[0].msg).toContain('add a Takeoff step');
+        expect(c_ed[0].msg).toContain('takes off automatically');
+        expect(c_ed[0].data.ground_start).toBe(true);
+        expect(c_ed[0].data.deploy_error).toBeUndefined();
         const c_dep = fn_rule(fn_deploy(op), FLT_TAKEOFF_RULE);
         expect(c_dep).toHaveLength(1);
-        expect(c_dep[0].sev).toBe('error');
-        // an ack does not lift it: it is an error at deploy
+        expect(c_dep[0].sev).toBe('warning');
+        // acknowledged like any other warning, the deploy goes through
         const c_verdict = fn_deployVerdict(fn_deploy(op), new Set([fn_ackKey(c_ed[0])]));
-        expect(c_verdict.ok).toBe(false);
-        expect(c_verdict.errors.some((e) => e.message.startsWith(FLT_TAKEOFF_RULE))).toBe(true);
+        expect(c_verdict.errors.some((e) => e.message.startsWith(FLT_TAKEOFF_RULE))).toBe(false);
+        const c_acks = new Set(fn_deploy(op).filter((f) => f.sev === 'warning').map(fn_ackKey));
+        expect(fn_deployVerdict(fn_deploy(op), c_acks).ok).toBe(true);
     });
 
     test('event and manual missions with no takeoff upload with a warning only', () => {

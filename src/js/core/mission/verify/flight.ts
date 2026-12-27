@@ -1,21 +1,21 @@
 /**
  * MP-0534 — takeoff and landing checks on flying missions.
  *
- *   FLT-001  no takeoff (warning; deploy error on a ground start) — a
- *            flying mission whose first nav step is not a takeoff.
- *            While the owner edits, this is a warning only: missions are
- *            free drafts, and a mission that a unit enters in the air (an
- *            event or manual trigger) needs no takeoff (owner decision in
- *            the MP-0525 session). The ground-start mission is different:
- *            the role's `op.start` mission on a role that starts in the
- *            air (the default — "takeoff is part of the first mission")
- *            must lift the unit off. That row carries
- *            data.deploy_error = true, and fn_deployVerdict turns it into
- *            a deploy error. A role with start 'ground' + auto_launch gets
- *            its takeoff from the compiler (instantiate.ts step 5c), so
- *            its op.start mission counts as having one. A plane role is
- *            airborne before its first mission (hand or catapult
- *            launch), so it gets the warning only.
+ *   FLT-001  no takeoff (warning) — a flying mission whose first nav
+ *            step is not a takeoff. Missions are free drafts, and a
+ *            mission that a unit enters in the air (an event or manual
+ *            trigger) needs no takeoff (owner decision in the MP-0525
+ *            session). On a ground-start mission (the role's `op.start`
+ *            mission) the warning says that the takeoff is automatic:
+ *            MP-0536 — when a copter is armed on the ground and its
+ *            segment has no takeoff item, de_mavlink inserts a hidden
+ *            takeoff to the planned height before the first step. So the
+ *            row carries no data.deploy_error any more (MP-0534 refused
+ *            the deploy before the runtime takeoff existed). A role with
+ *            start 'ground' + auto_launch gets its takeoff from the
+ *            compiler (instantiate.ts step 5c). A plane role is airborne
+ *            before its first mission (hand or catapult launch), so it
+ *            gets the in-the-air text.
  *   FLT-002  no landing (warning) — a flying mission that ends with
  *            'hold' and has no land or rtl step: the unit hovers at the
  *            end until an event, a later mission or the operator brings
@@ -58,7 +58,8 @@ function* fn_flyingMissions(p_op: Operation): Generator<[string, string, any, an
 }
 
 /**
- * true when the role's op.start mission must lift the unit off itself.
+ * true when the role's op.start mission starts the unit on the ground
+ * (de_mavlink then adds the hidden takeoff on a copter, MP-0536).
  * A plane role is excluded: a plane is launched by hand or catapult and
  * is airborne before its first mission (the published search_rescue
  * example) — FLT-001 stays a warning there.
@@ -86,12 +87,14 @@ fn_registerRule({
                 sev: 'warning',
                 path: `missions.${role}.${mid}`,
                 msg: c_ground
-                    ? `mission '${mid}' starts the unit on the ground but has no takeoff — `
-                        + 'add a Takeoff step first; deploy is refused until it has one'
+                    ? `mission '${mid}' starts the unit on the ground and has no takeoff — `
+                        + 'a copter takes off automatically to the planned height '
+                        + '(the altitude layer, else the first waypoint) before its first step'
                     : `mission '${mid}' has no takeoff — fine when the unit enters it in the air `
                         + '(an event or manual start)',
                 where: { role, mission: mid },
-                data: { ground_start: c_ground, deploy_error: c_ground },
+                // MP-0536: no deploy_error - the takeoff is automatic at run time
+                data: { ground_start: c_ground },
             });
         }
     },
