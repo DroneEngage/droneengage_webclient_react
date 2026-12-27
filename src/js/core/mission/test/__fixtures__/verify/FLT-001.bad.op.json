@@ -1,0 +1,34 @@
+{
+    "_note": "MP-0534 \u2014 FLT-001 BAD: the op.start mission starts on the ground and its first nav step is a waypoint, not a takeoff.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "flt001_bad",
+    "events": {
+        "stage.go": {}
+    },
+    "roles": {
+        "solo": {
+            "count": 1,
+            "vehicle": "copter"
+        }
+    },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "rtl",
+                "steps": [
+                    {
+                        "id": "w",
+                        "nav": "wp",
+                        "pos": [
+                            30.1,
+                            31.1,
+                            50
+                        ]
+                    }
+                ]
+            }
+        }
+    }
+}

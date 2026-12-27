@@ -6,7 +6,7 @@
     "seed": 42
   },
   "errors": 0,
-  "warnings": 6,
+  "warnings": 11,
   "info": 20,
   "findings": [
     {
@@ -36,6 +36,41 @@
       "path": "missions.copter_mark.hold_over",
       "msg": "worst instantiated mission needs ~1666 s > available ~900 s (estimated)",
       "ack": "DYN-006@missions.copter_mark.hold_over#11230837"
+    },
+    {
+      "sev": "warning",
+      "rule": "FLT-001",
+      "path": "missions.copter_mark.return_pad",
+      "msg": "mission 'return_pad' has no takeoff — fine when the unit enters it in the air (an event or manual start)",
+      "ack": "FLT-001@missions.copter_mark.return_pad#5ae1a32b"
+    },
+    {
+      "sev": "warning",
+      "rule": "FLT-001",
+      "path": "missions.plane_search.recover",
+      "msg": "mission 'recover' has no takeoff — fine when the unit enters it in the air (an event or manual start)",
+      "ack": "FLT-001@missions.plane_search.recover#0e14fc85"
+    },
+    {
+      "sev": "warning",
+      "rule": "FLT-001",
+      "path": "missions.plane_search.search",
+      "msg": "mission 'search' has no takeoff — fine when the unit enters it in the air (an event or manual start)",
+      "ack": "FLT-001@missions.plane_search.search#1fa4191d"
+    },
+    {
+      "sev": "warning",
+      "rule": "FLT-002",
+      "path": "missions.plane_search.recover",
+      "msg": "mission 'recover' has no land or RTL and ends in a hover — an event, a later mission or the operator must bring the unit down",
+      "ack": "FLT-002@missions.plane_search.recover#623c6680"
+    },
+    {
+      "sev": "warning",
+      "rule": "FLT-002",
+      "path": "missions.plane_search.search",
+      "msg": "mission 'search' has no land or RTL and ends in a hover — an event, a later mission or the operator must bring the unit down",
+      "ack": "FLT-002@missions.plane_search.search#ff78f209"
     },
     {
       "sev": "warning",

@@ -115,7 +115,14 @@ export function fn_mergeDynamic(p_live: Finding[], p_op: Operation,
     p_sig: string, p_run: DynRun | null,
     p_opts: { running: boolean; minAnchors: number }): Finding[] {
     const gated = p_live.length === 1 && p_live[0].rule === VER_GATE_RULE;
-    if (gated || !fn_opNeedsDynamic(p_op)) return p_live;
+    if (gated) return p_live;
+    // MP-0534 — the deploy merge (DEPLOY_ANCHORS) turns a warning that
+    // carries data.deploy_error into an error: the editor warns, the
+    // upload refuses (FLT-001 on a ground-start mission with no takeoff)
+    const c_deploy = p_opts.minAnchors >= DEPLOY_ANCHORS;
+    if (!fn_opNeedsDynamic(p_op)) {
+        return c_deploy ? fn_sortFindings(p_live.map(fn_deployPromote)) : p_live;
+    }
     const kept = p_live.filter((f) => !fn_isDyn(f) && !fn_isDynCrash(f));
     const pending = (p_msg: string): Finding => ({
         rule: VER_DYN_PENDING_RULE, sev: 'error', path: '', msg: p_msg,
@@ -136,7 +143,13 @@ export function fn_mergeDynamic(p_live: Finding[], p_op: Operation,
     } else {
         kept.push(...p_run.findings);
     }
-    return fn_sortFindings(kept);
+    return fn_sortFindings(c_deploy ? kept.map(fn_deployPromote) : kept);
+}
+
+/** MP-0534 — a warning marked data.deploy_error becomes an error at deploy. */
+export function fn_deployPromote(p_f: Finding): Finding {
+    if (p_f.sev !== 'warning' || p_f.data?.deploy_error !== true) return p_f;
+    return { ...p_f, sev: 'error' };
 }
 
 /**

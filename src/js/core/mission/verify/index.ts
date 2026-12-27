@@ -42,6 +42,7 @@ import './capability';
 import './sensor';
 import './places';
 import './requirements';
+import './flight';
 // --- end rule modules ---
 
 export type {

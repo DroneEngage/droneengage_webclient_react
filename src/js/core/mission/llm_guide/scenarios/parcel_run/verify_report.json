@@ -6,7 +6,7 @@
     "seed": 42
   },
   "errors": 0,
-  "warnings": 8,
+  "warnings": 11,
   "info": 19,
   "findings": [
     {
@@ -29,6 +29,27 @@
       "path": "assumptions[2]",
       "msg": "AI assumption 'a3': loitering over the drop zone on standby is acceptable to the customer while the next parcel is queued — acknowledge before deploy",
       "ack": "ASM-001@assumptions[2]#bb83771e"
+    },
+    {
+      "sev": "warning",
+      "rule": "FLT-001",
+      "path": "missions.courier.pickup",
+      "msg": "mission 'pickup' has no takeoff — fine when the unit enters it in the air (an event or manual start)",
+      "ack": "FLT-001@missions.courier.pickup#7863046d"
+    },
+    {
+      "sev": "warning",
+      "rule": "FLT-001",
+      "path": "missions.courier.recall",
+      "msg": "mission 'recall' has no takeoff — fine when the unit enters it in the air (an event or manual start)",
+      "ack": "FLT-001@missions.courier.recall#cd948dde"
+    },
+    {
+      "sev": "warning",
+      "rule": "FLT-002",
+      "path": "missions.courier.deliver",
+      "msg": "mission 'deliver' has no land or RTL and ends in a hover — an event, a later mission or the operator must bring the unit down",
+      "ack": "FLT-002@missions.courier.deliver#83a43f82"
     },
     {
       "sev": "warning",

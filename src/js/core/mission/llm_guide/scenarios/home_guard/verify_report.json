@@ -6,7 +6,7 @@
     "seed": 42
   },
   "errors": 0,
-  "warnings": 6,
+  "warnings": 7,
   "info": 19,
   "findings": [
     {
@@ -29,6 +29,13 @@
       "path": "assumptions[2]",
       "msg": "AI assumption 'a3': 'strobe_light' is the configured de_rpi_gpio pin name for the warning flash — acknowledge before deploy",
       "ack": "ASM-001@assumptions[2]#61b80c96"
+    },
+    {
+      "sev": "warning",
+      "rule": "FLT-001",
+      "path": "missions.drone_guard.return_home",
+      "msg": "mission 'return_home' has no takeoff — fine when the unit enters it in the air (an event or manual start)",
+      "ack": "FLT-001@missions.drone_guard.return_home#ba5a4dd7"
     },
     {
       "sev": "warning",

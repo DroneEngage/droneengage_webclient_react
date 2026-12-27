@@ -1,0 +1,39 @@
+{
+    "_note": "MP-0534 \u2014 FLT-002 BAD: the mission ends with hold and has no land or rtl step.",
+    "fileType": "de_operation",
+    "schema": "de.operation/2",
+    "op": "flt002_bad",
+    "events": {
+        "stage.go": {}
+    },
+    "roles": {
+        "solo": {
+            "count": 1,
+            "vehicle": "copter"
+        }
+    },
+    "missions": {
+        "solo": {
+            "main": {
+                "trigger": "op.start",
+                "end": "hold",
+                "steps": [
+                    {
+                        "id": "t",
+                        "nav": "takeoff",
+                        "alt": 30
+                    },
+                    {
+                        "id": "w",
+                        "nav": "wp",
+                        "pos": [
+                            30.1,
+                            31.1,
+                            50
+                        ]
+                    }
+                ]
+            }
+        }
+    }
+}
