@@ -220,8 +220,8 @@ export type OpAction =
     | { type: 'setHandler'; key: HandlerKey; action: string | null }
     /** move a step one position (dir -1 up / +1 down). */
     | { type: 'moveStep'; role: string; mission: string; index: number; dir: number }
-    /** append a step (index given = insert there). */
-    | { type: 'addStep'; role: string; mission: string; step: Step; index?: number }
+    /** append a step (index given = insert there); an array lands as one undo step. */
+    | { type: 'addStep'; role: string; mission: string; step: Step | Step[]; index?: number }
     /** remove a step by index. */
     | { type: 'deleteStep'; role: string; mission: string; index: number }
     /**
@@ -1180,10 +1180,11 @@ export class ClssOpStore {
         const c_ctx = this.fn_missionSteps(p_a.role, p_a.mission);
         if ('message' in c_ctx) return c_ctx;
         const c_steps = [...c_ctx.steps];
+        const c_new = Array.isArray(p_a.step) ? p_a.step : [p_a.step];
         if (typeof p_a.index === 'number' && p_a.index >= 0 && p_a.index <= c_steps.length) {
-            c_steps.splice(p_a.index, 0, p_a.step);
+            c_steps.splice(p_a.index, 0, ...c_new);
         } else {
-            c_steps.push(p_a.step);
+            c_steps.push(...c_new);
         }
         return this.fn_withSteps(c_ctx, p_a.role, p_a.mission, c_steps);
     }

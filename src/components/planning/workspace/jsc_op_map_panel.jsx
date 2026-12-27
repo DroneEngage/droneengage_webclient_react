@@ -48,6 +48,9 @@ const CONST_GATE_KEY = {
     template: 'patGateTemplate', sensor: 'patGateSensor',
 };
 
+/** MP-0537 — schema event-name shape for the Hover-at gate. */
+const CONST_EVENT_NAME_RE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+
 /** show a message in the Map panel's diag line (js_opMapEditor.fn_diag). */
 function fn_mapDiagLine(p_messages) {
     js_opMapEditor.m_diag = { errors: p_messages, warnings: [] };
@@ -257,6 +260,8 @@ export class ClssOpMapPanel extends React.Component {
             m_moreSlot: null,
             m_pickSlot: null,
             m_noteSlot: null,
+            // MP-0537 — the event a Hover-at gate waits for
+            m_stepEvent: 'stage.go',
         };
         this.m_flag_mounted = false;
         this.m_opUnsub = null;
@@ -311,6 +316,29 @@ export class ClssOpMapPanel extends React.Component {
         p_start();
     }
 
+    /** MP-0537 — arm one positioned step tool; RTL lands immediately. */
+    fn_armStepTool(p_kind) {
+        const c_event = (this.state.m_stepEvent ?? '').trim().toLowerCase();
+        if (p_kind === 'hover' && !CONST_EVENT_NAME_RE.test(c_event)) {
+            fn_mapDiagLine([fn_T('mapStepEventBad',
+                "use a dotted event name such as stage.go for 'Hover at'")]);
+            return;
+        }
+        const c_labels = {
+            takeoff: fn_T('mapStepTakeoff', 'Takeoff'),
+            hover: fn_T('mapStepHover', 'Hover at'),
+            land: fn_T('mapStepLand', 'Land'),
+            loiter: fn_T('mapStepLoiter', 'Loiter'),
+        };
+        if (p_kind === 'rtl') {
+            js_opMapEditor.fn_armStepTool('rtl');
+            return;
+        }
+        this.fn_arm(fn_T('mapGrpSteps', 'Step'), c_labels[p_kind] ?? p_kind,
+            () => js_opMapEditor.fn_armStepTool(p_kind,
+                p_kind === 'hover' ? { event: c_event } : {}));
+    }
+
     /** one setFence store action per toggle — refusals land in m_diag. */
     fn_fencePatch(p_f, p_changes) {
         const c_fence = { ...p_f, ...p_changes };
@@ -320,13 +348,14 @@ export class ClssOpMapPanel extends React.Component {
 
     render() {
         const me = this;
-        const { m_aiImport, m_placeSlot, m_moreSlot, m_pickSlot, m_noteSlot } = this.state;
+        const { m_aiImport, m_placeSlot, m_moreSlot, m_pickSlot, m_noteSlot, m_stepEvent } = this.state;
         const c_state = js_opStore.fn_getSnapshot();
         const c_pv = js_opMapEditor.fn_previewState();
         const c_diag = js_opMapEditor.fn_diag();
         const c_drawLabel = js_opMapEditor.fn_drawLabel();
         const c_grpFence = fn_T('mapGrpFence', 'Fence');
         const c_grpPattern = fn_T('mapGrpPattern', 'Pattern');
+        const c_eventNames = Object.keys(c_state.op?.events ?? {}).sort();
         const c_legend = fn_mapLayerLegend(c_state.op);
         // the operation's fences (op.fences): both draw paths land here.
         // raw doc entries (not fn_mapFences) so a patch never bakes a
@@ -382,6 +411,53 @@ export class ClssOpMapPanel extends React.Component {
                             }
                         }}>
                         <i className="bi bi-grid-3x3-gap me-1"></i>{fn_T('mapSurveyShort', 'survey')}</button>
+                    <ClssToolMenu p_role="map-menu-step" p_cls="btn-outline-info" p_icon="bi-signpost-2"
+                        p_label={fn_T('mapGrpSteps', 'Step')}
+                        p_title={fn_T('mapGrpStepsTip', 'add a flight step to the selected mission')}>
+                        <button type="button" className="dropdown-item"
+                            data-role="map-step-takeoff"
+                            title={fn_T('mapStepTakeoffTip', 'click the launch point — inserts an explicit takeoff first')}
+                            onClick={() => me.fn_armStepTool('takeoff')}>
+                            <i className="bi bi-arrow-up-circle me-2"></i>{fn_T('mapStepTakeoff', 'Takeoff')}</button>
+                        <div className="ws-menu-form" data-role="map-step-hover-form">
+                            <span className="ws-flabel">{fn_T('mapStepEventLabel', 'hover event')}</span>
+                            <input type="text" className="form-control form-control-sm"
+                                data-role="map-step-event" value={m_stepEvent}
+                                title={fn_T('mapStepEventTip', 'the event that releases the hover — use a dotted name such as stage.go')}
+                                onChange={(e) => me.setState({ m_stepEvent: e.target.value.trim().toLowerCase() })} />
+                            {c_eventNames.length > 0 && (
+                                <select className="form-select form-select-sm" data-role="map-step-event-pick"
+                                    value="" title={fn_T('mapStepEventPickTip', 'pick an event this operation already declares')}
+                                    onChange={(e) => {
+                                        if (e.target.value !== '') me.setState({ m_stepEvent: e.target.value });
+                                    }}>
+                                    <option value="">{fn_T('mapStepEventPick', 'declared event…')}</option>
+                                    {c_eventNames.map((name) => (
+                                        <option key={`sev-${name}`} value={name}>{name}</option>))}
+                                </select>)}
+                        </div>
+                        <button type="button" className="dropdown-item"
+                            data-role="map-step-hover"
+                            disabled={!CONST_EVENT_NAME_RE.test((m_stepEvent ?? '').trim().toLowerCase())}
+                            title={fn_T('mapStepHoverTip', 'click the hold point — adds a waypoint and an event gate')}
+                            onClick={() => me.fn_armStepTool('hover')}>
+                            <i className="bi bi-pause-circle me-2"></i>{fn_T('mapStepHover', 'Hover at')}</button>
+                        <button type="button" className="dropdown-item"
+                            data-role="map-step-land"
+                            title={fn_T('mapStepLandTip', 'click the landing point')}
+                            onClick={() => me.fn_armStepTool('land')}>
+                            <i className="bi bi-arrow-down-circle me-2"></i>{fn_T('mapStepLand', 'Land')}</button>
+                        <button type="button" className="dropdown-item"
+                            data-role="map-step-loiter"
+                            title={fn_T('mapStepLoiterTip', 'click the loiter point — 60 s by default')}
+                            onClick={() => me.fn_armStepTool('loiter')}>
+                            <i className="bi bi-arrow-repeat me-2"></i>{fn_T('mapStepLoiter', 'Loiter')}</button>
+                        <button type="button" className="dropdown-item"
+                            data-role="map-step-rtl"
+                            title={fn_T('mapStepRtlTip', 'append return to launch — it needs no map click')}
+                            onClick={() => me.fn_armStepTool('rtl')}>
+                            <i className="bi bi-house me-2"></i>{fn_T('mapStepRtl', 'RTL')}</button>
+                    </ClssToolMenu>
                     <ClssToolMenu p_role="map-menu-fence" p_cls="btn-outline-danger" p_icon="bi-pentagon" p_label={c_grpFence}>
                         <button type="button" className="dropdown-item"
                             data-role="map-draw-fence-poly"

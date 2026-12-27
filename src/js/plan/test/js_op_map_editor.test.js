@@ -134,6 +134,62 @@ describe('op map editor — geoman toolbar draws (MP-0368)', () => {
         js_opMapEditor.fn_onToolbarDraw(fn_marker());
         expect(fn_snap().op.missions.scout.m1.steps).toHaveLength(2);
     });
+
+    test('the positioned step tools add their nav kind in one undoable action', () => {
+        for (const [c_kind, c_posLen] of [['takeoff', 2], ['land', 2], ['loiter', 3]]) {
+            js_opStore.fn_dispatch({ type: 'reset' });
+            fn_load({
+                ...c_base,
+                roles: { solo: { count: 1, vehicle: 'copter' } },
+                missions: { solo: { m1: c_flight } },
+            });
+            js_opStore.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'm1' } });
+            js_opMapEditor.fn_armStepTool(c_kind);
+            js_opMapEditor.fn_onToolbarDraw(fn_marker());
+            const c_steps = fn_snap().op.missions.solo.m1.steps;
+            const c_step = c_kind === 'takeoff' ? c_steps[0] : c_steps[c_steps.length - 1];
+            expect(c_step.nav).toBe(c_kind);
+            expect(c_step.pos).toHaveLength(c_posLen);
+            expect(c_step.pos[0]).toBe(30.5);
+            expect(c_step.pos[1]).toBe(31.5);
+            expect(js_opMapEditor.m_stepTool).toBe(null);
+            js_opStore.fn_dispatch({ type: 'undo' });
+            expect(fn_snap().op.missions.solo.m1.steps).toHaveLength(1);
+        }
+    });
+
+    test('Hover at adds the waypoint and its event gate as one undo step', () => {
+        fn_load({
+            ...c_base,
+            roles: { solo: { count: 1, vehicle: 'copter' } },
+            missions: { solo: { m1: c_flight } },
+        });
+        js_opStore.fn_dispatch({ type: 'select', selection: { role: 'solo', mission: 'm1' } });
+        js_opMapEditor.fn_armStepTool('hover', { event: 'stage.go' });
+        js_opMapEditor.fn_onToolbarDraw(fn_marker());
+        const c_op = fn_snap().op;
+        const c_steps = c_op.missions.solo.m1.steps;
+        expect(c_steps).toHaveLength(3);
+        expect(c_steps[1].nav).toBe('wp');
+        expect(c_steps[1].pos).toEqual([30.5, 31.5, 40]);
+        expect(c_steps[2].gate).toEqual({ event: 'stage.go' });
+        expect(c_op.events['stage.go']).toBeDefined();
+        js_opStore.fn_dispatch({ type: 'undo' });
+        expect(fn_snap().op.missions.solo.m1.steps).toHaveLength(1);
+        expect(fn_snap().op.events?.['stage.go']).toBeUndefined();
+    });
+
+    test('RTL appends at once without a map click', () => {
+        fn_load({
+            ...c_base,
+            roles: { solo: { count: 1, vehicle: 'copter' } },
+            missions: { solo: { m1: c_flight } },
+        });
+        js_opMapEditor.fn_armStepTool('rtl');
+        const c_steps = fn_snap().op.missions.solo.m1.steps;
+        expect(c_steps[c_steps.length - 1].nav).toBe('rtl');
+        expect(js_opMapEditor.m_stepTool).toBe(null);
+    });
 });
 
 describe('op map editor — live path during a waypoint drag (MP-0380)', () => {
@@ -469,6 +525,34 @@ describe('op map editor — marks on step markers', () => {
             expect(c_url).toMatch(/^data:image\/svg\+xml,/);
             expect(c_url).toContain('<path fill="#0000ff"');
             expect(c_url).toContain('fill="#ffff00"');
+        });
+    });
+
+    describe('step kind icons (MP-0537)', () => {
+        test('takeoff, loiter, land and RTL draw with their own glyphs', () => {
+            const c_spy = jest.spyOn(js_leafletmap, 'fn_CreateMarker');
+            js_opStore.fn_dispatch({
+                type: 'load',
+                op: {
+                    ...C_MARK_OP,
+                    missions: { solo: { m1: { ...C_MARK_OP.missions.solo.m1, steps: [
+                        { id: 't', nav: 'takeoff', pos: [30, 31], alt: 40 },
+                        { id: 'w', nav: 'wp', pos: [30.0005, 31, 40] },
+                        { id: 'lo', nav: 'loiter', pos: [30.001, 31, 40], time: 60 },
+                        { id: 'la', nav: 'land', pos: [30.0015, 31] },
+                        { id: 'rt', nav: 'rtl' },
+                    ] } } },
+                },
+            });
+            fn_sync({});
+            const c_urls = c_spy.mock.calls.map((c_call) => decodeURIComponent(c_call[0]));
+            expect(c_urls).toHaveLength(5);
+            expect(c_urls[0]).toContain('↑');
+            expect(c_urls[1]).toContain('<path');
+            expect(c_urls[2]).toContain('↻');
+            expect(c_urls[3]).toContain('↓');
+            expect(c_urls[4]).toContain('⌂');
+            expect(fn_mark(4)).toBeDefined();
         });
     });
 

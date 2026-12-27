@@ -21,6 +21,7 @@ import {
 import { fn_patternDraw } from '../workspace/patternProjection';
 import { fn_anchorPreview, fn_anchorDrawHash } from '../workspace/anchorPreview';
 import { compileOperation } from '../compile';
+import { fn_verifyOperation } from '../verify/index';
 import type { Operation, Mission, Package } from '../types';
 
 // jest injects describe/test/expect at runtime; no @types/jest is
@@ -119,10 +120,14 @@ describe('P6-03 — mapProjection draws the op document', () => {
         expect(scan.selected).toBe(false);
         // the selected mission paints last (on top)
         expect(groups[groups.length - 1].mission).toBe('main');
-        // marks: w1/w2 nav + the gate hold; takeoff/rtl carry no pos
+        // marks: w1/w2 nav + the gate hold; takeoff carries no pos, while
+        // rtl draws read-only at the first positioned nav item (home proxy)
         const navMarks = main.marks.filter((m: any) => m.kind === 'nav');
         const holds = main.marks.filter((m: any) => m.kind === 'gate');
-        expect(navMarks.length).toBe(2);
+        expect(navMarks.length).toBe(3);
+        const rtl = navMarks.find((m: any) => m.navKind === 'rtl');
+        expect(rtl.pos).toEqual([30.001, 31.0008]);
+        expect(rtl.ownPos).toBe(false);
         expect(holds.length).toBe(1);
         expect(holds[0].holdLabel).toContain('45s');
         expect(holds[0].holdLabel).toContain('rtl');
@@ -571,5 +576,51 @@ describe('MP-0307 — named places draw through the projection', () => {
         expect((fn_stepPlaceResolved(bad, geoms) as any).pos).toBe('@ring');
         const unb: any = { id: 'u', nav: 'wp', pos: '@gap' };
         expect((fn_stepPlaceResolved(unb, geoms) as any).pos).toBe('@gap');
+    });
+});
+
+/* ------------------------------------------------------------------ *
+ *  MP-0537 — the staging example                                       *
+ * ------------------------------------------------------------------ */
+
+describe('MP-0537 — the staging example verifies', () => {
+    test('mission stage is Hover at WP1; missions 1 to 3 start on events', () => {
+        const fn_body = (p_id: string, p_lat: number): Mission => ({
+            trigger: { event: `stage.${p_id}` },
+            end: 'rtl',
+            steps: [{ id: 'w', nav: 'wp', pos: [p_lat, 31.001, 50] }],
+        } as unknown as Mission);
+        const op = {
+            fileType: 'de_operation',
+            schema: 'de.operation/2',
+            op: 'mp0537_stage',
+            events: {
+                'stage.go': {}, 'stage.one': {}, 'stage.two': {}, 'stage.three': {},
+            },
+            roles: { solo: { count: 1, vehicle: 'copter' } },
+            missions: {
+                solo: {
+                    stage: {
+                        trigger: 'op.start',
+                        end: 'hold',
+                        steps: [
+                            { id: 'wp1', nav: 'wp', pos: [30.001, 31.001, 50] },
+                            {
+                                id: 'hold_wp1',
+                                gate: { event: 'stage.go' },
+                                timeout: 3600,
+                                on_timeout: 'hold',
+                            },
+                        ],
+                    },
+                    m1: fn_body('one', 30.0015),
+                    m2: fn_body('two', 30.002),
+                    m3: fn_body('three', 30.0025),
+                },
+            },
+        } as unknown as Operation;
+        const findings: any[] = fn_verifyOperation(op);
+        const errors = findings.filter((f) => f.sev === 'error');
+        expect(errors).toEqual([]);
     });
 });

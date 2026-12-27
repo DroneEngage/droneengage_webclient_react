@@ -43,8 +43,9 @@ import {
 } from '../core/mission/workspace/anchorPreview';
 import {
     fn_mapMissions, fn_mapMissionDraw, fn_mapArea, fn_mapFences, fn_mapStepEmits, fn_navIconUrl,
+    fn_mapColorComplement,
     fn_mapStaticRoles, fn_mapFindings, fn_mapDragPatch, fn_mapInsertIndex,
-    fn_mapNewWpStep, fn_mapAnchorDefault, fn_mastFootprint,
+    fn_mapNewWpStep, fn_mapNewStepId, fn_mapInferAlt, fn_mapAnchorDefault, fn_mastFootprint,
     fn_mapNewFenceId, fn_homePlacePos, fn_opWithDetached, CONST_DETACHED_ROLE,
 } from '../core/mission/workspace/mapProjection';
 import { fn_opFencePathStyle } from './js_op_fence.js';
@@ -100,6 +101,60 @@ function fn_esc(p_s) {
 /** opWorkspace-bundle lookup with an English fallback. */
 function fn_t(p_key, p_default, p_params) {
     return i18n.t(p_key, { ns: 'opWorkspace', defaultValue: p_default, ...(p_params ?? {}) });
+}
+
+/**
+ * MP-0537 — the steps the Map step tools create. A positioned tool takes
+ * the map click in p_ll; 'rtl' carries none. 'hover' is the authored
+ * wp + gate pair the operation format already supports — one addStep
+ * action lands both, so undo removes them together.
+ */
+export function fn_mapStepToolSteps(p_mission, p_kind, p_ll, p_opts = {}) {
+    if (p_kind === 'rtl') {
+        return [{ id: fn_mapNewStepId(p_mission, 'rtl'), nav: 'rtl' }];
+    }
+    const c_wp = fn_mapNewWpStep(p_mission, p_ll);
+    const c_pos = c_wp.pos;
+    const c_xy = [c_pos[0], c_pos[1]];
+    switch (p_kind) {
+        case 'takeoff':
+            return [{
+                id: fn_mapNewStepId(p_mission, 'takeoff'), nav: 'takeoff',
+                pos: c_xy, alt: fn_mapInferAlt(p_mission, 50),
+            }];
+        case 'land':
+            return [{ id: fn_mapNewStepId(p_mission, 'land'), nav: 'land', pos: c_xy }];
+        case 'loiter':
+            return [{
+                id: fn_mapNewStepId(p_mission, 'loiter'), nav: 'loiter',
+                pos: c_pos, time: 60,
+            }];
+        case 'hover':
+            return [
+                c_wp,
+                {
+                    id: fn_mapNewStepId(p_mission, 'hover'),
+                    gate: { event: p_opts.event },
+                    timeout: 3600,
+                    on_timeout: 'hold',
+                },
+            ];
+        default:
+            return [c_wp];
+    }
+}
+
+/** nav-kind marker artwork: the pin stays for plain waypoints. */
+function fn_navStepIconUrl(p_color, p_kind) {
+    const c_glyph = {
+        takeoff: '↑', land: '↓', loiter: '↻', rtl: '⌂',
+    }[p_kind];
+    if (c_glyph === undefined) return fn_navIconUrl(p_color);
+    const c_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+        + `<circle cx="16" cy="16" r="13" fill="${fn_mapColorComplement(p_color)}" stroke="#fff" stroke-width="2"/>`
+        + `<text x="16" y="22" text-anchor="middle" font-size="17" font-weight="700" fill="#fff">${c_glyph}</text>`
+        + '</svg>';
+    return `data:image/svg+xml,${encodeURIComponent(c_svg)}`;
 }
 
 /* mapPopupService loads lazily: statically it drags layoutStore and the
@@ -161,10 +216,15 @@ export class ClssOpMapEditor {
         // what is being drawn right now (null = no draw); the panel names it
         this.m_drawLabel = null;
         this.m_drawNext = null;
+        // an armed MP-0537 step tool (Marker draw), null = the plain waypoint tool
+        this.m_stepTool = null;
 
         this.f_onContextMenu = (e) => this.fn_onMapContextMenu(e);
         this.f_onDrawStart = (e) => this.fn_setDrawLabel(this.m_drawNext ?? e?.shape ?? '');
-        this.f_onDrawEnd = () => this.fn_setDrawLabel(null);
+        this.f_onDrawEnd = () => {
+            this.m_stepTool = null;
+            this.fn_setDrawLabel(null);
+        };
         this.f_onStore = () => this.fn_refresh();
         this.f_onCase = (_me, e) => this.fn_applyCase(e);
         this.f_onShapeCreated = (_me, layer) => this.fn_onShapeCreated(layer);
@@ -507,10 +567,11 @@ export class ClssOpMapEditor {
                     + (c_it.alt !== undefined ? ` @${c_it.alt}m` : '')
                     + (c_it.place !== undefined ? ` · ${c_it.place}` : '');
                 let c_mark = (c_isHold ? this.m_holds : this.m_steps).get(c_key);
-                const c_icon = c_isHold ? CONST_HOLD_ICON : fn_navIconUrl(c_grp.color);
+                const c_icon = c_isHold ? CONST_HOLD_ICON : fn_navStepIconUrl(c_grp.color, c_it.navKind);
                 // anchors: hold pin and nav pin both land on their tip
-                // (bottom-center of the icon)
-                const c_anchor = c_isHold ? [12, 24] : [10, 20];
+                // (bottom-center of the icon). RTL shares its home proxy
+                // with the first nav mark — shift its badge right so both stay visible.
+                const c_anchor = c_isHold ? [12, 24] : (c_it.navKind === 'rtl' ? [0, 20] : [10, 20]);
                 const c_size = c_isHold ? [24, 24] : [20, 20];
                 if (c_mark === undefined) {
                     c_mark = js_leafletmap.fn_CreateMarker(
@@ -1209,74 +1270,120 @@ export class ClssOpMapEditor {
         this.fn_onToolbarMarker([c_ll.lat, c_ll.lng]);
     }
 
+    /** refuse a step-tool edit in the panel's diagnostics line. */
+    fn_refuseStepTool(p_message) {
+        this.m_diag = { errors: [p_message], warnings: [] };
+        js_eventEmitter.fn_dispatch(js_event.EE_opMapEditorChanged, { diag: this.m_diag });
+        return false;
+    }
+
     /**
-     * A toolbar waypoint → one store action: addStep into the selected
-     * flight mission (else the role's first), or, when the role has none,
-     * one addMission already holding the waypoint. No op yet → a bare
-     * document first (a new document starts a fresh undo trail).
+     * Arm one MP-0537 step tool. 'rtl' is positionless and lands at once;
+     * the positioned kinds arm the geoman Marker draw and the finished
+     * click reaches fn_onToolbarMarker.
+     */
+    fn_armStepTool(p_kind, p_opts = {}) {
+        if (p_kind === 'rtl') {
+            this.fn_addStepTool('rtl', null, p_opts);
+            return true;
+        }
+        this.m_stepTool = { kind: p_kind, ...p_opts };
+        const c_map = js_leafletmap.m_Map;
+        if (c_map !== null && c_map !== undefined && c_map.pm !== undefined) {
+            c_map.pm.disableDraw();
+            c_map.pm.enableDraw('Marker', { tooltips: true });
+        }
+        return true;
+    }
+
+    /**
+     * A toolbar marker → one store action: the plain waypoint tool, or the
+     * armed step tool. Steps land in the selected flight mission (else the
+     * role's first), or, when the role has none, in one addMission. No op
+     * yet → a bare document first (a fresh undo trail).
      */
     fn_onToolbarMarker(p_ll) {
+        const c_tool = this.m_stepTool;
+        this.m_stepTool = null;
+        if (c_tool !== null && c_tool !== undefined) {
+            this.fn_addStepTool(c_tool.kind, p_ll, c_tool);
+        } else {
+            this.fn_addStepTool('wp', p_ll, {});
+        }
+    }
+
+    /** the step-tool add/insert shared by the toolbar marker and RTL. */
+    fn_addStepTool(p_kind, p_ll, p_opts = {}) {
         if (js_operation.m_operation === null) {
             this.fn_dispatchOp({ type: 'newFromTemplate' });
         }
         const c_op = js_operation.m_operation;
-        if (c_op === null) return;
+        if (c_op === null) return false;
         const c_sel = js_opStore.fn_getSnapshot().selection;
+        let c_role;
+        let c_target;
         if (c_sel?.role === CONST_DETACHED_ROLE) {
-            // a detached draft is selected — the waypoint lands in it
-            // (else the bucket's first), never in a document role
+            // a detached draft is selected — the step lands in it (else
+            // the bucket's first), never in a document role
             const c_det = js_opStore.fn_getSnapshot().detached ?? {};
-            const c_target = (c_sel.mission !== undefined && c_det[c_sel.mission] !== undefined)
+            const c_mid = (c_sel.mission !== undefined && c_det[c_sel.mission] !== undefined)
                 ? c_sel.mission : Object.keys(c_det)[0];
-            if (c_target === undefined) {
-                this.m_diag = {
-                    errors: [fn_t('mapNoDetachedMission',
-                        "no unattached mission — create one with the Missions panel's +")],
-                    warnings: [],
-                };
-                js_eventEmitter.fn_dispatch(js_event.EE_opMapEditorChanged, { diag: this.m_diag });
-                return;
+            if (c_mid === undefined) {
+                return this.fn_refuseStepTool(fn_t('mapNoDetachedMission',
+                    "no unattached mission — create one with the Missions panel's +"));
             }
-            this.fn_dispatchOp({
-                type: 'addStep', role: CONST_DETACHED_ROLE, mission: c_target,
-                step: fn_mapNewWpStep(c_det[c_target], p_ll),
-            });
-            return;
+            c_role = CONST_DETACHED_ROLE;
+            c_target = { role: c_role, mid: c_mid, mission: c_det[c_mid] };
+        } else {
+            const c_roles = Object.keys(c_op.roles ?? {});
+            c_role = (c_sel?.role !== undefined && c_roles.includes(c_sel.role))
+                ? c_sel.role
+                : (c_roles[0] ?? 'solo');
+            if (c_op.roles?.[c_role]?.vehicle === 'static') {
+                return this.fn_refuseStepTool(p_kind === 'wp'
+                    ? fn_t('mapStaticNoWp',
+                        "role '{{role}}' is static — it cannot fly waypoints; select a flying role",
+                        { role: c_role })
+                    : fn_t('mapStaticNoStep',
+                        "role '{{role}}' is static — it cannot fly mission steps; select a flying role",
+                        { role: c_role }));
+            }
+            const c_missions = this.fn_editableMissions(c_role);
+            c_target = c_missions.find((m) => m.mid === c_sel?.mission) ?? c_missions[0];
         }
-        const c_roles = Object.keys(c_op.roles ?? {});
-        const c_role = (c_sel?.role !== undefined && c_roles.includes(c_sel.role))
-            ? c_sel.role
-            : (c_roles[0] ?? 'solo');
-        if (c_op.roles?.[c_role]?.vehicle === 'static') {
-            this.m_diag = {
-                errors: [fn_t('mapStaticNoWp',
-                    "role '{{role}}' is static — it cannot fly waypoints; select a flying role",
-                    { role: c_role })],
-                warnings: [],
-            };
-            js_eventEmitter.fn_dispatch(js_event.EE_opMapEditorChanged, { diag: this.m_diag });
-            return;
-        }
-        const c_missions = this.fn_editableMissions(c_role);
-        const c_target = c_missions.find((m) => m.mid === c_sel?.mission) ?? c_missions[0];
+
         let c_mid;
         if (c_target !== undefined) {
             c_mid = c_target.mid;
+            const c_steps = fn_mapStepToolSteps(c_target.mission, p_kind, p_ll, p_opts);
+            let c_index;
+            if (p_kind === 'takeoff') {
+                // first NAV, not first array slot — leading emit/set steps
+                // are the mission's preflight setup and keep their place
+                const c_old = c_target.mission?.steps ?? [];
+                const c_firstNav = c_old.findIndex((s) => s !== null && typeof s === 'object' && 'nav' in s);
+                c_index = c_firstNav >= 0 ? c_firstNav : c_old.length;
+            }
             this.fn_dispatchOp({
                 type: 'addStep', role: c_role, mission: c_mid,
-                step: fn_mapNewWpStep(c_target.mission, p_ll),
+                step: c_steps.length === 1 ? c_steps[0] : c_steps,
+                ...(c_index !== undefined ? { index: c_index } : {}),
             });
         } else {
             const c_lib = c_op.missions?.[c_role] ?? {};
             let c_n = 1;
             while (c_lib[`m${c_n}`] !== undefined) c_n += 1;
             c_mid = `m${c_n}`;
-            const c_seed = { steps: [{ id: 'takeoff', nav: 'takeoff', alt: 40 }] };
+            // the legacy waypoint tool keeps its takeoff seed; the new
+            // tools do not — MP-0536 owns automatic takeoff behaviour
+            const c_seed = (p_kind === 'wp')
+                ? [{ id: 'takeoff', nav: 'takeoff', alt: 40 }] : [];
+            const c_seedMission = { steps: c_seed };
             this.fn_dispatchOp({
                 type: 'addMission', role: c_role, id: c_mid,
                 mission: {
                     trigger: Object.keys(c_lib).length === 0 ? 'op.start' : 'manual',
-                    steps: [...c_seed.steps, fn_mapNewWpStep(c_seed, p_ll)],
+                    steps: [...c_seed, ...fn_mapStepToolSteps(c_seedMission, p_kind, p_ll, p_opts)],
                     end: 'rtl',
                 },
             });
@@ -1286,6 +1393,7 @@ export class ClssOpMapEditor {
                 type: 'select', selection: { role: c_role, mission: c_mid },
             });
         }
+        return true;
     }
 
     /** a fence layer's pm:edit → one setFence dispatch. */
@@ -1319,6 +1427,7 @@ export class ClssOpMapEditor {
     }
 
     fn_cancelDraw() {
+        this.m_stepTool = null;
         js_leafletmap.m_Map?.pm.disableDraw();
     }
 

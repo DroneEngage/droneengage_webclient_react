@@ -352,7 +352,10 @@ function fn_patternOutline(p_step: Step, p_index: number): MapPatternMark | null
  * Project one mission library onto map geometry. `fn_missionItems`
  * resolves the positions (inherited hold pos, breaks, ground items) —
  * the same reading the verifier's GEO rules take. Steps with no static
- * position (emit/set/do, rtl, land-at-current) yield no mark.
+ * position (emit/set/do, land-at-current) yield no mark. An rtl step
+ * carries no position of its own, but it still gets a read-only mark at
+ * the mission's first positioned nav item — the map's home proxy — so
+ * the step is visible and selectable.
  */
 export function fn_mapMissionDraw(p_op: Operation, p_role: string, p_mid: string,
     p_selectedRole: string | undefined, p_selectedMission: string | undefined): MapMissionDraw {
@@ -395,9 +398,28 @@ export function fn_mapMissionDraw(p_op: Operation, p_role: string, p_mid: string
     /* DE-0078 — the runs come from the shared builder (breakBefore closes
      * a run, 1-vertex runs drop): a lone point paints no segment — the
      * step mark already shows it, and a 1-vertex polyline crashes
-     * leaflet-pm's snap scan while the layer exists. */
+     * leaflet-pm's snap scan while the layer exists. The synthetic RTL
+     * mark below is a badge, not a track vertex. */
     const c_tracks: LatLng[][] = fn_itemRuns(c_marks)
         .map((run) => run.map((m) => m.pos));
+
+    // MP-0537 — RTL returns home, so geometry yields no positioned item
+    // for it. Draw it at the first positioned nav item (the launch/home
+    // proxy), read-only: it is a sequence step, not a draggable point.
+    const c_home = c_items.find((it) => it.kind === 'nav');
+    if (c_home !== undefined) {
+        for (let i = 0; i < c_stepsAuth.length; ++i) {
+            const c_step = c_stepsAuth[i];
+            if (c_step === null || typeof c_step !== 'object' || !('nav' in c_step)) continue;
+            if ((c_step as { nav?: string }).nav !== 'rtl') continue;
+            if (c_marks.some((m) => m.index === i)) continue;
+            c_marks.push({
+                index: i, id: (c_step as { id: string }).id, kind: 'nav', navKind: 'rtl',
+                pos: c_home.pos, ownPos: false,
+                label: 'rtl', breakBefore: true,
+            });
+        }
+    }
 
     const c_patterns: MapPatternMark[] = [];
     if (Array.isArray((c_mDraw as Mission | undefined)?.steps)) {

@@ -249,6 +249,27 @@ describe('opStore — edits', () => {
         expect(bad.ok).toBe(false);
     });
 
+    test('addStep accepts a small step array as one undoable edit', () => {
+        const store = fn_newStore();
+        const pair = [
+            { id: 'w_hover', nav: 'wp', pos: [30.15, 31.15, 50] },
+            { id: 'hold', gate: { event: 'stage.go' }, timeout: 3600, on_timeout: 'hold' },
+        ] as unknown as Step[];
+        const res = store.fn_dispatch({
+            type: 'addStep', role: 'solo', mission: 'main', step: pair, index: 2,
+        });
+        expect(res.ok).toBe(true);
+        let steps = store.fn_getSnapshot().op?.missions?.solo.main.steps ?? [];
+        expect(steps).toHaveLength(6);
+        expect(steps[2].id).toBe('w_hover');
+        expect(steps[3].id).toBe('hold');
+        expect(store.fn_getSnapshot().op?.events?.['stage.go']).toBeDefined();
+        expect(store.fn_dispatch({ type: 'undo' }).ok).toBe(true);
+        steps = store.fn_getSnapshot().op?.missions?.solo.main.steps ?? [];
+        expect(steps).toHaveLength(4);
+        expect(store.fn_getSnapshot().op?.events?.['stage.go']).toBeUndefined();
+    });
+
     test('appending a step after the branch step is refused by validation', () => {
         const store = fn_newStore();
         const newStep = { id: 'w2', nav: 'wp', pos: [30.15, 31.15, 50] } as unknown as Step;
