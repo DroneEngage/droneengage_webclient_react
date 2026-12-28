@@ -158,12 +158,17 @@ function fn_navStepIconUrl(p_color, p_kind) {
     return `data:image/svg+xml,${encodeURIComponent(c_svg)}`;
 }
 
+/** MP-0535 — role vehicles that get the automatic takeoff on a ground start. */
+const CONST_AUTO_TAKEOFF = new Set(['copter', 'any']);
+
 /**
  * MP-0535 — the read-only start/end badges of one flight mission:
  *   takeoff  a takeoff step with no own position (the seeded one) draws
  *            at the launch point with its height ('↑ 40 m');
  *   auto     a ground-start mission with no takeoff (MP-0536 inserts a
- *            hidden takeoff there) draws '↑ auto' at the launch point;
+ *            hidden takeoff there) draws '↑ auto' at the launch point —
+ *            only on a role that takes off (CONST_AUTO_TAKEOFF): a rover
+ *            or boat also starts on the ground, but it never lifts off;
  *   end      the mission end: land '↓' at the last point, rtl '⌂' at
  *            home, hold '⏸' at the last point — skipped when the last
  *            nav step already is that land or rtl step.
@@ -186,7 +191,8 @@ export function fn_mapEndpointBadges(p_op, p_grp) {
             c_out.push({ kind: 'takeoff', glyph: '↑',
                 label: typeof c_first.alt === 'number' ? `↑ ${c_first.alt} m` : '↑', pos: c_launch });
         }
-    } else if (fn_isGroundStartMission(c_mission, p_op?.roles?.[p_grp.role]) && c_launch !== undefined) {
+    } else if (CONST_AUTO_TAKEOFF.has(p_op?.roles?.[p_grp.role]?.vehicle ?? 'any')
+        && fn_isGroundStartMission(c_mission, p_op?.roles?.[p_grp.role]) && c_launch !== undefined) {
         c_out.push({ kind: 'auto', glyph: '↑', label: fn_t('mapBadgeAuto', '↑ auto'), pos: c_launch });
     }
     const c_lastNav = c_navs[c_navs.length - 1].nav;

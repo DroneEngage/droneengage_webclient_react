@@ -588,6 +588,16 @@ describe('op map editor — marks on step markers', () => {
             expect(c_b[1].pos).toEqual([29.9, 30.9]);
         });
 
+        test.each([
+            ['copter', ['auto', 'end']], ['any', ['auto', 'end']], [undefined, ['auto', 'end']],
+            ['rover', ['end']], ['plane', ['end']],
+        ])('ground start with no takeoff on a %s role: badges %j', (p_vehicle, p_kinds) => {
+            const c_steps = [W1, W2];
+            const c_op = fn_opWith({ trigger: 'op.start', end: 'hold', steps: c_steps },
+                { roles: { solo: { count: 1, vehicle: p_vehicle } } });
+            expect(fn_mapEndpointBadges(c_op, fn_grp(c_steps)).map((x) => x.kind)).toEqual(p_kinds);
+        });
+
         test('an event mission gets no auto mark; a land end and a last land step', () => {
             const c_steps = [W1, W2];
             const c_ev = fn_mapEndpointBadges(fn_opWith({ trigger: 'manual', end: 'land', steps: c_steps }),
