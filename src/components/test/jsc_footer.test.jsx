@@ -11,6 +11,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import ClsFooterControl from '../jsc_footer.jsx';
+import packageJson from '../../../package.json';
 
 // checked at act() call time - safe to set after the imports
 window.IS_REACT_ACT_ENVIRONMENT = true;
@@ -79,7 +80,9 @@ describe('ClssFooterControl build stamp (WC-0060)', () => {
         const view = fn_render(<ClsFooterControl />);
         await fn_flush();
         const text = view.querySelector('footer').textContent;
-        expect(text).toContain('build:20261111-02');
+        // WC-0097: read the fallback from package.json - a deploy bumps
+        // build_number, so a pinned value breaks the test
+        expect(text).toContain(`build:${packageJson.build_number}`);
         expect(text).not.toContain('2bf62baf');
     });
 });
